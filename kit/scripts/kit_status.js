@@ -257,7 +257,7 @@ export function roundsDetailOf(rec, rounds, rev) {
   for (const h of history) if (h.verdict === 'FAIL' && h.round < last && !ended.has(h.round)) ended.set(h.round, 'gate FAIL');
   return Array.from({ length: last }, (_, i) => ({
     round: i + 1,
-    gates: history.filter((h) => h.round === i + 1).map((h) => ({ verdict: h.verdict ?? null, commit: h.commit ?? null, at: h.at ?? null })),
+    gates: history.filter((h) => h.round === i + 1).map((h) => ({ verdict: h.verdict ?? null, commit: h.commit ?? null, at: h.at ?? null, report: h.report ?? null })),
     ended: ended.get(i + 1) ?? null,
     review: i + 1 === last && rev.exists ? { verdict: rev.verdict ?? null, head_matches: rev.head_matches ?? null } : null,
   }));

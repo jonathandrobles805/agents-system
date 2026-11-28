@@ -63,6 +63,19 @@ test('3i: axe: the Board and the drawer add no violation beyond the page\'s own 
   for (const v of [...board, ...drawer]) expect(v).toMatch(/^page-has-heading-one ×1$/);
 });
 
+test('F4: two gate runs show two reports in the drawer, each under the round it ran in, with its verdict', async ({ page }) => {
+  await open(page, await url(), '#/board', { width: 1600 });
+  await card(page, 'rounds').click();
+  const r1 = page.locator('.drawer .dgroup[data-group="Round 1"] .dfile');
+  const r2 = page.locator('.drawer .dgroup[data-group="Round 2"] .dfile');
+  await expect(r1).toHaveText(['.claude/session/lanes/rounds.gate.1.txt']);
+  await expect(r2).toHaveText(['.claude/session/lanes/rounds.gate.2.txt']);
+  await expect(r1.locator('.vdot')).toHaveClass(/bad/);
+  await expect(r2.locator('.vdot')).toHaveClass(/ok/);
+  await r1.click();
+  await expect(page.locator('.drawer .dview')).toContainText('GATE: FAIL');
+});
+
 for (const width of [1600, 900]) {
   test(`3i: screenshots of the Board and the drawer at ${width} px`, async ({ page }) => {
     await open(page, await url(), '#/board', { width });
