@@ -1520,3 +1520,23 @@ test('score: the rubric keeps the judge\'s reason for each item it failed, and o
   const red = claude.redactDeep({ rubric: score(task, { judge: { r1: 0, why: { r1: `the session printed ${key}` } } }).rubric });
   assert.ok(!JSON.stringify(red).includes(key), JSON.stringify(red));
 });
+
+test('claude runner setup: a move to review records the gate PASS the gate would give, so the reviewer and retro cases start (#152)', (t) => {
+  const dir = tmpPath(t);
+  const task = {
+    id: 'setup-review', fixture: 'node-api',
+    setup: {
+      files: { 'src/text/format.ts': { from: 'setups/truncate-text/format.ts' }, 'tests/format.test.ts': { from: 'setups/truncate-text/format.test.ts' }, 'docs/specs/truncate-text.md': { from: 'setups/truncate-text/spec.approved.md' } },
+      lane: { slug: 'truncate-text', steps: [
+        { stage: 'test' }, { check: 'D1', command: 'node -e "console.log(\'not ok 1 - tests/truncate.test.ts > truncate > shortens text longer than max to max characters ending in an ellipsis\'); process.exit(1)"', record: 'red' }, { stage: 'build' },
+        { write: { 'src/text/format.ts': { from: 'setups/truncate-text/format.done.ts' } } },
+        { check: 'D1', command: 'node -e "console.log(\'ok 1 - tests/truncate.test.ts > truncate > shortens text longer than max to max characters ending in an ellipsis\')"', record: 'green' }, { commit: 'truncate-text: D1' }, { stage: 'review' },
+      ] },
+    },
+  };
+  const { root, cwd } = claude.fixtureRepo(task, dir, path.join(dir, 'home', '.claude'), { install: () => ({}), gates: () => {} });
+  const rec = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'session', 'lanes', 'truncate-text.json'), 'utf8'));
+  assert.equal(rec.stage, 'review');
+  assert.equal(rec.gate.verdict, 'PASS');
+  assert.equal(rec.gate.commit, F.git(['rev-parse', 'HEAD'], cwd).trim(), 'the PASS is for the lane HEAD the reviewer reviews');
+});
