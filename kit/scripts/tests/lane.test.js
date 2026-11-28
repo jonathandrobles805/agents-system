@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { git, commitAll, nodeApi, approveSpec, gatePass } from './fixtures.js';
+import { git, commitAll, nodeApi, approveSpec, gatePass, reviewPass } from './fixtures.js';
 import { runScript, setEnv, tmpPath } from './helpers.js';
 import { project, spec, review } from './testdata.js';
 import * as P from '../permission_probe.js';
@@ -385,7 +385,7 @@ test('wall time is the store\'s: started and each move\'s time; the budget hook 
   const seven = K.isoSeconds(new Date(Date.now() - 7 * 3.6e6));
   const rec = storeOf(root);
   assert.ok(typeof rec.started === 'string' && rec.started === rec.moves[0].at, 'the lane\'s start is recorded');
-  write(sp, JSON.stringify({ ...rec, started: seven, moves: rec.moves.map((m) => ({ ...m, at: seven })), budget: { hours: 1, tool_calls: 800 } }, null, 2));
+  write(sp, JSON.stringify({ ...rec, started: seven, moves: rec.moves.map((m) => ({ ...m, at: seven })), budget: { hours: 0.25, tool_calls: 800 } }, null, 2));
   const l = laneStatus(root);
   assert.ok(l.elapsed_hours > 6.9 && l.elapsed_hours < 7.1 && l.started === seven, JSON.stringify({ e: l.elapsed_hours, s: l.started }));
   assert.ok(JSON.parse(lane('next-step', 'refund-route', '--repo', root).stdout).elapsed_hours > 6.9);
@@ -393,7 +393,9 @@ test('wall time is the store\'s: started and each move\'s time; the budget hook 
   const lf = path.join(wt, '.claude', 'lane.json');
   write(lf, JSON.stringify({ ...JSON.parse(read(lf)), started: K.isoSeconds(), budget: { hours: 100, tool_calls: 100000 } }, null, 2));
   const h = runScript('hook_budget_check.js', [], { stdin: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's', cwd: wt, tool_name: 'Read', tool_input: { file_path: 'x' } }) });
-  assert.match(h.stdout, /budget exceeded for stage 'review': 7\.0h elapsed > budget 1h/, JSON.stringify(h));
+  // working time counts each gap from the store's stage start, capped at 30 min (#142): 0.5h, over the store's 0.25h;
+  // from the lane's reset lane.json start it would be 0h
+  assert.match(h.stdout, /budget exceeded for stage 'review': 0\.5h of work \(idle gaps over 30 min not counted\) > budget 0\.25h/, JSON.stringify(h));
   // re-entering the stage it is at does not restart its clock (#53)
   gatePass(root, 'refund-route');
   assert.equal(lane('advance', 'refund-route', 'review', '--repo', root).returncode, 0);
@@ -739,7 +741,8 @@ process.stderr.write('fake gh: past the sign-off'); process.exit(9);
   // nothing to sign off before the lane has commits; a name is required
   refused(signoff('--by', 'Jonathan'), /wt\/refund-route has no commits of its own, so there is nothing to sign off/);
   write(path.join(wt, 'src', 'api', 'routes.ts'), '// built\n');
-  const head1 = commitAll(wt, 'D1');
+  commitAll(wt, 'D1');
+  const head1 = reviewPass(root, 'refund-route'); // reviewed, as /zi-review leaves it (#146)
   refused(signoff(), /--by <name> is required: the human who reviewed the lane and signs it off/);
   refused(signoff('--by', '  '), /--by <name> is required/);
   refused(lane('signoff', 'other', '--repo', root, '--by', 'Jonathan'), /no lane for other/);
@@ -767,7 +770,8 @@ process.stderr.write('fake gh: past the sign-off'); process.exit(9);
   refused(merge('f'.repeat(40)), new RegExp(`and the recorded one is stale: Jonathan Robles signed off ${head1.slice(0, 7)} at .*, and the lane is now at fffffff; review the commits since, push them if the PR lacks them, then run kit lane signoff refund-route --by <your name> again`));
   // a new local commit on the lane, even one the PR does not have yet: refused as stale
   write(path.join(wt, 'src', 'api', 'routes.ts'), '// built, then changed\n');
-  const head2 = commitAll(wt, 'D2');
+  commitAll(wt, 'D2');
+  const head2 = reviewPass(root, 'refund-route');
   refused(merge(head1), new RegExp(`the recorded one is stale: .* the lane is now at ${head2.slice(0, 7)}`));
   // signed off again at the new HEAD: accepted
   assert.equal(signoff('--by', 'Jonathan Robles').returncode, 0);
