@@ -31,6 +31,8 @@ export interface Lane {
 export interface RoundDetail {
   round: number;
   gates: { verdict: string | null; commit: string | null; at: string | null }[];
+  /** how the round ended (from the store's moves and gate_history); null for the round under way */
+  ended?: 'review FAIL' | 'gate FAIL' | null;
   review: { verdict: string | null; head_matches: boolean | null } | null;
 }
 

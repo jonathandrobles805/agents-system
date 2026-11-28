@@ -30,7 +30,9 @@ test('3i: gate pass, gate stale, a FAIL round then a PASS round, parked, needs y
   const chips = (slug) => card(page, slug).locator('.bround').evaluateAll((rs) => rs.map((r) => [...r.querySelectorAll('.bchip')].map((c) => c.textContent)));
   expect(await chips('gated')).toEqual([['gate PASS']]);
   expect(await chips('stale')).toEqual([['gate PASS', 'gate stale']]);
-  expect(await chips('rounds')).toEqual([['gate FAIL'], ['gate PASS']]);
+  expect(await chips('rounds')).toEqual([['gate FAIL', 'ended: gate FAIL'], ['gate PASS']]);
+  // F3: past rounds show how they ended, from the store's review → build and review → parked moves
+  expect(await chips('parked')).toEqual([['gate PASS', 'review FAIL'], ['gate PASS', 'review FAIL'], ['gate PASS', 'review FAIL']]);
   await expect(page.locator('.bcol[data-col="Needs you"] .bcard[data-lane="parked"] .bflag')).toHaveText('your call');
   await expect(card(page, 'billing').locator('.bflag')).toHaveText('your call');
   for (const s of ['running', 'gated', 'stale', 'rounds', 'parked']) await expect(card(page, s).locator('.bcost')).toHaveText('cost hidden');

@@ -105,6 +105,8 @@ function Card({ l, run, onOpen }: { l: Lane; run: { id: string; type: string }[]
         <div className="bround" key={r.round}>
           <span className="bfact" data-src="host">{`Round ${r.round}`}</span>
           {r.gates.length ? r.gates.map((g, i) => <Fact src="host" cls={`bchip ${tone(g.verdict)}`} key={`g${i}`} title={`gate ${g.verdict ?? '—'} on ${(g.commit ?? '').slice(0, 7)}`}>{`gate ${g.verdict ?? '—'}`}</Fact>) : <Fact src="host" cls="bchip neutral">no gate</Fact>}
+          {r.ended === 'review FAIL' ? <Fact src="host" cls="bchip bad" title="the round ended: the review failed and the lane went back to build">review FAIL</Fact> : null}
+          {r.ended === 'gate FAIL' ? <Fact src="host" cls="bchip bad" title="the round ended at the gate (a gate FAIL ends the round)">ended: gate FAIL</Fact> : null}
           {/* the latest verdict is for an older commit than the lane's HEAD (lane.js gateState) */}
           {l.gate?.state === 'stale' && r.round === l.rounds_detail!.length ? <Fact src="host" cls="bchip you-p" title={`the gate's verdict is for ${(l.gate.commit ?? '').slice(0, 7)}, not the lane's HEAD`}>gate stale</Fact> : null}
           {reviewReports(r).map((v) => <Fact src="host" cls={`bchip ${tone(v.verdict)}`} key={v.name}>{`${v.name} ${v.verdict ?? '—'}`}</Fact>)}

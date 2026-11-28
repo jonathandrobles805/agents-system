@@ -210,3 +210,55 @@ test('3c: any error reading GitHub gives unknown', async (t) => {
   fakeGh(t, { fail: true });
   assert.equal(await refreshed(root, t), 'unknown');
 });
+
+// ---------------------------------------------------------------------------------------------------- F3
+// Past rounds show how they ended, from what the store already records: each review → build (or → parked) move ends a
+// round with a review FAIL; a gate FAIL ends its round too. No new file or format.
+const LOG = '=== 2026-11-11T10:00:00 test: npx vitest run -> exit 1\nnot ok 1 - exposes refund\n\n=== 2026-11-11T10:05:00 test: npx vitest run -> exit 0\nok 1 - exposes refund\n\n';
+const advance = (root, to, code = 0) => assert.equal(runScript('lane.js', ['advance', SLUG, to, '--repo', root]).returncode, code, `advance ${to}`);
+/** The red and green runs logged and cited, as kit/scripts/tests/gate.test.js greenRuns does; then the gate and review. */
+function toReview(root, wt) {
+  fs.mkdirSync(path.join(wt, '.claude', 'session'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.claude', 'session', `${SLUG}.log`), LOG);
+  const prog = path.join(wt, 'docs', 'specs', `${SLUG}.progress.md`);
+  fs.writeFileSync(prog, fs.readFileSync(prog, 'utf8').replaceAll('| — | — |', `| ${SLUG}.log#1 | ${SLUG}.log#4 |`));
+  assert.equal(gate(root).returncode, 0);
+  advance(root, 'review');
+}
+const ends = (root) => laneOf(root).rounds_detail.map((r) => [r.round, r.ended]);
+
+test('F3: three review FAILs park the lane; rounds 1 to 3 each ended in a review FAIL', (t) => {
+  const { root, wt } = gateLane(t);
+  toReview(root, wt);
+  for (const n of [1, 2]) {
+    advance(root, 'build');
+    assert.equal(gate(root).returncode, 0);
+    advance(root, 'review');
+    assert.deepEqual(ends(root).at(-1), [n + 1, null], `round ${n + 1} is under way`);
+  }
+  advance(root, 'build', 2); // the third FAIL parks the lane
+  assert.equal(readStore(root).stage, 'parked');
+  assert.deepEqual(ends(root), [[1, 'review FAIL'], [2, 'review FAIL'], [3, 'review FAIL']]);
+});
+
+test('F3: a round ended by a gate FAIL says so; the round under way has not ended', (t) => {
+  const { root, wt } = gateLane(t);
+  fs.writeFileSync(path.join(wt, 'FAIL'), 'x\n');
+  commitAll(wt, 'a failing change');
+  assert.equal(gate(root).returncode, 1);
+  fs.rmSync(path.join(wt, 'FAIL'));
+  commitAll(wt, 'fixed');
+  toReview(root, wt);
+  advance(root, 'build');
+  assert.deepEqual(ends(root), [[1, 'gate FAIL'], [2, 'review FAIL'], [3, null]]);
+});
+
+test('F3: an old record without gate_history: its review FAILs end rounds 1, 2, ... in order', (t) => {
+  const { root, wt } = gateLane(t);
+  toReview(root, wt);
+  advance(root, 'build');
+  const rec = readStore(root);
+  delete rec.gate_history;
+  writeStore(root, rec);
+  assert.deepEqual(ends(root), [[1, 'review FAIL'], [2, null]]);
+});
