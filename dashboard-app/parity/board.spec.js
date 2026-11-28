@@ -32,11 +32,21 @@ test('3f: a Board tab; eight columns in order, each with its stages\' agents and
   }
 });
 
-test('3f: stages with no column are named in a banner, and a lane at such a stage shows there, not hidden', async ({ page }) => {
+test('F2: every stage of every kit/workflows/*.json has a column; none is left for the banner', async ({ page }) => {
   await open(page, await url('live2'), '#/board', { width: 1600 });
-  const banner = page.locator('.bbanner');
-  for (const s of ['inspect', 'report', 'security-signoff', 'verify-ui']) await expect(banner).toContainText(s);
-  // every ROADMAP row of node-api is drawn exactly once: in its column, or in the banner when no column holds its stage
+  const dir = path.join(KIT, 'workflows');
+  const stages = new Set(fs.readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).stages));
+  const held = new Set((await page.locator('.bcol').evaluateAll((cs) => cs.map((c) => c.getAttribute('data-stages')))).flatMap((x) => x.split(' ')));
+  for (const st of stages) expect(held.has(st), `stage ${st} has no column`).toBe(true);
+  await expect(page.locator('.bbanner')).toHaveCount(0);
+  // the four stages main's routes added, each by its place in its route
+  expect(await page.locator('.bcol[data-col="Research"]').getAttribute('data-stages')).toContain('inspect');
+  expect(await page.locator('.bcol[data-col="Plan"]').getAttribute('data-stages')).toContain('report');
+  expect(await page.locator('.bcol[data-col="Review"]').getAttribute('data-stages')).toContain('verify-ui');
+  expect(await page.locator('.bcol[data-col="Merge"]').getAttribute('data-stages')).toContain('security-signoff');
+  // a human stage with no agent shows "you": security-signoff (security route) in Merge
+  await expect(page.locator('.bcol[data-col="Merge"] .bagents')).toContainText('you');
+  // every ROADMAP row of node-api is drawn exactly once
   const slugs = await page.locator('.bcard').evaluateAll((els) => els.map((e) => e.getAttribute('data-lane')).sort());
   expect(slugs).toEqual(['audit-log', 'export-csv', 'other', 'rate-limits', 'refund-route']);
 });
