@@ -89,7 +89,7 @@ test('3b: two gate runs in one round are both kept, in that round; the gate fiel
   const rec = readStore(root);
   const head = git(['rev-parse', 'HEAD'], wt).trim();
   assert.equal(rec.gate_history.length, 2);
-  for (const h of rec.gate_history) assert.deepEqual(Object.keys(h).sort(), ['at', 'commit', 'round', 'verdict']);
+  for (const h of rec.gate_history) assert.deepEqual(Object.keys(h).sort(), ['at', 'commit', 'report', 'round', 'verdict']); // report: F4
   assert.deepEqual(rec.gate_history.map((h) => [h.round, h.verdict, h.commit]), [[1, 'PASS', head], [1, 'PASS', head]]);
   assert.equal(rec.gate.verdict, 'PASS');
   assert.equal(rec.gate.at, rec.gate_history[1].at);

@@ -8,10 +8,13 @@ import type { Lane } from './types';
 import { costText } from './Board';
 import { Markdown, summaryOf } from './Markdown';
 
-interface LaneFile { path: string; size: number; verdict: string | null }
+interface LaneFile { path: string; size: number; verdict: string | null; round?: number }
 
-/** Which group a file belongs to: the review report is the current round's; everything else is the lane's. */
-const groupOf = (f: LaneFile, l: Lane) => (f.path.endsWith('.review.md') ? `Round ${l.rounds?.round ?? 1}` : 'Lane');
+/**
+ * Which group a file belongs to: a gate report, the round it ran in (/api/lane-files gives it, from gate_history); the
+ * review report, the current round; everything else, the lane.
+ */
+const groupOf = (f: LaneFile, l: Lane) => (f.round ? `Round ${f.round}` : f.path.endsWith('.review.md') ? `Round ${l.rounds?.round ?? 1}` : 'Lane');
 
 function FileView({ text }: { text: string }) {
   const [full, setFull] = useState(false);
@@ -49,7 +52,8 @@ export function Drawer({ s, l, stage }: { s: Snap; l: Lane; stage: string | null
   };
   const groups = new Map<string, LaneFile[]>();
   for (const f of files ?? []) { const g = groupOf(f, l); groups.set(g, [...(groups.get(g) ?? []), f]); }
-  const order = [...groups.keys()].sort((a, b) => (a === 'Lane' ? -1 : b === 'Lane' ? 1 : a < b ? -1 : 1));
+  const roundNo = (g: string) => Number(g.slice('Round '.length));
+  const order = [...groups.keys()].sort((a, b) => (a === 'Lane' ? -1 : b === 'Lane' ? 1 : roundNo(a) - roundNo(b)));
   const cost = costText(l);
   return (
     <>

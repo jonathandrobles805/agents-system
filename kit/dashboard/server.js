@@ -506,6 +506,20 @@ export function workflows(kitDir = KIT_DIR) {
   return out;
 }
 
+/**
+ * The lane's gate reports (#149: every gate run writes <slug>.gate.<n>.txt in the store folder), relative to the
+ * project root, each with the round it ran in: only the file names the lane's gate_history entries record, and only
+ * if each is exactly <slug>.gate.<n>.txt. Anything else in that folder is never read.
+ */
+export function gateReportAllowlist(root, slug) {
+  const rec = L.readStore(root, slug);
+  const history = Array.isArray(rec?.gate_history) ? rec.gate_history : [];
+  const name = new RegExp(`^${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.gate\\.\\d+\\.txt$`);
+  const dir = path.relative(root, L.storeDir(root)).split(path.sep).join('/');
+  return history.filter((h) => h && typeof h.report === 'string' && name.test(h.report) && Number.isInteger(h.round))
+    .map((h) => ({ rel: `${dir}/${h.report}`, base: root, round: h.round }));
+}
+
 const OUTSIDE = Symbol('outside');
 
 /**
@@ -563,18 +577,21 @@ async function doGet(state, req, res, u, q) {
     const lane = (proj?.lanes ?? []).find((l) => l.slug === slug);
     if (!lane) return sendJson(res, 404, { error: 'lane not found' });
     const base = lane.worktree || proj.root;
-    const allowed = laneFileAllowlist(proj.root, slug, base);
+    const allowed = [...laneFileAllowlist(proj.root, slug, base).map((rel) => ({ rel, base, round: null })), ...gateReportAllowlist(proj.root, slug)];
     if (u.path.startsWith('/api/lane-files/')) {
       const files = [];
-      for (const rel of allowed) {
-        const text = readLaneFile(base, rel);
-        if (typeof text === 'string') files.push({ path: rel, size: Buffer.byteLength(text, 'utf8'), verdict: KS.reviewVerdict(text) });
+      for (const a of allowed) {
+        const text = readLaneFile(a.base, a.rel);
+        if (typeof text !== 'string') continue;
+        const gate = /^GATE: (PASS|FAIL)\b/.exec(text);
+        files.push({ path: a.rel, size: Buffer.byteLength(text, 'utf8'), verdict: a.round === null ? KS.reviewVerdict(text) : gate ? gate[1] : null, ...(a.round === null ? {} : { round: a.round }) });
       }
       return sendJson(res, 200, files);
     }
     const rel = firstParam(q, 'path') ?? '';
-    if (!allowed.includes(rel)) return sendJson(res, 403, { error: 'not one of the lane\'s files' });
-    const text = readLaneFile(base, rel);
+    const entry = allowed.find((a) => a.rel === rel);
+    if (!entry) return sendJson(res, 403, { error: 'not one of the lane\'s files' });
+    const text = readLaneFile(entry.base, rel);
     if (text === OUTSIDE) return sendJson(res, 403, { error: 'not one of the lane\'s files' });
     if (text === null) return sendJson(res, 404, { error: 'no such file' });
     return sendJson(res, 200, { path: rel, size: Buffer.byteLength(text, 'utf8'), text });

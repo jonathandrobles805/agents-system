@@ -8,7 +8,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { git } from './fixtures.js';
+import { git, commitAll } from './fixtures.js';
+import { CI_COMMANDS } from '../bootstrap.js';
 import { runScript, setEnv } from './helpers.js';
 import { project, review } from './testdata.js';
 import * as S from '../../dashboard/server.js';
@@ -43,10 +44,26 @@ const write = (p, text) => {
 };
 
 /** A served project with a started lane holding every kind of lane file, plus files that must never be served. */
-async function withLane(t, fn) {
+async function withLane(t, fn, { gates = 0 } = {}) {
   setEnv(t, 'KIT_STATUS_NO_GH', '1');
   const { root } = project(t);
+  if (gates) {
+    // every check passes; no sandbox runtime, with the owner's waiver for the high-risk fixture spec (gate.test.js)
+    setEnv(t, 'KIT_SANDBOX_RUNTIME', 'none');
+    const kj = path.join(root, '.claude', 'kit.json');
+    const kit = JSON.parse(fs.readFileSync(kj, 'utf8'));
+    const commands = { ...kit.commands };
+    delete commands.lint_all;
+    for (const n of CI_COMMANDS) commands[n] = 'true';
+    fs.writeFileSync(kj, JSON.stringify({ ...kit, commands, sandbox: { ...(kit.sandbox ?? {}), high_risk_waiver: { by: 'test', reason: 'no sandbox runtime in tests' } } }, null, 2));
+    commitAll(root, 'checks');
+  }
   const wt = JSON.parse(runScript('lane.js', ['start', SLUG, '--repo', root]).stdout).worktree;
+  // gate runs on the lane as it starts, before the files below (some of which the gate's protected-file check refuses)
+  for (let i = 0; i < gates; i++) {
+    const r = runScript('lane.js', ['gate', SLUG, '--repo', root]);
+    assert.equal(r.returncode, 0, r.stdout + r.stderr);
+  }
   const spec = path.join(wt, 'docs', 'specs', `${SLUG}.md`);
   write(spec, fs.readFileSync(spec, 'utf8').replace(/^- Research: .*$/m, '- Research: refunds-api, payment-flow'));
   write(path.join(wt, 'docs', 'goals', `${SLUG}.md`), '# Goal: refund route\n\n## Summary\n\nA refund route.\n');
@@ -143,4 +160,31 @@ test('3f: GET /api/workflows gives every route\'s stages, the agent of each stag
     }
     assert.equal((await get(port, '/api/workflows', { Origin: 'http://evil.example' })).status, 403);
   });
+});
+
+// F4: since #149 every gate run writes <slug>.gate.<n>.txt in the store folder; each gate_history entry names its report,
+// and the drawer lists each round's reports, read-only, through the same allowlist rules: only those exact names there.
+test('F4: two gate runs: two reports, each named in gate_history, listed under round 1 and read as written', async (t) => {
+  await withLane(t, async ({ port, root }) => {
+    const dir = path.join(root, '.claude', 'session', 'lanes');
+    const hist = JSON.parse(fs.readFileSync(path.join(dir, `${SLUG}.json`), 'utf8')).gate_history;
+    assert.deepEqual(hist.map((h) => h.report), [`${SLUG}.gate.1.txt`, `${SLUG}.gate.2.txt`]);
+    const files = JSON.parse((await get(port, `/api/lane-files/${SLUG}${q(root)}`)).body);
+    const reports = files.filter((f) => f.path.includes('.gate.'));
+    assert.deepEqual(reports.map((f) => [f.path, f.round, f.verdict]), [
+      [`.claude/session/lanes/${SLUG}.gate.1.txt`, 1, 'PASS'], [`.claude/session/lanes/${SLUG}.gate.2.txt`, 1, 'PASS'],
+    ]);
+    for (const f of reports) {
+      const r = await get(port, `/api/lane-file/${SLUG}${q(root, f.path)}`);
+      assert.equal(r.status, 200, r.body);
+      assert.equal(JSON.parse(r.body).text, fs.readFileSync(path.join(root, f.path), 'utf8'));
+    }
+    // nothing else in the store folder: the record, the latest copy, another lane's report, a report no entry names
+    fs.writeFileSync(path.join(dir, `${SLUG}.gate.9.txt`), 'not in gate_history\n');
+    fs.writeFileSync(path.join(dir, 'other.gate.1.txt'), 'another lane\n');
+    for (const rel of [`${SLUG}.json`, `${SLUG}.gate.txt`, `${SLUG}.gate.9.txt`, 'other.gate.1.txt', `${SLUG}.gate.1.txt`, '../kit.json']) {
+      const r = await get(port, `/api/lane-file/${SLUG}${q(root, rel.startsWith('..') || rel === `${SLUG}.gate.1.txt` ? rel : `.claude/session/lanes/${rel}`)}`);
+      assert.equal(r.status, 403, `${rel}: ${r.status}`);
+    }
+  }, { gates: 2 });
 });
