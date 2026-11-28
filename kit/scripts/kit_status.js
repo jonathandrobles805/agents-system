@@ -237,15 +237,28 @@ export function laneState(root, row, kit) {
 
 /**
  * One entry per round, 1 to the current one (hardening plan Step 10, Runs view): the gate verdicts lane.js gate kept
- * for that round (store gate_history), and for the current round only, the review verdict the lane already has. A
- * record from before gate_history has rounds with no gates.
+ * for that round (store gate_history), how the round ended, and for the current round only, the review verdict the
+ * lane already has. A record from before gate_history has rounds with no gates.
+ *
+ * `ended`, from what the store already records: 'review FAIL' for the round a review → build (or → parked) move ended,
+ * which is the round of the last gate verdict before that move (a lane reaches review only on a gate PASS in that
+ * round), or, in a record without gate_history, the review FAILs in order; 'gate FAIL' for an earlier round whose gate
+ * failed (a gate FAIL ends the round, D2); null for the round under way.
  */
 export function roundsDetailOf(rec, rounds, rev) {
   const history = Array.isArray(rec?.gate_history) ? rec.gate_history.filter((h) => h && typeof h === 'object') : [];
-  const last = Math.max(rounds.round, ...history.map((h) => (Number.isInteger(h.round) ? h.round : 0)));
+  const moves = Array.isArray(rec?.moves) ? rec.moves.filter((m) => m && typeof m === 'object' && typeof m.at === 'string') : [];
+  const ended = new Map();
+  moves.filter((m) => m.from === 'review' && (m.to === 'build' || m.to === 'parked')).forEach((m, i) => {
+    const before = history.filter((h) => typeof h.at === 'string' && h.at <= m.at && Number.isInteger(h.round));
+    ended.set(before.length ? before[before.length - 1].round : i + 1, 'review FAIL');
+  });
+  const last = Math.max(rounds.round, ...history.map((h) => (Number.isInteger(h.round) ? h.round : 0)), ...ended.keys());
+  for (const h of history) if (h.verdict === 'FAIL' && h.round < last && !ended.has(h.round)) ended.set(h.round, 'gate FAIL');
   return Array.from({ length: last }, (_, i) => ({
     round: i + 1,
     gates: history.filter((h) => h.round === i + 1).map((h) => ({ verdict: h.verdict ?? null, commit: h.commit ?? null, at: h.at ?? null })),
+    ended: ended.get(i + 1) ?? null,
     review: i + 1 === last && rev.exists ? { verdict: rev.verdict ?? null, head_matches: rev.head_matches ?? null } : null,
   }));
 }

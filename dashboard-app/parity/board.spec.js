@@ -68,6 +68,10 @@ test('3f: a card: slug, title, flag, rounds, risk, cost, elapsed; each fact mark
   const search = card(page, 'search-index');
   await expect(search.locator('.bflag')).toHaveCount(0);
   await expect(search.locator('.bround')).toHaveCount(2);
+  // F3: round 1 ended in a review FAIL (a record from before gate_history: the review FAILs in order)
+  await expect(search.locator('.bround').nth(0).locator('.bchip', { hasText: 'review FAIL' })).toHaveCount(1);
+  await expect(search.locator('.bround').nth(1).locator('.bchip', { hasText: 'review FAIL' })).toHaveCount(0);
+  for (const n of [0, 1, 2]) await expect(parked.locator('.bround').nth(n).locator('.bchip', { hasText: 'review FAIL' })).toHaveCount(1);
   await expect(page.locator('.bfoot')).toHaveText('0 running · cost hidden');
 });
 
