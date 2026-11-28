@@ -240,21 +240,23 @@ export function laneState(root, row, kit) {
  * for that round (store gate_history), how the round ended, and for the current round only, the review verdict the
  * lane already has. A record from before gate_history has rounds with no gates.
  *
- * `ended`, from what the store already records: 'review FAIL' for the round a review → build (or → parked) move ended,
- * which is the round of the last gate verdict before that move (a lane reaches review only on a gate PASS in that
- * round), or, in a record without gate_history, the review FAILs in order; 'gate FAIL' for an earlier round whose gate
- * failed (a gate FAIL ends the round, D2); null for the round under way.
+ * `ended`, from what the store already records, with no timestamps (they have one-second resolution): rounds 1 to
+ * failed_rounds are over. One whose last gate verdict is a FAIL ended at the gate (a lane reaches review only on a
+ * PASS, and a gate FAIL ends the round, D2): 'gate FAIL'. The others ended in a review FAIL, one per review → build or
+ * review → parked move, in order: 'review FAIL'. A finished round neither explains (an old record) stays null, as does
+ * the round under way.
  */
 export function roundsDetailOf(rec, rounds, rev) {
   const history = Array.isArray(rec?.gate_history) ? rec.gate_history.filter((h) => h && typeof h === 'object') : [];
-  const moves = Array.isArray(rec?.moves) ? rec.moves.filter((m) => m && typeof m === 'object' && typeof m.at === 'string') : [];
+  const moves = Array.isArray(rec?.moves) ? rec.moves.filter((m) => m && typeof m === 'object') : [];
+  let reviewFails = moves.filter((m) => m.from === 'review' && (m.to === 'build' || m.to === 'parked')).length;
   const ended = new Map();
-  moves.filter((m) => m.from === 'review' && (m.to === 'build' || m.to === 'parked')).forEach((m, i) => {
-    const before = history.filter((h) => typeof h.at === 'string' && h.at <= m.at && Number.isInteger(h.round));
-    ended.set(before.length ? before[before.length - 1].round : i + 1, 'review FAIL');
-  });
+  for (let r = 1; r <= rounds.failed; r++) {
+    const own = history.filter((h) => h.round === r);
+    if (own.length && own[own.length - 1].verdict === 'FAIL') ended.set(r, 'gate FAIL');
+    else if (reviewFails > 0) { ended.set(r, 'review FAIL'); reviewFails -= 1; }
+  }
   const last = Math.max(rounds.round, ...history.map((h) => (Number.isInteger(h.round) ? h.round : 0)), ...ended.keys());
-  for (const h of history) if (h.verdict === 'FAIL' && h.round < last && !ended.has(h.round)) ended.set(h.round, 'gate FAIL');
   return Array.from({ length: last }, (_, i) => ({
     round: i + 1,
     gates: history.filter((h) => h.round === i + 1).map((h) => ({ verdict: h.verdict ?? null, commit: h.commit ?? null, at: h.at ?? null, report: h.report ?? null })),
