@@ -8,14 +8,20 @@ import { boardOpen, overlayOf, projectOf, useSection, type Snap } from './store'
 import type { KitEvent, Lane, Workflows } from './types';
 import { Drawer } from './Drawer';
 
-/** The columns, in order, and the stage names each holds (stage names as lane.js next-step and kit/workflows use them). */
+/**
+ * The columns, in order, and the stage names each holds (stage names as lane.js next-step and kit/workflows use them).
+ * Every stage of every route has one, each by its place in its route: inspect (docs, ui: after start, the researcher
+ * reads before the lane) in Research; report (investigation: the planner writes it after research) in Plan; verify-ui
+ * (ui: the reviewer, between build and review) in Review; security-signoff (security: the owner, between review and
+ * wait-merge) in Merge.
+ */
 export const GROUPS: [string, string[]][] = [
-  ['Research', ['start', 'research']],
-  ['Plan', ['plan', 'reproduce', 'scope']],
+  ['Research', ['start', 'research', 'inspect']],
+  ['Plan', ['plan', 'reproduce', 'scope', 'report']],
   ['Approve', ['approve', 'you']],
   ['Build', ['lane', 'test', 'build']],
-  ['Review', ['review']],
-  ['Merge', ['wait-merge', 'you']],
+  ['Review', ['review', 'verify-ui']],
+  ['Merge', ['wait-merge', 'security-signoff', 'you']],
   ['Needs you', ['parked', 'needs_you', 'stopped']],
   ['Done', ['retro', 'done']],
 ];
@@ -30,15 +36,25 @@ function boardStage(l: Lane, next: string | null | undefined): string | null {
   return next ?? null;
 }
 
-/** The agents of a column's stages, from every route, each with its model from kit/agents/*.md (via the map). */
+/**
+ * The agents of a column's stages, from every route, each with its model from kit/agents/*.md (via the map), and
+ * "you" when a route holds one of its stages for a human with no agent (kit/workflows "human").
+ */
 function columnAgents(stages: string[], wf: Workflows | null, s: Snap): string[] {
   if (!wf) return [];
   const names = new Set<string>();
-  for (const w of Object.values(wf)) for (const st of stages) if (w.agents[st]) names.add(w.agents[st]);
-  return [...names].sort().map((a) => {
+  let you = false;
+  for (const w of Object.values(wf)) {
+    for (const st of stages) {
+      if (w.agents[st]) names.add(w.agents[st]);
+      else if (w.human.includes(st) && w.stages.includes(st)) you = true;
+    }
+  }
+  const agents = [...names].sort().map((a) => {
     const n = s.arch?.manifest.nodes.find((x) => x.id === `agent:${a}`);
     return n ? `${a} · ${n.attrs.model || 'no model'}` : `${a} · no agent file`;
   });
+  return you ? [...agents, 'you'] : agents;
 }
 
 /** Agents running in a lane, from its events: a subagent_start whose agent_id has no subagent_stop yet. */
@@ -155,7 +171,7 @@ export function Board() {
           {GROUPS.map(([name, stages]) => {
             const here = placed.filter((x) => columnOf(x.stage) === name);
             return (
-              <section className="bcol" data-col={name} key={name} aria-label={name}>
+              <section className="bcol" data-col={name} data-stages={stages.join(' ')} key={name} aria-label={name}>
                 <div className="bcol-h"><span className="bname">{name}</span><span className="bcount">{here.length}</span></div>
                 <div className="bagents">{columnAgents(stages, s.workflows, s).map((a) => <div key={a}>{a}</div>)}</div>
                 {here.map((x) => <Card key={x.l.slug} l={x.l} run={x.run} onOpen={() => boardOpen(x.l.slug)} />)}
