@@ -880,6 +880,8 @@ export function start(root, slug, base) {
   writeText(
     prog,
     `# Progress: ${slug}\n\n- Spec: \`${work}/${slug}.md\`\n- Worktree: \`${wt}\`\n- Branch: \`${branch}\`\n- Started: ${now}\n- Last update: ${now}\n\n` +
+      // the drawer opens a progress file at its Summary (hardening plan Step 10); validate_docs requires it from 2026-11-27
+      `## Summary\n\n${reproFirst ? 'Reproducing the reported failure; no criterion yet.' : 'Started from the approved spec; no criterion is green yet.'}\n\n` +
       '## Done-criteria\n\n| # | Criterion | Test | Red run | Green run |\n|---|---|---|---|---|\n' + rows.join('\n') +
       (reproFirst ? "\n\n## Reproduction\n\n<!-- debugger: the steps, what happens, what should happen, the failing command and its output; end with exactly one cause: line. The criteria table above is filled by lane.js scope once the spec is approved. -->\n" : '') +
       (reproFirst ? '\n## Current step\n\nreproducing' : "\n\n## Current step\n\nreading the spec's files") +
@@ -1694,7 +1696,13 @@ export async function gate(root, slug, { sync = false } = {}) {
     timeout_s: Math.round(timeoutMs / 1000), failed, report: reportPath, synced,
     checks: checks.map(({ output, ...c }) => c),
   };
-  writeStoreFields(root, slug, { gate: record });
+  // every verdict, with the round it ran in (hardening plan Step 10, Runs view): gate stays the latest, as before;
+  // gate_history is additive, and a record without it reads as an empty history
+  const before = readStore(root, slug) ?? {};
+  const history = Array.isArray(before.gate_history) ? before.gate_history : [];
+  // the run's own numbered report (#149), by its file name in the store folder; the drawer lists it under its round
+  const entry = { round: laneRounds(root, before).round, verdict, commit: head, at: now, report: reportPath.slice(reportPath.lastIndexOf('/') + 1) };
+  writeStoreFields(root, slug, { gate: record, gate_history: [...history, entry] });
   K.appendEvent(pjoin(wt, '.claude', 'session', 'events.jsonl'), { event: 'gate', result: verdict === 'PASS' ? 'ok' : 'fail', summary: `gate ${verdict} on ${head.slice(0, 7)}${failed.length ? `: ${failed.join(', ')}` : ''}` });
   const cut = report.indexOf('\n--- ');
   process.stdout.write(`${(cut >= 0 ? report.slice(0, cut) : report).trimEnd()}\nreport: ${reportPath}\n`);
