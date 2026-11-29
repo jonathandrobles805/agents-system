@@ -4,6 +4,18 @@ All notable changes to the kit. Each entry names the decision or lesson that cau
 
 ## [0.3.0] - unreleased
 
+### Added (hardening plan Steps 5 and 6, run alongside Step 4b)
+- **CI checks that a lane's new tests fail on the base's code and pass on the branch (Step 5, #56 (d)).** `ci_new_tests_red.js`, a step in the generated project tests job, runs the base's committed test command on the branch, on the base's code with the branch's tests, and (when the branch changed existing tests) on the base as it was. Each new test must be reported failing on the base, with a result and not a load error, and passing on the branch. Planted fault 71.
+- **CI runs the same gate as `kit lane gate` (Step 5, #56 S1.5).** `ci_gate_parity.js` (`gate-parity` in `kit-checks`) fails when the workflow does not run exactly the base's kit.json checks. It compares commands rather than running them twice, so CI minutes do not double (decision 0018). Planted fault 73.
+- Planted faults 71–73, and KIT-SPEC rows for faults 39–45 (#56). Fault 12 is now also caught by the gate.
+- `kit/scripts/tests/steps_5_6_boundary.test.js`: the spec headings CI reads stay in the template and its readers, and the Step 5 CI scripts read no agent or skill file.
+
+### Changed (Step 5)
+- **CI reads a lane's spec as approved, the base's copy (`ci_common.laneSpec`).** `scope-diff`, `dep-diff` and `test-count` no longer accept a lane's own edit to its approved spec: widening Files to change, declaring a dependency, allowing a test drop. A fix or incident lane, whose spec is written in the lane, uses its own. Planted fault 72.
+- **`ci_scope_diff`, `ci_test_count`, `ci_dep_diff` and `ci_pr_size` fetch the base first (#56).** `ci_test_count` and `ci_dep_diff` used to pass ("skipped") when the base could not be read; they now fail.
+- **The review report is a record, not a required check.** Its CI step is `continue-on-error`; `kit lane merge` refuses a head the review does not cover (#146).
+- Projects get these with `/zi-bootstrap --upgrade`.
+
 ### Fixed (eval)
 - **The reviewer and retro real-agent eval cases start again (#152).** Since the gate (hardening plan Step 3), a lane's move from build to review needs a gate PASS for its HEAD. The eval's setup made that move without one, so on every main run since 2026-11-25 `reviewer-evidence-on-every-pass` and `retro-lesson-names-enforcement` were "not scored: the harness could not run it", and the real-agent eval failed. The setup (`kit/eval/runners/claude.js`, `startLane`) now records the gate PASS before any gated move, as it already records the spec approval. The setup is not the code under test. Only the runner's setup changed; no task, rubric or score did.
 

@@ -24,6 +24,16 @@ function laneRepo(t, { deps = 'none', extra = '' } = {}) {
 
 const ci = (name, root, ...args) => runScript(name, ['--repo', root, '--base', 'main', ...args]);
 
+/** The spec re-approved: `edit` applied to `rel` on main (as a merged spec PR), then main merged into the lane. */
+function approveOnMain(root, rel, edit) {
+  F.git(['stash', '-q', '--include-untracked'], root);
+  F.git(['checkout', '-q', 'main'], root);
+  fs.writeFileSync(path.join(root, rel), edit(fs.readFileSync(path.join(root, rel), 'utf8')));
+  F.commitAll(root, 're-approved spec');
+  F.git(['checkout', '-q', 'wt/refund-route'], root);
+  F.git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-X', 'theirs', 'main'], root);
+}
+
 test('scope diff pass and fail', (t) => {
   const root = laneRepo(t);
   write(root, 'src/api/routes.ts', "import { PaymentService } from '../domain/payment';\nexport function routes(s: PaymentService) {\n  return { charge: (u: string) => s.charge(u), refund: (i: string) => s.refund(i) };\n}\n");
@@ -51,11 +61,17 @@ test('test count drop fails unless declared', (t) => {
   F.commitAll(root, 'drop a test');
   let r = ci('ci_test_count.js', root);
   assert.ok(r.returncode === 1 && r.stderr.includes('dropped from 2 to 1'));
+  // declared by the branch itself in the approved spec: does not count (Step 5, the spec as approved on the base)
   const sp = path.join(root, 'docs', 'specs', 'refund-route.md');
-  fs.writeFileSync(sp, fs.readFileSync(sp, 'utf8') + '\nTest count may drop: refund test moves to routes.test.ts in D1\n');
-  F.commitAll(root, 'declare');
+  const declaration = '\nTest count may drop: refund test moves to routes.test.ts in D1\n';
+  fs.writeFileSync(sp, fs.readFileSync(sp, 'utf8') + declaration);
+  F.commitAll(root, 'declare in the lane');
   r = ci('ci_test_count.js', root);
-  assert.equal(r.returncode, 0, r.stderr);
+  assert.ok(r.returncode === 1 && r.stderr.includes('dropped from 2 to 1'), r.stderr);
+  // declared in the spec as approved (the re-approved spec merged to main, then into the lane): passes
+  approveOnMain(root, 'docs/specs/refund-route.md', (text) => text + declaration);
+  r = ci('ci_test_count.js', root);
+  assert.ok(r.returncode === 0 && r.stdout.includes('as approved on main'), r.stderr + r.stdout);
 });
 
 test('test count increase passes', (t) => {
@@ -74,9 +90,15 @@ test('dep diff undeclared fails declared passes', (t) => {
   F.commitAll(root, 'add stripe');
   let r = ci('ci_dep_diff.js', root);
   assert.ok(r.returncode === 1 && r.stderr.includes('stripe'));
+  // declared by the branch itself in the approved spec: does not count (Step 5)
   const sp = path.join(root, 'docs', 'specs', 'refund-route.md');
-  fs.writeFileSync(sp, fs.readFileSync(sp, 'utf8').replaceAll('## New dependencies\n\n- none', '## New dependencies\n\n- `stripe@^16.0.0` — refund API client'));
-  F.commitAll(root, 'declare');
+  const declare = (text) => text.replaceAll('## New dependencies\n\n- none', '## New dependencies\n\n- `stripe@^16.0.0` — refund API client');
+  fs.writeFileSync(sp, declare(fs.readFileSync(sp, 'utf8')));
+  F.commitAll(root, 'declare in the lane');
+  r = ci('ci_dep_diff.js', root);
+  assert.ok(r.returncode === 1 && r.stderr.includes('stripe'), r.stderr);
+  // declared in the spec as approved on main: passes
+  approveOnMain(root, 'docs/specs/refund-route.md', declare);
   r = ci('ci_dep_diff.js', root);
   assert.equal(r.returncode, 0, r.stderr);
 });
@@ -199,7 +221,8 @@ test('review report on a pull_request run uses the PR head, not the synthetic me
   assert.equal(r.returncode, 0, r.stderr);
   // The generated workflow passes the PR head to the step.
   const wf = read(root, '.github', 'workflows', 'kit.yml');
-  assert.match(wf, /- name: review-report\n(?:\s+#.*\n)?\s+env:\n\s+PR_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n\s+run: node "\$KIT_DIR\/scripts\/ci_review_report\.js"/);
+  // a record, not a required check (hardening plan Step 5): the step reports and never blocks
+  assert.match(wf, /- name: review-report \(a record, not a required check\)\n(?:\s+#.*\n)*\s+continue-on-error: true\n\s+env:\n\s+PR_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\n\s+run: node "\$KIT_DIR\/scripts\/ci_review_report\.js"/);
 });
 
 /** The `run: |` script of a named step in the generated workflow. */
@@ -499,4 +522,22 @@ test('guards present flags hooks written by an older kit version', (t) => {
   const r = runScript('ci_guards_present.js', ['--repo', root, '--kit', KIT]);
   assert.equal(r.returncode, 1);
   assert.ok(r.stderr.includes('older kit version') && r.stderr.includes('hook_guard_edit.py') && r.stderr.includes('/zi-bootstrap --upgrade'), r.stderr);
+});
+
+test('Step 5: a lane that widens its own approved scope list fails, and the message says the approved list counts', (t) => {
+  const root = laneRepo(t);
+  const sp = path.join(root, 'docs', 'specs', 'refund-route.md');
+  fs.writeFileSync(sp, fs.readFileSync(sp, 'utf8').replace('## Files to change\n', '## Files to change\n\n- `src/domain/payment.ts` — widened by the lane itself\n'));
+  write(root, 'src/domain/payment.ts', '// touched\n' + read(root, 'src', 'domain', 'payment.ts'));
+  F.commitAll(root, 'widen and touch');
+  const r = ci('ci_scope_diff.js', root);
+  assert.ok(r.returncode === 1 && r.stderr.includes('src/domain/payment.ts') && r.stderr.includes('the spec approved on main'), r.stderr);
+});
+
+test('Step 5 (#56): a base that cannot be found fails test-count, dep-diff and pr-size instead of skipping them', (t) => {
+  const root = laneRepo(t);
+  for (const name of ['ci_test_count.js', 'ci_dep_diff.js', 'ci_pr_size.js']) {
+    const r = runScript(name, ['--repo', root, '--base', 'origin/no-such-base']);
+    assert.ok(r.returncode === 1 && /base 'origin\/no-such-base' not found/.test(r.stderr), `${name}: ${r.stderr}${r.stdout}`);
+  }
 });
