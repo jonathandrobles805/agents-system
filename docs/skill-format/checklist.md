@@ -13,7 +13,7 @@ A passing `check.sh` proves the text, not the behaviour; evals and a real run pr
 name: zi-<name>
 description: "<What it does, third person>. Use when <triggers>. Not for <case> (use zi-<other>)."
 argument-hint: "<args>"
-allowed-tools: <only what it uses, Bash scoped: Bash(kit *), Bash(git *)>
+allowed-tools: <only what it uses; Bash as exact subcommands: Bash(kit lane next-step *)>
 ---
 
 # <Title>
@@ -36,16 +36,21 @@ Claude copies and ticks. Orchestrators give each stage its own `### <stage>` und
   characters; no `claude` or `anthropic`.
 - [ ] (auto) `description`: ≤ 1,024 characters; no XML tags; has "Use when" and "Not for".
 - [ ] (review) `description`: third person, key terms, and no overlap with a sibling skill.
-- [ ] (auto) `allowed-tools`: present; no bare `Bash`. It grants tools without a prompt but
-  blocks nothing: bans belong in the settings' deny rules.
+- [ ] (auto) `allowed-tools`: present; no bare `Bash`, no `Bash(kit *)`. It grants without a
+  prompt and blocks nothing: bans go in the settings' deny rules. Never list a command the
+  settings hold in `ask` (`kit lane merge`, `signoff`, `resolve`, `resume-all`): it would
+  skip the human's prompt.
 
 ## Content
-- [ ] (auto) Body under 500 lines and about 5k tokens; lines ≤ 100 characters (S8).
+- [ ] (auto) Body under 500 lines and about 5k tokens; body lines ≤ 100 characters (S8).
+  Exempt: frontmatter `description` and `allowed-tools`, which the parser needs on one line
+  (`kit/scripts/arch_manifest.js`, `frontmatter()`); never fold them.
 - [ ] (review) Only what Claude does not already know (S4).
 - [ ] (review) Freedom fits fragility: a fragile step gives the exact command and says
   "do not change it or add flags" (S5); judgement only where no script decides.
 - [ ] (review) Numbered steps. One default plus one escape hatch, never a menu.
-- [ ] (auto) One word per concept: "lane", never "feature" (the work type `feature` aside).
+- [ ] (auto) Banned words: "feature" for a lane (the work type `feature` aside).
+- [ ] (review) One word per concept throughout; each term defined or linked.
 - [ ] (auto) Nothing time-sensitive: no dates, issue numbers or "not built yet" as rules.
 - [ ] (auto) Every path, `S<n>` and `/zi-*` it names exists; `/zi-*` is one of the 9.
 - [ ] (auto) Forward slashes in every path.

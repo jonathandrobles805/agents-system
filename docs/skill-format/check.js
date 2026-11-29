@@ -141,8 +141,13 @@ for (const p of inScope) {
       if (!/Not for\b/.test(d)) f3(p, `format: ${p} description has no 'Not for …'`);
     }
     for (const k of ['argument-hint', 'allowed-tools']) if (!fm[k]) f3(p, `format: ${p} has no ${k}`);
-    if ((fm['allowed-tools'] || '').split(/,\s*/).includes('Bash'))
-      f3(p, `format: ${p} allowed-tools has bare Bash; scope it, e.g. Bash(kit *)`);
+    const tools = (fm['allowed-tools'] || '').split(/,\s*/);
+    if (tools.includes('Bash') || tools.includes('Bash(kit *)'))
+      f3(p, `format: ${p} allowed-tools has bare Bash; name subcommands, e.g. Bash(kit lane next-step *)`);
+    // ask rules are the human's decisions; a skill grant would skip the prompt
+    const ask = (JSON.parse(read('kit/hooks/settings.project.json')).permissions?.ask || []);
+    for (const t of tools) if (ask.includes(t.trim()))
+      f3(p, `format: ${p} allowed-tools grants ${t.trim()}, which the settings hold in ask`);
     for (const e of evals(p)) f3(p, e);
     if (!/^# \S/m.test(body)) f3(p, `format: ${p} has no # Title`);
     if (!body.includes('Run: $ARGUMENTS')) f3(p, `format: ${p} has no 'Run: $ARGUMENTS'`);
