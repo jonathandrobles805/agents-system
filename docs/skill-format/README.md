@@ -6,6 +6,10 @@ Rewriting the 23 `zi-` skills so each is short, clean and built the same way, fo
 - Branch: `docs/skill-format` (its own worktree, `../agents-system-skills`)
 - Status: interview in progress
 - Decisions: [decisions.md](decisions.md), each with its reason, newest last
+- Working log: [context.md](context.md), one line per step
+- Dependencies: [registry.md](registry.md), built from `kit/architecture.json`; look up a file before changing it
+- Not built yet: [future.md](future.md)
+- What every skill must follow: [checklist.md](checklist.md)
 
 ## Why
 
