@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { ArgumentParser } from './args.js';
 import * as K from './kitlib.js';
 import * as L from './lane.js';
+import * as CI from './lane_ci.js';
 import * as M from './metrics.js';
 import * as V from './validate_docs.js';
 
@@ -143,6 +144,12 @@ export function progressInfo(prog) {
   return info;
 }
 
+/** A report's verdict, PASS or FAIL, from its "## Verdict" section; null without one. */
+export function reviewVerdict(text) {
+  const m = new RegExp(`(?<![^\\n])## Verdict${S}*\\n+${S}*(PASS|FAIL)`, 'u').exec(text);
+  return m ? m[1] : null;
+}
+
 export function reviewInfo(root, rep, laneHead, base = null) {
   const info = { exists: K.isFile(rep), valid: null, verdict: null, head_matches: null, fails: 0 };
   if (!K.isFile(rep)) return info;
@@ -150,8 +157,7 @@ export function reviewInfo(root, rep, laneHead, base = null) {
   v.run(rep, 'review');
   info.valid = v.v.length === 0;
   const text = readText(rep);
-  const m = new RegExp(`(?<![^\\n])## Verdict${S}*\\n+${S}*(PASS|FAIL)`, 'u').exec(text);
-  info.verdict = m ? m[1] : null;
+  info.verdict = reviewVerdict(text);
   info.fails = (text.match(new RegExp(`(?<![^\\n])\\|${S}*R\\p{Nd}+${S}*\\|[^|]*\\|${S}*FAIL${S}*\\|`, 'gu')) ?? []).length;
   const h = new RegExp(`(?<![^\\n])- Head:${S}*([0-9a-f]{7,40})`, 'u').exec(text);
   if (h && laneHead) info.head_matches = K.reviewHeadOk(root, h[1], 'HEAD', base);
@@ -210,6 +216,8 @@ export function laneState(root, row, kit) {
   else pos = 'queued';
   const needsYou = ['waiting-approval', 'ready-to-merge', 'escalated'].includes(pos);
   const lastCheck = lastEvent(pjoin(docsRoot, work, `${slug}.events.jsonl`), new Set(['test', 'typecheck', 'lint']));
+  const gate = laneGateInfo(root, slug, hasWt ? wt : null);
+  const roundsDetail = rounds ? roundsDetailOf(rec, rounds, rev) : null;
   return {
     feature: row.feature, slug, milestone: row.milestone, roadmap_status: row.status, position: pos, needs_you: needsYou,
     risk: specHdr.get('risk') ?? null, spec: K.isFile(spec) ? relativeTo(root, spec) : null, approved,
@@ -221,7 +229,51 @@ export function laneState(root, row, kit) {
     progress: prog, review: rev, events: ev,
     last_check: lastCheck ? { kind: kget(lastCheck, 'event', null), result: kget(lastCheck, 'result', null), summary: kget(lastCheck, 'summary', null), ts: kget(lastCheck, 'ts', null) } : null,
     pr: !['—', '-', ''].includes(row.pr) ? row.pr : null,
+    gate, rounds_detail: roundsDetail,
+    // CI on the lane's PR, from a cache that is never read on this path (lane_ci.js); null without a PR
+    ci: !['—', '-', ''].includes(row.pr) ? { state: CI.ciState(root, row.pr).state } : null,
   };
+}
+
+/**
+ * One entry per round, 1 to the current one (hardening plan Step 10, Runs view): the gate verdicts lane.js gate kept
+ * for that round (store gate_history), how the round ended, and for the current round only, the review verdict the
+ * lane already has. A record from before gate_history has rounds with no gates.
+ *
+ * `ended`, from what the store already records, with no timestamps (they have one-second resolution): rounds 1 to
+ * failed_rounds are over. One whose last gate verdict is a FAIL ended at the gate (a lane reaches review only on a
+ * PASS, and a gate FAIL ends the round, D2): 'gate FAIL'. The others ended in a review FAIL, one per review → build or
+ * review → parked move, in order: 'review FAIL'. A finished round neither explains (an old record) stays null, as does
+ * the round under way.
+ */
+export function roundsDetailOf(rec, rounds, rev) {
+  const history = Array.isArray(rec?.gate_history) ? rec.gate_history.filter((h) => h && typeof h === 'object') : [];
+  const moves = Array.isArray(rec?.moves) ? rec.moves.filter((m) => m && typeof m === 'object') : [];
+  let reviewFails = moves.filter((m) => m.from === 'review' && (m.to === 'build' || m.to === 'parked')).length;
+  const ended = new Map();
+  for (let r = 1; r <= rounds.failed; r++) {
+    const own = history.filter((h) => h.round === r);
+    if (own.length && own[own.length - 1].verdict === 'FAIL') ended.set(r, 'gate FAIL');
+    else if (reviewFails > 0) { ended.set(r, 'review FAIL'); reviewFails -= 1; }
+  }
+  const last = Math.max(rounds.round, ...history.map((h) => (Number.isInteger(h.round) ? h.round : 0)), ...ended.keys());
+  return Array.from({ length: last }, (_, i) => ({
+    round: i + 1,
+    gates: history.filter((h) => h.round === i + 1).map((h) => ({ verdict: h.verdict ?? null, commit: h.commit ?? null, at: h.at ?? null, report: h.report ?? null })),
+    ended: ended.get(i + 1) ?? null,
+    review: i + 1 === last && rev.exists ? { verdict: rev.verdict ?? null, head_matches: rev.head_matches ?? null } : null,
+  }));
+}
+
+/**
+ * The gate's verdict for the lane (hardening plan Step 10, Runs view): lane.js gateState on the lane's HEAD, the same
+ * answer advance and next-step act on. A lane without a worktree has no HEAD, so a recorded verdict is for another
+ * commit (stale), as gateState would say.
+ */
+export function laneGateInfo(root, slug, wt) {
+  const s = wt ? L.gateState(root, slug, wt) : (() => { const g = L.laneGate(root, slug); return g ? { state: 'stale', gate: g } : { state: 'none' }; })();
+  const g = s.gate ?? {};
+  return { state: s.state, verdict: g.verdict ?? null, commit: g.commit ?? null, at: g.at ?? null };
 }
 
 export function textOnlyDebt(root) {
