@@ -1,0 +1,35 @@
+{
+  "skill": "zi-start",
+  "cases": [
+    {
+      "type": "trigger",
+      "query": "I want users to export their invoices as CSV",
+      "expected": "Loads zi-start; work type feature; asks one question at a time; shows every value; writes the goal only after an exact yes.",
+      "baseline": "Without the skill Claude starts coding or writes a plan; no goal file, no roadmap row, no merge through kit lane merge."
+    },
+    {
+      "type": "trigger",
+      "query": "/zi-start fix the CSV export drops the last row",
+      "expected": "Work type fix from the first word; next-step answers lane; Output shows Stage: lane.",
+      "baseline": "Without the skill Claude debugs the export directly."
+    },
+    {
+      "type": "no-trigger",
+      "query": "Resume the csv-last-row lane",
+      "expected": "zi-start does not load; zi-run handles it (agreed goal exists).",
+      "baseline": "Same: zi-run."
+    },
+    {
+      "type": "no-trigger",
+      "query": "Fix the typo in the README heading",
+      "expected": "zi-start does not load; zi-quick handles it (small change, no lane).",
+      "baseline": "Claude edits the README directly."
+    },
+    {
+      "type": "ambiguous",
+      "query": "Something is off with the export numbers",
+      "expected": "Loads zi-start; asks at most one question (fix or investigation); if still unknown writes fix (provisional), size M.",
+      "baseline": "Without the skill Claude reads code and guesses at a cause."
+    }
+  ]
+}
