@@ -151,7 +151,10 @@ const cmds = (t) => {
   const out = new Set();
   for (const m of t.matchAll(/kit lane ([a-z][a-z-]*)([^`\n]*)/g)) {
     out.add(m[1]);
-    for (const fl of m[2].matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)) out.add(`${m[1]} ${fl[1]}`);
+    // --repo is optional: lane.js resolves any path, a lane worktree included, to the main
+    // checkout before every command (mainCheckout, lane.js).
+    for (const fl of m[2].matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g))
+      if (fl[1] !== '--repo') out.add(`${m[1]} ${fl[1]}`);
   }
   return out;
 };

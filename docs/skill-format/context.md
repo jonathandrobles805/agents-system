@@ -10,3 +10,6 @@ One line per step: date, skill, what we did, what's next.
 - 2026-11-29 · setup · Added check.js (6 checks); check.sh now calls it. Open: zi-run --repo (from zi-implement); next: zi-start.
 - 2026-11-29 · zi-start · Started the loop: impact listed; next: draft (absorbs zi-work and the work-type skills).
 - 2026-11-29 · zi-start · Done: rewrote SKILL.md, took over zi-work routing and the work-type skills (type as argument, data in kit/workflows/*.json) · affected: kit/architecture.json (regenerated: now runs validate_docs) · fixed: next-step must answer the stage after start, not always research; agree capped at 3 rounds · future: none
+- 2026-11-29 · setup · check.js: --repo is optional in the commands check; lane.js resolves a lane worktree to the main checkout (mainCheckout). zi-run needs no change.
+- 2026-11-29 · zi-start · Started again: kit lane profiles is not in the settings' allow rules (test 115); next: name kit/workflows/ instead.
+- 2026-11-29 · zi-start · Done: work types named from kit/workflows/, not kit lane profiles · affected: none · fixed: commands_and_pipeline.test.js 115 (a command the settings do not allow) · future: none
