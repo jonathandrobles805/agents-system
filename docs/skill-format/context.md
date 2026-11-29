@@ -13,3 +13,4 @@ One line per step: date, skill, what we did, what's next.
 - 2026-11-29 · setup · check.js: --repo is optional in the commands check; lane.js resolves a lane worktree to the main checkout (mainCheckout). zi-run needs no change.
 - 2026-11-29 · zi-start · Started again: kit lane profiles is not in the settings' allow rules (test 115); next: name kit/workflows/ instead.
 - 2026-11-29 · zi-start · Done: work types named from kit/workflows/, not kit lane profiles · affected: none · fixed: commands_and_pipeline.test.js 115 (a command the settings do not allow) · future: none
+- 2026-11-29 · setup · New checklist.md from the owner's brief ((auto)/(review), Not for, scoped Bash, evals, security; allowed-tools corrected: it grants, it does not ban). check.js enforces the (auto) items; a closed skill not changed lists them as TODO. Pending: registry 5 fields (gen_registry).
