@@ -1,0 +1,5 @@
+# Context
+
+One line per step: date, skill, what we did, what's next.
+
+- 2026-11-28 · setup · Added context, registry, future and checklist to docs/skill-format/ after merging main; next: zi-run.
