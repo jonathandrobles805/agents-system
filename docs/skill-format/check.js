@@ -1,6 +1,6 @@
 // Checks the skill rewrite. Usage: node docs/skill-format/check.js [--staged] [base]
 // Default range: base (upstream tip, else HEAD~1) .. HEAD. --staged: HEAD .. index (pre-commit).
-// Checks: 1 registry, 2 impact, 3 format, 4 commands, 5 future, 6 tests.
+// Checks: 1 registry, 2 impact, 3 format, 4 commands, 5 future, 6 architecture.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -149,6 +149,17 @@ for (const p of inScope) {
     for (const t of tools) if (ask.includes(t.trim()))
       f3(p, `format: ${p} allowed-tools grants ${t.trim()}, which the settings hold in ask`);
     for (const e of evals(p)) f3(p, e);
+    // every command the body runs must be granted (ask and deny commands prompt or are refused)
+    const perm = JSON.parse(read('kit/hooks/settings.project.json')).permissions || {};
+    const rules = [...(perm.ask || []), ...(perm.deny || [])].map((r) => r.slice(5, -1));
+    const grants = tools.filter((t) => /^Bash\(.*\)$/.test(t.trim())).map((t) => t.trim().slice(5, -1));
+    const hit = (pat, c) => (pat.endsWith(' *') ? c === pat.slice(0, -2) || c.startsWith(pat.slice(0, -1))
+      : pat.endsWith('*') ? c.startsWith(pat.slice(0, -1)) : c === pat);
+    // a backticked command is one to run; 'never `x`' forbids it, and plain text only names it
+    for (const m of body.matchAll(/`((?:kit|git|gh|cd|bash) [^`]*)`/g))
+      if (!/never[;,]? (`[^`]*`[;,]? )*$/i.test(body.slice(Math.max(0, m.index - 40), m.index))) for (const c of m[1].split(/\s*&&\s*/).map((x) => x.trim()))
+        if (!rules.some((r) => hit(r, c)) && !grants.some((g) => hit(g, c)))
+          f3(p, `format: ${p} runs '${c}', which allowed-tools does not cover`);
     if (!/^# \S/m.test(body)) f3(p, `format: ${p} has no # Title`);
     if (!body.includes('Run: $ARGUMENTS')) f3(p, `format: ${p} has no 'Run: $ARGUMENTS'`);
     const hs = [...body.matchAll(/^## (\S+)/gm)].map((m) => m[1]);
@@ -235,14 +246,9 @@ for (const p of inScope) {
   }
 }
 
-// ---- 6 tests
-const tests = [...new Set(changedPieces.flatMap((p) => (reg[p] || []).filter((f) => f.endsWith('.test.js'))))];
-if (tests.length) {
-  const r = spawnSync('node', ['--test', ...tests], { encoding: 'utf8' });
-  if (r.status !== 0) fail(6, `tests: ${tests.join(' ')} failed:\n${(r.stdout + r.stderr).split('\n').filter((l) => /^not ok|# fail/.test(l)).join('\n')}`);
-}
+// ---- 6 architecture (the kit's code tests run once, at the end, not here)
 const a = spawnSync('npm', ['run', '-s', 'architecture:check'], { encoding: 'utf8' });
-if (a.status !== 0) fail(6, `tests: npm run architecture:check failed:\n${(a.stdout + a.stderr).trim()}`);
+if (a.status !== 0) fail(6, `architecture: npm run architecture:check failed:\n${(a.stdout + a.stderr).trim()}`);
 
 // ---- report
 if (notYet.length) console.log(`not yet rewritten: ${notYet.join(', ')}`);

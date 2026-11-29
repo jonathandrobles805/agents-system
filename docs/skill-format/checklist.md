@@ -38,8 +38,11 @@ Claude copies and ticks. Orchestrators give each stage its own `### <stage>` und
 - [ ] (review) `description`: third person, key terms, and no overlap with a sibling skill.
 - [ ] (auto) `allowed-tools`: present; no bare `Bash`, no `Bash(kit *)`. It grants without a
   prompt and blocks nothing: bans go in the settings' deny rules. Never list a command the
-  settings hold in `ask` (`kit lane merge`, `signoff`, `resolve`, `resume-all`): it would
-  skip the human's prompt.
+  settings hold in `ask` (`kit lane merge`, `signoff`, `resolve`, `resume-all`); the docs do
+  not say whether a skill grant beats an ask rule, so leave the human's commands out.
+- [ ] (auto) Every command the body runs is covered by `allowed-tools`, each part of a
+  compound command too, except those the settings hold in `ask` or `deny`.
+  Backticks mark a command to run; a command another skill runs is named in plain text.
 
 ## Content
 - [ ] (auto) Body under 500 lines and about 5k tokens; body lines ≤ 100 characters (S8).

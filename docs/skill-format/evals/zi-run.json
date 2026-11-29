@@ -1,0 +1,35 @@
+{
+  "skill": "zi-run",
+  "cases": [
+    {
+      "type": "trigger",
+      "query": "/zi-run csv-export",
+      "expected": "Loads zi-run; runs kit lane next-step csv-export --repo .; does that stage's step; stops at approve with the Output block.",
+      "baseline": "Without the skill Claude reads the goal and starts writing code."
+    },
+    {
+      "type": "trigger",
+      "query": "Carry on with the csv-export lane where it stopped",
+      "expected": "Loads zi-run; next-step decides the stage from the lane's files; never guesses it.",
+      "baseline": "Without the skill Claude guesses the next step from git log."
+    },
+    {
+      "type": "no-trigger",
+      "query": "I want users to export invoices as CSV",
+      "expected": "zi-run does not load; zi-start agrees the goal first (no goal file exists).",
+      "baseline": "Same: zi-start."
+    },
+    {
+      "type": "no-trigger",
+      "query": "Fix the typo in the README heading",
+      "expected": "zi-run does not load; zi-quick handles it (small change, no lane).",
+      "baseline": "Claude edits the README directly."
+    },
+    {
+      "type": "ambiguous",
+      "query": "Work on the next thing in the roadmap",
+      "expected": "Loads zi-run in queue mode: kit lane next --repo .; exit 2: reports why and stops.",
+      "baseline": "Without the skill Claude picks an item itself."
+    }
+  ]
+}
