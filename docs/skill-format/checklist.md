@@ -59,6 +59,9 @@ and give each stage its own `### N. <Stage>` under Steps. `resume`, `stop` and `
 - [ ] At least 3 evals per skill.
 
 ## Our rules
+- [ ] Close every skill: regenerate the registry (`node docs/skill-format/gen_registry.js`), add its
+  `· Done:` line to context.md, add missing items to future.md, then `bash docs/skill-format/check.sh`.
+  A failing check means the skill is not done.
 - [ ] Lines at most 100 characters (S8).
 - [ ] Every `kit lane` command and every approval and merge rule stays word for word unless the owner approves a change (S8).
 - [ ] Uses only the 9 skills: zi-start, zi-run, zi-research, zi-plan, zi-review, zi-retro, zi-status, zi-bootstrap, zi-quick.

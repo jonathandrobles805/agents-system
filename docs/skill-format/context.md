@@ -6,3 +6,4 @@ One line per step: date, skill, what we did, what's next.
 - 2026-11-28 · setup · Corrected checklist.md: shape per skill type, full Anthropic list; next: zi-run.
 - 2026-11-28 · zi-run · Started the loop: impact listed; next: agree the open points, then draft.
 - 2026-11-28 · zi-run · Rewrote SKILL.md (draft + fixes, 191 lines); tests and a real run come at the end.
+- 2026-11-28 · zi-run · Done: rewrote SKILL.md, took over zi-implement and zi-sync steps · affected: arch_manifest.js and dashboard/model.js (read the stage table), commands_and_pipeline.test.js and planted-faults/run.js (pin its text), settings.project.json (allow rules) · fixed: kept the stage table, kept agent order in it, dropped kit lane resume/stop · future: settings.project.json allow rules
