@@ -16,7 +16,7 @@ Status: **kept** = one of the 9 skills we edit; **unused, kept** = left in place
 
 ### zi-dashboard — unused, kept
 - Uses: runs script:dashboard/server; runs script:kit_status
-- Used by: skill:zi-run (follows)
+- Used by: —
 
 ### zi-docs — unused, kept
 - Uses: follows skill:zi-run; follows skill:zi-start; runs script:lane; runs script:validate_docs
@@ -71,7 +71,7 @@ Status: **kept** = one of the 9 skills we edit; **unused, kept** = left in place
 - Used by: skill:zi-implement (follows); skill:zi-run (follows)
 
 ### zi-run — kept
-- Uses: follows skill:zi-dashboard; follows skill:zi-plan; follows skill:zi-research; follows skill:zi-retro; follows skill:zi-review; follows skill:zi-start; follows skill:zi-status; runs script:lane; spawns agent:debugger; spawns agent:implementer; spawns agent:planner; spawns agent:tester
+- Uses: follows skill:zi-plan; follows skill:zi-research; follows skill:zi-retro; follows skill:zi-review; follows skill:zi-start; follows skill:zi-status; runs script:lane; runs script:validate_docs; spawns agent:debugger; spawns agent:implementer; spawns agent:planner; spawns agent:tester
 - Used by: skill:zi-architecture (follows); skill:zi-docs (follows); skill:zi-fix (follows); skill:zi-incident (follows); skill:zi-investigate (follows); skill:zi-migrate (follows); skill:zi-new-feature (follows); skill:zi-new-skill (follows); skill:zi-refactor (follows); skill:zi-review (follows); skill:zi-security (follows); skill:zi-start (follows); skill:zi-ui (follows); skill:zi-work (follows)
 
 ### zi-security — unused, kept
@@ -224,7 +224,7 @@ Status: **kept** = one of the 9 skills we edit; **unused, kept** = left in place
 
 ### validate_docs
 - Uses: imports script:args; imports script:kitlib
-- Used by: agent:planner (hook); agent:planner (runs); agent:researcher (hook); agent:researcher (runs); agent:retro (runs); agent:reviewer (hook); agent:reviewer (runs); script:eval/score (imports); script:kit_status (imports); script:lane (imports); skill:zi-architecture (runs); skill:zi-docs (runs); skill:zi-fix (runs); skill:zi-incident (runs); skill:zi-investigate (runs); skill:zi-migrate (runs); skill:zi-new-feature (runs); skill:zi-new-skill (runs); skill:zi-plan (runs); skill:zi-refactor (runs); skill:zi-research (runs); skill:zi-retro (runs); skill:zi-review (runs); skill:zi-security (runs); skill:zi-ui (runs)
+- Used by: agent:planner (hook); agent:planner (runs); agent:researcher (hook); agent:researcher (runs); agent:retro (runs); agent:reviewer (hook); agent:reviewer (runs); script:eval/score (imports); script:kit_status (imports); script:lane (imports); skill:zi-architecture (runs); skill:zi-docs (runs); skill:zi-fix (runs); skill:zi-incident (runs); skill:zi-investigate (runs); skill:zi-migrate (runs); skill:zi-new-feature (runs); skill:zi-new-skill (runs); skill:zi-plan (runs); skill:zi-refactor (runs); skill:zi-research (runs); skill:zi-retro (runs); skill:zi-review (runs); skill:zi-run (runs); skill:zi-security (runs); skill:zi-ui (runs)
 
 ## Hooks
 

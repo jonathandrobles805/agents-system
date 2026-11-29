@@ -1,49 +1,192 @@
 ---
 name: zi-run
-description: "Carries a feature through every stage (research, spec, approval, tests, build, review, merge, retro), asking kit lane next-step what comes next each time and stopping only where a human must act. Use to start or resume work on a feature that has an agreed goal, or with --queue to work through the roadmap."
-argument-hint: "<feature slug> | --queue"
-allowed-tools: Bash, Read, Edit, Agent, AskUserQuestion
+description: "Runs or resumes one lane by its slug, from agreed goal to merged PR, stage by stage as kit lane next-step decides, pausing for the human's approval and merge. Use after /zi-start, to resume a lane, or with --queue to work through the roadmap."
+argument-hint: "<slug> | --queue"
+allowed-tools: Bash, Read, Agent, Skill, AskUserQuestion
 ---
+
+# Run a lane
 
 Run: $ARGUMENTS
 
-You orchestrate. You never write application code, tests, specs, reviews, or lessons yourself; every stage is a subagent or a kit script. You never guess what stage comes next; you ask the script. Only `kit lane advance` moves a lane's stage, and it refuses a move its table does not allow or the lane's files do not justify; relay its reasons. You stop only at `needs_human`, at `escalated`, or at `done`. Relay script refusals verbatim; never work around a precondition.
+## Rules
+- You orchestrate. Never write code, tests, specs, reviews or lessons yourself: every stage is an
+  agent, a stage skill or a kit script.
+- `kit lane next-step` decides the stage. Never guess it. Only `kit lane advance` moves a lane.
+- Spawn only the agent next-step names in `agent`, with the lane's worktree as its working
+  directory. `agent: null` means a script or the human acts.
+- Relay every refusal verbatim. Never work around a precondition.
+- Human decisions happen only through their command (`kit lane merge`, `signoff`, `resolve`,
+  `resume-all`), on their yes. Never write an approval or sign-off into a file; it counts for
+  nothing. **Merge only when they say so**. Never `gh pr merge`; never `gh pr checks`.
+- Ask the human's name once; use it for every `--by`. Never take it from git.
+- An agent returns and next-step shows the same stage: spawn it once more; still the same, stop.
+- Anything this skill does not cover (a stage, an exit code): stop and show it verbatim.
 
-## The loop (one feature)
+## Workflow
+Copy this checklist and repeat it until a stop:
+- [ ] 1. `kit lane next-step <slug> --repo .`; read `stage`, `agent`, `reason`, `sync`.
+- [ ] 2. Do that stage's step below.
+- [ ] 3. Run next-step again. Stop at `escalated`, `stopped`, `refused`, `done`, or where a
+  step says stop.
 
-```
-kit lane next-step <slug> --repo .
-```
-Read `stage` and act as below, then run `next-step` again. Repeat until `done`, or until a stage below says stop. The answer also carries `work_type`, `size`, `risk` and `agent`: the one agent the workflow profile allows for this stage (`kit/workflows/<work_type>.json`). Spawn that agent and no other; when `agent` is null the stage is the human's or a script's. A `rerouted` field means the controller changed the work type from the debugger's evidence; continue under the new profile. A stage below that the profile lacks will never be returned for that work type.
+`rerouted` in the answer: the work type changed from the debugger's evidence; go on under the new
+profile. A stage the profile lacks is never returned.
 
-| stage | what you do |
+| stage | who acts |
 |---|---|
-| `start` | Stop. Say: "no agreed goal; run `/zi-start`". Never invent a goal. |
-| `research` | `kit lane goal-set <slug> running`; `kit lane roadmap-set <slug> researching`. Derive 2–5 questions from the goal's *Done looks like* and *Constraints* (how the relevant code works today, what calls what, external APIs at pinned versions, existing tests). Follow the `/zi-research` procedure exactly: index lookup per question, researchers in parallel, register, validate. |
-| `plan` | fix/incident: spawn `planner` (working directory = worktree): "Lane `<slug>`. Write docs/specs/<slug>.md from the goal and progress.md ## Reproduction: Files to change from its `files:` list, one done-criterion per *Done looks like* item plus the pinning test it proposes. Set status waiting-approval. Stop." Then validate_docs and stop for approval. Otherwise follow `/zi-plan` steps 2–4 exactly: planner → `kit lane unknowns` (exit 2: stop and tell the human research is insufficient; exit 3: a researcher per item, then planner again) → spec-critic → planner answers → `validate_docs` → `kit lane precheck` failing only on approval. `kit lane roadmap-set <slug> waiting-approval`. The planner must map every `G<n>` in the goal to a done-criterion; an unmapped outcome is a critique item. |
-| `approve` | **Pause 1.** Print the spec's `## Summary` and the Critique items with answers. AskUserQuestion: Approve / Changes / Stop. *Changes*: give the human's text to the planner as a critique item and go back to `plan`. *Stop*: `roadmap-set <slug> queued`, `goal-set <slug> agreed`, end. *Approve*: edit the spec header to `Status: approved` and leave its Approval section as it is (nobody writes the approval; `kit lane merge` records it); commit spec, research, ROADMAP on branch `spec/<slug>` (fix/incident: the spec is in the lane; set the status there and put that exact file on the branch, since `kit lane scope` refuses a lane spec that differs from the merged one); `kit lane publish <slug> --branch spec/<slug> --title "spec: <feature>" --body-file <a file holding the spec's Summary, e.g. /tmp/<slug>-summary.md>` (pushes and opens the PR as the kit's GitHub App; prints the URL); merge it with `kit lane merge --pr <url> --by <approver>`: Claude Code asks the human first, and the merge records their yes (who, when, the merged commit) in the lane store, the only approval `kit lane start` and `kit lane scope` accept. It waits for CI and merges only when every required check passed; if it refuses, show its reasons and stop. |
-| `lane` | `kit lane start <slug>` then `cd <worktree> && bash scripts/sync.sh`. Exit 3 from sync is a conflict: that counts as the lane's first attempt; a second conflict is an escalation. Exit 4: no test command is configured, so nothing proves the lane passes; stop and ask the human for one. Sync installs dependencies itself when the worktree has none or a lockfile changed. |
-| `test` | `kit lane advance <slug> test`. Spawn `tester` (working directory = worktree): "Lane `<slug>`. Write the tests for every done-criterion and their negative/edge cases per your rules. Run them red. Fill the Red run column. Stop." Its Stop hook refuses until every criterion has a red run. |
-| `build` | `kit lane advance <slug> build`: it refuses until every criterion cites a logged red run of its test; give the tester its reasons and run the `test` row again. Spawn `implementer` (working directory = worktree): "Lane `<slug>`. Read lane.json, the spec, every file in Files to read first and Files to change, LESSONS.md, and the tests the tester wrote. They are red; make them green at the extension points the spec names, criterion by criterion, without changing their assertions. Update progress.md and commit after each. Stop when every criterion is green or Escalation is filled." The hooks count attempts and write the escalation themselves. |
-| `gate` | `kit lane gate <slug>`, with `--sync` when next-step says `"sync": true` (a reviewed lane, before its sign-off and merge: it first updates the lane from the base's tip, and on a merge conflict undoes it and parks the lane, exit 2: stop for the human). After a `--sync` PASS, `kit lane publish <slug>` pushes the update to the PR. It re-runs the project's recorded checks (the base branch's `.claude/kit.json` commands, never the lane's) on the lane's HEAD, contained, with a time limit and stdin closed, and records the verdict for that commit. Exit 0 (`GATE: PASS`): run `next-step` again. Exit 1 (`GATE: FAIL`): run `next-step`; when it says `escalated` (the risk re-check: a lane not approved as high risk changed a high-risk path), stop for the human. Otherwise spawn `implementer` (working directory = worktree) with only the report it printed: "Lane `<slug>`. The gate failed: <report>. Fix exactly these, commit, then stop." Then `next-step` again. A FAIL counts as a failed round; when the lane parks (`escalated`), stop for the human. Exit 2 (refused): relay its reason (uncommitted changes: the implementer commits them). A `protected-files` FAIL (the lane changed its spec, `.claude/`, CI configuration, a package.json `scripts` entry or test configuration) goes to the implementer to undo; such a change is the human's, outside the lane. Never spawn a reviewer on anything but a PASS for the lane's HEAD. |
-| `review` | If the lane has no PR yet: `kit lane publish <slug>` (pushes `wt/<slug>` and opens the PR as the kit's GitHub App, never with your login; it prints the PR URL), `kit lane roadmap-set <slug> in-review --pr <url>`. Then `kit lane advance <slug> review` (it refuses until every criterion cites a logged green run of its test and the gate passed the lane's HEAD; give the implementer its reasons, or run the `gate` row) and follow `/zi-review` exactly (second reviewer on high-risk; fail list back to the implementer; when `advance` parks the lane after its last round, stop for the human). |
-| `wait-merge` | **Pause 2.** Run `kit lane ci <slug> --wait` and tell the human: PR link, the CI state it prints (never from `gh pr checks`, which says "no checks reported" before CI has started), verdict, and from the events log the counts of edits blocked, red runs, green runs, stop refusals. Ask whether to merge. **Merge only when they say so**, and only with `kit lane merge <slug> --by <their name>`: it refuses a PR head the gate did not pass after updating it from the base's current tip (run the `gate` row with `--sync`, then publish), then waits for every required check on the PR head and refuses red or pending CI. Never `gh pr merge` (the bash guard blocks it). If it refuses, show the reasons and stop. In `--queue` mode continue other lanes and come back; otherwise end the turn here. |
-| `retro` | `git fetch origin && kit lane merged <slug> --repo . --pr <url>`. Follow `/zi-retro`: retro agent proposes; AskUserQuestion per lesson (accept / edit / drop); write accepted ones; `kit lane finish <slug>`; `kit lane goal-set <slug> done`. |
-| `escalated` | Stop. Show the `reason` next-step gives and, when progress.md has one, its Escalation section verbatim. `roadmap-set <slug> escalated`. A human decides. Once they have acted (raised the budget in `budget_override`, answered the question), they clear it with `kit lane resolve <slug> --by <their name> --note "<what they decided>"`: Claude Code asks them first; it moves the Escalation into a Resolved section and resets the template. Never edit progress.md's Escalation by hand. |
-| `stopped` | Stop. The kill switch is set (`.claude/STOP`); show its `by` and `reason`. Nothing runs until a human runs `kit lane resume-all --by <name>`. |
-| `security-signoff` | **Pause.** The lane is high risk and needs a named human's security sign-off before the merge. Show the reason verbatim, the PR link and the review verdict, and ask the human whether they sign off this lane's HEAD. **Only when they say so**, run `kit lane signoff <slug> --by <their name>`: Claude Code asks them first, and it records who, when and the lane's HEAD commit in the lane store, the only sign-off `next-step` and `kit lane merge` accept. Never write a sign-off into a file; it counts for nothing. A commit after the sign-off makes it stale: next-step comes back here and `kit lane merge` refuses until they sign off again. Never merge it another way. |
-| `refused` | Stop. Show the reason verbatim: the goal's `Work type` has no profile, its work type is not built yet, or a stage has no equivalent in its profile. The human decides; never pick a profile yourself. |
-| `done` | Report: PR, lessons written, debt count from `/zi-status`. |
-| `reproduce` | fix/incident only. `kit lane advance <slug> reproduce`. Spawn `debugger` (working directory = worktree): "Lane `<slug>`. Reproduce the goal's symptom, localize the cause, propose the pinning test and list the files the fix needs, all in progress.md under ## Reproduction, ending with one `cause:` line. Stop." It can write only the progress file. |
-| `scope` | fix/incident only, after the human approved the spec the planner wrote in the lane: `git fetch origin && kit lane scope <slug>`. It refuses unless the spec's `spec/<slug>` PR was merged with `kit lane merge` (which recorded the approval), the lane's spec is the merged one, and it is valid and overlaps no other lane; then it copies the done-criteria into progress and moves the lane to test. |
+| `start` | the human |
+| `research` | researcher, through `/zi-research` |
+| `plan` | planner and spec-critic, through `/zi-plan` |
+| `approve` | **Pause 1**: the human; the planner on Changes and Approve |
+| `lane` | script |
+| `test` | tester |
+| `build` | implementer; the tester when `advance` refuses |
+| `gate` | script; the implementer on a FAIL |
+| `review` | reviewer, through `/zi-review` |
+| `wait-merge` | **Pause 2**: the human |
+| `retro` | retro, through `/zi-retro` |
+| `escalated` | the human |
+| `stopped` | the human |
+| `security-signoff` | **Pause**: the human |
+| `refused` | the human |
+| `done` | nobody |
+| `reproduce` | debugger (fix, incident) |
+| `scope` | script (fix, incident) |
 
-## Queue mode (`--queue`)
+## Steps
 
+### start (human)
+Stop: "No agreed goal; run `/zi-start`." Never invent a goal.
+
+### research (researcher, through /zi-research)
+1. `kit lane goal-set <slug> running`, then `kit lane roadmap-set <slug> researching`.
+2. Run `/zi-research <slug>`. Write no questions; spawn no researcher.
+
+### plan (planner and spec-critic, through /zi-plan)
+- fix, incident: spawn `planner`: "Lane `<slug>`. Write docs/specs/<slug>.md from the goal and
+  progress.md ## Reproduction: Files to change from its `files:` list, one done-criterion per
+  *Done looks like* item plus the pinning test it proposes. Set status waiting-approval. Stop."
+  Then `kit validate_docs docs/specs/<slug>.md --repo <worktree>`. Fails: the planner fixes it
+  once; fails again: stop.
+- Every other type: run `/zi-plan <slug>` steps 2–4 only (planner, `kit lane unknowns`,
+  spec-critic, validate, `kit lane precheck`). Then `kit lane roadmap-set <slug> waiting-approval`.
+- Every `G<n>` in the goal maps to a done-criterion; an unmapped one is a critique item.
+
+### approve (Pause 1: the human)
+1. Show the spec's `## Summary` and its Critique items with answers.
+2. AskUserQuestion: Approve / Changes / Stop. Headless: show the Output and end.
+   - Changes: give the planner their words as a critique item; back to plan. After 3 rounds,
+     stop.
+   - Stop: `kit lane roadmap-set <slug> queued`, `kit lane goal-set <slug> agreed`; end.
+3. Approve: spawn `planner`: "Lane `<slug>`. Set Status: approved in the spec header. Leave
+   the Approval section as it is. Stop."
+4. Commit the spec, research and ROADMAP on `spec/<slug>`. fix, incident: put the lane's spec
+   file there as it is; `kit lane scope` refuses one that differs from the merged spec.
+5. `kit lane publish <slug> --branch spec/<slug> --title "spec: <goal>" --body-file
+   /tmp/<slug>-summary.md` (the spec's Summary). It prints the PR URL.
+6. `kit lane merge --pr <url> --by <name>`. This records their approval. Refused: show the
+   reasons and stop.
+
+### lane (script)
+1. `kit lane start <slug>`. Refused with "worktree already exists": this is a resume; next-step.
+2. `cd <worktree> && bash scripts/sync.sh`.
+   - exit 3, conflict: the implementer may resolve the first (one of its 3 attempts; it records
+     it under Uncertainties in progress.md). A second is an escalation.
+   - exit 4: no test command configured. Stop and ask the human for one.
+   - Tests fail after a clean merge: `kit lane check <slug> sync "<test command>"`, quoted as
+     one argument; it counts as a failed attempt.
+3. Never `--force`, `reset --hard` or `checkout -- .`.
+
+### reproduce (debugger; fix, incident)
+`kit lane advance <slug> reproduce`, then spawn `debugger`: "Lane `<slug>`. Reproduce the goal's
+symptom, localize the cause, propose the pinning test and list the files the fix needs, all in
+progress.md under ## Reproduction, ending with one `cause:` line. Stop."
+
+### scope (script; fix, incident)
+After the spec PR merged: `git fetch origin && kit lane scope <slug>`. Refused: relay and stop.
+
+### test (tester)
+`kit lane advance <slug> test`, then spawn `tester`: "Lane `<slug>`. Write the tests for every
+done-criterion and their negative and edge cases per your rules. Run them red. Fill the Red run
+column. Stop."
+
+### build (implementer)
+1. `kit lane advance <slug> build`. Refused: give the tester its reasons; back to test.
+2. Spawn `implementer`: "Lane `<slug>`. First commit a stub for every file in Files to create.
+   Read lane.json, the spec, every file in Files to read first and Files to change, LESSONS.md
+   and the tests. Make them green criterion by criterion without changing their assertions.
+   Update progress.md and commit after each. Stop when all are green or Escalation is filled."
+3. Give it no summary of the code; it reads the files itself.
+
+### gate (script)
+`kit lane gate <slug>`, plus `--sync` when next-step says `"sync": true`.
+- exit 0, PASS: after `--sync`, `kit lane publish <slug>`. Then next-step.
+- exit 1, FAIL: next-step; `escalated` means stop. Otherwise spawn `implementer` with only the
+  report: "Lane `<slug>`. The gate failed: <report>. Fix exactly these, commit, stop."
+  A `protected-files` FAIL: the implementer undoes that change.
+- exit 2, refused: relay. Uncommitted changes: the implementer commits them. A `--sync`
+  conflict parks the lane: stop for the human.
+- Never start a reviewer without a PASS for the lane's HEAD.
+
+### review (reviewer, through /zi-review)
+1. No PR yet: `kit lane publish <slug>`, then `kit lane roadmap-set <slug> in-review --pr <url>`.
+2. `kit lane advance <slug> review`. Refused: give the implementer its reasons, or go to gate.
+3. Run `/zi-review <slug>`. The lane parks after its last round: stop.
+
+### security-signoff (Pause: the human)
+Show the reason, the PR and the verdict; ask whether they sign off the lane's HEAD.
+On their yes only: `kit lane signoff <slug> --by <name>`. A later commit makes it stale.
+
+### wait-merge (Pause 2: the human)
+1. `kit lane ci <slug> --wait`.
+2. Show the PR, the CI state, the verdict and, from the events log, edits blocked, red runs,
+   green runs and stop refusals. Ask whether to merge.
+3. On their yes only: `kit lane merge <slug> --by <name>`. Refused: show the reasons and stop.
+4. `--queue`: go on with other lanes. Otherwise end the turn.
+
+### retro (retro, through /zi-retro)
+1. `git fetch origin && kit lane merged <slug> --repo . --pr <url>`.
+2. Run `/zi-retro <slug>`; it runs `kit lane finish`. Never finish a lane that is not merged.
+3. `kit lane goal-set <slug> done`.
+
+### escalated, stopped, refused (the human)
+- `escalated`: show `reason` and progress.md's Escalation verbatim;
+  `kit lane roadmap-set <slug> escalated`. They clear it with
+  `kit lane resolve <slug> --by <name> --note "<what they decided>"`. Never edit the Escalation.
+- `stopped`: show its `by` and `reason`. Only `kit lane resume-all --by <name>` lifts it.
+- `refused`: show the reason verbatim. Never pick a profile yourself.
+
+## Resume
+Run the Workflow. next-step reads the lane's files, so it picks up where the lane stopped.
+
+## Stop
+Only the human stops lanes, with the kill switch. Then every lane is `stopped` (see above).
+
+## Queue mode
+1. `kit lane next --repo .`: exit 0 gives a slug; run the Workflow for it. Exit 2: report why.
+2. Run independent lanes in parallel, each agent in its own worktree. A pause in one lane never
+   blocks the others.
+3. Stop when `next` exits 2 and every lane in flight is at a pause.
+
+## Output
+At every stop:
 ```
-kit lane next --repo .
+Lane: <slug> (<work type>, size <S|M|L>, risk <risk>)
+Stage: <stage>   Round: <n>/<limit>
+Why: <next-step reason, verbatim>
+Your move: <the question, or the exact command>
+PR: <url | none>
 ```
-Exit 0 gives the next slug with an agreed goal under the WIP limit; run the loop for it. Exit 2 says why not (WIP full or no agreed goal). Run independent lanes in parallel: spawn their stage agents in the same turn, each with its own worktree as working directory. A pause in one lane never blocks the others. Stop when `next` returns exit 2 and every in-flight lane is at a pause.
+At `done`, add: lessons written, and the debt count from `/zi-status`.
 
-## What the human sees
-
-`/zi-start`, a short discussion, then "approve", "merge", "accept". Everything else is this loop, the agents, and the hooks. `/zi-dashboard` shows all of it live, from the same files `next-step` reads.
+## Example
+Input: `/zi-run csv-export` (goal agreed, research indexed)
+Output after plan:
+```
+Lane: csv-export (feature, size M, risk normal)
+Stage: approve
+Why: spec waits for the human
+Your move: Approve / Changes / Stop
+PR: none
+```

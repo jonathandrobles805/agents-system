@@ -405,7 +405,7 @@
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "spawns", "to": "agent:planner"},
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "spawns", "to": "agent:tester"},
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "runs", "to": "script:lane"},
-    {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "follows", "to": "skill:zi-dashboard"},
+    {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "runs", "to": "script:validate_docs"},
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "follows", "to": "skill:zi-plan"},
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "follows", "to": "skill:zi-research"},
     {"file": "kit/skills/zi-run/SKILL.md", "from": "skill:zi-run", "kind": "follows", "to": "skill:zi-retro"},
@@ -755,7 +755,7 @@
     {"attrs": {"allowed_tools": ["Bash", "Read", "Agent"], "argument_hint": "<topic or feature slug> [question 1; question 2; ...]", "description": "Answers the questions a feature or topic needs before planning, one researcher per question, reusing or re-checking research that already exists. Writes only research files. Use before /zi-plan, or on a topic of its own."}, "declared": true, "id": "skill:zi-research", "kind": "skill", "label": "zi-research", "path": "kit/skills/zi-research/SKILL.md", "purpose": "Runs one researcher per question, reusing indexed research when it is still current."},
     {"attrs": {"allowed_tools": ["Bash", "Read", "Edit", "Agent", "AskUserQuestion"], "argument_hint": "<feature slug> | --incident \"<what happened>\" [--slug <feature it came from>]", "description": "Turns a merged lane, or with --incident a production incident, into lessons: the retro agent proposes each lesson and the check that would have caught it, the human accepts, edits or drops each, and the worktree is cleaned up. Use after a merge or an incident."}, "declared": true, "id": "skill:zi-retro", "kind": "skill", "label": "zi-retro", "path": "kit/skills/zi-retro/SKILL.md", "purpose": "After a merge, proposes lessons and enforcement changes and writes them only on human approval."},
     {"attrs": {"allowed_tools": ["Bash", "Read", "Agent"], "argument_hint": "<feature slug>", "description": "Reviews a lane's pull request with a fresh reviewer that never saw the builder's conversation (a second one on high-risk specs), writes the review report and posts any fail list to the PR. Never merges. Use when a lane's PR is ready for review."}, "declared": true, "id": "skill:zi-review", "kind": "skill", "label": "zi-review", "path": "kit/skills/zi-review/SKILL.md", "purpose": "Runs the fresh-context reviewer (and a second one on high-risk specs) and posts the fail list."},
-    {"attrs": {"allowed_tools": ["Bash", "Read", "Edit", "Agent", "AskUserQuestion"], "argument_hint": "<feature slug> | --queue", "description": "Carries a feature through every stage (research, spec, approval, tests, build, review, merge, retro), asking kit lane next-step what comes next each time and stopping only where a human must act. Use to start or resume work on a feature that has an agreed goal, or with --queue to work through the roadmap."}, "declared": true, "id": "skill:zi-run", "kind": "skill", "label": "zi-run", "path": "kit/skills/zi-run/SKILL.md", "purpose": "Carries one feature from agreed goal to merged PR, asking the next-step script what comes next and stopping only for a human.", "writes": "nothing itself; every stage is an agent or a script"},
+    {"attrs": {"allowed_tools": ["Bash", "Read", "Agent", "Skill", "AskUserQuestion"], "argument_hint": "<slug> | --queue", "description": "Runs or resumes one lane by its slug, from agreed goal to merged PR, stage by stage as kit lane next-step decides, pausing for the human's approval and merge. Use after /zi-start, to resume a lane, or with --queue to work through the roadmap."}, "declared": true, "id": "skill:zi-run", "kind": "skill", "label": "zi-run", "path": "kit/skills/zi-run/SKILL.md", "purpose": "Carries one feature from agreed goal to merged PR, asking the next-step script what comes next and stopping only for a human.", "writes": "nothing itself; every stage is an agent or a script"},
     {"attrs": {"allowed_tools": ["Read", "Write", "Bash", "AskUserQuestion"], "argument_hint": "<what you want, in one sentence>", "description": "Starts work on a security finding or review as work type security, always at high risk. Use when there is a security finding or a security review to do."}, "declared": true, "id": "skill:zi-security", "kind": "skill", "label": "zi-security", "path": "kit/skills/zi-security/SKILL.md", "purpose": "Starts security work: always high risk, threat model, second reviewer, human security sign-off.", "writes": "the goal file header fields; everything else is /zi-start and /zi-run"},
     {"attrs": {"allowed_tools": ["Read", "Write", "Bash", "AskUserQuestion"], "argument_hint": "<what you want, in one sentence>", "description": "Agrees the end goal of a piece of work with the human in a short discussion, then writes the goal file and the roadmap row and offers to hand off to /zi-run. Use when there is something to build and no agreed goal yet."}, "declared": true, "id": "skill:zi-start", "kind": "skill", "label": "zi-start", "path": "kit/skills/zi-start/SKILL.md", "purpose": "Agrees the end goal with the human, then writes the goal file and roadmap row and hands off to /zi-run."},
     {"attrs": {"allowed_tools": ["Bash"], "argument_hint": "[--all]", "description": "Shows where every feature stands and what is waiting for the human: positions, lane drift, debt and stale research, all read from files and git. Use to see the state of the work."}, "declared": true, "id": "skill:zi-status", "kind": "skill", "label": "zi-status", "path": "kit/skills/zi-status/SKILL.md", "purpose": "Prints where every feature is and what needs the human, derived from files and git."},
@@ -816,14 +816,14 @@
     {"attrs": {}, "id": "tool:planted-faults", "kind": "tool", "label": "planted-faults/run.js", "path": "planted-faults/run.js"}
   ],
   "pipeline": [
-    {"agents": [], "id": "start", "pause": null, "skills": ["zi-start"]},
+    {"agents": [], "id": "start", "pause": null, "skills": []},
     {"agents": ["researcher"], "id": "research", "pause": null, "skills": ["zi-research"]},
     {"agents": ["planner", "researcher", "spec-critic"], "id": "plan", "pause": null, "skills": ["zi-plan"]},
     {"agents": ["planner"], "id": "approve", "pause": 1, "skills": []},
     {"agents": [], "id": "lane", "pause": null, "skills": []},
     {"agents": ["tester"], "id": "test", "pause": null, "skills": []},
     {"agents": ["implementer", "tester"], "id": "build", "pause": null, "skills": []},
-    {"agents": ["implementer", "reviewer"], "id": "gate", "pause": null, "skills": []},
+    {"agents": ["implementer"], "id": "gate", "pause": null, "skills": []},
     {"agents": ["implementer", "reviewer"], "id": "review", "pause": null, "skills": ["zi-review"]},
     {"agents": [], "id": "wait-merge", "pause": 2, "skills": []},
     {"agents": ["retro"], "id": "retro", "pause": null, "skills": ["zi-retro"]},
@@ -831,9 +831,9 @@
     {"agents": [], "id": "stopped", "pause": null, "skills": []},
     {"agents": [], "id": "security-signoff", "pause": null, "skills": []},
     {"agents": [], "id": "refused", "pause": null, "skills": []},
-    {"agents": [], "id": "done", "pause": null, "skills": ["zi-status"]},
+    {"agents": [], "id": "done", "pause": null, "skills": []},
     {"agents": ["debugger"], "id": "reproduce", "pause": null, "skills": []},
-    {"agents": ["planner"], "id": "scope", "pause": null, "skills": []}
+    {"agents": [], "id": "scope", "pause": null, "skills": []}
   ],
   "problems": [
     {"component": "script:permission_probe", "id": "unreferenced", "message": "nothing runs, imports or registers kit/scripts/permission_probe.js", "severity": "warn"}
