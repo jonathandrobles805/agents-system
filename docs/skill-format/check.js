@@ -1,0 +1,207 @@
+// Checks the skill rewrite. Usage: node docs/skill-format/check.js [--staged] [base]
+// Default range: base (upstream tip, else HEAD~1) .. HEAD. --staged: HEAD .. index (pre-commit).
+// Checks: 1 registry, 2 impact, 3 format, 4 commands, 5 future, 6 tests.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+const repo = git('rev-parse', '--show-toplevel');
+process.chdir(repo);
+const D = 'docs/skill-format';
+const SKILLS = ['zi-start', 'zi-run', 'zi-research', 'zi-plan', 'zi-review', 'zi-retro',
+  'zi-status', 'zi-bootstrap', 'zi-quick'];
+const AGENTS = ['debugger', 'implementer', 'planner', 'researcher', 'retro', 'reviewer',
+  'spec-critic', 'tester'];
+// Old skill -> the piece that absorbs it. Its commands are checked once that piece is closed.
+const ABSORBED = { 'zi-implement': 'zi-run', 'zi-sync': 'zi-run', 'zi-dashboard': 'zi-status' };
+const fileOf = (p) => (SKILLS.includes(p) ? `kit/skills/${p}/SKILL.md` : `kit/agents/${p}.md`);
+const pieceOf = (f) => {
+  let m = f.match(/^kit\/skills\/([^/]+)\//);
+  if (m) return SKILLS.includes(m[1]) ? m[1] : null;
+  m = f.match(/^kit\/agents\/([^/]+)\.md$/);
+  return m && AGENTS.includes(m[1]) ? m[1] : null;
+};
+const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
+const OLD = fs.readdirSync('kit/skills').filter((d) => d.startsWith('zi-') && !SKILLS.includes(d));
+for (const o of OLD) ABSORBED[o] ??= 'zi-start'; // zi-work and the work-type skills
+
+// ---- range
+const args = process.argv.slice(2);
+const staged = args.includes('--staged');
+const tryGit = (...a) => { try { return git(...a); } catch { return ''; } };
+const base = args.find((a) => !a.startsWith('--'))
+  || tryGit('rev-parse', '--verify', '-q', '@{upstream}') || tryGit('rev-parse', 'HEAD~1');
+const diffArgs = staged ? ['--cached'] : [base, 'HEAD'];
+const changed = git('diff', '--name-only', ...diffArgs).split('\n').filter(Boolean);
+const added = git('diff', ...diffArgs, '--', `${D}/context.md`).split('\n')
+  .filter((l) => l.startsWith('+- ')).map((l) => l.slice(1));
+
+const fails = [];
+const fail = (n, msg) => fails.push(`FAIL ${n} ${msg}`);
+
+// ---- close lines (all of context.md, and those added in this range)
+const parse = (l) => {
+  const p = l.split(' · ');
+  if (p.length < 3 || !p[2].startsWith('Done:')) return null;
+  const f = {};
+  for (const x of p.slice(3)) { const m = x.match(/^(affected|fixed|future):\s*(.*)$/); if (m) f[m[1]] = m[2]; }
+  return { piece: p[1].trim(), line: l, ...f };
+};
+const allClose = read(`${D}/context.md`).split('\n').map(parse).filter(Boolean);
+const newClose = added.map(parse).filter(Boolean);
+const closed = new Set(allClose.map((c) => c.piece));
+
+// ---- registry entries: name -> Mentioned in files
+const reg = {};
+let cur = null;
+for (const l of read(`${D}/registry.md`).split('\n')) {
+  const h = l.match(/^### (\S+)/);
+  if (h) { cur = h[1]; reg[cur] = []; continue; }
+  const m = l.match(/^- Mentioned in: (.*)$/);
+  if (cur && m && m[1] !== '—') reg[cur] = m[1].split('; ');
+}
+
+// ---- 1 registry
+const g = spawnSync('node', [`${D}/gen_registry.js`, '--check'], { encoding: 'utf8' });
+if (g.status !== 0) fail(1, 'registry: registry.md is out of date; run node docs/skill-format/gen_registry.js');
+
+// ---- 2 impact
+const names = (s = '') => s.toLowerCase();
+const named = (f, text) => names(text).includes(f.toLowerCase())
+  || names(text).includes(path.basename(f).toLowerCase());
+const changedPieces = [...new Set(changed.map(pieceOf).filter(Boolean))];
+const EXEMPT = (f) => f.startsWith(`${D}/`) || f === 'kit/architecture.json' || pieceOf(f);
+for (const f of changed) {
+  const m = f.match(/^kit\/skills\/([^/]+)\//);
+  if (m && OLD.includes(m[1])) fail(2, `impact: ${f} is one of the old skills; never edit them`);
+}
+for (const p of changedPieces) {
+  const c = newClose.filter((x) => x.piece === p).pop();
+  if (!c) { fail(2, `impact: ${p} changed, but context.md has no new '· ${p} · Done:' close line`); continue; }
+  for (const k of ['affected', 'fixed', 'future']) if (c[k] === undefined) fail(2, `impact: ${p} close line has no '${k}:'`);
+  if (c.future && !/^none/.test(c.future) && !changed.includes(`${D}/future.md`))
+    fail(2, `impact: ${p} close line names future items, but future.md did not change`);
+  for (const f of changed.filter((x) => (reg[p] || []).includes(x)))
+    if (!named(f, c.affected)) fail(2, `impact: ${f} is in ${p}'s registry entry but not in its affected:`);
+}
+for (const f of changed.filter((x) => !EXEMPT(x)))
+  if (!newClose.some((c) => named(f, c.line))) fail(2, `impact: ${f} changed but no close line names it`);
+
+// ---- 3 format
+const split = (t) => {
+  const m = t.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!m) return { fm: {}, body: t, ok: false };
+  const fm = {};
+  for (const l of m[1].split('\n')) { const k = l.match(/^([a-z-]+):\s*(.*)$/); if (k) fm[k[1]] = k[2].replace(/^"|"$/g, ''); }
+  return { fm, body: m[2], ok: true };
+};
+const inScope = [...SKILLS, ...AGENTS].filter((p) => changedPieces.includes(p) || closed.has(p));
+const notYet = [...SKILLS, ...AGENTS].filter((p) => !inScope.includes(p));
+const zis = (t) => [...new Set(t.match(/\bzi-[a-z][a-z-]*[a-z]\b/g) || [])];
+const common = (p, body) => {
+  body.split('\n').forEach((l, i) => { if (l.length > 100) fail(3, `format: ${p} body line ${i + 1} is ${l.length} chars (max 100)`); });
+  for (const z of zis(body)) if (!SKILLS.includes(z)) fail(3, `format: ${p} names ${z}, not one of the 9 skills`);
+};
+for (const p of inScope) {
+  const f = fileOf(p), t = read(f);
+  if (!t) { if (p !== 'zi-quick' || closed.has(p)) fail(3, `format: ${f} is missing`); continue; }
+  const { fm, body, ok } = split(t);
+  if (!ok) { fail(3, `format: ${p} has no frontmatter`); continue; }
+  if (SKILLS.includes(p)) {
+    if (fm.name !== p) fail(3, `format: ${p} name is '${fm.name}', must match the folder`);
+    const d = fm.description || '';
+    if (!d) fail(3, `format: ${p} has no description`);
+    else {
+      if (!/Use (when|after|before|to|for)\b/.test(d)) fail(3, `format: ${p} description has no 'Use when…'`);
+      if (/^(I|You|We)\b/.test(d)) fail(3, `format: ${p} description is not third person`);
+    }
+    for (const k of ['argument-hint', 'allowed-tools']) if (!fm[k]) fail(3, `format: ${p} has no ${k}`);
+    if (!/^# \S/m.test(body)) fail(3, `format: ${p} has no # Title`);
+    if (!body.includes('Run: $ARGUMENTS')) fail(3, `format: ${p} has no 'Run: $ARGUMENTS'`);
+    const hs = [...body.matchAll(/^## (\S+)/gm)].map((m) => m[1]);
+    const idx = ['Rules', 'Steps', 'Output', 'Example'].map((h) => [h, hs.indexOf(h)]);
+    for (const [h, i] of idx) if (i < 0) fail(3, `format: ${p} has no ## ${h}`);
+    const pos = idx.map(([, i]) => i).filter((i) => i >= 0);
+    if (pos.some((v, i) => i && v < pos[i - 1])) fail(3, `format: ${p} sections must be Rules, Steps, Output, Example in order`);
+    const wf = body.match(/^## Workflow\n([\s\S]*?)(?=^## )/m);
+    if (wf && !/^- \[ \] /m.test(wf[1])) fail(3, `format: ${p} ## Workflow has no '- [ ]' checklist`);
+    const n = body.split('\n').length;
+    if (n >= 500) fail(3, `format: ${p} body is ${n} lines (max 499)`);
+    const tok = Math.round(body.length / 4);
+    if (tok > 5500) fail(3, `format: ${p} body is about ${tok} tokens (max about 5k)`);
+    // 'feature' as the work type, written (feature, or `feature`, is allowed.
+    if (/\bfeatures?\b/i.test(body.replace(/\(feature\b|`feature`/g, ''))) fail(3, `format: ${p} says 'feature'; the word is 'lane'`);
+  } else {
+    for (const k of ['name', 'description', 'tools']) if (!fm[k]) fail(3, `format: agent ${p} has no ${k}`);
+    if (fm.name && fm.name !== p) fail(3, `format: agent ${p} name is '${fm.name}', must match the file`);
+  }
+  if (/\bTODO\b/.test(t)) fail(3, `format: ${p} has a TODO`);
+  if (/\bD\d+\b/.test(body)) fail(3, `format: ${p} has a D-label`);
+  common(p, body);
+  for (const z of zis(fm.description || '')) if (!SKILLS.includes(z)) fail(3, `format: ${p} description names ${z}`);
+}
+
+// ---- 4 commands
+const lane = read('kit/scripts/lane.js');
+// lane.js registers commands as addParser('<cmd>') and as a.cmd === '<cmd>' (loop-built parsers).
+const known = new Set([...lane.matchAll(/addParser\('([a-z-]+)'|a\.cmd === '([a-z-]+)'/g)]
+  .map((m) => m[1] || m[2]));
+const cmds = (t) => {
+  const out = new Set();
+  for (const m of t.matchAll(/kit lane ([a-z][a-z-]*)([^`\n]*)/g)) {
+    out.add(m[1]);
+    for (const fl of m[2].matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)) out.add(`${m[1]} ${fl[1]}`);
+  }
+  return out;
+};
+const nowText = [...SKILLS, ...AGENTS].map((p) => read(fileOf(p))).join('\n');
+const have = cmds(nowText);
+const fut = read(`${D}/future.md`);
+const futHas = (c) => fut.includes(`kit lane ${c}`);
+const mb = tryGit('merge-base', 'HEAD', 'origin/main') || tryGit('merge-base', 'HEAD', 'main');
+const oldPieces = [...SKILLS.map((p) => [p, p]), ...AGENTS.map((p) => [p, p]),
+  ...Object.entries(ABSORBED)];
+for (const [src, owner] of oldPieces) {
+  if (!closed.has(owner)) continue;
+  const f = SKILLS.includes(src) || ABSORBED[src] ? `kit/skills/${src}/SKILL.md` : `kit/agents/${src}.md`;
+  const old = mb ? tryGit('show', `${mb}:${f}`) : '';
+  for (const c of cmds(old)) if (!have.has(c) && !futHas(c))
+    fail(4, `commands: 'kit lane ${c}' from ${src} is in no piece and not in future.md`);
+}
+for (const c of have) { const cmd = c.split(' ')[0]; if (!known.has(cmd)) fail(4, `commands: 'kit lane ${cmd}' is not registered in lane.js`); }
+
+// ---- 5 future
+const STOP = new Set(['the', 'an', 'a', 'each', 'any', 'every', 'that', 'this', 'one', 'same',
+  'fresh', 'new', 'second', 'first', 'other', 'its', 'no', 'which', 'stage', 'next', 'right',
+  'own', 'lane', 'its', 'that']);
+for (const p of inScope) {
+  const t = read(fileOf(p));
+  for (const z of zis(t)) if (!fs.existsSync(`kit/skills/${z}/SKILL.md`) && !fut.includes(z))
+    fail(5, `future: ${p} names ${z}, which does not exist and is not in future.md`);
+  for (const m of t.matchAll(/\bkit\/[A-Za-z0-9_./-]*[A-Za-z0-9_]/g)) {
+    const k = m[0];
+    if (/[*<]/.test(t.slice(m.index, m.index + k.length + 1))) continue;
+    if (!fs.existsSync(k) && !fut.includes(k)) fail(5, `future: ${p} names ${k}, which does not exist and is not in future.md`);
+  }
+  for (const m of t.matchAll(/\b([a-z][a-z-]*) agent\b/g)) {
+    const n = m[1];
+    if (STOP.has(n) || n.endsWith('s')) continue;
+    if (!fs.existsSync(`kit/agents/${n}.md`) && !fut.includes(n))
+      fail(5, `future: ${p} names the ${n} agent, which does not exist and is not in future.md`);
+  }
+}
+
+// ---- 6 tests
+const tests = [...new Set(changedPieces.flatMap((p) => (reg[p] || []).filter((f) => f.endsWith('.test.js'))))];
+if (tests.length) {
+  const r = spawnSync('node', ['--test', ...tests], { encoding: 'utf8' });
+  if (r.status !== 0) fail(6, `tests: ${tests.join(' ')} failed:\n${(r.stdout + r.stderr).split('\n').filter((l) => /^not ok|# fail/.test(l)).join('\n')}`);
+}
+const a = spawnSync('npm', ['run', '-s', 'architecture:check'], { encoding: 'utf8' });
+if (a.status !== 0) fail(6, `tests: npm run architecture:check failed:\n${(a.stdout + a.stderr).trim()}`);
+
+// ---- report
+if (notYet.length) console.log(`not yet rewritten: ${notYet.join(', ')}`);
+if (fails.length) { console.error([...new Set(fails)].join('\n')); process.exit(1); }
+console.log(`check: OK (${staged ? 'staged' : `${base.slice(0, 7)}..HEAD`}; in scope: ${inScope.join(', ') || 'none'})`);
