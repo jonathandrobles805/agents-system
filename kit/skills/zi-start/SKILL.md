@@ -11,7 +11,7 @@ Run: $ARGUMENTS
 
 ## Rules
 - One lane per goal. Never start research or write a spec here.
-- Work types are the profiles `kit lane profiles` prints: architecture, docs, `feature`, fix,
+- Work types are the files in `kit/workflows/`: architecture, docs, `feature`, fix,
   incident, investigation, migration, refactor, security, skill-development, ui.
 - Ask the human's name once; use it for every `--by`. Never take it from git.
 - Never `gh pr merge`. Merge only through `kit lane merge`.
