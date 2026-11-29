@@ -27,6 +27,7 @@ Agents push and open PRs through a GitHub App, never your account.
 7. **Extra gate checks:** protected files, containment, and a risk re-check against the actual diff.
 8. **One watched real run, early.**
 9. **Specialist reviewers** (0016 E.6), with a fixed first-line verdict.
+10. **Agents and skills first** (Step 4b, the owner's decision of 2026-11-27): after the watched run, the agents and skills are fixed from real-run evidence and measured by the eval before more code is built around them.
 
 **Settled on 2026-11-17:**
 
@@ -197,12 +198,12 @@ On top of 0016's `lane.js gate` ([E.1 Add 2](https://github.com/jonathandrobles8
 
 ## The plan, in order
 
-Twelve steps.
+Thirteen steps.
 
 - **From 0016's migration** ([E.2](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0016-direction-vs-reference-factory.md#L201-L214)): Steps 1–3, 5–8 and 10.
 - **From 0017:** Step 0.
 - **From 0016's Consequences:** Step 11.
-- **Added by this plan:** Steps 4 and 9.
+- **Added by this plan:** Steps 4, 4b and 9.
 
 Two rules hold throughout:
 
@@ -276,8 +277,21 @@ Steps 1–9 of the skills work are done on branch `commands-to-skills`: 23 `zi-`
 
 ### Step 4. One real run that you watch (this plan)
 
-- [ ] Run one low-risk feature end to end on the test project with Steps 0–3 in place.
-- [ ] File every problem as an issue before going on. The last two field runs found 10 and 11 issues (0016 E.3).
+- [x] Run one low-risk feature end to end on the test project with Steps 0–3 in place. Done on kit-test, 2026-11-26/27: lane `slugify`, merged as kit-test#19 behind a gate PASS and the owner's yes; retro kit-test#21; done kit-test#22.
+- [x] File every problem as an issue before going on. The last two field runs found 10 and 11 issues (0016 E.3). This one found 13: #133, #135–#139, #142–#148 (#141 a duplicate of #139). All fixed: #133 and #139 in #134 and #140; #146 and #147 in #149; the other nine in #150.
+- The run also showed, in the owner's words, that "the agents and the skills don't perform how we want them to perform and do not follow the rules they must follow". That is Step 4b.
+
+### Step 4b. Agents and skills first (owner's decision, 2026-11-27)
+
+The kit is built around strong agents, not more code around weak ones. The security walls stay few and hard.
+
+- [x] Fix the eval so every agent is measured (#152, in this PR): the reviewer and retro cases had not run on main since the gate (2026-11-25).
+- [ ] Read the real-agent eval on main after #152's merge: a score per agent.
+- [ ] Fix the agents and skills from that evidence and from real runs, lowest score first. The last run (main `9bf8dc5`, before #152) scored the researcher 0.75 (its Sources listed a file the session never opened) and the spec-critic 0.67 (the judge gave no 0/1 for r3).
+  - Each fix starts with an eval case that fails on today's skill, and is done when it passes (Anthropic: write evaluations before the instructions; test with every model the kit uses).
+  - Related fixes share one PR.
+- **Done when:** every agent's real-agent eval case passes on main, and one real run on kit-test shows no agent breaking a rule its skill states.
+- **Later, decided but not started:** the project layer (`/zi:project`: the goal, references, domains and allowed skills per project, the inventory checked before any new skill is made), on the Factory model (the kit owns how work is done; each project owns its own domain skills).
 
 ### Step 5. CI re-checks things itself (0016 step 4)
 
