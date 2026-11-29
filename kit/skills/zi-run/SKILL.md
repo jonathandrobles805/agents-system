@@ -1,11 +1,14 @@
 ---
 name: zi-run
-description: "Runs or resumes one lane by its slug, from agreed goal to merged PR, stage by stage as kit lane next-step decides, pausing for the human's approval and merge. Use after /zi-start, to resume a lane, or with --queue to work through the roadmap."
+description: "Runs or resumes one lane by its slug, from agreed goal to merged PR, stage by stage as kit lane next-step decides, pausing for the human's approval and merge. Use after /zi-start, to resume a lane, or with --queue to work through the roadmap. Not for work with no agreed goal (use zi-start) or a small change without a lane (use zi-quick)."
 argument-hint: "<slug> | --queue"
-allowed-tools: Bash, Read, Agent, Skill, AskUserQuestion
+allowed-tools: Read, Agent, Skill, AskUserQuestion, Bash(gh auth status), Bash(kit lane next-step *), Bash(kit lane next *), Bash(kit lane goal-set *), Bash(kit lane roadmap-set *), Bash(kit lane start *), Bash(kit lane advance *), Bash(kit lane check *), Bash(kit lane scope *), Bash(kit lane gate *), Bash(kit lane publish *), Bash(kit lane ci *), Bash(kit lane merged *), Bash(kit lane unknowns *), Bash(kit lane precheck *), Bash(kit validate_docs *), Bash(cd *), Bash(bash scripts/sync.sh*), Bash(git fetch *), Bash(git switch *), Bash(git add *), Bash(git commit *)
 ---
 
 # Run a lane
+
+Requires: Claude Code. Needs: `kit` (`command -v kit`), `gh` (`gh auth status`). One fails:
+name it and stop.
 
 Run: $ARGUMENTS
 
@@ -81,10 +84,12 @@ Stop: "No agreed goal; run `/zi-start`." Never invent a goal.
    - Stop: `kit lane roadmap-set <slug> queued`, `kit lane goal-set <slug> agreed`; end.
 3. Approve: spawn `planner`: "Lane `<slug>`. Set Status: approved in the spec header. Leave
    the Approval section as it is. Stop."
-4. Commit the spec, research and ROADMAP on `spec/<slug>`. fix, incident: put the lane's spec
-   file there as it is; `kit lane scope` refuses one that differs from the merged spec.
-5. `kit lane publish <slug> --branch spec/<slug> --title "spec: <goal>" --body-file
-   /tmp/<slug>-summary.md` (the spec's Summary). It prints the PR URL.
+4. `git switch -c spec/<slug>`. The branch exists: show it and stop.
+   fix, incident: `cp <worktree>/docs/specs/<slug>.md docs/specs/<slug>.md`, unchanged;
+   `kit lane scope` refuses a spec that differs from the merged one.
+   `git add docs/specs/<slug>.md docs/research/ ROADMAP.md`, `git commit -m "spec: <goal>"`.
+5. `kit lane publish <slug> --branch spec/<slug> --title "spec: <goal>" --body
+   "Spec: docs/specs/<slug>.md"`. It pushes and prints the PR URL. Refused: show it and stop.
 6. `kit lane merge --pr <url> --by <name>`. This records their approval. Refused: show the
    reasons and stop.
 
@@ -147,7 +152,7 @@ On their yes only: `kit lane signoff <slug> --by <name>`. A later commit makes i
 
 ### retro (retro, through /zi-retro)
 1. `git fetch origin && kit lane merged <slug> --repo . --pr <url>`.
-2. Run `/zi-retro <slug>`; it runs `kit lane finish`. Never finish a lane that is not merged.
+2. Run `/zi-retro <slug>`; it runs kit lane finish. Never finish a lane that is not merged.
 3. `kit lane goal-set <slug> done`.
 
 ### escalated, stopped, refused (the human)
