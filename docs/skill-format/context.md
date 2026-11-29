@@ -8,3 +8,5 @@ One line per step: date, skill, what we did, what's next.
 - 2026-11-28 · zi-run · Rewrote SKILL.md (draft + fixes, 191 lines); tests and a real run come at the end.
 - 2026-11-28 · zi-run · Done: rewrote SKILL.md, took over zi-implement and zi-sync steps · affected: arch_manifest.js and dashboard/model.js (read the stage table), commands_and_pipeline.test.js and planted-faults/run.js (pin its text), settings.project.json (allow rules) · fixed: kept the stage table, kept agent order in it, dropped kit lane resume/stop · future: settings.project.json allow rules
 - 2026-11-29 · setup · Added check.js (6 checks); check.sh now calls it. Open: zi-run --repo (from zi-implement); next: zi-start.
+- 2026-11-29 · zi-start · Started the loop: impact listed; next: draft (absorbs zi-work and the work-type skills).
+- 2026-11-29 · zi-start · Done: rewrote SKILL.md, took over zi-work routing and the work-type skills (type as argument, data in kit/workflows/*.json) · affected: kit/architecture.json (regenerated: now runs validate_docs) · fixed: next-step must answer the stage after start, not always research; agree capped at 3 rounds · future: none
