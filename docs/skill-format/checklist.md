@@ -1,26 +1,24 @@
 # Skill checklist
 
-Every skill we edit follows this. Sources: Anthropic's guide ([anthropic-guide.md](anthropic-guide.md))
-and our decisions ([decisions.md](decisions.md)).
+Every zi skill we write or edit meets this. Sources: [anthropic-guide.md](anthropic-guide.md)
+(Anthropic's Overview, Best practices and Enterprise pages) and [decisions.md](decisions.md).
 
-## The rule
-Claude checks dependencies before every change, keeps every affected file aligned, records missing
-agents, skills, scripts and hooks in future.md, and validates everything before closing. This applies
-to every skill, one at a time.
+**(auto)**: `check.sh` fails on it. **(review)**: someone other than the author checks it.
+A passing `check.sh` proves the text, not the behaviour; evals and a real run prove that.
 
 ## Shape
-
-Every skill:
 
 ```markdown
 ---
 name: zi-<name>
-description: "<What it does, third person>. Use when <triggers>."
+description: "<What it does, third person>. Use when <triggers>. Not for <case> (use zi-<other>)."
 argument-hint: "<args>"
-allowed-tools: <only what it uses>
+allowed-tools: <only what it uses, Bash scoped: Bash(kit *), Bash(git *)>
 ---
 
 # <Title>
+
+Requires: <surface, e.g. Claude Code>. Needs: <tools, each with a check command>.
 
 Run: $ARGUMENTS
 
@@ -30,38 +28,58 @@ Run: $ARGUMENTS
 ## Example
 ```
 
-Orchestrators (zi-run) add, after Rules:
+More than 5 steps, or any step that cannot be undone: add `## Workflow` after Rules, a checklist
+Claude copies and ticks. Orchestrators give each stage its own `### <stage>` under Steps.
 
-```markdown
-## Workflow
-- [ ] 1. <exact kit command>; read <fields>.
-- [ ] 2. Do that stage's step.
-- [ ] 3. Repeat until a stop.
-```
+## Frontmatter
+- [ ] (auto) `name`: matches the folder; starts `zi-`; lowercase, digits, hyphens; ≤ 64
+  characters; no `claude` or `anthropic`.
+- [ ] (auto) `description`: ≤ 1,024 characters; no XML tags; has "Use when" and "Not for".
+- [ ] (review) `description`: third person, key terms, and no overlap with a sibling skill.
+- [ ] (auto) `allowed-tools`: present; no bare `Bash`. It grants tools without a prompt but
+  blocks nothing: bans belong in the settings' deny rules.
 
-and give each stage its own `### N. <Stage>` under Steps. `resume`, `stop` and `queue` get their own
-`##` sections when the skill has them.
+## Content
+- [ ] (auto) Body under 500 lines and about 5k tokens; lines ≤ 100 characters (S8).
+- [ ] (review) Only what Claude does not already know (S4).
+- [ ] (review) Freedom fits fragility: a fragile step gives the exact command and says
+  "do not change it or add flags" (S5); judgement only where no script decides.
+- [ ] (review) Numbered steps. One default plus one escape hatch, never a menu.
+- [ ] (auto) One word per concept: "lane", never "feature" (the work type `feature` aside).
+- [ ] (auto) Nothing time-sensitive: no dates, issue numbers or "not built yet" as rules.
+- [ ] (auto) Every path, `S<n>` and `/zi-*` it names exists; `/zi-*` is one of the 9.
+- [ ] (auto) Forward slashes in every path.
+- [ ] (review) Every value it writes has a source: asked, read or computed.
+- [ ] (review) No two steps contradict.
+- [ ] (review) Every failure has a stop or a next action. Every loop runs the check, fixes,
+  repeats at most N times, goes on only when it passes, else stops and shows what is left.
+- [ ] (review) Before a push, merge or delete it shows every value it will write and gets a yes.
+- [ ] (review) The example follows the Steps exactly; Claude copies examples over rules.
+- [ ] (review) MCP tools named in full: `Server:tool_name`.
 
-## Anthropic's guide
-- [ ] `name`: lowercase, digits, hyphens; at most 64 characters; matches the folder; no `claude` or `anthropic`.
-- [ ] `description`: third person; what it does and when to use it, with key terms.
-- [ ] Body under 500 lines and about 5k tokens.
-- [ ] Only what Claude doesn't already know (S4).
-- [ ] Fragile steps get the exact command; Claude judges only where no script exists (S5).
-- [ ] Numbered steps; a copyable checklist only for complex workflows.
-- [ ] Feedback loops written as a step: run the check, fix, repeat; go on only when it passes.
-- [ ] One word per concept (e.g. "lane", never "feature").
-- [ ] A default plus one escape hatch, not a list of options.
-- [ ] No time-sensitive text.
-- [ ] Nothing undefined: every command, path, agent and decision number is named or linked.
-- [ ] Every failure and unexpected result has a stop or a next action; every loop has a limit.
-- [ ] One input → output example.
-- [ ] At least 3 evals per skill.
+## Reference files and scripts
+- [ ] (review) Reference files one level deep from SKILL.md; over 100 lines: a table of contents.
+- [ ] (review) Says whether to run each script or read it.
+- [ ] (review) A script handles its own errors, prints the fix, and justifies each constant.
+
+## Evals
+- [ ] (auto) `docs/skill-format/evals/<skill>.json`: 3–5 cases, at least one `trigger`, one
+  `no-trigger` (a sibling skill's request) and one `ambiguous`; each with `expected` and a
+  no-skill `baseline`.
+- [ ] (review) Pass on Haiku, Sonnet and Opus; results recorded with the date.
+- [ ] (review) After any change, rerun and compare with the last results.
+
+## Security and release
+- [ ] (auto) No secrets; no URL outside `github.com`, `platform.claude.com`, `code.claude.com`.
+- [ ] (review) Every command and network call serves the skill's purpose.
+- [ ] (review) Reviewed by someone other than the author.
+- [ ] (auto) Registry entry: purpose, owner, version, dependencies, last eval date and result.
 
 ## Our rules
-- [ ] Close every skill: regenerate the registry (`node docs/skill-format/gen_registry.js`), add its
-  `· Done:` line to context.md, add missing items to future.md, then `bash docs/skill-format/check.sh`.
+- [ ] (auto) Every `kit lane` command and flag stays, or is named in future.md (S8). Approval
+  and merge rules stay word for word unless the owner approves a change.
+- [ ] (auto) Names or invokes only the 9 skills: zi-start, zi-run, zi-research, zi-plan,
+  zi-review, zi-retro, zi-status, zi-bootstrap, zi-quick. A need for another goes to future.md.
+- [ ] (auto) Close each skill: `node docs/skill-format/gen_registry.js`, its `· Done:` line in
+  context.md, missing items in future.md, then `bash docs/skill-format/check.sh`.
   A failing check means the skill is not done.
-- [ ] Lines at most 100 characters (S8).
-- [ ] Every `kit lane` command and every approval and merge rule stays word for word unless the owner approves a change (S8).
-- [ ] Uses only the 9 skills: zi-start, zi-run, zi-research, zi-plan, zi-review, zi-retro, zi-status, zi-bootstrap, zi-quick.

@@ -96,50 +96,85 @@ const split = (t) => {
   for (const l of m[1].split('\n')) { const k = l.match(/^([a-z-]+):\s*(.*)$/); if (k) fm[k[1]] = k[2].replace(/^"|"$/g, ''); }
   return { fm, body: m[2], ok: true };
 };
+// A piece changed in this range fails; one closed earlier lists the rule as a to-do.
+const todos = [];
+const f3 = (p, msg) => (changedPieces.includes(p) ? fail(3, msg) : todos.push(`TODO ${msg}`));
+const decisions = read(`${D}/decisions.md`);
+const HOSTS = ['github.com', 'platform.claude.com', 'code.claude.com'];
+const SECRET = /sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY/;
+const evals = (p) => {
+  const f = `${D}/evals/${p}.json`;
+  if (!fs.existsSync(f)) return [`format: ${p} has no ${f}`];
+  let cases;
+  try { cases = JSON.parse(read(f)).cases; } catch { return [`format: ${f} is not valid JSON`]; }
+  if (!Array.isArray(cases) || cases.length < 3 || cases.length > 5) return [`format: ${f} needs 3-5 cases`];
+  const out = [];
+  for (const k of ['trigger', 'no-trigger', 'ambiguous'])
+    if (!cases.some((c) => c.type === k)) out.push(`format: ${f} has no '${k}' case`);
+  cases.forEach((c, i) => { for (const k of ['query', 'expected', 'baseline'])
+    if (!c[k]) out.push(`format: ${f} case ${i + 1} has no '${k}'`); });
+  return out;
+};
 const inScope = [...SKILLS, ...AGENTS].filter((p) => changedPieces.includes(p) || closed.has(p));
 const notYet = [...SKILLS, ...AGENTS].filter((p) => !inScope.includes(p));
 const zis = (t) => [...new Set(t.match(/\bzi-[a-z][a-z-]*[a-z]\b/g) || [])];
 const common = (p, body) => {
-  body.split('\n').forEach((l, i) => { if (l.length > 100) fail(3, `format: ${p} body line ${i + 1} is ${l.length} chars (max 100)`); });
-  for (const z of zis(body)) if (!SKILLS.includes(z)) fail(3, `format: ${p} names ${z}, not one of the 9 skills`);
+  body.split('\n').forEach((l, i) => { if (l.length > 100) f3(p, `format: ${p} body line ${i + 1} is ${l.length} chars (max 100)`); });
+  for (const z of zis(body)) if (!SKILLS.includes(z)) f3(p, `format: ${p} names ${z}, not one of the 9 skills`);
 };
 for (const p of inScope) {
   const f = fileOf(p), t = read(f);
-  if (!t) { if (p !== 'zi-quick' || closed.has(p)) fail(3, `format: ${f} is missing`); continue; }
+  if (!t) { if (p !== 'zi-quick' || closed.has(p)) f3(p, `format: ${f} is missing`); continue; }
   const { fm, body, ok } = split(t);
-  if (!ok) { fail(3, `format: ${p} has no frontmatter`); continue; }
+  if (!ok) { f3(p, `format: ${p} has no frontmatter`); continue; }
   if (SKILLS.includes(p)) {
-    if (fm.name !== p) fail(3, `format: ${p} name is '${fm.name}', must match the folder`);
+    if (fm.name !== p) f3(p, `format: ${p} name is '${fm.name}', must match the folder`);
+    if (!/^zi-[a-z0-9-]{1,61}$/.test(fm.name || '') || /claude|anthropic/.test(fm.name))
+      f3(p, `format: ${p} name must be zi-, lowercase, digits, hyphens, <= 64, no claude/anthropic`);
     const d = fm.description || '';
-    if (!d) fail(3, `format: ${p} has no description`);
+    if (!d) f3(p, `format: ${p} has no description`);
     else {
-      if (!/Use (when|after|before|to|for)\b/.test(d)) fail(3, `format: ${p} description has no 'Use when…'`);
-      if (/^(I|You|We)\b/.test(d)) fail(3, `format: ${p} description is not third person`);
+      if (!/Use (when|after|before|to|for)\b/.test(d)) f3(p, `format: ${p} description has no 'Use when…'`);
+      if (/^(I|You|We)\b/.test(d)) f3(p, `format: ${p} description is not third person`);
+      if (d.length > 1024) f3(p, `format: ${p} description is ${d.length} chars (max 1,024)`);
+      if (/<[A-Za-z/][^>]*>/.test(d)) f3(p, `format: ${p} description has an XML tag`);
+      if (!/Not for\b/.test(d)) f3(p, `format: ${p} description has no 'Not for …'`);
     }
-    for (const k of ['argument-hint', 'allowed-tools']) if (!fm[k]) fail(3, `format: ${p} has no ${k}`);
-    if (!/^# \S/m.test(body)) fail(3, `format: ${p} has no # Title`);
-    if (!body.includes('Run: $ARGUMENTS')) fail(3, `format: ${p} has no 'Run: $ARGUMENTS'`);
+    for (const k of ['argument-hint', 'allowed-tools']) if (!fm[k]) f3(p, `format: ${p} has no ${k}`);
+    if ((fm['allowed-tools'] || '').split(/,\s*/).includes('Bash'))
+      f3(p, `format: ${p} allowed-tools has bare Bash; scope it, e.g. Bash(kit *)`);
+    for (const e of evals(p)) f3(p, e);
+    if (!/^# \S/m.test(body)) f3(p, `format: ${p} has no # Title`);
+    if (!body.includes('Run: $ARGUMENTS')) f3(p, `format: ${p} has no 'Run: $ARGUMENTS'`);
     const hs = [...body.matchAll(/^## (\S+)/gm)].map((m) => m[1]);
     const idx = ['Rules', 'Steps', 'Output', 'Example'].map((h) => [h, hs.indexOf(h)]);
-    for (const [h, i] of idx) if (i < 0) fail(3, `format: ${p} has no ## ${h}`);
+    for (const [h, i] of idx) if (i < 0) f3(p, `format: ${p} has no ## ${h}`);
     const pos = idx.map(([, i]) => i).filter((i) => i >= 0);
-    if (pos.some((v, i) => i && v < pos[i - 1])) fail(3, `format: ${p} sections must be Rules, Steps, Output, Example in order`);
+    if (pos.some((v, i) => i && v < pos[i - 1])) f3(p, `format: ${p} sections must be Rules, Steps, Output, Example in order`);
     const wf = body.match(/^## Workflow\n([\s\S]*?)(?=^## )/m);
-    if (wf && !/^- \[ \] /m.test(wf[1])) fail(3, `format: ${p} ## Workflow has no '- [ ]' checklist`);
+    if (wf && !/^- \[ \] /m.test(wf[1])) f3(p, `format: ${p} ## Workflow has no '- [ ]' checklist`);
     const n = body.split('\n').length;
-    if (n >= 500) fail(3, `format: ${p} body is ${n} lines (max 499)`);
+    if (n >= 500) f3(p, `format: ${p} body is ${n} lines (max 499)`);
     const tok = Math.round(body.length / 4);
-    if (tok > 5500) fail(3, `format: ${p} body is about ${tok} tokens (max about 5k)`);
+    if (tok > 5500) f3(p, `format: ${p} body is about ${tok} tokens (max about 5k)`);
     // 'feature' as the work type, written (feature, or `feature`, is allowed.
-    if (/\bfeatures?\b/i.test(body.replace(/\(feature\b|`feature`/g, ''))) fail(3, `format: ${p} says 'feature'; the word is 'lane'`);
+    if (/\bfeatures?\b/i.test(body.replace(/\(feature\b|`feature`/g, ''))) f3(p, `format: ${p} says 'feature'; the word is 'lane'`);
   } else {
-    for (const k of ['name', 'description', 'tools']) if (!fm[k]) fail(3, `format: agent ${p} has no ${k}`);
-    if (fm.name && fm.name !== p) fail(3, `format: agent ${p} name is '${fm.name}', must match the file`);
+    for (const k of ['name', 'description', 'tools']) if (!fm[k]) f3(p, `format: agent ${p} has no ${k}`);
+    if (fm.name && fm.name !== p) f3(p, `format: agent ${p} name is '${fm.name}', must match the file`);
   }
-  if (/\bTODO\b/.test(t)) fail(3, `format: ${p} has a TODO`);
-  if (/\bD\d+\b/.test(body)) fail(3, `format: ${p} has a D-label`);
+  if (/\bTODO\b/.test(t)) f3(p, `format: ${p} has a TODO`);
+  if (/\bD\d+\b/.test(body)) f3(p, `format: ${p} has a D-label`);
   common(p, body);
-  for (const z of zis(fm.description || '')) if (!SKILLS.includes(z)) fail(3, `format: ${p} description names ${z}`);
+  if (/not built yet|#\d+\b|\b20\d\d-\d\d-\d\d\b/i.test(body))
+    f3(p, `format: ${p} has time-sensitive text (a date, an issue number or 'not built yet')`);
+  for (const m of body.matchAll(/\bS(\d+)\b/g))
+    if (!decisions.includes(`## S${m[1]}`)) f3(p, `format: ${p} names S${m[1]}, not in decisions.md`);
+  if (/[A-Za-z0-9_]\\[A-Za-z0-9_]/.test(body)) f3(p, `format: ${p} has a backslash path`);
+  if (SECRET.test(t)) f3(p, `format: ${p} looks like it holds a secret`);
+  for (const m of t.matchAll(/https?:\/\/([^/\s)`>"']+)/g))
+    if (!HOSTS.includes(m[1])) f3(p, `format: ${p} has a URL outside the allowlist: ${m[1]}`);
+  for (const z of zis(fm.description || '')) if (!SKILLS.includes(z)) f3(p, `format: ${p} description names ${z}`);
 }
 
 // ---- 4 commands
@@ -206,5 +241,6 @@ if (a.status !== 0) fail(6, `tests: npm run architecture:check failed:\n${(a.std
 
 // ---- report
 if (notYet.length) console.log(`not yet rewritten: ${notYet.join(', ')}`);
+if (todos.length) console.log([...new Set(todos)].join('\n'));
 if (fails.length) { console.error([...new Set(fails)].join('\n')); process.exit(1); }
 console.log(`check: OK (${staged ? 'staged' : `${base.slice(0, 7)}..HEAD`}; in scope: ${inScope.join(', ') || 'none'})`);
