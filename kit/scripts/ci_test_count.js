@@ -27,18 +27,22 @@ export function main(argv) {
   const ap = C.makeParser('ci_test_count.js', [{ flag: '--repo', default: '.' }, { flag: '--base', default: 'origin/main' }]);
   const a = C.parseArgs(ap, argv);
   const root = K.realResolve(a.repo);
+  // fetch the base first (#56); a base that cannot be read fails the check instead of skipping it
+  const why = C.ensureBase(root, a.base);
+  if (why) return C.fail(`test-count: ${why}`);
   let baseN;
   try {
     baseN = countAt(root, a.base);
   } catch (e) {
-    return C.ok(`test-count: cannot read base ${a.base} (${e.pyMessage ?? e.message}); skipped`);
+    return C.fail(`test-count: cannot read base ${a.base} (${e.pyMessage ?? e.message})`);
   }
   const headN = countAt(root, null);
   if (headN < baseN) {
     const slug = C.laneSlug(root);
-    const spec = slug ? C.joinPath(root, K.workRoot(root), `${slug}.md`) : null;
-    if (spec && K.isFile(spec) && new RegExp(String.raw`Test count may drop:${S}*${C.NWS}`).test(C.readText(spec))) {
-      return C.ok(`test-count: ${baseN} -> ${headN}, drop declared in spec`);
+    // the drop must be declared in the spec as approved, the base's copy (Step 5), not added by this branch
+    const spec = slug ? C.laneSpec(root, a.base, slug) : null;
+    if (spec && new RegExp(String.raw`Test count may drop:${S}*${C.NWS}`).test(C.readText(spec.path))) {
+      return C.ok(`test-count: ${baseN} -> ${headN}, drop declared in spec${spec.fromBase ? ` as approved on ${a.base}` : ''}`);
     }
     return C.fail(`test-count: tests dropped from ${baseN} to ${headN}. Deleting tests is not a fix. If intentional, add 'Test count may drop: <reason>' to the spec and re-approve.`);
   }

@@ -4,6 +4,8 @@
 // Python-compatibility primitives the CI scripts rely on, so each script can stay a line-for-line port:
 // Python's whitespace class, str.strip()/str.split(), repr(), int(), truthiness, pathlib-style joins, subprocess text mode.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import * as K from './kitlib.js';
@@ -481,6 +483,26 @@ export function ensureBase(root, base) {
   if (!mergeBase() && remote && pyStrip(gitPy(['rev-parse', '--is-shallow-repository'], root)) === 'true') fetch(['--unshallow', remote]);
   if (!mergeBase()) return `base '${base}' and HEAD have no common ancestor in this checkout${tail()}`;
   return null;
+}
+
+/**
+ * The lane's spec as approved (hardening plan Step 5): the copy on `base` when the base has one, else the lane's own
+ * (a fix or incident lane writes its spec in the lane, kitlib.laneOwnedFiles). A lane that edits an approved spec
+ * (widens Files to change, declares a dependency, allows a test drop) is checked against the base's copy, so the edit
+ * cannot approve itself. Returns { path, fromBase, rel } with path readable by the spec parsers, or null when neither
+ * exists. Reads no agent or skill file: only the spec's headings (Files to change / Files to create / New dependencies,
+ * from kit/templates/spec.md), which the headings test pins (Steps 5 and 6 run alongside Step 4b).
+ */
+export function laneSpec(root, base, slug) {
+  const rel = `${K.workRoot(root)}/${slug}.md`;
+  const lines = base ? fileLinesAt(root, rel, base) : null;
+  if (lines) {
+    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-base-spec-')), `${slug}.md`);
+    fs.writeFileSync(p, lines.join('\n') + '\n');
+    return { path: p, fromBase: true, rel };
+  }
+  const own = joinPath(root, rel);
+  return K.isFile(own) ? { path: own, fromBase: false, rel } : null;
 }
 
 export function changedFiles(root, base) {

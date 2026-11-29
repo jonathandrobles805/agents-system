@@ -293,19 +293,33 @@ The kit is built around strong agents, not more code around weak ones. The secur
 - **Done when:** every agent's real-agent eval case passes on main, and one real run on kit-test shows no agent breaking a rule its skill states.
 - **Later, decided but not started:** the project layer (`/zi:project`: the goal, references, domains and allowed skills per project, the inventory checked before any new skill is made), on the Factory model (the kit owns how work is done; each project owns its own domain skills).
 
+### Steps 5 and 6 run alongside Step 4b (owner's decision, 2026-11-29)
+
+Step 4b (agents and skills) takes time. Steps 5 and 6 do not depend on it, so they are done in parallel, under one rule that keeps the two apart.
+
+- **Why they can:** Steps 5 and 6 read no agent or skill file (`kit/agents/`, `kit/skills/`) and change none. They check what the agents produce (code, tests, specs) by its format, not how well an agent works: a weak agent's spec is checked the same way as a strong one's.
+- **The boundary:**
+  - Step 5 and 6 work never edits `kit/agents/` or `kit/skills/`.
+  - Step 4b work never renames the spec headings CI reads (`## Files to change`, `## Files to create`, `## New dependencies`, in `kit/templates/spec.md`). A rename is one PR that changes the template and the CI scripts together.
+- **How it is enforced:** `kit/scripts/tests/steps_5_6_boundary.test.js` fails when a heading leaves the template or its reader, and when a Step 5 CI script mentions an agent or skill file. Beyond that, each PR's file list is checked before the owner's yes.
+
 ### Step 5. CI re-checks things itself (0016 step 4)
 
-- [ ] CI reads the scope list from the base branch's spec.
-- [ ] CI checks that new tests fail on the base code, on an assertion and not a load error, and pass on the head (#56 (d)).
-- [ ] (#56 S1.5) The same gate runs in project CI.
-- [ ] The review report stays as a record, not a required check.
-- [ ] (#56) Make `ci_scope_diff`, `ci_test_count`, `ci_dep_diff` and `ci_pr_size` fetch the base before comparing.
-- **Done when:** a PR that widens its own scope list fails, and a new test that already passes on the base, or fails there only with a load error, is flagged. Whether this works for every language is still open (0016 open question 3).
+- [x] CI reads the scope list from the base branch's spec. `ci_scope_diff`, `ci_dep_diff` and `ci_test_count` read the spec as approved, the base's copy (`ci_common.laneSpec`); a fix or incident lane, whose spec is written in the lane, uses its own. Planted fault 72.
+- [x] CI checks that new tests fail on the base code, on an assertion and not a load error, and pass on the head (#56 (d)). `ci_new_tests_red.js`, a step in the project's tests job, only on lane branches that change a test file. It runs the base's committed test command up to three times: on the branch; on the base's code with the branch's tests; and on the base as it was, when the branch changed tests that already existed. Planted fault 71.
+- [x] (#56 S1.5) The same gate runs in project CI. `ci_gate_parity.js` (the `gate-parity` step in `kit-checks`) fails when the workflow does not run exactly the base's `kit.json` checks as `kit lane gate` runs them. A comparison, not a second run, so CI minutes do not double (decision 0018). Planted fault 73.
+- [x] The review report stays as a record, not a required check. Its step in `kit-checks` is `continue-on-error`: reported, never blocking. `kit lane merge` already refuses a PR head the review does not cover (#146).
+- [x] (#56) Make `ci_scope_diff`, `ci_test_count`, `ci_dep_diff` and `ci_pr_size` fetch the base before comparing (`ci_common.ensureBase`). `ci_test_count` and `ci_dep_diff` used to pass ("skipped") when the base could not be read; they now fail.
+- **Done when:** a PR that widens its own scope list fails, and a new test that already passes on the base, or fails there only with a load error, is flagged. **Met** (faults 71 and 72, and the tests in `ci_scripts.test.js` and `ci_new_tests_red.test.js`). Whether this works for every language is still open (0016 open question 3): the new-tests check reads results the kit knows (`kitlib.testResults`) or a project's `results` patterns in kit.json.
+- Projects get the new steps with `/zi-bootstrap --upgrade`.
 
 ### Step 6. Planted faults first (0016 step 5)
 
 - [ ] Point the existing faults for the #30 class, budgets and evidence at the new gates.
-- [ ] (#56) Add KIT-SPEC's missing rows for planted faults 39–45.
+  - Evidence: fault 12 is now also caught by the gate (build → review needs a gate PASS for the HEAD), so it stays covered when Step 7 retires done-check as the evidence gate.
+  - The #30 class: fault 71, at CI's new-tests check.
+  - **Budgets: open.** Fault 16 still targets `hook_budget_check`, which Step 7 deletes. 0016's list names no replacement for the hours and tool-call budget; the store's round limit (fault 62) is what stays. Decide at Step 7 whether the time budget goes or moves into the store.
+- [x] (#56) Add KIT-SPEC's missing rows for planted faults 39–45.
 
 ### Step 7. Delete what the new controls replace (0016 step 6)
 

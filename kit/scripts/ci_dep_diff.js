@@ -107,17 +107,22 @@ export function main(argv) {
   const ap = C.makeParser('ci_dep_diff.js', [{ flag: '--repo', default: '.' }, { flag: '--base', default: 'origin/main' }]);
   const a = C.parseArgs(ap, argv);
   const root = K.realResolve(a.repo);
+  // fetch the base first (#56); a base that cannot be read fails the check instead of skipping it
+  const why = C.ensureBase(root, a.base);
+  if (why) return C.fail(`dep-diff: ${why}`);
   let base;
   try {
     base = depsAt(root, a.base);
   } catch (e) {
-    return C.ok(`dep-diff: cannot read base (${e.pyMessage ?? e.message}); skipped`);
+    return C.fail(`dep-diff: cannot read base (${e.pyMessage ?? e.message})`);
   }
   const baseLower = new Set([...base].map((d) => d.toLowerCase()));
   const added = new Set([...depsAt(root, null)].map((d) => d.toLowerCase()).filter((d) => !baseLower.has(d)));
   if (!added.size) return C.ok('dep-diff: no new dependencies');
   const slug = C.laneSlug(root);
-  const decl = slug ? declared(C.joinPath(root, K.workRoot(root), `${slug}.md`)) : new Set();
+  // declared in the spec as approved, the base's copy (Step 5): a dependency the branch declares for itself does not count
+  const spec = slug ? C.laneSpec(root, a.base, slug) : null;
+  const decl = spec ? declared(spec.path) : new Set();
   for (const f of changedDecisions(root, a.base)) for (const d of declared(C.joinPath(root, f))) decl.add(d);
   const undeclared = C.sortedStrings([...added].filter((d) => !decl.has(d)));
   if (undeclared.length) {
