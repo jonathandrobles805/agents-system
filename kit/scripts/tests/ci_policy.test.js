@@ -69,8 +69,21 @@ const jobIds = (yml) => {
 };
 /** Steps of one job block, each the text from its `      - ` to the next. */
 const steps = (block) => block.split(/^(?=      - )/m).slice(1);
-/** A secret other than the run's own GITHUB_TOKEN, or every secret handed on at once. */
-const readsSecret = (text) => /\bsecrets\s*(\.\s*(?!GITHUB_TOKEN\b)\w|\[)|secrets:\s*inherit/.test(noComments(text));
+/** A secret other than the run's own GITHUB_TOKEN, or every secret handed on at once. Any `secrets` inside a `${{ }}`
+ * expression counts (`toJSON(secrets)`, `secrets[...]`), as does a reusable-workflow job's `secrets:` key. */
+const readsSecret = (text) => {
+  const t = noComments(text);
+  if (/\bsecrets\s*(\.\s*(?!GITHUB_TOKEN\b)\w|\[)|secrets:\s*inherit/.test(t)) return true;
+  if (/^\s+secrets:/m.test(t)) return true;
+  return [...t.matchAll(/\$\{\{([\s\S]*?)\}\}/g)].some((m) => /\bsecrets\b(?!\s*\.\s*GITHUB_TOKEN\b)/.test(m[1]));
+};
+/** The environment a job block names, in either form (`environment: x` or `environment:` / `name: x`). */
+const envOf = (block) => {
+  const m = /^    environment:[ \t]*(\S[^\n]*)?\n((?:      .*\n)*)/m.exec(block);
+  if (!m) return null;
+  if (m[1]) return m[1].replace(/^\{\s*name:\s*/, '').replace(/[\s}'"]+$/g, '').replace(/^['"]/, '').trim();
+  return /^      name:\s*['"]?([^'"\s]+)/m.exec(m[2])?.[1] ?? '?';
+};
 const pathsGroup = /\.github\/.*kit\/eval\/|kit\/eval\/.*\.github\//;
 
 test('0018 pre-merge eval: kit-eval-pr.yml exists and starts only by hand, read-only', () => {
@@ -121,6 +134,34 @@ test('0018 pre-merge eval: in every workflow, a job that reads a secret takes it
   }
 });
 
+test('0018 pre-merge eval: only kit-eval-pr.yml names the `eval` environment, and main\'s workflows keep `main`', () => {
+  // a second workflow asking for `eval` would put a pending approval for the same keys in front of the owner, started by
+  // something other than his own Run workflow
+  const files = fs.readdirSync(path.join(REPO, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
+  for (const f of files) {
+    const yml = WF(f);
+    for (const id of jobIds(yml)) {
+      if (f === PR) continue;
+      const e = envOf(job(yml, id));
+      assert.ok(!/eval/.test(e ?? ''), `${f}/${id} must not use the eval environment (it names ${e})`);
+    }
+  }
+  assert.equal(envOf(job(WF('kit-eval-main.yml'), 'eval-smoke-main')), 'main');
+  assert.equal(envOf(job(WF('kit-eval-weekly.yml'), 'full')), 'main');
+  // kit.yml, which runs on every pull request, reads no secret and names no environment
+  const kit = WF('kit.yml');
+  for (const id of jobIds(kit)) {
+    assert.ok(!readsSecret(job(kit, id)), `kit.yml/${id} reads no secret`);
+    assert.equal(envOf(job(kit, id)), null, `kit.yml/${id} names no environment`);
+  }
+  // the helpers see the forms a branch could use to hide a secret read or an environment
+  assert.ok(readsSecret('        env:\n          A: ${{ toJSON(secrets) }}\n'));
+  assert.ok(readsSecret('    secrets:\n      K: ${{ inputs.x }}\n'));
+  assert.ok(!readsSecret('          T: ${{ secrets.GITHUB_TOKEN }}\n'));
+  assert.equal(envOf('    environment:\n      name: eval\n      url: x\n'), 'eval');
+  assert.equal(envOf("    environment: { name: eval }\n"), 'eval');
+});
+
 test('0018 pre-merge eval: the files the branch changes under .github/ and kit/eval/ are printed before any secret is read', () => {
   const pr = WF(PR);
   const ids = jobIds(pr);
@@ -133,12 +174,20 @@ test('0018 pre-merge eval: the files the branch changes under .github/ and kit/e
   assert.match(lb, /origin\/main/);
   assert.match(noComments(lb), pathsGroup, 'it names .github/ and kit/eval/');
   assert.match(lb, /GITHUB_STEP_SUMMARY/, 'the list is on the run summary the approver sees');
+  // and everything else that runs with the keys: the runner-side code, the sandbox's rules (its network allowlist), and
+  // every other changed file (the kit the agents read in the sandbox, with the key in their environment)
+  // read from the git commands themselves (their pathspecs), never from the prose the job prints
+  const diffs = [...noComments(lb).matchAll(/git diff --name-only "\$BASE" HEAD -- ([^)\n]*)/g)].map((m) => m[1].split(/\s+/).filter((a) => a && !a.startsWith("':!")));
+  assert.ok(diffs.some((a) => a.includes('.github/') && a.includes('kit/eval/')), 'a git diff of .github/ and kit/eval/');
+  for (const p of ['kit/scripts/', 'kit/security/', 'install.sh', 'package.json']) assert.ok(diffs.some((a) => a.includes(p)), `a git diff of ${p}`);
+  assert.match(noComments(lb), /git diff --name-only "\$BASE" HEAD -- \. ':!\.github\/' ':!kit\/eval\/'/, 'the list ends with every other changed file');
+  assert.match(lb, /compare\/main\.\.\.\$\{\{ github\.sha \}\}/, 'a compare link the approver can read on GitHub itself');
   const kb = job(pr, keyed);
   assert.match(kb, new RegExp(`^    needs: \\[?${list}\\]?\\s*$`, 'm'), 'the keyed job waits for the listing job');
   // the keyed job prints it again, as its first step after checkout, before the first step that names a secret
   const st = steps(kb);
   const firstSecret = st.findIndex(readsSecret);
-  const listed = st.findIndex((s) => /git diff --name-only/.test(s) && pathsGroup.test(noComments(s)));
+  const listed = st.findIndex((s) => /git diff --name-only "\$BASE" HEAD -- \.github\/ kit\/eval\/(\s|$)/m.test(noComments(s)));
   assert.ok(listed >= 0 && firstSecret > listed, `listed at step ${listed}, first secret at step ${firstSecret}`);
   // both jobs check out the commit the run was started on, so a push after the approval changes nothing
   for (const id of [list, keyed]) assert.match(job(pr, id), /ref: \$\{\{ github\.sha \}\}/, `${id} checks out github.sha`);
