@@ -126,13 +126,20 @@ test('gate-parity: an edit that does not switch anything off still fails, and is
   assert.ok(!/switched off/.test(r.stderr) && /differs from what bootstrap generates/.test(r.stderr), r.stderr);
 });
 
-test('gate-parity: the kit version header and the kit repo@ref may differ from this kit; mixed or foreign kit refs fail', (t) => {
-  const root = project(t, (k) => ({ ...k, kit_repo: 'jonathandrobles805/agents-system' }));
+test('gate-parity: the kit repo, ref and version are the ones kit.json records; another kit passes only with kit.json saying so', (t) => {
+  const root = project(t);
+  const kit = JSON.parse(read(root, '.claude', 'kit.json'));
   const wf = path.join(root, WF);
   const original = read(root, WF);
   const [, repo, at] = /uses: ([^@\s]+)@(\S+)/.exec(original.split('\n').find((l) => l.includes('agents-system@')));
-  fs.writeFileSync(wf, original.replace(/agent-kit \d+\.\d+\.\d+\./, 'agent-kit 0.2.9.').replaceAll(`${repo}@${at}`, `${repo}@v0.2.9`));
-  passes(root, 'another kit version and ref, the same everywhere');
+  assert.deepEqual([kit.kit_repo, kit.kit_ref], [repo, at], 'bootstrap records the kit it pins in kit.json');
+  const other = (s) => s.replace(/agent-kit \d+\.\d+\.\d+\./, 'agent-kit 0.2.9.').replaceAll(`${repo}@${at}`, `${repo}@v0.2.9`);
+  fs.writeFileSync(wf, other(original));
+  assert.equal(parity(root).returncode, 1, 'another kit version and ref in the workflow alone');
+  const kj = path.join(root, '.claude', 'kit.json');
+  fs.writeFileSync(kj, JSON.stringify({ ...kit, kit_version: '0.2.9', kit_ref: 'v0.2.9' }, null, 2));
+  passes(root, 'another kit version and ref, in kit.json and the workflow together');
+  fs.writeFileSync(kj, JSON.stringify(kit, null, 2));
   fs.writeFileSync(wf, original);
   eachFails(root, [
     ['every job pinned to a kit repo other than kit.json kit_repo', (s) => s.replaceAll(`${repo}@${at}`, `someone-else/kit@${at}`)],
@@ -140,6 +147,60 @@ test('gate-parity: the kit version header and the kit repo@ref may differ from t
     ['one job pinned to another ref', (s) => s.replace(`${repo}@${at}`, `${repo}@${'b'.repeat(40)}`)],
     ['a ref that is a branch name', (s) => s.replaceAll(`${repo}@${at}`, `${repo}@main`)],
   ]);
+});
+
+test('gate-parity: swapping every kit repo occurrence (uses: lines and header) for another kit fails', (t) => {
+  const root = project(t);
+  const original = read(root, WF);
+  const [, repo, at] = /uses: ([^@\s]+)@(\S+)/.exec(original.split('\n').find((l) => l.includes('agents-system@')));
+  const swap = (to) => (s) => s.replaceAll(`${repo}@${at}`, to).replaceAll(repo, to.split('@')[0]);
+  eachFails(root, [
+    ['x/y at a commit id', swap(`x/y@${'c'.repeat(40)}`)],
+    ['x/y at a version tag', swap('x/y@v9.9.9')],
+  ]);
+  F.git(['checkout', '-q', '-b', 'wt/refund-route'], root);
+  eachFails(root, [['x/y on a lane', swap('x/y@v9.9.9')]]);
+});
+
+test('gate-parity: an existing project whose kit.json records no kit_repo / kit_ref fails until it is upgraded', (t) => {
+  const root = project(t);
+  const kj = path.join(root, '.claude', 'kit.json');
+  const kit = JSON.parse(fs.readFileSync(kj, 'utf8'));
+  delete kit.kit_repo;
+  delete kit.kit_ref;
+  fs.writeFileSync(kj, JSON.stringify(kit, null, 2));
+  F.commitAll(root, 'a kit.json from before kit_repo was recorded');
+  const r = parity(root);
+  assert.ok(r.returncode === 1 && /kit_repo/.test(r.stderr) && /zi-bootstrap --upgrade/.test(r.stderr), r.stderr + r.stdout);
+  F.git(['checkout', '-q', '-b', 'kit/upgrade'], root);
+  runScript('bootstrap.js', ['--repo', root, '--upgrade']);
+  F.commitAll(root, 'upgrade');
+  passes(root, 'after the upgrade');
+});
+
+test('gate-parity: a checkout with CRLF line endings (.gitattributes eol=crlf) passes, on main and on a lane', (t) => {
+  const root = project(t);
+  write(root, '.gitattributes', '* text=auto eol=crlf\n');
+  F.commitAll(root, 'crlf checkouts');
+  const clone = path.join(tmpPath(t), 'clone');
+  F.git(['clone', '-q', root, clone], path.dirname(clone));
+  assert.ok(read(clone, WF).includes('\r\n'), 'the fresh checkout\'s workflow is CRLF on disk');
+  const r = runScript('ci_gate_parity.js', ['--repo', clone, '--base', 'origin/main']);
+  assert.equal(r.returncode, 0, r.stderr + r.stdout);
+  F.git(['checkout', '-q', '-b', 'wt/refund-route'], clone);
+  const l = runScript('ci_gate_parity.js', ['--repo', clone, '--base', 'origin/main']);
+  assert.equal(l.returncode, 0, l.stderr + l.stdout);
+  // still the whole file: an added line fails in CRLF too
+  fs.writeFileSync(path.join(clone, WF), read(clone, WF).replace('      - name: test\r\n', '      - name: test\r\n        shell: "true {0}"\r\n'));
+  assert.equal(runScript('ci_gate_parity.js', ['--repo', clone, '--base', 'origin/main']).returncode, 1);
+});
+
+test('gate-parity: a workflow without its final newline passes', (t) => {
+  const root = project(t);
+  fs.writeFileSync(path.join(root, WF), read(root, WF).replace(/\n+$/, ''));
+  passes(root, 'no final newline');
+  F.git(['checkout', '-q', '-b', 'wt/refund-route'], root);
+  passes(root, 'no final newline, lane (the base has it)');
 });
 
 test('gate-parity correct work: a fresh bootstrap, a non-lane branch, and an upgrade PR that changes kit.json and regenerates', (t) => {

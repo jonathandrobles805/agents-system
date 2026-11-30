@@ -1325,7 +1325,7 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
     save(r73, 'the test step runs through a shell that does nothing');
     const s73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
     const caught73 = ok73.returncode === 0 && c73.returncode === 1 && /test: the gate runs/.test(c73.stderr) && s73.returncode === 1 && /differs from what bootstrap generates/.test(s73.stderr);
-    record(73, "the project's CI runs other checks than the gate (a workflow edited by hand: `|| true`, a step or job switched off, an added `shell:`/`env:`/step; or kit.json changed without regenerating it)", "CI gate-parity: the whole workflow is the one bootstrap generates from the gate's kit.json, kit version and kit repo@ref aside (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}; shell: "true {0}" -> exit ${s73.returncode}`, 'kit CI');
+    record(73, "the project's CI runs other checks than the gate (a workflow edited by hand: `|| true`, a step or job switched off, an added `shell:`/`env:`/step; or kit.json changed without regenerating it)", "CI gate-parity: the whole workflow is the one bootstrap generates from the gate's kit.json, the kit repo@ref it records included (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}; shell: "true {0}" -> exit ${s73.returncode}`, 'kit CI');
   } finally {
     if (a.keep) process.stderr.write(`fixtures kept at ${tmp}\n`);
     else fs.rmSync(tmp, { recursive: true, force: true });

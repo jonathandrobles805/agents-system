@@ -972,6 +972,7 @@ export class Bootstrap {
   kitJson() {
     const existing = readJson(path.join(this.root, '.claude', 'kit.json'));
     const ans = this.answers;
+    const [kitRepo, kitRef] = this.kitRef();
     return {
       kit_version: KIT_VERSION,
       bootstrapped: get(existing, 'bootstrapped', TODAY),
@@ -981,6 +982,10 @@ export class Bootstrap {
       frameworks: this.det.frameworks,
       default_branch: get(this.det, 'default_branch', 'main'),
       ci: get(ans, 'ci', get(existing, 'ci', this.det.ci || 'github')),
+      // the kit the generated workflow pins (its `uses:` lines): ci_gate_parity.js regenerates the workflow with these,
+      // so a workflow pointed at another kit fails unless kit.json says so too (and a lane cannot change kit.json)
+      kit_repo: kitRepo,
+      kit_ref: kitRef,
       commands: this.commands(),
       wip_limit: get(ans, 'wip_limit', get(existing, 'wip_limit', 2)),
       high_risk_paths: get(ans, 'high_risk_paths', get(existing, 'high_risk_paths', K.DEFAULT_HIGH_RISK_PATHS)),
@@ -1214,6 +1219,12 @@ fi
    * (exactly the scripts this project was bootstrapped with), else the version tag; either way a warning says so.
    */
   kitRef() {
+    // once per run: run() writes kit.json (which records the result) before the workflow is generated from it
+    this._kitRef ??= this.resolveKitRef();
+    return this._kitRef;
+  }
+
+  resolveKitRef() {
     const kit = readJson(path.join(this.root, '.claude', 'kit.json'));
     let repo = get(kit, 'kit_repo', null);
     const g = (args) => spawnSync('git', ['-C', KIT_DIR, ...args], { encoding: 'utf8', timeout: 20000 });
