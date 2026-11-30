@@ -147,9 +147,22 @@ test('no kit skill strips tools from the agents it spawns', () => {
   for (const p of COMMANDS) assert.doesNotMatch(/^---\n([\s\S]*?)\n---\n/.exec(read(p))[1], /^disallowed-tools:/m, rel(p));
 });
 
-test('no allowed-tools pattern relies on a $variable or quotes, which Claude Code does not match', () => {
+// The one documented form that uses a variable or quotes: a bundled script granted by Claude Code's own substitution
+// (https://code.claude.com/docs/en/skills): Bash("${CLAUDE_SKILL_DIR}/scripts/render.sh" *). ${CLAUDE_PROJECT_DIR} likewise.
+const DOCUMENTED_GRANT = /Bash\("\$\{(?:CLAUDE_SKILL_DIR|CLAUDE_PROJECT_DIR)\}\/[^"$()*\s]+" \*\)/g;
+const badGrantChars = (allowedTools) => allowedTools.replace(DOCUMENTED_GRANT, '').match(/\$|"/g) ?? [];
+
+test('no allowed-tools pattern relies on a $variable or quotes, except the documented ${CLAUDE_SKILL_DIR} script grant', () => {
   // probe F9: a pattern containing "$PWD" did not approve the same literal command, so such a pattern only looks safe
-  for (const p of COMMANDS) assert.doesNotMatch(/^allowed-tools:(.*)$/m.exec(read(p))?.[1] ?? '', /\$|"/, rel(p));
+  // docs: the documented form Bash("${CLAUDE_SKILL_DIR}/<path>" *) is the one Claude Code substitutes and matches
+  for (const p of COMMANDS) assert.deepEqual(badGrantChars(/^allowed-tools:(.*)$/m.exec(read(p))?.[1] ?? ''), [], rel(p));
+});
+
+test('the documented script grant passes and any other $variable or quote in allowed-tools fails', () => {
+  assert.deepEqual(badGrantChars('Bash("${CLAUDE_SKILL_DIR}/scripts/render.sh" *)'), []);
+  assert.deepEqual(badGrantChars('Bash("${CLAUDE_PROJECT_DIR}/scripts/render.sh" *)'), []);
+  assert.notDeepEqual(badGrantChars('Bash($FOO *)'), []);
+  assert.notDeepEqual(badGrantChars('Bash("scripts/render.sh" *)'), []);
 });
 
 test('commands never merge or approve for the human', () => {

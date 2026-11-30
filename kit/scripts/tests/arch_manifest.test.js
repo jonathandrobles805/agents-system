@@ -205,6 +205,17 @@ test('without a declared file every component is undeclared', (t) => {
   assert.equal(problems(m, 'undeclared').length, 7);
 });
 
+test('a skill runs its bundled script by ${CLAUDE_SKILL_DIR} or by ~/.claude/skills/<skill>/ path', (t) => {
+  const { kit } = miniKit(t);
+  put(kit, 'skills/build/scripts/fetch.js', 'export const f = 1;\n');
+  put(kit, 'skills/build/SKILL.md', `${COMMAND}Run "\${CLAUDE_SKILL_DIR}/scripts/fetch.js" x.\n`);
+  assert.ok(edge(M.buildManifest(kit), 'skill:build', 'script:build/fetch', 'runs'), 'SKILL_DIR form');
+  put(kit, 'skills/build/SKILL.md', `${COMMAND}Run node ~/.claude/skills/build/scripts/fetch.js x.\n`);
+  const m = M.buildManifest(kit);
+  assert.ok(edge(m, 'skill:build', 'script:build/fetch', 'runs'), 'home path form');
+  assert.equal(problems(m, 'dangling-reference').length, 0);
+});
+
 test('references to things that do not exist are errors with their line', (t) => {
   const { kit } = miniKit(t);
   put(kit, 'skills/build/SKILL.md', `${COMMAND}Then run scripts/nope.js and use templates/missing.md.\n`);

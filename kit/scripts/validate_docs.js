@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import * as K from "./kitlib.js";
 import { ArgumentParser } from "./args.js";
 
@@ -292,6 +293,62 @@ const FAIL_LOCATION = new RegExp(`\`[^\`]+:${D}+\``, "u");
 const LESSON_FIELD = new RegExp(`^-${S}*([A-Za-z ]+):${S}*(.*)$`, "u");
 const CITED_SNIPPET = /`([^`]{4,})`/u;
 
+/**
+ * One spelling for a quote and for the page text it is searched in: NFKC (ligatures, full-width forms), smart quotes
+ * and primes to ' and ", every dash to -, soft hyphen / zero-width / BOM removed, any whitespace (NBSP included)
+ * folded to one space. Case, digits and punctuation are kept, so "must" never matches "must not" and 256 never
+ * matches 512.
+ */
+export function normalizeQuote(s) {
+  return s
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019\u201a\u201b\u2032\u00b4`]/gu, "'")
+    .replace(/[\u201c\u201d\u201e\u201f\u2033]/gu, '"')
+    .replace(/[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]/gu, "-")
+    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+// a quote under 40 characters or 6 words (after normalising) is too common to prove a page said something
+const QUOTE_MIN_CHARS = 40;
+const QUOTE_MIN_WORDS = 6;
+const SOURCE_SEPARATOR = "\n---\n";
+
+// Research files committed before fetch.js existed: their [docs] findings paraphrase pages that were never saved, so the
+// quote rules (docs-no-quote, docs-quote-short, docs-no-source, ...) and url-not-docs-tagged do not apply to them.
+// CI validates claude-code-features.md (.github/workflows/kit.yml). New research files get no such exemption.
+export const GRANDFATHERED_RESEARCH = new Set([
+  "docs/research/claude-code-features.md",
+  "docs/research/claude-code-hook-attribution-probe.md",
+  "docs/research/claude-code-skill-probe.md",
+]);
+
+/** The saved source for a cited URL, from the shared store docs/research/.sources/, or null: {file, text, edited}. */
+function savedSource(researchPath, citedUrl) {
+  const dir = path.join(path.dirname(path.resolve(researchPath)), ".sources");
+  const normalized = K.normalizeSourceUrl(citedUrl);
+  const name = K.sourceFileName(normalized);
+  let raw;
+  try {
+    raw = fs.readFileSync(path.join(dir, name), "utf8");
+  } catch {
+    return null;
+  }
+  const cut = raw.indexOf(SOURCE_SEPARATOR);
+  if (cut < 0) return null;
+  const head = new Map();
+  for (const l of raw.slice(0, cut).split("\n")) {
+    const i = l.indexOf(": ");
+    if (i > 0) head.set(l.slice(0, i), l.slice(i + 2));
+  }
+  const text = raw.slice(cut + SOURCE_SEPARATOR.length);
+  const sha = crypto.createHash("sha256").update(text).digest("hex");
+  // the name is the hash of the normalized URL, so a hand-made or edited file shows up even when its header was edited to match
+  const edited = head.get("SHA256") !== sha || head.get("Normalized-URL") !== normalized;
+  return { file: `.sources/${name}`, text, edited };
+}
+
 function kitDir() {
   return K.KIT_DIR;
 }
@@ -299,6 +356,7 @@ function kitDir() {
 export function detectType(p, work = 'docs/specs') {
   const s = pyNorm(p);
   const name = s === "." || s === "/" ? "" : s.slice(s.lastIndexOf("/") + 1);
+  if (s.includes(".sources/")) return null; // saved page text (fetch.js), checked through the research file that cites it
   if (name === "LESSONS.md") return "lesson";
   if (s.includes("/docs/goals/") || s.startsWith("docs/goals/")) return name.toUpperCase() === "PROJECT.MD" ? null : "goal";
   if (s.includes("/docs/research/") || s.startsWith("docs/research/")) {
@@ -447,6 +505,65 @@ export class Validator {
     }
   }
 
+  /**
+   * Each [docs: URL @ version] finding must quote the page, and the quote must be in a copy of the page that
+   * fetch.js saved: WebFetch returns a model's summary and memory is not a source, so without the copy a [docs] tag
+   * proves nothing. The saved file's hash header is recomputed here, so editing the copy after the fetch is caught.
+   * What this cannot prove: that the quote supports the claim, or that the copy was fetched rather than written by
+   * hand with a matching hash (the transcript check is not built yet).
+   */
+  checkDocsQuotes(p, sec) {
+    if (!sec) return;
+    const rel = path.relative(path.resolve(this.root), path.resolve(p)).split(path.sep).join("/");
+    if (GRANDFATHERED_RESEARCH.has(rel)) return;
+    const slug = path.basename(p, ".md");
+    for (const [n, t] of sec.bullets()) {
+      const body = pyStrip(t).slice(2);
+      if (/https?:\/\//i.test(body.replace(TAG_DOCS_G, " "))) {
+        this.add(p, n, "url-not-docs-tagged", "a web claim must use [docs: URL @ version] so its quote is checked");
+      }
+      for (const m of body.matchAll(TAG_DOCS_G)) {
+        const url = m[1];
+        if (!url.startsWith("http")) continue; // already reported as docs-url
+        const quotes = [...body.matchAll(/`([^`]+)`/g)].map((q) => normalizeQuote(q[1]));
+        if (!quotes.length) {
+          this.add(p, n, "docs-no-quote", `[docs] finding needs a backticked quote of the page (at least ${QUOTE_MIN_CHARS} characters, ${QUOTE_MIN_WORDS} words) copied from the saved source; run fetch.js on ${url}, then quote it`);
+          continue;
+        }
+        // the longest quote must be long enough to be unlikely by chance; each further one must still be found exactly once
+        const quote = quotes.reduce((a, b) => (b.length > a.length ? b : a));
+        if (quote.length < QUOTE_MIN_CHARS || quote.split(" ").length < QUOTE_MIN_WORDS) {
+          this.add(p, n, "docs-quote-short", `the quote has ${quote.length} characters and ${quote.split(" ").length} words; a [docs] quote needs at least ${QUOTE_MIN_CHARS} characters and ${QUOTE_MIN_WORDS} words, so it cannot match many pages by chance`);
+          continue;
+        }
+        let src;
+        try {
+          src = savedSource(p, url);
+        } catch {
+          src = null; // an unparseable URL
+        }
+        if (!src) {
+          this.add(p, n, "docs-no-source", `no saved source for ${url} in docs/research/.sources/; run: "\${CLAUDE_SKILL_DIR}/scripts/fetch.js" ${url} ${slug} --repo .`);
+          continue;
+        }
+        if (src.edited) {
+          this.add(p, n, "docs-source-edited", `${src.file} does not match its recorded sha256 or URL (edited or hand-made); delete it and fetch the page again`);
+          continue;
+        }
+        const hay = normalizeQuote(src.text);
+        for (const q of new Set(quotes)) {
+          let c = 0;
+          for (let i = hay.indexOf(q); i >= 0; i = hay.indexOf(q, i + 1)) c++;
+          if (c === 0) {
+            this.add(p, n, "docs-quote-missing", `the quote \`${q.slice(0, 60)}\` does not occur in ${src.file}; copy it exactly from the saved text (no fuzzy matching), or tag the claim [unknown]`);
+          } else if (c > 1) {
+            this.add(p, n, "docs-quote-ambiguous", `the quote \`${q.slice(0, 60)}\` occurs more than once in the saved source; extend it until it is unique`);
+          }
+        }
+      }
+    }
+  }
+
   /** Every [verified: cmd] bullet must be followed by a fenced block before the next bullet. */
   checkCmdBlocks(p, sec) {
     if (!sec) return;
@@ -474,6 +591,7 @@ export class Validator {
     const sections = K.parseSections(clean);
     this.checkRequired(p, "research", sections);
     this.checkTaggedBullets(p, sections.get("findings"), new Set(["verified", "docs", "inferred"]));
+    this.checkDocsQuotes(p, sections.get("findings"));
     this.checkCmdBlocks(p, sections.get("findings"));
     const unv = sections.get("what i could not verify");
     if (unv) {

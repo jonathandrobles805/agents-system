@@ -6,7 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { git, commitAll, nodeApi, approveSpec, gatePass, reviewPass } from './fixtures.js';
 import { runScript, setEnv, tmpPath } from './helpers.js';
-import { project, spec, review } from './testdata.js';
+import { project, spec, review, writeSource } from './testdata.js';
 import * as P from '../permission_probe.js';
 import * as K from '../kitlib.js';
 import * as L from '../lane.js';
@@ -461,6 +461,43 @@ test('index lookup reuse stale new', (t) => {
   lane('index', 'add', 'How does PaymentService charge a user?', '--repo', root, '--slug', 'payment-charge', '--keywords', 'payment charge', '--files', 'src/domain/payment.ts', '--commit', 'deadbee');
   const text = read(root, 'docs', 'research', 'INDEX.md');
   assert.ok(text.split('| payment-charge |').length - 1 === 2 && text.includes('| superseded |'));
+});
+
+test('index lookup: a research file citing [docs] URLs is reused while its saved sources are fresh, else reverify with stale_sources', (t) => {
+  const { root, commit } = project(t);
+  const q = 'How does PaymentService charge a user?';
+  const A = 'https://stripe.com/docs/api/idempotent_requests';
+  const B = 'https://stripe.com/docs/api/charges';
+  write(path.join(root, 'docs', 'research', 'payment-charge.md'),
+    `# Research: ${q}\n\n## Findings\n\n- F1. one [docs: ${A}#x @ 2026-11-01] \`quote a\`\n- F2. two [docs: ${B} @ 2026-11-01] \`quote b\`\n`);
+  lane('index', 'add', q, '--repo', root, '--slug', 'payment-charge', '--keywords', 'payment charge service',
+    '--files', 'src/domain/payment.ts', '--commit', commit.slice(0, 7));
+  const look = () => JSON.parse(lane('index', 'lookup', q, '--repo', root, '--json').stdout);
+  const day = 86_400_000;
+  const ago = (d) => new Date(Date.now() - d * day).toISOString();
+  // missing source: reverify, naming every cited URL that has none
+  let res = look();
+  assert.equal(res.decision, 'reverify');
+  assert.deepEqual(res.stale_sources, [A, B]);
+  assert.deepEqual(res.stale_files, []);
+  // fresh: reuse
+  writeSource(root, { url: A, fetched: ago(1) });
+  writeSource(root, { url: B, fetched: ago(29) });
+  res = look();
+  assert.equal(res.decision, 'reuse', JSON.stringify(res));
+  assert.equal(res.stale_sources, undefined);
+  // one old source: reverify naming only that URL
+  writeSource(root, { url: B, fetched: ago(31) });
+  res = look();
+  assert.equal(res.decision, 'reverify');
+  assert.deepEqual(res.stale_sources, [B]);
+  // alongside stale files
+  const payment = path.join(root, 'src', 'domain', 'payment.ts');
+  write(payment, '// changed\n' + read(payment));
+  commitAll(root, 'change payment');
+  res = look();
+  assert.deepEqual(res.stale_files, ['src/domain/payment.ts']);
+  assert.deepEqual(res.stale_sources, [B]);
 });
 
 test('index lookup reuses research that was added or re-verified more than once', (t) => {

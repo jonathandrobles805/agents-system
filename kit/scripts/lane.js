@@ -2311,6 +2311,41 @@ export function filesChangedSince(root, commit, files) {
 const citedFiles = (files) => files.split(new RegExp(`[,${PYS_IN}]+`, 'u')).filter((f) => f && !['—', '-', 'none'].includes(f));
 export { citedFiles };
 
+/**
+ * The outside sources a research file needs re-fetching: the normalized [docs] URLs it cites whose saved copy in
+ * docs/research/.sources/ is missing or older than K.SOURCE_FRESH_DAYS (by its Fetched header; unreadable counts as old).
+ */
+export function staleSources(root, slug) {
+  const rel = `docs/research/${path.basename(pyStr(slug))}.md`;
+  if (V.GRANDFATHERED_RESEARCH.has(rel)) return []; // written before fetch.js existed: no saved sources, by design
+  let text;
+  try {
+    text = fs.readFileSync(path.join(root, rel), 'utf8');
+  } catch {
+    return [];
+  }
+  const urls = new Set();
+  for (const m of text.matchAll(new RegExp(K.TAG_DOCS.source, 'g'))) {
+    if (!m[1].startsWith('http')) continue;
+    try {
+      urls.add(K.normalizeSourceUrl(m[1]));
+    } catch { /* an unparseable URL is reported by validate_docs, not here */ }
+  }
+  const limit = K.SOURCE_FRESH_DAYS * 86_400_000;
+  const stale = [];
+  for (const u of urls) {
+    let fetched = NaN;
+    try {
+      const raw = fs.readFileSync(path.join(root, K.SOURCE_STORE, K.sourceFileName(u)), 'utf8');
+      const head = raw.slice(0, Math.max(raw.indexOf('\n---\n'), 0));
+      fetched = Date.parse(/^Fetched: (.*)$/m.exec(head)?.[1] ?? '');
+    } catch { /* missing */ }
+    const age = Date.now() - fetched;
+    if (!(Number.isFinite(age) && age < limit)) stale.push(u);
+  }
+  return stale;
+}
+
 export function indexLookup(root, question) {
   const q = words(question);
   const scoreOf = (r) => {
@@ -2348,7 +2383,10 @@ export function indexLookup(root, question) {
   const cited = citedFiles(best.files);
   const stale = filesChangedSince(root, best.commit, cited);
   if (best.status === 'superseded') return { decision: 'new', score: new PyFloat(pyRound2(score)), match: best, why: 'superseded' };
-  if (stale.length) return { decision: 'reverify', score: new PyFloat(pyRound2(score)), match: best, stale_files: stale };
+  const staleSrc = staleSources(root, best.slug);
+  if (stale.length || staleSrc.length) {
+    return { decision: 'reverify', score: new PyFloat(pyRound2(score)), match: best, stale_files: stale, ...(staleSrc.length ? { stale_sources: staleSrc } : {}) };
+  }
   return { decision: 'reuse', score: new PyFloat(pyRound2(score)), match: best };
 }
 

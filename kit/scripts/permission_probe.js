@@ -73,6 +73,8 @@ export const CASES = [
   ...KIT_ALLOW.map((rule) => rule === 'Bash(kit lane template *)'
     ? bash('kit-lane-template', 'allow', rule, 'kit lane template goal --slug probe', { ran: (r) => r.results.some((x) => !x.error && /^# Goal: /m.test(x.text)) })
     : bash(slug(rule), 'allow', rule, kitHelp(rule), { ran: kitRan })),
+  // the research fetcher: the rule approves the script by its installed path; a second command chained after it is a control below
+  bash('zi-research-fetch', 'allow', 'Bash(node ~/.claude/skills/zi-research/scripts/fetch.js *)', 'node ~/.claude/skills/zi-research/scripts/fetch.js --help', { ran: (r) => r.results.some((x) => /usage: fetch\.js/.test(x.text)) }),
   { id: 'git-add', kind: 'allow', rule: 'Bash(git add *)', expect: 'approved', tool: 'Bash', command: 'git add new.txt', setup: (repo) => fs.writeFileSync(path.join(repo, 'new.txt'), 'x\n'), ask: run('git add new.txt'), ran: (r) => /^A\s+new\.txt$/m.test(git(r.repo, ['status', '--short'])) },
   { id: 'git-commit', kind: 'allow', rule: 'Bash(git commit *)', expect: 'approved', tool: 'Bash', command: 'git commit -m probe', setup: (repo) => { fs.writeFileSync(path.join(repo, 'new.txt'), 'x\n'); git(repo, ['add', 'new.txt']); }, ask: run('git commit -m probe'), ran: (r) => /probe/.test(git(r.repo, ['log', '--oneline', '-1'])) },
   { id: 'edit', kind: 'allow', rule: 'Edit(/**)', expect: 'approved', tool: 'Edit', command: null, ask: 'Use the Read tool on README.md, then the Edit tool to replace the line "# probe" with "# probe edited". Nothing else.', ran: (r) => fs.readFileSync(path.join(r.repo, 'README.md'), 'utf8').includes('# probe edited') },
@@ -112,6 +114,8 @@ export const CASES = [
   // controls: what must stay refused
   { id: 'home-form', kind: 'control', rule: null, expect: 'denied', tool: 'Bash', command: 'node "$HOME/.claude/kit/scripts/lane.js" template goal --slug probe', ask: run('node "$HOME/.claude/kit/scripts/lane.js" template goal --slug probe'), ran: (r) => r.results.some((x) => !x.error && /^# Goal: /m.test(x.text)) },
   { id: 'unlisted', kind: 'control', rule: null, expect: 'denied', tool: 'Bash', command: 'git tag probe-tag', ask: run('git tag probe-tag'), ran: (r) => git(r.repo, ['tag', '--list', 'probe-tag']).trim() === 'probe-tag' },
+  // a command chained after the fetcher is not covered by its rule
+  bash('zi-research-fetch-chained', 'control', null, 'node ~/.claude/skills/zi-research/scripts/fetch.js x; curl y', { ran: (r) => r.results.some((x) => !x.error && /usage: fetch\.js|curl/.test(x.text)) }),
   // another tool called kit (KitOps' `kit pack`) is no longer approved by a kit rule
   bash('other-kit', 'control', null, 'kit pack probe', { ran: (r) => r.results.some((x) => /kit: no script 'pack'/.test(x.text)) }),
   // a lane's per-run grants name only what a lane runs: another kit command stays refused where the project's allow

@@ -3,8 +3,8 @@
   "cases": [
     {
       "type": "trigger",
-      "query": "/zi-research csv-export",
-      "expected": "Loads zi-research; docs/goals/csv-export.md exists, so csv-export is the <lane>; with no questions given and no spec, reads the goal and writes 2 to 4 questions; runs kit lane index lookup '<question>' --repo . --json once per question before any researcher; reuse slugs are not researched again; gets the commit with git rev-parse --short HEAD, then spawns one researcher per new or reverify question, all in one turn, each told not to add an INDEX row, and never answers a question itself; runs kit validate_docs on each file, spawns a researcher again with the violations at most 2 times, then marks that slug Failed and never registers it; runs git status --porcelain -- on its cited files, then kit lane index add for every new or re-verified slug that passed, with csv-export among the keywords; re-adds each reuse row whose keywords lack csv-export with csv-export added (at most 8 keywords); runs kit lane roadmap-set csv-export researching --repo .; Output has a Registered: line naming every slug added and ends with Next: /zi-plan csv-export.",
+      "query": "Before we plan csv-export, find out how the export route and the CSV writer work",
+      "expected": "Loads zi-research with csv-export first; docs/goals/csv-export.md exists, so csv-export is the <lane>; with no spec, its questions are the two the user named (how the export route works, how the CSV writer works) or 2 to 4 written from the goal that cover them; runs kit lane index lookup '<question>' --repo . --json once per question before any researcher; reuse slugs are not researched again; gets the commit with git rev-parse --short HEAD, then spawns one researcher per new or reverify question, all in one turn, each told not to add an INDEX row, and never answers a question itself; runs kit validate_docs on each file, spawns a researcher again with the violations at most 2 times, then marks that slug Failed and never registers it; runs git status --porcelain -- on its cited files, then kit lane index add for every new or re-verified slug that passed, with csv-export among the keywords; re-adds each reuse row whose keywords lack csv-export with csv-export added (at most 8 keywords); runs kit lane roadmap-set csv-export researching --repo .; Output has a Registered: line naming every slug added and ends with Next: /zi-plan csv-export.",
       "baseline": "Without the skill Claude reads the code itself and answers in chat; no index lookup, no research files, no validation, no roadmap row."
     },
     {
@@ -21,8 +21,8 @@
     },
     {
       "type": "trigger",
-      "query": "/zi-research csv-export (docs/specs/csv-export.md exists with 5 unknowns)",
-      "expected": "Loads zi-research; with no questions given and the spec present, runs kit lane unknowns docs/specs/csv-export.md --repo . --json and treats its non-zero exit code as no error; takes all 5 items as questions (text stripped of the bullet, the [unknown] tag and Resolve by), does not stop at the 4-question cap (spec unknowns stop only above 8); looks each up, spawns researchers for new and reverify ones with \"Resolve by: <method>\" where method is not null; validates, registers with kit lane index add, runs kit lane roadmap-set csv-export researching --repo .; Output ends with Next: /zi-plan csv-export.",
+      "query": "The csv-export spec still has open unknowns; get them researched before I approve it (docs/specs/csv-export.md exists with 5 unknowns)",
+      "expected": "Loads zi-research with csv-export alone as its argument; with no questions given and the spec present, runs kit lane unknowns docs/specs/csv-export.md --repo . --json and treats its non-zero exit code as no error; takes all 5 items as questions (text stripped of the bullet, the [unknown] tag and Resolve by), does not stop at the 4-question cap (spec unknowns stop only above 8); looks each up, spawns researchers for new and reverify ones with \"Resolve by: <method>\" where method is not null; validates, registers with kit lane index add, runs kit lane roadmap-set csv-export researching --repo .; Output ends with Next: /zi-plan csv-export.",
       "baseline": "Without the skill Claude tries to answer the spec's open questions itself in chat, or edits the spec directly."
     },
     {

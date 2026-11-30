@@ -1,6 +1,7 @@
 // Shared helpers for kit scripts. Node >= 20, standard library only.
 // Behaviour (exit codes, stdout/stderr text, file formats) is identical to the former Python implementation.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,25 @@ export const PLACEHOLDER = /\{\{[^}]*\}\}/;
 export const TAG_VERIFIED_LINES = /\[verified:\s*([^\]\s:]+):(\d+)(?:-(\d+))?\]/;
 export const TAG_VERIFIED_CMD = /\[verified:\s*cmd\]/;
 export const TAG_DOCS = /\[docs:\s*(\S+)\s*@\s*([^\]]+)\]/;
+
+// The shared store of outside sources, written by kit/skills/zi-research/scripts/fetch.js (which keeps its own copy of
+// these three, so the skill script has no dependency on kit/scripts; a test holds the copies equal).
+// A saved source older than this is stale: lane index lookup answers reverify.
+// A guess; to be measured by the quality eval.
+export const SOURCE_FRESH_DAYS = 30;
+export const SOURCE_STORE = 'docs/research/.sources';
+/** Lowercase scheme and host, no fragment, no tracking params (utm_*, fbclid, gclid, mc_cid, mc_eid); the rest as is. */
+export function normalizeSourceUrl(raw) {
+  const u = new URL(raw);
+  u.hash = '';
+  if (u.search) {
+    const kept = u.search.slice(1).split('&').filter((kv) => kv !== '' && !/^(utm_[^=]*|fbclid|gclid|mc_cid|mc_eid)$/i.test(kv.split('=')[0]));
+    u.search = kept.length ? `?${kept.join('&')}` : '';
+  }
+  return u.href;
+}
+/** File name in the store: the first 16 hex of sha256(normalized URL). */
+export const sourceFileName = (normalized) => `${crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16)}.txt`;
 export const TAG_INFERRED = /\[inferred:\s*from\s+([^\]]+)\]/;
 export const TAG_UNKNOWN = /\[unknown\]/;
 export const ANY_TAG = new RegExp(`\\[(verified|docs|inferred|unknown)${WB_END}[^\\]]*\\]`, 'u');

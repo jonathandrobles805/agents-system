@@ -152,12 +152,14 @@ for (const p of inScope) {
     // every command the body runs must be granted (ask and deny commands prompt or are refused)
     const perm = JSON.parse(read('kit/hooks/settings.project.json')).permissions || {};
     const rules = [...(perm.ask || []), ...(perm.deny || [])].map((r) => r.slice(5, -1));
-    const grants = tools.filter((t) => /^Bash\(.*\)$/.test(t.trim())).map((t) => t.trim().slice(5, -1));
+    // the documented script form Bash("${CLAUDE_SKILL_DIR}/x" *) is matched as ${CLAUDE_SKILL_DIR}/x *: quotes dropped on both sides
+    const unquote = (s) => s.replace(/^"(\$\{CLAUDE_(?:SKILL|PROJECT)_DIR\}\/[^"]*)"/, "$1");
+    const grants = tools.filter((t) => /^Bash\(.*\)$/.test(t.trim())).map((t) => unquote(t.trim().slice(5, -1)));
     const hit = (pat, c) => (pat.endsWith(' *') ? c === pat.slice(0, -2) || c.startsWith(pat.slice(0, -1))
       : pat.endsWith('*') ? c.startsWith(pat.slice(0, -1)) : c === pat);
     // a backticked command is one to run; 'never `x`' forbids it, and plain text only names it
-    for (const m of body.matchAll(/`((?:kit|git|gh|cd|bash) [^`]*)`/g))
-      if (!/never[;,]? (`[^`]*`[;,]? )*$/i.test(body.slice(Math.max(0, m.index - 40), m.index))) for (const c of m[1].split(/\s*&&\s*/).map((x) => x.trim()))
+    for (const m of body.matchAll(/`((?:kit|git|gh|cd|bash) [^`]*|"\$\{CLAUDE_SKILL_DIR\}\/[^`]*)`/g))
+      if (!/never[;,]? (`[^`]*`[;,]? )*$/i.test(body.slice(Math.max(0, m.index - 40), m.index))) for (const c of m[1].split(/\s*&&\s*/).map((x) => unquote(x.trim())))
         if (!rules.some((r) => hit(r, c)) && !grants.some((g) => hit(g, c)))
           f3(p, `format: ${p} runs '${c}', which allowed-tools does not cover`);
     if (!/^# \S/m.test(body)) f3(p, `format: ${p} has no # Title`);

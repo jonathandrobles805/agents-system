@@ -13,7 +13,7 @@
   $ git grep -n "charge(" src/
   src/routes.ts:3:s.charge('u1');
   ```
-- F3. Stripe idempotency keys are required for safe retries [docs: https://stripe.com/docs/api/idempotent_requests @ 2024-06-20]
+- F3. Stripe idempotency keys are required for safe retries [docs: https://stripe.com/docs/api/idempotent_requests @ 2024-06-20] `lets you safely retry requests without accidentally performing the same operation twice`
 - F4. Therefore refunds and charges share the db dependency [inferred: from F1]
 
 ## What I could not verify

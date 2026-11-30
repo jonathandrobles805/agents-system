@@ -1,6 +1,7 @@
 // Documents and project builders shared by several test files.
 // (In the Python suite these lived inside test files and were imported across them.)
 import fs from 'node:fs';
+import { composeFile, normalizeUrl, sourceName } from '../../skills/zi-research/scripts/fetch.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonDumps } from '../kitlib.js';
@@ -68,4 +69,12 @@ export function toPythonEraKit(root) {
     const p = path.join(root, rel);
     fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/node (\\?"\$HOME\/\.claude\/kit\/(?:scripts|dashboard)\/[A-Za-z_]+)\.js/g, 'python3 $1.py'));
   }
+}
+
+/** A saved source as fetch.js writes it (same composer), in the shared store docs/research/.sources/. Returns its path. */
+export function writeSource(repo, { url = 'https://stripe.com/docs/api/idempotent_requests', finalUrl = url, text, fetched = '2026-11-30T10:00:00.000Z' } = {}) {
+  text ??= 'Idempotent requests\n\nThe API supports idempotency, which lets you safely retry requests without accidentally performing the\nsame operation twice. This is useful when an API call is disrupted in transit.\n';
+  const normalized = normalizeUrl(url);
+  const { file } = composeFile({ url, finalUrl, normalized, fetched, status: 200, contentType: 'text/html', text });
+  return write(repo, `docs/research/.sources/${sourceName(normalized)}`, file);
 }

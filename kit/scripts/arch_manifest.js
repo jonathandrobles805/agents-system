@@ -215,7 +215,9 @@ export function workflowJobs(lines) {
 
 // ---------------------------------------------------------------------------------------------- scanning text for references
 
-const SCRIPT_REF = /scripts\/([A-Za-z0-9_]+\.js)/g;
+const SCRIPT_REF = /(?<!\$\{CLAUDE_SKILL_DIR\}\/|\/skills\/[a-z0-9-]+\/)scripts\/([A-Za-z0-9_]+\.js)/g;
+// a script bundled in a skill's folder, run as "${CLAUDE_SKILL_DIR}/scripts/x.js" or ~/.claude/skills/<skill>/scripts/x.js
+const SKILL_SCRIPT_REF = /(?:\$\{CLAUDE_SKILL_DIR\}|~\/\.claude\/skills\/([a-z0-9-]+))\/scripts\/([A-Za-z0-9_]+\.js)/g;
 const DASHBOARD_REF = /dashboard\/server\.js/g;
 // the `kit` launcher form (#63): `kit lane next-step ...` in inline code, or a code line that starts with `kit <script>`
 const KIT_REF = /(?:`|^\s*)kit ([a-z0-9_]+)(?=[\s`]|$)/g;
@@ -255,6 +257,12 @@ function scanLines(g, ctx, id, filePath, lines, first, last, opts = {}) {
       const target = g.scriptByFile.get(m[1]);
       if (target) g.edge(id, target, 'runs', at(i), extra);
       else g.problem('dangling-reference', 'error', id, `${filePath}:${i + 1} runs scripts/${m[1]}, which does not exist`, at(i));
+    }
+    for (const m of matches(SKILL_SCRIPT_REF, line)) {
+      const skill = m[1] ?? path.basename(path.dirname(filePath));
+      const target = g.scriptByFile.get(`${skill}/${m[2]}`);
+      if (target) g.edge(id, target, 'runs', at(i), extra);
+      else g.problem('dangling-reference', 'error', id, `${filePath}:${i + 1} runs ${skill}/scripts/${m[2]}, which does not exist`, at(i));
     }
     for (const m of matches(KIT_REF, line)) {
       const target = g.scriptByFile.get(`${m[1]}.js`);
@@ -357,6 +365,18 @@ function addScripts(g, base, kitDir) {
     if (!K.isFile(abs)) continue;
     const id = g.node({ id: `script:${sub}/${file.replace(/\.js$/, '')}`, kind: 'script', label: `${sub}/${file}`, path: rel(base, abs), abs, stats: { lines: splitLines(read(abs)).length } });
     g.scriptByFile.set(file, id);
+  }
+}
+
+/** Scripts bundled inside a skill (kit/skills/<skill>/scripts/*.js), keyed "<skill>/<file>" for ${CLAUDE_SKILL_DIR} references. */
+function addSkillScripts(g, base, kitDir) {
+  for (const skill of list(path.join(kitDir, 'skills'), () => true)) {
+    const dir = path.join(kitDir, 'skills', skill, 'scripts');
+    for (const file of list(dir, (n) => n.endsWith('.js'))) {
+      const abs = path.join(dir, file);
+      const id = g.node({ id: `script:${skill}/${file.replace(/\.js$/, '')}`, kind: 'script', label: `${skill}/${file}`, path: rel(base, abs), abs, stats: { lines: splitLines(read(abs)).length } });
+      g.scriptByFile.set(`${skill}/${file}`, id);
+    }
   }
 }
 
@@ -528,6 +548,7 @@ export function buildManifest(kitDirIn) {
   const ctx = { agents: new Set(), skills: new Set(), tests: [], npmScripts: {} };
 
   addScripts(g, base, kitDir);
+  addSkillScripts(g, base, kitDir);
   addTests(g, base, kitDir);
   addMarkdown(g, base, path.join(kitDir, 'agents'), 'agent', ctx);
   addMarkdown(g, base, path.join(kitDir, 'skills'), 'skill', ctx);
