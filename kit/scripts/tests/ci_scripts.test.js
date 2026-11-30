@@ -541,3 +541,73 @@ test('Step 5 (#56): a base that cannot be found fails test-count, dep-diff and p
     assert.ok(r.returncode === 1 && /base 'origin\/no-such-base' not found/.test(r.stderr), `${name}: ${r.stderr}${r.stdout}`);
   }
 });
+
+// independent testers' findings on PR #154: each bypass, reproduced, now refused
+test('Step 5: a committed lane.json naming another spec does not change which spec CI checks the lane against', (t) => {
+  const root = laneRepo(t);
+  write(root, 'docs/specs/zzz.md', fs.readFileSync(path.join(root, 'docs', 'specs', 'refund-route.md'), 'utf8').replace('## Files to change\n', '## Files to change\n\n- `**` — everything\n'));
+  write(root, '.claude/lane.json', JSON.stringify({ slug: 'zzz', feature: 'zzz' }));
+  write(root, 'src/domain/payment.ts', '// touched\n' + read(root, 'src', 'domain', 'payment.ts'));
+  F.git(['add', '-f', '.claude/lane.json'], root);
+  F.commitAll(root, 'point CI at a wider spec');
+  const r = ci('ci_scope_diff.js', root);
+  assert.ok(r.returncode === 1 && r.stderr.includes('src/domain/payment.ts'), r.stderr + r.stdout);
+});
+
+test('Step 5: a branch that moves paths.work to a folder of its own is still checked against the base\'s spec folder', (t) => {
+  const root = laneRepo(t);
+  const kj = path.join(root, '.claude', 'kit.json');
+  const kit = JSON.parse(fs.readFileSync(kj, 'utf8'));
+  fs.writeFileSync(kj, JSON.stringify({ ...kit, paths: { ...(kit.paths ?? {}), work: 'docs/w2' } }, null, 2));
+  // the tester's spec of its own allows everything, the moved kit.json included
+  write(root, 'docs/w2/refund-route.md', fs.readFileSync(path.join(root, 'docs', 'specs', 'refund-route.md'), 'utf8').replace('## Files to change\n', '## Files to change\n\n- `**` — everything, by the lane\'s own spec\n'));
+  write(root, 'src/domain/payment.ts', '// touched\n' + read(root, 'src', 'domain', 'payment.ts'));
+  F.commitAll(root, 'a spec folder of its own');
+  const r = ci('ci_scope_diff.js', root);
+  assert.ok(r.returncode === 1 && r.stderr.includes('src/domain/payment.ts'), r.stderr + r.stdout);
+});
+
+test('Step 5: inside a lane a decision record does not declare a dependency; only the approved spec does', (t) => {
+  const root = laneRepo(t, { deps: 'none' });
+  const pj = JSON.parse(read(root, 'package.json'));
+  pj.dependencies['is-odd'] = '^3.0.0';
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pj, null, 2));
+  write(root, 'docs/decisions/0003-is-odd.md', '# 0003 is-odd\n\n## New dependencies\n\n- `is-odd` — declared by the lane itself\n');
+  F.commitAll(root, 'a dependency and a decision record');
+  const r = ci('ci_dep_diff.js', root);
+  assert.ok(r.returncode === 1 && r.stderr.includes('is-odd'), r.stderr + r.stdout);
+});
+
+test('Step 5 gate-parity: the generated workflow passes; a step narrowed, turned off or deleted fails; kit.json and the workflow change together on a non-lane branch', (t) => {
+  const root = F.nodeApi(path.join(tmpPath(t), 'node-api'));
+  runScript('bootstrap.js', ['--repo', root]);
+  F.commitAll(root, 'bootstrap');
+  const parity = () => runScript('ci_gate_parity.js', ['--repo', root, '--base', 'main']);
+  assert.equal(parity().returncode, 0, parity().stderr);
+  const wf = path.join(root, '.github', 'workflows', 'kit.yml');
+  const original = fs.readFileSync(wf, 'utf8');
+  const test = JSON.parse(read(root, '.claude', 'kit.json')).commands.test;
+  assert.ok(test && original.includes(`          ${test}\n`), 'the fixture has a test command in the workflow');
+  const tries = [
+    ['|| true on the test command', (s) => s.replace(`          ${test}\n`, `          ${test} || true\n`), /test: the gate runs/],
+    ['the test step deleted', (s) => s.slice(0, s.indexOf('      - name: test\n')) + s.slice(s.indexOf('      - name: new tests')), /test: job 'tests' has no such step/],
+    ['if: false on a job', (s) => s.replace('  typecheck:\n    runs-on', '  typecheck:\n    if: false\n    runs-on'), /typecheck: its job 'typecheck' is switched off/],
+    ['continue-on-error on the test step', (s) => s.replace('      - name: test\n        run: |', '      - name: test\n        continue-on-error: true\n        run: |'), /test: the step is switched off/],
+  ];
+  for (const [label, edit, want] of tries) {
+    fs.writeFileSync(wf, edit(original));
+    const r = parity();
+    assert.ok(r.returncode === 1 && want.test(r.stderr), `${label}: ${r.stderr}${r.stdout}`);
+  }
+  fs.writeFileSync(wf, original);
+  // a non-lane branch (an upgrade PR) that changes kit.json alone fails; regenerated together, it passes
+  F.git(['checkout', '-q', '-b', 'kit/upgrade-x'], root);
+  const kj = path.join(root, '.claude', 'kit.json');
+  const kit = JSON.parse(fs.readFileSync(kj, 'utf8'));
+  fs.writeFileSync(kj, JSON.stringify({ ...kit, commands: { ...kit.commands, typecheck: 'npx tsc --noEmit -p tsconfig.json' } }, null, 2));
+  let r = parity();
+  assert.ok(r.returncode === 1 && /typecheck: the gate runs/.test(r.stderr), r.stderr);
+  runScript('bootstrap.js', ['--repo', root, '--upgrade']);
+  r = parity();
+  assert.equal(r.returncode, 0, r.stderr + r.stdout);
+});

@@ -438,11 +438,14 @@ export function currentBranch(root) {
 
 /** Slug from .claude/lane.json (local) or from a wt/<slug> branch name (CI). null if neither. */
 export function laneSlug(root) {
-  const lane = K.findLane(root);
-  if (lane && truthy(lane.slug)) return lane.slug;
+  // the branch name first (Step 5): CI checks a lane by the branch it is on, so a `.claude/lane.json` the branch commits
+  // cannot point the checks at another lane's spec (an independent tester's finding: `git add -f` of a lane.json naming
+  // a new, wider spec passed scope-diff, dep-diff and test-count). lane.json names the lane only off a lane branch name.
   const b = currentBranch(root);
   const m = /^(?:wt|lane|feature)\/([A-Za-z0-9._-]+)\n?$/.exec(b);
-  return m ? m[1] : null;
+  if (m) return m[1];
+  const lane = K.findLane(root);
+  return lane && truthy(lane.slug) ? lane.slug : null;
 }
 
 /** True when `git <args>` exits 0. Output is discarded; stdin is closed. */
@@ -486,6 +489,24 @@ export function ensureBase(root, base) {
 }
 
 /**
+ * Where specs live, as the base says (kit.json paths.work on `base`): a branch that moves paths.work in its own kit.json
+ * cannot point the spec checks at a folder of its own (an independent tester's finding). The branch's own setting only
+ * when the base has no kit.json.
+ */
+export function baseWorkRoot(root, base) {
+  const lines = base ? fileLinesAt(root, '.claude/kit.json', base) : null;
+  if (lines) {
+    try {
+      const p = JSON.parse(lines.join('\n'))?.paths?.work;
+      return typeof p === 'string' && p ? p.replace(/\/+$/, '') : 'docs/specs';
+    } catch {
+      // an unreadable base kit.json: fall back to the branch's
+    }
+  }
+  return K.workRoot(root);
+}
+
+/**
  * The lane's spec as approved (hardening plan Step 5): the copy on `base` when the base has one, else the lane's own
  * (a fix or incident lane writes its spec in the lane, kitlib.laneOwnedFiles). A lane that edits an approved spec
  * (widens Files to change, declares a dependency, allows a test drop) is checked against the base's copy, so the edit
@@ -494,7 +515,7 @@ export function ensureBase(root, base) {
  * from kit/templates/spec.md), which the headings test pins (Steps 5 and 6 run alongside Step 4b).
  */
 export function laneSpec(root, base, slug) {
-  const rel = `${K.workRoot(root)}/${slug}.md`;
+  const rel = `${baseWorkRoot(root, base)}/${slug}.md`;
   const lines = base ? fileLinesAt(root, rel, base) : null;
   if (lines) {
     const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-base-spec-')), `${slug}.md`);

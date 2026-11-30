@@ -10,10 +10,11 @@ export function main(argv) {
   const root = K.realResolve(a.repo);
   const slug = C.laneSlug(root);
   if (!slug) return C.ok('scope-diff: not a lane branch (wt/<slug>); skipped');
-  const work = K.workRoot(root);
   // fetch the base first (#56): a stale or missing base ref compared against the wrong commits
   const why = C.ensureBase(root, a.base);
   if (why) return C.fail(`scope-diff: ${why}`);
+  // where specs live, as the base says: a branch cannot move paths.work to a folder of its own
+  const work = C.baseWorkRoot(root, a.base);
   // the allow-list comes from the spec as approved, the base's copy (Step 5): a lane that widens its own list is
   // checked against the list it was approved with
   const spec = C.laneSpec(root, a.base, slug);

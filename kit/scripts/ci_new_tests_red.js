@@ -99,8 +99,10 @@ export function main(argv) {
       before = named(K.testResults(runTests(root, cmd, minutes).lines, patterns));
     }
   } finally {
-    K.git(['checkout', '-q', 'HEAD', '--', '.'], root);
-    for (const f of code.filter((f) => !K.isFile(path.join(root, f)))) K.git(['checkout', '-q', 'HEAD', '--', f], root);
+    // back to the branch's commit exactly, index included: a file the branch deleted, put back from the base for a run,
+    // is removed again (an independent tester's finding: it was left staged). The checkout was clean when this began,
+    // and untracked files (node_modules, build output) are not touched by a reset.
+    K.git(['reset', '-q', '--hard', 'HEAD'], root);
   }
   const headResults = named(K.testResults(head.lines, patterns));
   if (!headResults.length) {

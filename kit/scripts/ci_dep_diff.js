@@ -123,7 +123,9 @@ export function main(argv) {
   // declared in the spec as approved, the base's copy (Step 5): a dependency the branch declares for itself does not count
   const spec = slug ? C.laneSpec(root, a.base, slug) : null;
   const decl = spec ? declared(spec.path) : new Set();
-  for (const f of changedDecisions(root, a.base)) for (const d of declared(C.joinPath(root, f))) decl.add(d);
+  // a decision record declares a dependency only outside a lane: inside one, the approved spec is the only declaration,
+  // or a lane could approve its own dependency by committing a decision record (an independent tester's finding)
+  if (!slug) for (const f of changedDecisions(root, a.base)) for (const d of declared(C.joinPath(root, f))) decl.add(d);
   const undeclared = C.sortedStrings([...added].filter((d) => !decl.has(d)));
   if (undeclared.length) {
     return C.fail(

@@ -82,3 +82,20 @@ test('new-tests-red: a branch that is not a lane, or that changes no test, is sk
   git(['checkout', '-q', '-b', 'chore/x'], root);
   assert.match(check(root).stdout, /not a lane branch/);
 });
+
+test('new-tests-red: a branch that deletes a file leaves the checkout exactly as the branch has it (an independent tester\'s finding)', (t) => {
+  const root = repo(t);
+  write(root, 'src/old.js', 'export const old = 1;\n');
+  git(['checkout', '-q', 'main'], root);
+  write(root, 'src/old.js', 'export const old = 1;\n');
+  commit(root, 'a file on main');
+  git(['checkout', '-q', 'wt/fix-sum'], root);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', 'main'], root);
+  git(['rm', '-q', 'src/old.js'], root);
+  write(root, 'src/sum.js', 'export const sum = (a, b) => a + b;\nexport const twice = (a) => a * 2;\n');
+  write(root, 'tests/sum.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { sum } from '../src/sum.js';\ntest('sum adds two numbers', () => assert.equal(sum(2, 3), 5));\n");
+  commit(root, 'fix sum, delete old.js');
+  check(root);
+  assert.equal(clean(root), '', 'nothing staged or changed');
+  assert.ok(!fs.existsSync(path.join(root, 'src', 'old.js')), 'the deleted file stays deleted');
+});
