@@ -26,8 +26,9 @@
 #      no change to `environment:`, `permissions:` or the `on:` block. If unsure, reject.
 # The keys must live ONLY as secrets of the `main` and `eval` environments, never as repository or organisation
 # secrets: a branch that drops `environment: eval` then gets no key at all instead of skipping the approval.
-# GitHub offers required reviewers on a private repository only on GitHub Enterprise: if Settings → Environments → eval
-# has no "Required reviewers" rule saved, do not add the keys to it (docs/EVAL-PRE-MERGE.md).
+# Required reviewers work on this repository while it is public, or on GitHub Enterprise. No keys are in `eval` today;
+# remove them before the repository goes private (docs/EVAL-PRE-MERGE.md). If Settings → Environments → eval has no
+# "Required reviewers" rule saved, do not add the keys to it.
 name: kit eval (pre-merge)
 
 on:
