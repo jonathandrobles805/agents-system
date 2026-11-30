@@ -271,7 +271,8 @@ test('#155 case 6: pytest: a red test whose fix keeps the file\'s size and secon
   commit(root, 'the test');
   // the fix lands at the start of a second, so the base's file, checked out for the base run, has the same size and
   // (most likely) the same mtime second as the branch's, whose bytecode the branch run wrote
-  while (Date.now() % 1000 > 50) { /* wait for the next second */ }
+  // (the file system's clock is coarse and can lag Date.now() by some ms, hence 100-150 ms into the second)
+  for (let ms = Date.now() % 1000; ms < 100 || ms > 150; ms = Date.now() % 1000) { /* wait */ }
   write(root, 'src/calc.py', 'def sub(a, b):\n    return a - b\n');
   commit(root, 'fix sub');
   const r = check(t, root);
