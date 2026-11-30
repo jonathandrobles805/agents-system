@@ -75,9 +75,9 @@ Look up a file here before changing it.
 - Mentioned in: docs/KIT-SPEC.md; docs/OPERATING-MODEL.md; docs/decisions/0017-commands-to-skills.md; kit/manifest.json; kit/scripts/tests/commands_and_pipeline.test.js; kit/workflows/refactor.json
 
 ### zi-research — kept
-- Uses: runs script:lane; runs script:validate_docs; spawns agent:researcher
+- Uses: runs script:lane; runs script:validate_docs; runs script:zi-research/fetch; spawns agent:researcher
 - Used by: skill:zi-plan (follows); skill:zi-run (follows)
-- Mentioned in: README.md; docs/FIRST-PROJECT.md; docs/KIT-SPEC.md; docs/OPERATING-MODEL.md; docs/decisions/0017-commands-to-skills.md; docs/failure-modes-and-enforcement.md; kit/agents/researcher.md; kit/eval/setups/truncate-text/research-index.md; kit/manifest.json; kit/scripts/lane.js; kit/templates/index.md
+- Mentioned in: README.md; docs/FIRST-PROJECT.md; docs/KIT-SPEC.md; docs/OPERATING-MODEL.md; docs/decisions/0017-commands-to-skills.md; docs/failure-modes-and-enforcement.md; kit/agents/researcher.md; kit/eval/setups/truncate-text/research-index.md; kit/hooks/settings.project.json; kit/manifest.json; kit/scripts/kitlib.js; kit/scripts/lane.js; kit/scripts/permission_probe.js; kit/scripts/tests/fetch.test.js; kit/scripts/tests/testdata.js; kit/scripts/tests/validate_docs.test.js; kit/templates/index.md
 
 ### zi-retro — kept
 - Uses: runs script:lane; runs script:validate_docs; spawns agent:retro
@@ -251,6 +251,10 @@ Look up a file here before changing it.
 ### validate_docs
 - Uses: imports script:args; imports script:kitlib
 - Used by: agent:planner (hook); agent:planner (runs); agent:researcher (hook); agent:researcher (runs); agent:retro (runs); agent:reviewer (hook); agent:reviewer (runs); script:eval/score (imports); script:kit_status (imports); script:lane (imports); skill:zi-architecture (runs); skill:zi-docs (runs); skill:zi-fix (runs); skill:zi-incident (runs); skill:zi-investigate (runs); skill:zi-migrate (runs); skill:zi-new-feature (runs); skill:zi-new-skill (runs); skill:zi-plan (runs); skill:zi-refactor (runs); skill:zi-research (runs); skill:zi-retro (runs); skill:zi-review (runs); skill:zi-run (runs); skill:zi-security (runs); skill:zi-start (runs); skill:zi-ui (runs)
+
+### zi-research/fetch
+- Uses: —
+- Used by: skill:zi-research (runs)
 
 ## Hooks
 

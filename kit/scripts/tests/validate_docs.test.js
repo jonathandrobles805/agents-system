@@ -6,13 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { makeRepo, runScript } from './helpers.js';
 import { git } from './fixtures.js';
 import * as V from '../validate_docs.js';
-import { GOOD_RESEARCH, GOOD_SPEC, GOOD_REVIEW, GOOD_LESSONS, write } from './testdata.js';
+import * as K from '../kitlib.js';
+import { GOOD_RESEARCH, GOOD_SPEC, GOOD_REVIEW, GOOD_LESSONS, write, writeSource } from './testdata.js';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 test('good research passes', (t) => {
   const repo = makeRepo(t);
   const p = write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
+  writeSource(repo);
   const r = runScript('validate_docs.js', [p, '--repo', repo]);
   assert.equal(r.returncode, 0, r.stderr);
 });
@@ -137,6 +139,7 @@ test('citation resolved at commit', (t) => {
   const head = git(['rev-parse', 'HEAD'], repo).trim();
   fs.writeFileSync(path.join(repo, 'src', 'payment.ts'), '// gutted\n');
   const p = write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
+  writeSource(repo);
   const rWt = runScript('validate_docs.js', [p, '--repo', repo]);
   assert.equal(rWt.returncode, 2); // working tree no longer has those lines
   const rC = runScript('validate_docs.js', [p, '--repo', repo, '--commit', head]);
@@ -301,4 +304,139 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
   assert.deepEqual(all(lesson('text-only', 'none (text-only, reason: needs judgement)')), []);
   assert.deepEqual(all(lesson('text-only and ci', 'none')), ['lesson-enforced-by', 'lesson-debt-reason']);
   assert.deepEqual(all(lesson('a reminder', 'kit/x.js')), ['lesson-enforced-by']);
+});
+
+// ---- [docs] findings must quote a saved source (kit/skills/zi-research/scripts/fetch.js) ----
+
+const QUOTE = 'lets you safely retry requests without accidentally performing the same operation twice';
+const docsRun = (t, { research = GOOD_RESEARCH, source = {} } = {}) => {
+  const repo = makeRepo(t);
+  const p = write(repo, 'docs/research/payment-charge.md', research);
+  const src = source === null ? null : writeSource(repo, source);
+  const r = runScript('validate_docs.js', [p, '--repo', repo]);
+  return { r, repo, src };
+};
+
+test('docs finding with a unique quote from a saved source passes (smart quotes, NBSP and line breaks normalised)', (t) => {
+  const { r } = docsRun(t);
+  assert.equal(r.returncode, 0, r.stderr);
+  const alt = GOOD_RESEARCH.replace(QUOTE, 'lets you safely retry requests without accidentally performing the same operation twice');
+  assert.equal(docsRun(t, { research: alt }).r.returncode, 0);
+});
+
+test('docs finding finds its source by the normalized cited URL (fragment, tracking params, host case)', (t) => {
+  const url = 'https://stripe.com/docs/api/idempotent_requests';
+  for (const cited of [`${url}#top`, `${url}?utm_source=x`, 'https://STRIPE.com/docs/api/idempotent_requests']) {
+    const { r } = docsRun(t, { research: GOOD_RESEARCH.replace(url, cited) });
+    assert.equal(r.returncode, 0, `${cited}: ${r.stderr}`);
+  }
+  // a source saved under another request URL is not found by its final URL any more
+  const { r } = docsRun(t, { source: { url: 'https://stripe.com/old', finalUrl: url } });
+  assert.ok(r.stderr.includes('docs-no-source'), r.stderr);
+});
+
+test('the normalizer in kitlib is the one fetch.js uses', async () => {
+  const F = await import('../../skills/zi-research/scripts/fetch.js');
+  for (const u of ['HTTPS://A.com/P?utm_x=1&b=2#f', 'https://a.com/', 'https://a.com/p?fbclid=1', 'https://a.com/p?q=%20&mc_eid=3&gclid=4&mc_cid=5']) {
+    assert.equal(K.normalizeSourceUrl(u), F.normalizeUrl(u), u);
+    assert.equal(K.sourceFileName(K.normalizeSourceUrl(u)), F.sourceName(F.normalizeUrl(u)));
+  }
+  assert.equal(K.SOURCE_FRESH_DAYS, F.SOURCE_FRESH_DAYS);
+});
+
+test('docs finding without a backticked quote fails: docs-no-quote', (t) => {
+  const { r } = docsRun(t, { research: GOOD_RESEARCH.replace(` \`${QUOTE}\``, '') });
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-no-quote'), r.stderr);
+});
+
+test('docs quote under 40 characters or 6 words fails: docs-quote-short', (t) => {
+  for (const q of ['safely retry requests', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b c']) {
+    const { r } = docsRun(t, { research: GOOD_RESEARCH.replace(QUOTE, q) });
+    assert.equal(r.returncode, 2);
+    assert.ok(r.stderr.includes('docs-quote-short'), r.stderr);
+  }
+});
+
+test('docs finding with no saved source fails: docs-no-source', (t) => {
+  const { r } = docsRun(t, { source: null });
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-no-source') && r.stderr.includes('fetch.js'), r.stderr);
+});
+
+test('docs finding whose saved source is for another URL fails: docs-no-source', (t) => {
+  const { r } = docsRun(t, { source: { url: 'https://stripe.com/docs/other' } });
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-no-source'), r.stderr);
+});
+
+test('docs quote not in the saved source fails: docs-quote-missing', (t) => {
+  const { r } = docsRun(t, { source: { text: 'Completely different page text about something else entirely, long enough to be real.\n' } });
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-quote-missing'), r.stderr);
+  const case1 = docsRun(t, { research: GOOD_RESEARCH.replace('without accidentally', 'without ever accidentally') });
+  assert.ok(case1.r.stderr.includes('docs-quote-missing'), 'a changed word is a miss: no fuzzy matching');
+});
+
+test('docs quote that occurs twice in the saved source fails: docs-quote-ambiguous', (t) => {
+  const text = `One. ${QUOTE}. Two. ${QUOTE}. Three.\n`;
+  const { r } = docsRun(t, { source: { text } });
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-quote-ambiguous'), r.stderr);
+});
+
+test('a saved source edited after fetch fails: docs-source-edited', (t) => {
+  const { r: _ok, repo, src } = docsRun(t);
+  fs.writeFileSync(src, fs.readFileSync(src, 'utf8').replace('twice', 'twice, and more'));
+  const r = runScript('validate_docs.js', [path.join(repo, 'docs/research/payment-charge.md'), '--repo', repo]);
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-source-edited'), r.stderr);
+  // a file whose recorded normalized URL is not the one its name was made from is also an edit
+  const { repo: repo2, src: src2 } = docsRun(t);
+  fs.writeFileSync(src2, fs.readFileSync(src2, 'utf8').replace(/^Normalized-URL: .*$/m, 'Normalized-URL: https://stripe.com/other'));
+  const r2 = runScript('validate_docs.js', [path.join(repo2, 'docs/research/payment-charge.md'), '--repo', repo2]);
+  assert.ok(r2.stderr.includes('docs-source-edited'), r2.stderr);
+});
+
+test('a .sources file is not itself validated as a research document', (t) => {
+  const { repo, src } = docsRun(t);
+  const r = runScript('validate_docs.js', [src, '--repo', repo]);
+  assert.equal(r.returncode, 0, r.stderr);
+});
+
+test('every backticked quote in a docs finding is checked: a second quote that is missing or ambiguous fails', (t) => {
+  const two = (extra) => GOOD_RESEARCH.replace(`\`${QUOTE}\``, `\`${QUOTE}\` and \`${extra}\``);
+  const miss = docsRun(t, { research: two('this sentence is not anywhere in the saved page text') });
+  assert.equal(miss.r.returncode, 2);
+  assert.ok(miss.r.stderr.includes('docs-quote-missing'), miss.r.stderr);
+  const dup = docsRun(t, { research: two('operation twice'), source: { text: `${QUOTE}. And operation twice. Also operation twice again.\n` } });
+  assert.ok(dup.r.stderr.includes('docs-quote-ambiguous'), dup.r.stderr);
+  const both = docsRun(t, { research: two('This is useful when an API call is disrupted in transit.') });
+  assert.equal(both.r.returncode, 0, both.r.stderr);
+});
+
+test('a finding with a URL that is not in a [docs: URL @ version] tag fails: url-not-docs-tagged', (t) => {
+  const bare = GOOD_RESEARCH.replace('- F4. Therefore', '- F4. See https://stripe.com/docs/api for details [inferred: from F1]\n- F5. Therefore');
+  const r = docsRun(t, { research: bare }).r;
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('url-not-docs-tagged') && r.stderr.includes('[docs: URL @ version]'), r.stderr);
+  const verified = GOOD_RESEARCH.replace('[inferred: from F1]', '[inferred: from F1] http://example.com/x');
+  assert.ok(docsRun(t, { research: verified }).r.stderr.includes('url-not-docs-tagged'));
+  // the URL inside a proper tag is not flagged; nor is a URL outside the Findings section
+  assert.equal(docsRun(t, { research: GOOD_RESEARCH.replace('- src/payment.ts', '- src/payment.ts\n- https://stripe.com/docs') }).r.returncode, 0);
+});
+
+test('grandfathered research files (written before fetch.js existed) skip the docs-* quote rules and url-not-docs-tagged', (t) => {
+  const old = `${GOOD_RESEARCH.replace(` \`${QUOTE}\``, '')}`.replace('- F4. Therefore', '- F4. See https://example.com/page [inferred: from F1]\n- F5. Therefore');
+  for (const name of V.GRANDFATHERED_RESEARCH) {
+    const repo = makeRepo(t);
+    const p = write(repo, name, old);
+    const r = runScript('validate_docs.js', [p, '--repo', repo, '--type', 'research']);
+    assert.equal(r.returncode, 0, `${name}: ${r.stderr}`);
+  }
+  const repo = makeRepo(t);
+  const r = runScript('validate_docs.js', [write(repo, 'docs/research/other.md', old), '--repo', repo]);
+  assert.equal(r.returncode, 2);
+  assert.ok(r.stderr.includes('docs-no-quote') && r.stderr.includes('url-not-docs-tagged'), r.stderr);
+  assert.deepEqual([...V.GRANDFATHERED_RESEARCH].sort(), ['docs/research/claude-code-features.md', 'docs/research/claude-code-hook-attribution-probe.md', 'docs/research/claude-code-skill-probe.md']);
 });

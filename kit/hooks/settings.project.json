@@ -27,7 +27,8 @@
       "Bash(kit lane wip *)",
       "Bash(kit ci_guards_present *)",
       "Bash(kit kit_status *)",
-      "Bash(kit validate_docs *)"
+      "Bash(kit validate_docs *)",
+      "Bash(node ~/.claude/skills/zi-research/scripts/fetch.js *)"
     ],
     "ask": [
       "Bash(kit lane merge *)",

@@ -40,6 +40,7 @@ Claude copies and ticks. Orchestrators give each stage its own `### <stage>` und
   prompt and blocks nothing: bans go in the settings' deny rules. Never list a command the
   settings hold in `ask` (`kit lane merge`, `signoff`, `resolve`, `resume-all`); the docs do
   not say whether a skill grant beats an ask rule, so leave the human's commands out.
+  A bundled script is granted the documented way, `Bash("${CLAUDE_SKILL_DIR}/scripts/<name>" *)`, and run as `"${CLAUDE_SKILL_DIR}/scripts/<name>" <args>`.
 - [ ] (auto) Every command the body runs is covered by `allowed-tools`, each part of a
   compound command too, except those the settings hold in `ask` or `deny`.
   Backticks mark a command to run; a command another skill runs is named in plain text.

@@ -2,7 +2,7 @@
 name: zi-research
 description: "Answers the questions a lane or a topic needs before planning: one researcher per question, reusing or re-verifying research the index already holds, and writes only research files. Use before /zi-plan, or to research a topic on its own. Not for writing the spec (use zi-plan) or showing where research stands (use zi-status)."
 argument-hint: "<lane or topic> [question 1; question 2; ...]"
-allowed-tools: Read, Grep, Agent, Bash(kit lane index lookup *), Bash(kit lane index add *), Bash(kit lane unknowns *), Bash(kit validate_docs *), Bash(kit lane roadmap-set *), Bash(git rev-parse *), Bash(git status --porcelain *)
+allowed-tools: Read, Grep, Agent, WebSearch, Bash(kit lane index lookup *), Bash(kit lane index add *), Bash(kit lane unknowns *), Bash(kit validate_docs *), Bash(kit lane roadmap-set *), Bash(git rev-parse *), Bash(git status --porcelain *), Bash(node ~/.claude/skills/zi-research/scripts/fetch.js *), Write
 ---
 
 # Research
@@ -51,10 +51,12 @@ Copy and tick:
    question from its spec line (`line`) before step 2. `items` empty: go on to step 3. More
    than 8: stop with `stopped: <n> unknowns; run /zi-plan <lane> and have the planner cut
    them to 8 or fewer`.
-3. Still no questions: read the goal (lane run) and the files the topic names, then write 2 to
-   4 questions a planner needs answered before a spec: how the relevant code works (name the
-   module), how an external API or library behaves at the pinned version, what calls what,
-   which tests exist.
+3. Still no questions: read the goal (lane run) and the files the topic names. Run one
+   `WebSearch` on the topic or lane and keep its top 5 results (title, URL, snippet). Write 2
+   to 4 questions a planner needs answered before a spec, from the goal, the code files the
+   topic names and those 5 results: how the relevant code works (name the module), how an
+   external API or library behaves at the pinned version, what calls what, which tests exist.
+   Each question names the module or the source page (URL) it targets.
 4. More than 4 given or derived questions (never spec unknowns): too wide; name the split, stop.
 5. Each question is answerable with evidence; no "is it a good idea" questions.
 
@@ -62,7 +64,7 @@ Copy and tick:
 1. `kit lane index lookup '<question>' --repo . --json`, once per question.
 2. Its `decision` is `reuse`, `reverify` or `new`; the existing slug is `match.slug`.
 3. `reuse`: do not research it again; note `match` (its question, keywords, files, commit).
-   `reverify`: note `match.slug` and its `stale_files`.
+   `reverify`: note `match.slug`, its `stale_files` and its `stale_sources` (URLs, may be none).
 4. `new`: Grep `^- Question: ` in `docs/research/` to find a file `docs/research/<slug>.md`
    with no INDEX row whose `- Question:` header
    equals the question exactly: that slug is Recovered; it goes to step 4 (validate, then
@@ -76,11 +78,19 @@ Copy and tick:
 3. Each `reverify` slug: Read `docs/research/<slug>.md` and keep its text; step 4 may restore it.
 4. Spawn a `researcher` for each `new` and `reverify` slug, all in one turn, in parallel:
    - `reverify`: "re-verify only the citations in docs/research/<slug>.md that touch
-     <stale files>; keep every other finding; write the same file; bump the Commit to
+     <stale files>; for <stale sources>, re-run the fetch command on each and re-check the quotes
+     that cite them; keep every other finding; write the same file; bump the Commit to
      <commit>".
    - `new`: the question, `<slug>`, `<commit>` and the path `docs/research/<slug>.md`, and
      "write the question verbatim as `- Question:`"; its `method` is not null: "Resolve by:
      <method>".
+   - `new` and `reverify`, here and in step 4: "for each outside source run exactly
+     `node ~/.claude/skills/zi-research/scripts/fetch.js <url> <slug> --repo .`, as written
+     with nothing appended (no ;, &&, |, $?), and quote only from the saved file it names (a
+     shared store, docs/research/.sources/; a `(cached)` line is as good as a new one); cite
+     the URL you passed it, each backticked quote in a [docs] finding must occur once in
+     that file, and a web link goes only in a [docs: URL @ version] tag; a source that
+     cannot be fetched stays [unknown], with the script's reason".
    - Every spawn, here and in step 4: "do not add an INDEX row; zi-research registers it
      after validation".
 
@@ -91,7 +101,8 @@ One budget per slug: at most 2 respawns in this step, shared by 4.1, 4.2 and 4.4
    answer; write the file". Budget spent, still no file: that slug failed ("no file
    written"); keep the researcher's last message for Failed. Go on with the others.
 2. A `reverify` file whose `- Commit:` header is not `<commit>`: spawn a `researcher` again:
-   "re-verify the citations that touch <stale files> and bump the Commit to <commit>".
+   "re-verify the citations that touch <stale files> and <stale sources>, and bump the Commit
+   to <commit>".
    Budget spent, still not `<commit>`: that slug failed ("not re-verified"); go straight
    to 4.6, without validating it.
 3. `kit validate_docs docs/research/<slug>.md --repo .` for each new, re-verified or
