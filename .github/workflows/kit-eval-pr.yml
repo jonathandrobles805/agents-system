@@ -1,4 +1,4 @@
-# The real-agent smoke set BEFORE a merge, on any branch, by hand only (decision 0018, KIT-SPEC 11A,
+# The real-agent smoke set BEFORE a merge, on any branch, by hand only (decision 0018 item 5, KIT-SPEC 11A,
 # docs/EVAL-PRE-MERGE.md). Actions → kit eval (pre-merge) → Run workflow → pick the branch. The first job lists what the
 # branch changes and reads no secret; the second job uses the `eval` environment, so GitHub holds it until the owner
 # (its required reviewer) approves, and only then hands it CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY.
@@ -6,17 +6,24 @@
 # Cost: one approval = one smoke run (N=1, one task per core role plus one per workflow kind the branch touches, as
 # main runs it after a merge). Nothing starts it but a person; the full set stays by hand on main (kit-eval-weekly.yml).
 #
-# SECURITY: after the approval, the BRANCH'S OWN CODE runs with the keys: this file as the branch has it, kit/eval/,
-# and what the harness imports outside the sandbox (kit/scripts/, install.sh, package.json). Before approving, the
-# approver checks:
-#   1. the run is one you started yourself (the run page says "Manually run by" you), of "kit eval (pre-merge)";
-#   2. the job "what this branch changes …" listed the files the branch changes under .github/ and kit/eval/ (and
-#      kit/scripts/, install.sh, package*.json) versus main. If that list is missing, reject: the branch removed it.
-#      The list is printed by the branch's own code, so for any branch you did not write, open the compare link it
-#      prints (main...<the run's commit>) and read the diff on GitHub itself;
-#   3. none of those changes sends a key anywhere: no new `secrets.` use, no `curl`/`wget`/`fetch`/network call, no
-#      printing or writing of the environment, no new workflow file that also uses `environment: eval`, no change to
-#      `environment:`, `permissions:` or the `on:` block. If unsure, reject.
+# SECURITY: after the approval, the BRANCH'S OWN CODE runs with the keys. That is every file the branch changes:
+#   - on the runner, with the keys in its environment: this file as the branch has it (.github/), kit/eval/, and what
+#     the harness imports or runs outside the sandbox (kit/scripts/, install.sh, package*.json, kit/package.json);
+#   - the sandbox's own rules, including its network allowlist (kit/security/floor.json, kit/scripts/sandbox.js);
+#   - inside the sandbox, with the key in the agent's environment: the kit the agents read and run (kit/agents/,
+#     kit/skills/, kit/templates/, kit/workflows/, kit/hooks/, kit/bin/), whose instructions could tell an agent to
+#     print or encode a key into the transcript this run uploads.
+# Before approving, the approver checks:
+#   1. the run is one you started yourself (the run page says "Manually run by" you), of "kit eval (pre-merge)", and
+#      the waiting job is "eval smoke set against the real agents (pre-merge, approved)";
+#   2. the first job listed the files the branch changes versus main: under .github/ and kit/eval/, then the other
+#      runner-side code and sandbox rules, then everything else. If that list is missing, reject: the branch removed
+#      it. The list is printed by the branch's own code, so for any branch you did not write, open the compare link
+#      it prints (main...<the run's commit>) and read the diff on GitHub itself;
+#   3. none of those changes sends a key anywhere: no new `secrets` use, no `curl`/`wget`/`fetch`/network call, no
+#      new domain in the sandbox's allowlist, no printing, encoding, writing or uploading of the environment or a
+#      credential (in code or in an agent's instructions), no new workflow file that also uses `environment: eval`,
+#      no change to `environment:`, `permissions:` or the `on:` block. If unsure, reject.
 # The keys must live ONLY as secrets of the `main` and `eval` environments, never as repository or organisation
 # secrets: a branch that drops `environment: eval` then gets no key at all instead of skipping the approval.
 # GitHub offers required reviewers on a private repository only on GitHub Enterprise: if Settings → Environments → eval
@@ -44,7 +51,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: files this branch changes under .github/ and kit/eval/ versus main
+      - name: files this branch changes under .github/ and kit/eval/ versus main, then everything else it changes
         id: list
         # names from the event go in through env, never pasted into the script
         env:
@@ -53,19 +60,23 @@ jobs:
           COMPARE: ${{ github.server_url }}/${{ github.repository }}/compare/main...${{ github.sha }}
         run: |
           BASE=$(git merge-base origin/main HEAD)
-          KEYED=$(git diff --name-only "$BASE" HEAD -- .github/ kit/eval/ || true)
-          HOST=$(git diff --name-only "$BASE" HEAD -- kit/scripts/ install.sh package.json package-lock.json || true)
+          KEYED=$(git diff --name-only "$BASE" HEAD -- .github/ kit/eval/)
+          HOST=$(git diff --name-only "$BASE" HEAD -- kit/scripts/ kit/security/ install.sh package.json package-lock.json kit/package.json)
+          REST=$(git diff --name-only "$BASE" HEAD -- . ':!.github/' ':!kit/eval/' ':!kit/scripts/' ':!kit/security/' ':!install.sh' ':!package.json' ':!package-lock.json' ':!kit/package.json')
+          group() { if [ -n "$1" ]; then printf '%s\n' "$1" | sed 's/^/- /'; else echo "none"; fi; }
           {
             echo "## Read before approving the \`eval\` environment"
-            echo "Branch \`$REF_NAME\` at \`$SHA\`, versus main at \`$(git rev-parse origin/main)\` (merge base \`$BASE\`)."
-            echo "Diff on GitHub itself: $COMPARE"
-            echo "### Changed under .github/ and kit/eval/"
-            if [ -n "$KEYED" ]; then echo "$KEYED" | sed 's/^/- /'; else echo "none"; fi
-            echo "### Other code that runs with the keys outside the sandbox (kit/scripts/, install.sh, package*.json)"
-            if [ -n "$HOST" ]; then echo "$HOST" | sed 's/^/- /'; else echo "none"; fi
+            echo "After approval, this branch's own code runs with the model keys. Branch \`$REF_NAME\` at \`$SHA\`, versus main at \`$(git rev-parse origin/main)\` (merge base \`$BASE\`)."
+            echo "Diff on GitHub itself (read it there for a branch you did not write): $COMPARE"
+            echo "### 1. Changed under .github/ and kit/eval/ (runs on the runner with the keys)"
+            group "$KEYED"
+            echo "### 2. Other runner-side code and the sandbox's rules (kit/scripts/, kit/security/, install.sh, package*.json)"
+            group "$HOST"
+            echo "### 3. Everything else the branch changes (the kit the agents read and run in the sandbox, with the key in their environment)"
+            group "$REST"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          # each such file also as an annotation on the run page
-          for f in $KEYED $HOST; do echo "::warning file=$f::changed on this branch and runs with the eval keys if approved; read it before approving"; done
+          # groups 1 and 2 also as annotations on the run page
+          printf '%s\n' "$KEYED" "$HOST" | while IFS= read -r f; do if [ -n "$f" ]; then echo "::warning::changed on this branch and runs with the eval keys if approved; read it before approving: $f"; fi; done
           # what main's run would get as --touched after this merge (the gated paths); "manual" when none
           TOUCHED=$(git diff --name-only "$BASE" HEAD | grep -E '^kit/(agents|skills|templates|workflows|eval)/' | grep -Ev '^kit/eval/(results|fixtures)/' | tr '\n' ',' || true)
           echo "touched=${TOUCHED:-manual}" >> "$GITHUB_OUTPUT"
@@ -94,7 +105,10 @@ jobs:
         run: |
           BASE=$(git merge-base origin/main HEAD)
           echo "commit $SHA on $REF_NAME; merge base with main $BASE"
-          git diff --name-only "$BASE" HEAD -- .github/ kit/eval/ kit/scripts/ install.sh package.json package-lock.json
+          echo "changed under .github/ and kit/eval/:"
+          git diff --name-only "$BASE" HEAD -- .github/ kit/eval/
+          echo "everything the branch changes:"
+          git diff --name-only "$BASE" HEAD
       - name: credentials from the eval environment (required)
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
