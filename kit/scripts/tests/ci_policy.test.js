@@ -229,3 +229,101 @@ test('0018 pre-merge eval: the spec, the decision, the changelog and the owner h
   const how = read('docs', 'EVAL-PRE-MERGE.md');
   for (const s of ['Settings', 'Environments', 'New environment', 'Required reviewers', 'Deployment branches', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'Run workflow', 'Review deployments', 'Approve', 'has not run on GitHub']) assert.ok(how.includes(s), `the how-to says ${s}`);
 });
+
+// ---- The pre-merge eval's checks, second pass: each closes one gap an independent tester found. Each is a test of its
+// own, so a mutation of exactly that gap fails exactly that test (the mutations are listed in the pull request).
+/** A step's run script: the lines under `run: |`, comment-only lines dropped, each trimmed. */
+const runLines = (step) => {
+  const lines = step.split('\n');
+  const i = lines.findIndex((l) => /^        run: \|\s*$/.test(l));
+  if (i < 0) return [];
+  const out = [];
+  for (const l of lines.slice(i + 1)) {
+    if (l.trim() !== '' && !/^          /.test(l)) break;
+    if (l.trim() !== '' && !l.trim().startsWith('#')) out.push(l.trim());
+  }
+  return out;
+};
+const CREDENTIAL_STEP = 'credentials from the eval environment \\(required\\)';
+const stepNamed = (block, name) => steps(block).find((s) => new RegExp(`^      - name: ${name}$`, 'm').test(s));
+
+test('0018 pre-merge eval: every harness call in kit-eval-pr.yml is `run --set smoke`, with exactly one --set and no --n, in either form and any spacing', () => {
+  // kit/scripts/args.js matches each flag exactly (no abbreviation), reads the value from `--set x` or `--set=x`, and
+  // keeps the last value when a flag repeats; so two --set arguments, or any --n, would run more than the smoke set
+  const yml = noComments(WF(PR));
+  assert.doesNotMatch(yml, /\\[ \t]*$/m, 'no line continuation: each call is read one line at a time');
+  assert.doesNotMatch(yml, /\bnpm\s+(run|exec|test)\b|\bnpx\b/, 'no npm script or npx: a script such as eval:full would run the full set');
+  const calls = yml.split('\n').filter((l) => /harness\.js/.test(l));
+  assert.ok(calls.length >= 1, 'the workflow runs the harness');
+  for (const line of calls) {
+    const tokens = line.trim().split(/\s+/).map((t) => t.replace(/["']/g, ''));
+    const args = tokens.slice(tokens.findIndex((t) => /harness\.js$/.test(t)) + 1);
+    assert.equal(args[0], 'run', line);
+    const sets = args.flatMap((t, i) => (t === '--set' ? [args[i + 1]] : t.startsWith('--set=') ? [t.slice('--set='.length)] : []));
+    assert.deepEqual(sets, ['smoke'], `exactly one --set, and its value is smoke: ${line.trim()}`);
+    assert.ok(!args.some((t) => t === '--n' || t.startsWith('--n=')), `no --n: ${line.trim()}`);
+  }
+});
+
+test('0018 pre-merge eval: the credential check is exactly: both empty, then the error and exit 1; no exit 0, no short-circuit', () => {
+  const pr = WF(PR);
+  const keyed = jobIds(pr).find((id) => readsSecret(job(pr, id)));
+  const st = stepNamed(job(pr, keyed), CREDENTIAL_STEP);
+  assert.ok(st, 'the credential step exists in the keyed job');
+  const body = runLines(st);
+  assert.equal(body.length, 4, `the if, the error, exit 1 and fi, and nothing else: ${JSON.stringify(body)}`);
+  assert.equal(body[0], 'if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then');
+  assert.match(body[1], /^echo "::error::no credential reached this job\. .*'eval' environment/);
+  assert.equal(body[2], 'exit 1');
+  assert.equal(body[3], 'fi');
+});
+
+test('0018 pre-merge eval: no job-level key reads a secret, and the credential check is the first step that does', () => {
+  const pr = WF(PR);
+  for (const id of jobIds(pr)) {
+    const b = job(pr, id);
+    const at = b.search(/^    steps:\s*$/m);
+    assert.ok(!readsSecret(at < 0 ? b : b.slice(0, at)), `${id}: its job-level keys (env, environment, needs, outputs) read no secret`);
+  }
+  const keyed = jobIds(pr).find((id) => readsSecret(job(pr, id)));
+  const st = steps(job(pr, keyed));
+  const cred = st.findIndex((s) => new RegExp(`^      - name: ${CREDENTIAL_STEP}$`, 'm').test(s));
+  assert.ok(cred > 0, 'the credential step is in the keyed job, after its checkout');
+  assert.equal(st.findIndex(readsSecret), cred, 'no step before the credential step has a secret in scope');
+});
+
+test('0018 pre-merge eval: both checkouts set persist-credentials: false, so no token stays in the clone', () => {
+  const pr = WF(PR);
+  let checkouts = 0;
+  for (const id of jobIds(pr)) {
+    for (const s of steps(job(pr, id))) {
+      if (!/uses:\s*actions\/checkout@/.test(noComments(s))) continue;
+      checkouts++;
+      assert.match(noComments(s), /^          persist-credentials: false\s*$/m, `${id}: its checkout sets persist-credentials: false`);
+    }
+  }
+  assert.ok(checkouts >= 2, `both checkouts are checked (${checkouts} found)`);
+});
+
+test('0018 pre-merge eval: no job uses a local action (uses: ./) or any action but the three official ones, pinned to a major', () => {
+  const pr = noComments(WF(PR));
+  assert.doesNotMatch(pr, /uses:\s*['"]?\.{1,2}\//, 'no local action: a ./ path runs code the branch wrote, with the job\'s access');
+  const uses = [...pr.matchAll(/uses:\s*['"]?([^\s'"]+)/g)].map((m) => m[1]);
+  assert.ok(uses.length >= 3, `the checkout, setup-node and upload-artifact steps are found (${uses.length})`);
+  for (const u of uses) assert.match(u, /^actions\/(checkout|setup-node|upload-artifact)@v\d+$/, `${u}: an official action, pinned to a major`);
+});
+
+test('0018 pre-merge eval: the listing job writes its summary through a real `tee -a "$GITHUB_STEP_SUMMARY"`, not a comment that names it', () => {
+  const pr = WF(PR);
+  const list = jobIds(pr).find((id) => !readsSecret(job(pr, id)));
+  assert.match(noComments(job(pr, list)), /^\s*\} \| tee -a "\$GITHUB_STEP_SUMMARY"\s*$/m, 'the group that prints the list pipes into tee -a "$GITHUB_STEP_SUMMARY"');
+});
+
+test('0018 pre-merge eval: TOUCHED reads the names NUL-separated and unquoted (-z), and a control character in a name ends the run before $GITHUB_OUTPUT is written', () => {
+  const pr = WF(PR);
+  const list = jobIds(pr).find((id) => !readsSecret(job(pr, id)));
+  const run = noComments(job(pr, list));
+  assert.match(run, /^\s*TOUCHED=\$\(git -c core\.quotePath=false diff --name-only -z "\$BASE" HEAD \|/m, 'the touched names come NUL-separated and unquoted');
+  assert.match(run, /^\s*if git diff --name-only -z "\$BASE" HEAD \| LC_ALL=C grep -z '\[\[:cntrl:\]\]' >\/dev\/null; then\n\s*echo "::error::[^\n]*\n\s*exit 1\n\s*fi$/m, 'a name with a control character (a newline) ends the run');
+  assert.ok(run.indexOf("grep -z '[[:cntrl:]]'") < run.indexOf('>> "$GITHUB_OUTPUT"'), 'the check comes before anything is written to $GITHUB_OUTPUT');
+});
