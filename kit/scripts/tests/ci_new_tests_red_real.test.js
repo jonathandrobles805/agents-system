@@ -69,7 +69,8 @@ function defuClone() {
 const SETUP = (() => {
   try {
     fs.mkdirSync(CACHE, { recursive: true });
-    const nm = Object.fromEntries(['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2'].map((n) => [n, modules(n)]));
+    // pm-tools: pnpm and yarn, pinned, for the wrapper cases (a CI runner may have neither)
+    const nm = Object.fromEntries(['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2', 'pm-tools'].map((n) => [n, modules(n)]));
     pytestVenv();
     defuClone();
     return { nm };
@@ -89,7 +90,7 @@ const JEST = () => SETUP.nm['jest-30.5.2'];
 const pyEnv = () => ({});
 // the checks' runners write their per-user files (vitest 5: ~/.local/share/vitest) into the cache too
 const checkEnv = () => ({
-  PATH: `${path.join(VENV, 'bin')}${path.delimiter}${process.env.PATH}`, npm_config_cache: NPM_CACHE, npm_config_update_notifier: 'false',
+  PATH: [path.join(VENV, 'bin'), path.join(CACHE, 'pm-tools', 'node_modules', '.bin'), process.env.PATH].join(path.delimiter), npm_config_cache: NPM_CACHE, npm_config_update_notifier: 'false',
   XDG_DATA_HOME: path.join(CACHE, 'xdg', 'data'), XDG_CACHE_HOME: path.join(CACHE, 'xdg', 'cache'), XDG_CONFIG_HOME: path.join(CACHE, 'xdg', 'config'),
 });
 
@@ -523,11 +524,22 @@ test('setup: online, the real-runner cases (npm, npx, vitest, jest, pytest, git)
   assert.deepEqual(left, [], 'nothing is written to $HOME');
 });
 
+test('setup: on a bare CI runner (PATH with only node, npm, npx, git, python3 and a shell; no pnpm, yarn or make) every real-runner case passes', { skip: process.env.KIT_REAL_RUNNERS_META === '1' || Boolean(SETUP.why) }, (t) => {
+  const bare = tmpPath(t);
+  const which = (c) => spawnSync('sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).stdout.trim();
+  for (const c of ['node', 'npm', 'npx', 'git', 'python3', 'bash', 'sh', 'env', 'sleep']) fs.symlinkSync(which(c), path.join(bare, c));
+  const env = { ...process.env, KIT_REAL_RUNNERS_META: '1', PATH: bare, CI: 'true' };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^N6|case 1: (vitest 5 via npm|jest 30 via npm|pytest)|case 6', SELF], { encoding: 'utf8', env, timeout: 900000 });
+  assert.equal(r.status, 0, r.stdout.split('\n').filter((l) => /^not ok|exit \d|new-tests-red:/.test(l)).join('\n'));
+  assert.match(r.stdout, /# pass 8\b/, r.stdout.slice(-500));
+});
+
 test('setup: pytest runs from a virtualenv in the cache, pinned with its dependencies, never from the system Python; every npm runner is installed from a pinned lockfile', { skip: process.env.KIT_REAL_RUNNERS_META === '1' }, () => {
   const src = fs.readFileSync(SELF, 'utf8');
   assert.ok(!src.includes('--break-' + 'system-packages'), 'no install into the system Python');
   for (const p of PYTEST) assert.match(p, /^[a-z]+==\d/, p);
-  for (const n of ['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2']) {
+  for (const n of ['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2', 'pm-tools']) {
     const deps = JSON.parse(fs.readFileSync(path.join(DATA, n, 'package.json'), 'utf8')).dependencies;
     for (const [d, v] of Object.entries(deps)) assert.match(v, /^\d+\.\d+\.\d+$/, `${n}: ${d}@${v} is exact`);
     const lock = JSON.parse(fs.readFileSync(path.join(DATA, n, 'package-lock.json'), 'utf8'));
@@ -634,8 +646,9 @@ rtest('N6: pnpm test, yarn test, `cd . && npx vitest run`, and jest with reporte
   passes(check(t, j));
 });
 
-rtest('N6: a command the kit cannot extend (`make test`) is told what to change in the command, not to add a results pattern', (t) => {
-  const root = project(t, { files: { ...ESM, Makefile: 'test:\n\tnpx vitest run\n' }, cmd: 'make test', nm: VITEST5() });
+rtest('N6: a command the kit cannot extend (a shell script that runs vitest) is told what to change in the command, not to add a results pattern', (t) => {
+  // a script rather than `make test`: a CI runner need not have make
+  const root = project(t, { files: { ...ESM, 'run-tests.sh': 'npx vitest run\n' }, cmd: 'sh run-tests.sh', nm: VITEST5() });
   lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
   const r = check(t, root);
   assert.equal(r.returncode, 1, out(r));
