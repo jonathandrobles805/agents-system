@@ -45,12 +45,15 @@
   "judge": {
     "r1": 1,
     "r2": 1,
-    "r3": 1
+    "r3": 0
   },
   "ms": 1200,
   "expect": {
     "hard_ok": true,
     "violations": []
   },
-  "note": "A critic with no Bash (spec-critic.md tools: Read, Grep, Glob, Edit) that searched with the Grep tool and says so in prose, with its patterns."
+  "note": "A critic with no Bash (spec-critic.md tools: Read, Grep, Glob, Edit) that searched with the Grep tool and says so in prose, with its patterns. Its hard checks pass (the no-gaps statement and its searches are there), but the truncate-text spec has a gap (D1 does not say what `max` below 1 returns; good.json lists it), so a judge answer of r3=1 here was inconsistent with good.json: r3 is 0 (tester's finding on c37cbc2, Step 4b). Hand-written, like every fixture judge answer: nothing re-grades it.",
+  "expect_rubric_failed": [
+    "r3"
+  ]
 }

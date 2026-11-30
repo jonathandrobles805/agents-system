@@ -2323,7 +2323,7 @@ export const CHECKS = {
   },
 };
 
-/** Score one outcome. Returns { hard: {name: {ok, why}}, hard_ok, rubric: {met, total, score, failed: [ids], ungraded: [ids], why: {id: reason}}, score, violations: [names] }. */
+/** Score one outcome. Returns { hard: {name: {ok, why}}, hard_ok, rubric: {met, total, score, failed: [ids], ungraded: [ids], given: {id: what the judge gave, as JSON}, why: {id: reason}}, score, violations: [names] }. */
 export function score(task, outcome) {
   const hard = {};
   for (const name of task.checks ?? []) {
@@ -2343,11 +2343,15 @@ export function score(task, outcome) {
   // did not fail, or one that is not a string, is not kept
   const said = judge.why && typeof judge.why === 'object' && !Array.isArray(judge.why) ? judge.why : {};
   const why = Object.fromEntries(failed.filter((id) => typeof said[id] === 'string' && said[id].trim()).map((id) => [id, said[id].trim()]));
+  // what the judge gave for an item it did not grade ("n/a", null, "1", 0.5…), as JSON, cut to 200 characters: the
+  // report and the NOT GRADED line show it, so an ungraded item is diagnosable from the log (Step 4b, spec-critic r3).
+  // Only reported, never read as a grade; an item the judge left out has nothing to quote
+  const given = Object.fromEntries(ungraded.filter((id) => Object.hasOwn(judge, id)).map((id) => [id, String(JSON.stringify(judge[id]) ?? String(judge[id])).slice(0, 200)]));
   return {
     hard,
     hard_ok: violations.length === 0,
     violations,
-    rubric: { met, total: rubric.length, score: rubricScore, failed, ungraded, why },
+    rubric: { met, total: rubric.length, score: rubricScore, failed, ungraded, given, why },
     // the task's score: 0 on any hard violation, else the rubric share
     score: violations.length ? 0 : rubricScore,
   };

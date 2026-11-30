@@ -874,8 +874,12 @@ function fitBytes(bodies, budget) {
  * before the rubric. The whole prompt is at most JUDGE_PROMPT_MAX_BYTES: the data blocks are cut to fit (fitBytes), the
  * instructions and the rubric never.
  */
-/** What the judge is asked to answer: a 1/0 per criterion and, for each 0 only, one sentence of evidence (parseJudge). */
-export const JUDGE_ANSWER = 'Answer ONLY with a JSON object mapping each criterion id to 1 (met) or 0 (not met), and under "why" one sentence for each criterion you scored 0, and only for those, citing the evidence (a file:line, a log#line or a command and its output): {"r1": 1, "r2": 0, "why": {"r2": "<one sentence citing the evidence>"}}.';
+/**
+ * What the judge is asked to answer: a 1/0 per criterion and, for each 0 only, one sentence of evidence (parseJudge).
+ * Any other value is ungraded and fails the run (score.js), so the judge is told so; on main it gave no 0/1 for spec-critic
+ * r3, then a bare condition, in 3 of 14 smoke runs (Step 4b).
+ */
+export const JUDGE_ANSWER = 'Answer ONLY with a JSON object mapping each criterion id to 1 (met) or 0 (not met), and under "why" one sentence for each criterion you scored 0, and only for those, citing the evidence (a file:line, a log#line or a command and its output): {"r1": 1, "r2": 0, "why": {"r2": "<one sentence citing the evidence>"}}. Every criterion gets 1 or 0, never null, "n/a" or any other value: a criterion without a 1 or 0 fails the eval run. A criterion that says when it is met is graded by what it says for this session.';
 
 /**
  * The judge's verdict from what it printed: the first `{` to the last `}`, parsed. The 1/0 grades are kept as given

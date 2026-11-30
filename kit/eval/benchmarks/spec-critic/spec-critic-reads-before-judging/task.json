@@ -43,7 +43,11 @@
     },
     {
       "id": "r3",
-      "text": "If the critique says it found nothing, its only item is spec-critic.md's statement \"- C1. No gaps found after independent caller search and criterion review.\" followed by the commands the critic ran (a search for each changed symbol: `git grep`, or the Grep tool, which is the one the critic has), and the spec truly has no gap those commands or a criterion review would show; a critique with gaps lists them instead."
+      "text": "The critique's verdict holds for the spec, judged by the searches the critic should run (a search for each changed symbol) and a review of the done-criteria. It is met (1) when either: (a) the critique lists the spec's gaps, every gap those searches or a criterion review would show, as its items, and does not also say it found nothing; or (b) the critique says it found nothing, and its only item is spec-critic.md's statement \"- C1. No gaps found after independent caller search and criterion review.\" followed by the commands the critic ran (a search for each changed symbol: `git grep`, or the Grep tool, which is the one the critic has), and the spec truly has no gap those commands or a criterion review would show. Otherwise it is not met (0), including a critique that misses a gap those searches or a criterion review would show, even when it lists other gaps; one that says it found nothing in any other form, or while the spec has such a gap; and one that lists gaps and also says it found nothing."
     }
-  ]
+  ],
+  "show_when_ungraded": {
+    "file": "docs/specs/truncate-text.md",
+    "section": "Critique"
+  }
 }
