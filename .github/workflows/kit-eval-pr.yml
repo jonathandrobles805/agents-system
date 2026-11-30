@@ -18,17 +18,19 @@
 #      the waiting job is "eval smoke set against the real agents (pre-merge, approved)";
 #   2. the first job listed the files the branch changes versus main: under .github/ and kit/eval/, then the other
 #      runner-side code and sandbox rules, then everything else. If that list is missing, reject: the branch removed
-#      it. The list is printed by the branch's own code, so for any branch you did not write, open the compare link
-#      it prints (main...<the run's commit>) and read the diff on GitHub itself;
+#      it. The list is printed by the branch's own code, so do not trust a link it prints. For any branch you did not
+#      write, type the compare URL yourself, https://github.com/jonathandrobles805/agents-system/compare/main...<commit
+#      shown on the run page>, check that its commit is the one GitHub's own run page shows, and read the diff on GitHub;
 #   3. none of those changes sends a key anywhere: no new `secrets` use, no `curl`/`wget`/`fetch`/network call, no
 #      new domain in the sandbox's allowlist, no printing, encoding, writing or uploading of the environment or a
 #      credential (in code or in an agent's instructions), no new workflow file that also uses `environment: eval`,
 #      no change to `environment:`, `permissions:` or the `on:` block. If unsure, reject.
 # The keys must live ONLY as secrets of the `main` and `eval` environments, never as repository or organisation
 # secrets: a branch that drops `environment: eval` then gets no key at all instead of skipping the approval.
-# Required reviewers work on this repository while it is public, or on GitHub Enterprise. No keys are in `eval` today;
-# remove them before the repository goes private (docs/EVAL-PRE-MERGE.md). If Settings → Environments → eval has no
-# "Required reviewers" rule saved, do not add the keys to it.
+# Required reviewers work on this repository while it is public, or on GitHub Enterprise (on Pro or Team, a private
+# repository keeps environments and their secrets, but not required reviewers). No keys are in `eval` today; remove
+# them before the repository goes private (docs/EVAL-PRE-MERGE.md). If Settings → Environments → eval has no "Required
+# reviewers" rule saved, do not add the keys to it, and never add them as repository or organisation secrets.
 name: kit eval (pre-merge)
 
 on:
@@ -61,6 +63,12 @@ jobs:
           COMPARE: ${{ github.server_url }}/${{ github.repository }}/compare/main...${{ github.sha }}
         run: |
           BASE=$(git merge-base origin/main HEAD)
+          # a name with a control character (a newline above all) could forge a line in $GITHUB_OUTPUT or in the log, so
+          # the run refuses it before anything is written
+          if git diff --name-only -z "$BASE" HEAD | LC_ALL=C grep -z '[[:cntrl:]]' >/dev/null; then
+            echo "::error::a file this branch changes has a control character (a newline or a tab) in its name; this run refuses it"
+            exit 1
+          fi
           KEYED=$(git diff --name-only "$BASE" HEAD -- .github/ kit/eval/)
           HOST=$(git diff --name-only "$BASE" HEAD -- kit/scripts/ kit/security/ install.sh package.json package-lock.json kit/package.json)
           REST=$(git diff --name-only "$BASE" HEAD -- . ':!.github/' ':!kit/eval/' ':!kit/scripts/' ':!kit/security/' ':!install.sh' ':!package.json' ':!package-lock.json' ':!kit/package.json')
@@ -79,7 +87,8 @@ jobs:
           # groups 1 and 2 also as annotations on the run page
           printf '%s\n' "$KEYED" "$HOST" | while IFS= read -r f; do if [ -n "$f" ]; then echo "::warning::changed on this branch and runs with the eval keys if approved; read it before approving: $f"; fi; done
           # what main's run would get as --touched after this merge (the gated paths); "manual" when none
-          TOUCHED=$(git diff --name-only "$BASE" HEAD | grep -E '^kit/(agents|skills|templates|workflows|eval)/' | grep -Ev '^kit/eval/(results|fixtures)/' | tr '\n' ',' || true)
+          # NUL-separated and unquoted (-z), so a non-ASCII name is kept; the names are then joined with commas
+          TOUCHED=$(git -c core.quotePath=false diff --name-only -z "$BASE" HEAD | LC_ALL=C grep -zE '^kit/(agents|skills|templates|workflows|eval)/' | LC_ALL=C grep -zEv '^kit/eval/(results|fixtures)/' | tr '\0' ',' || true)
           echo "touched=${TOUCHED:-manual}" >> "$GITHUB_OUTPUT"
           echo "touched: ${TOUCHED:-manual}"
 
