@@ -436,7 +436,7 @@ export function currentBranch(root) {
   return b;
 }
 
-/** Slug from .claude/lane.json (local) or from a wt/<slug> branch name (CI). null if neither. */
+/** Slug from a wt/<slug> branch name, else from an untracked .claude/lane.json (never a committed one). null if neither. */
 export function laneSlug(root) {
   // the branch name first (Step 5): CI checks a lane by the branch it is on, so a `.claude/lane.json` the branch commits
   // cannot point the checks at another lane's spec (an independent tester's finding: `git add -f` of a lane.json naming
@@ -444,8 +444,14 @@ export function laneSlug(root) {
   const b = currentBranch(root);
   const m = /^(?:wt|lane|feature)\/([A-Za-z0-9._-]+)\n?$/.exec(b);
   if (m) return m[1];
+  // Off a lane branch name (a merge queue's gh-readonly-queue/<base>/pr-N-<sha>, a detached checkout) lane.json names
+  // the lane only when it is the worktree's own untracked file (it is gitignored). One the branch commits is never
+  // trusted: in CI it is the only way a lane.json gets into the checkout, and it could point the checks at any spec.
   const lane = K.findLane(root);
-  return lane && truthy(lane.slug) ? lane.slug : null;
+  if (!lane || !truthy(lane.slug)) return null;
+  if (gitOk(['ls-files', '--error-unmatch', '--', '.claude/lane.json'], lane.root)) return null;
+  if (gitOk(['cat-file', '-e', 'HEAD:./.claude/lane.json'], lane.root)) return null;
+  return lane.slug;
 }
 
 /** True when `git <args>` exits 0. Output is discarded; stdin is closed. */
