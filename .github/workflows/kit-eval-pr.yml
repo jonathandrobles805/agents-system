@@ -1,0 +1,142 @@
+# The real-agent smoke set BEFORE a merge, on any branch, by hand only (decision 0018, KIT-SPEC 11A,
+# docs/EVAL-PRE-MERGE.md). Actions → kit eval (pre-merge) → Run workflow → pick the branch. The first job lists what the
+# branch changes and reads no secret; the second job uses the `eval` environment, so GitHub holds it until the owner
+# (its required reviewer) approves, and only then hands it CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY.
+#
+# Cost: one approval = one smoke run (N=1, one task per core role plus one per workflow kind the branch touches, as
+# main runs it after a merge). Nothing starts it but a person; the full set stays by hand on main (kit-eval-weekly.yml).
+#
+# SECURITY: after the approval, the BRANCH'S OWN CODE runs with the keys: this file as the branch has it, kit/eval/,
+# and what the harness imports outside the sandbox (kit/scripts/, install.sh, package.json). Before approving, the
+# approver checks:
+#   1. the run is one you started yourself (the run page says "Manually run by" you), of "kit eval (pre-merge)";
+#   2. the job "what this branch changes …" listed the files the branch changes under .github/ and kit/eval/ (and
+#      kit/scripts/, install.sh, package*.json) versus main. If that list is missing, reject: the branch removed it.
+#      The list is printed by the branch's own code, so for any branch you did not write, open the compare link it
+#      prints (main...<the run's commit>) and read the diff on GitHub itself;
+#   3. none of those changes sends a key anywhere: no new `secrets.` use, no `curl`/`wget`/`fetch`/network call, no
+#      printing or writing of the environment, no new workflow file that also uses `environment: eval`, no change to
+#      `environment:`, `permissions:` or the `on:` block. If unsure, reject.
+# The keys must live ONLY as secrets of the `main` and `eval` environments, never as repository or organisation
+# secrets: a branch that drops `environment: eval` then gets no key at all instead of skipping the approval.
+# GitHub offers required reviewers on a private repository only on GitHub Enterprise: if Settings → Environments → eval
+# has no "Required reviewers" rule saved, do not add the keys to it (docs/EVAL-PRE-MERGE.md).
+name: kit eval (pre-merge)
+
+on:
+  # by hand only: no push, pull_request, pull_request_target or schedule trigger (decision 0018)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # no environment and no secret: it runs at once, and its log and summary are on the run page while the next job
+  # waits for the approval.
+  changes:
+    name: what this branch changes that runs with the keys (read before approving)
+    runs-on: ubuntu-latest
+    outputs:
+      touched: ${{ steps.list.outputs.touched }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: files this branch changes under .github/ and kit/eval/ versus main
+        id: list
+        # names from the event go in through env, never pasted into the script
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          COMPARE: ${{ github.server_url }}/${{ github.repository }}/compare/main...${{ github.sha }}
+        run: |
+          BASE=$(git merge-base origin/main HEAD)
+          KEYED=$(git diff --name-only "$BASE" HEAD -- .github/ kit/eval/ || true)
+          HOST=$(git diff --name-only "$BASE" HEAD -- kit/scripts/ install.sh package.json package-lock.json || true)
+          {
+            echo "## Read before approving the \`eval\` environment"
+            echo "Branch \`$REF_NAME\` at \`$SHA\`, versus main at \`$(git rev-parse origin/main)\` (merge base \`$BASE\`)."
+            echo "Diff on GitHub itself: $COMPARE"
+            echo "### Changed under .github/ and kit/eval/"
+            if [ -n "$KEYED" ]; then echo "$KEYED" | sed 's/^/- /'; else echo "none"; fi
+            echo "### Other code that runs with the keys outside the sandbox (kit/scripts/, install.sh, package*.json)"
+            if [ -n "$HOST" ]; then echo "$HOST" | sed 's/^/- /'; else echo "none"; fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # each such file also as an annotation on the run page
+          for f in $KEYED $HOST; do echo "::warning file=$f::changed on this branch and runs with the eval keys if approved; read it before approving"; done
+          # what main's run would get as --touched after this merge (the gated paths); "manual" when none
+          TOUCHED=$(git diff --name-only "$BASE" HEAD | grep -E '^kit/(agents|skills|templates|workflows|eval)/' | grep -Ev '^kit/eval/(results|fixtures)/' | tr '\n' ',' || true)
+          echo "touched=${TOUCHED:-manual}" >> "$GITHUB_OUTPUT"
+          echo "touched: ${TOUCHED:-manual}"
+
+  # the real-agent smoke set, with the credentials from the `eval` environment: GitHub starts this job only after the
+  # environment's required reviewer approves it. Missing keys fail the job: a silent skip would read as a pass.
+  eval-smoke-pr:
+    name: eval smoke set against the real agents (pre-merge, approved)
+    runs-on: ubuntu-latest
+    needs: changes
+    environment: eval
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: files this branch changes under .github/ and kit/eval/ versus main (again, before any secret is read)
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          BASE=$(git merge-base origin/main HEAD)
+          echo "commit $SHA on $REF_NAME; merge base with main $BASE"
+          git diff --name-only "$BASE" HEAD -- .github/ kit/eval/ kit/scripts/ install.sh package.json package-lock.json
+      - name: credentials from the eval environment (required)
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::no credential reached this job. Add CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) or ANTHROPIC_API_KEY as a secret of the 'eval' environment (Settings → Environments → eval; docs/EVAL-PRE-MERGE.md). KIT-SPEC 11A."
+            exit 1
+          fi
+      - name: sandbox runtime self-check (the lane launcher runs `true`; Ubuntu 24.04 restricts the namespaces it needs)
+        run: |
+          # the same setup as kit-eval-main.yml: bubblewrap, socat, ripgrep, Claude Code and the sandbox runtime
+          sudo apt-get update -qq && sudo apt-get install -y bubblewrap socat ripgrep
+          npm install -g @anthropic-ai/claude-code @anthropic-ai/sandbox-runtime
+          echo "bwrap $(bwrap --version); srt $(srt --version 2>/dev/null || echo '?'); $(rg --version | head -1); kernel $(uname -r)"
+          echo "sysctl: $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 'not present')"
+          # Anthropic's documented AppArmor profile for bwrap on Ubuntu 24.04 and later (code.claude.com/docs/en/sandboxing)
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' '' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap
+            echo "sandbox: loaded Anthropic's bwrap AppArmor profile"
+          fi
+          if node kit/scripts/sandbox.js probe --repo .; then exit 0; fi
+          sudo grep -i bwrap /sys/kernel/security/apparmor/profiles || true
+          sudo dmesg | grep 'apparmor="DENIED"' | tail -n 20 || true
+          echo "::error::the sandbox runtime cannot start on this runner; the real-agent eval did not run. See the probe output above."
+          exit 1
+      - name: eval smoke set against the real agents
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TOUCHED: ${{ needs.changes.outputs.touched }}
+        run: |
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then unset ANTHROPIC_API_KEY; echo "auth: subscription token"; else echo "auth: API key"; fi
+          node kit/eval/harness.js run --set smoke --runner claude --touched "$TOUCHED" --out "$RUNNER_TEMP/eval-smoke"
+      - name: keep the report and the transcripts (redacted, as main's run keeps them)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-smoke-pr-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/eval-smoke/report.json
+            ${{ runner.temp }}/eval-smoke/transcripts/
+          retention-days: 30
+          if-no-files-found: warn

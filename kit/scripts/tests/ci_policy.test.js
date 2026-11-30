@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import * as G from '../pr_gate.js';
 
@@ -53,4 +54,129 @@ test('0018: a newer push cancels an older pull-request run; runs on main are nev
   const c = /^concurrency:\n((?:  .*\n)+)/m.exec(kit)?.[1] ?? '';
   assert.match(c, /group: .*github\.event\.pull_request\.number \|\| github\.ref/);
   assert.match(c, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+});
+
+// ---- The pre-merge real-agent eval (kit-eval-pr.yml): by hand, on any branch, keys released only when the owner
+// approves the `eval` environment. These hold the shape that makes that true; they cannot prove GitHub's side (the
+// environment's required reviewer and its secrets are settings the owner makes; docs/EVAL-PRE-MERGE.md).
+const WF = (f) => read('.github', 'workflows', f);
+const PR = 'kit-eval-pr.yml';
+const noComments = (s) => s.replace(/(^|\s)#.*$/gm, '$1');
+/** Job ids under `jobs:`, in order. */
+const jobIds = (yml) => {
+  const body = /^jobs:\n((?:[ \t].*\n|\n)*)/m.exec(yml)?.[1] ?? '';
+  return [...body.matchAll(/^  ([A-Za-z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+};
+/** Steps of one job block, each the text from its `      - ` to the next. */
+const steps = (block) => block.split(/^(?=      - )/m).slice(1);
+/** A secret other than the run's own GITHUB_TOKEN, or every secret handed on at once. */
+const readsSecret = (text) => /\bsecrets\s*(\.\s*(?!GITHUB_TOKEN\b)\w|\[)|secrets:\s*inherit/.test(noComments(text));
+const pathsGroup = /\.github\/.*kit\/eval\/|kit\/eval\/.*\.github\//;
+
+test('0018 pre-merge eval: kit-eval-pr.yml exists and starts only by hand, read-only', () => {
+  assert.ok(fs.existsSync(path.join(REPO, '.github', 'workflows', PR)), `${PR} exists`);
+  const yml = WF(PR);
+  const on = noComments(onBlock(yml));
+  assert.match(on, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(on, /\b(push|pull_request|pull_request_target|schedule|workflow_run|workflow_call|repository_dispatch|merge_group|release|deployment)\b/, 'workflow_dispatch is its only trigger');
+  assert.match(yml, /^permissions:\n  contents: read\n(?!  )/m, 'top-level permissions: contents: read and nothing else');
+  assert.doesNotMatch(yml, /^    permissions:/m, 'no job widens its permissions');
+  assert.doesNotMatch(noComments(yml), /--set full|--n /, 'one approval runs the smoke set once, never the full set');
+  assert.match(noComments(yml), /harness\.js run --set smoke --runner claude\b/, 'the same smoke set as main');
+  // the header tells the approver what to check and what one approval costs
+  const header = yml.slice(0, yml.indexOf('\nname:'));
+  assert.match(header, /one approval = one smoke run/i);
+  assert.match(header, /\.github\//);
+  assert.match(header, /kit\/eval\//);
+  assert.match(header, /approv/i);
+});
+
+test('0018 pre-merge eval: in every workflow, a job that reads a secret takes it from an environment the owner gates', () => {
+  // main's two workflows use `main` (limited to the main branch); the pre-merge one uses `eval` (a required reviewer).
+  const allowed = { 'kit-eval-main.yml': 'main', 'kit-eval-weekly.yml': 'main', [PR]: 'eval' };
+  const files = fs.readdirSync(path.join(REPO, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
+  assert.ok(files.includes(PR), `${PR} exists`);
+  for (const f of files) {
+    const yml = WF(f);
+    // a trigger that runs a branch's code with the base's secrets, without anyone starting it
+    assert.doesNotMatch(noComments(onBlock(yml)), /\b(pull_request_target|workflow_run)\b/, `${f}: no pull_request_target or workflow_run`);
+    const ids = jobIds(yml);
+    assert.ok(ids.length > 0, `${f}: jobs found`);
+    // a secret outside every job (top-level env) would reach every job
+    const outside = yml.replace(/^jobs:\n(?:[ \t].*\n|\n)*/m, '');
+    assert.ok(!readsSecret(outside), `${f}: no secret outside a job`);
+    for (const id of ids) {
+      const block = job(yml, id);
+      if (!readsSecret(block)) continue;
+      assert.ok(allowed[f], `${f}/${id} reads a secret, but only the eval workflows may`);
+      assert.match(block, new RegExp(`^    environment: ${allowed[f]}\\s*$`, 'm'), `${f}/${id} reads a secret, so it uses environment: ${allowed[f]}`);
+    }
+  }
+  const pr = WF(PR);
+  const secretJobs = jobIds(pr).filter((id) => readsSecret(job(pr, id)));
+  assert.equal(secretJobs.length, 1, `exactly one job of ${PR} reads the keys: ${secretJobs}`);
+  for (const id of jobIds(pr)) {
+    if (secretJobs.includes(id)) continue;
+    assert.doesNotMatch(job(pr, id), /^    environment:/m, `${id}: no environment, no keys, so it runs before the approval`);
+  }
+});
+
+test('0018 pre-merge eval: the files the branch changes under .github/ and kit/eval/ are printed before any secret is read', () => {
+  const pr = WF(PR);
+  const ids = jobIds(pr);
+  const keyed = ids.find((id) => readsSecret(job(pr, id)));
+  const list = ids.find((id) => !readsSecret(job(pr, id)));
+  assert.ok(keyed && list, 'a job that lists the changes and a job that reads the keys');
+  // the listing job runs, and its output is on the run page, while the keyed job waits for the approval
+  const lb = job(pr, list);
+  assert.match(lb, /git diff --name-only/);
+  assert.match(lb, /origin\/main/);
+  assert.match(noComments(lb), pathsGroup, 'it names .github/ and kit/eval/');
+  assert.match(lb, /GITHUB_STEP_SUMMARY/, 'the list is on the run summary the approver sees');
+  const kb = job(pr, keyed);
+  assert.match(kb, new RegExp(`^    needs: \\[?${list}\\]?\\s*$`, 'm'), 'the keyed job waits for the listing job');
+  // the keyed job prints it again, as its first step after checkout, before the first step that names a secret
+  const st = steps(kb);
+  const firstSecret = st.findIndex(readsSecret);
+  const listed = st.findIndex((s) => /git diff --name-only/.test(s) && pathsGroup.test(noComments(s)));
+  assert.ok(listed >= 0 && firstSecret > listed, `listed at step ${listed}, first secret at step ${firstSecret}`);
+  // both jobs check out the commit the run was started on, so a push after the approval changes nothing
+  for (const id of [list, keyed]) assert.match(job(pr, id), /ref: \$\{\{ github\.sha \}\}/, `${id} checks out github.sha`);
+});
+
+test('0018 pre-merge eval: missing keys fail the job loudly; nothing in it is skipped or allowed to fail', () => {
+  const pr = WF(PR);
+  const keyed = jobIds(pr).find((id) => readsSecret(job(pr, id)));
+  const kb = job(pr, keyed);
+  assert.doesNotMatch(kb, /continue-on-error/);
+  assert.doesNotMatch(kb, /^    if:/m, 'the job itself is never skipped');
+  const check = steps(kb).find((s) => readsSecret(s) && /-z "\$CLAUDE_CODE_OAUTH_TOKEN" \] && \[ -z "\$ANTHROPIC_API_KEY"/.test(s));
+  assert.ok(check, 'a step checks that a credential arrived');
+  assert.match(check, /::error::.*'eval' environment/);
+  assert.match(check, /exit 1/);
+  assert.doesNotMatch(check, /^        if:/m, 'the credential check always runs');
+  for (const s of steps(kb)) {
+    const cond = /^        if: (.*)$/m.exec(s)?.[1];
+    if (cond) assert.match(cond, /^always\(\)$/, `only the report upload has a condition: ${cond}`);
+  }
+});
+
+test('0018 pre-merge eval: main\'s workflow is unchanged by it (byte for byte, line endings aside)', () => {
+  // Pinned when the pre-merge eval was added: it adds a workflow and changes main's in nothing. A later change to
+  // kit-eval-main.yml updates this hash in the same pull request that says why.
+  const h = crypto.createHash('sha256').update(WF('kit-eval-main.yml').replace(/\r\n/g, '\n')).digest('hex');
+  assert.equal(h, '2b1f8608074e4281ac8d1153617c92c69fe01a89637471ff661d6180d854d719');
+});
+
+test('0018 pre-merge eval: the spec, the decision, the changelog and the owner how-to say the same', () => {
+  const spec = read('docs', 'KIT-SPEC.md');
+  const s11a = spec.slice(spec.indexOf('## 11A.'), spec.indexOf('## 12.'));
+  assert.match(s11a, /kit-eval-pr\.yml/);
+  assert.match(s11a, /`eval` environment/);
+  assert.match(s11a, /required reviewer/i);
+  assert.match(read('docs', 'decisions', '0018-ci-cost-without-losing-quality.md'), /kit-eval-pr\.yml/);
+  const cl = read('CHANGELOG.md');
+  assert.match(cl.slice(cl.indexOf('## [0.3.0]'), cl.indexOf('\n## [', cl.indexOf('## [0.3.0]') + 1)), /kit-eval-pr\.yml/);
+  const how = read('docs', 'EVAL-PRE-MERGE.md');
+  for (const s of ['Settings', 'Environments', 'New environment', 'Required reviewers', 'Deployment branches', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'Run workflow', 'Review deployments', 'Approve', 'has not run on GitHub']) assert.ok(how.includes(s), `the how-to says ${s}`);
 });
