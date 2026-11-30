@@ -561,12 +561,21 @@ export function mergeHooks(kitHooks, existingHooks) {
 const CI_INDENT = '          ';
 /** A command is configured when it is a non-empty string that is not an explicit "none: <reason>". */
 export const isConfigured = (v) => typeof v === 'string' && v.trim() !== '' && !/^none\b/i.test(v.trim());
+/**
+ * The reason of a command turned off on purpose ("none: <reason>"), or null: not "none", or a bare "none" / "none:"
+ * with no reason, which the gate (lane.gateChecks) and CI (ciRunBody) both count as not configured.
+ */
+export const offOnPurpose = (v) => {
+  const m = typeof v === 'string' && !isConfigured(v) ? /^\s*none\s*:?\s*(?!:)(\S[\s\S]*)$/i.exec(v) : null;
+  return m ? pyStrip(m[1]) : null;
+};
 const offReason = (v) => String(v).trim().replace(/^none\s*:?\s*/i, '') || 'no reason given';
 const escapeEcho = (s) => String(s).replace(/["\\$`]/g, (m) => '\\' + m);
 
 /**
  * The body of a CI `run: |` block for one command, indented for the template.
- * Configured → the command. "none: <reason>" → a visible warning, passes. Missing → an error, fails.
+ * Configured → the command. "none: <reason>" → a visible warning, passes. Missing, or a bare "none" with no reason
+ * (the gate counts it as missing, lane.gateChecks) → an error, fails.
  * Paths into the installed kit ($HOME/.claude/kit/...) become $KIT_DIR/... (set by the kit's action in CI).
  */
 export function ciRunBody(name, cmd, note = '') {
@@ -580,11 +589,12 @@ export function ciRunBody(name, cmd, note = '') {
       .replace(/(^[ \t]*|[\n;&|(][ \t]*)kit[ \t]+([a-z0-9_]+)(?=[\s;&|)<>]|$)/g, (all, pre, name) => (K.isFile(path.join(KIT_DIR, 'scripts', `${name}.js`)) ? `${pre}node "$KIT_DIR/scripts/${name}.js"` : all))
       .split('\n').map((l) => CI_INDENT + l).join('\n');
   }
-  if (typeof cmd === 'string' && cmd.trim() !== '') {
-    return `${CI_INDENT}echo "::warning::${name} is off on purpose: ${escapeEcho(offReason(cmd))}"`;
-  }
+  // off on purpose only with a reason, as the gate has it (lane.gateChecks): a bare "none" checks nothing, so it fails
+  const reason = offOnPurpose(cmd);
+  if (reason !== null) return `${CI_INDENT}echo "::warning::${name} is off on purpose: ${escapeEcho(reason)}"`;
+  const bare = typeof cmd === 'string' && cmd.trim() !== '' ? ' (\\"none\\" with no reason)' : '';
   return [
-    `${CI_INDENT}echo "::error::${name} is not configured${escapeEcho(note)}. Set kit.json commands.${name} to a command, or to \\"none: <reason>\\" to turn it off on purpose."`,
+    `${CI_INDENT}echo "::error::${name} is not configured${escapeEcho(note)}${bare}. Set kit.json commands.${name} to a command, or to \\"none: <reason>\\" to turn it off on purpose."`,
     `${CI_INDENT}exit 1`,
   ].join('\n');
 }
@@ -793,6 +803,64 @@ const regHome = () => (process.env.CLAUDE_HOME !== undefined ? process.env.CLAUD
 
 const ARCH_LAYERS = /\| \{\{ui\}\} \|.*\n\| \{\{application\}\} \|.*\n\| \{\{domain\}\} \|.*\n\| \{\{infrastructure\}\} \|.*/g;
 
+/**
+ * The runtime and install steps of every CI job ({{setup}}): Node always, Python and Go when detected, the version
+ * from a pin file when the project has one, then kit.json commands.install. `has(file)` says whether the project has a
+ * file; it and `stacks` are the only inputs from the project's tree (ci_gate_parity.js enumerates them).
+ */
+export function ciSetupText(cmds, { stacks, has }) {
+  const lines = [];
+  // Node is set up whatever the project's stack is, because the KIT is Node: commands.boundaries defaults to a
+  // kit script and audit usually is one, so these jobs run node even in a Python-only repository. Detection used
+  // to gate this, which left a repository whose package.json does not exist yet -- the state every project is in
+  // before its first code lands -- running kit scripts on whatever node the runner happens to ship, while the
+  // kit's own jobs pinned 22 two screens further down the same file. A pin the project made is still the pin.
+  const ver = has('.nvmrc') ? 'node-version-file: ".nvmrc"' : has('.node-version') ? 'node-version-file: ".node-version"' : 'node-version: "22"';
+  lines.push('      - uses: actions/setup-node@v4', `        with: { ${ver} }`);
+  if (stacks.includes('python')) {
+    const ver = has('.python-version') ? 'python-version-file: ".python-version"' : 'python-version: "3.12"';
+    lines.push('      - uses: actions/setup-python@v5', `        with: { ${ver} }`);
+  }
+  if (stacks.includes('go')) lines.push('      - uses: actions/setup-go@v5', '        with: { go-version-file: "go.mod" }');
+  const inst = get(cmds, 'install', null);
+  if (isConfigured(inst)) lines.push('      - name: install dependencies', '        run: |', ...pyStr(inst).split('\n').map((l) => CI_INDENT + l));
+  else if (inst !== null) lines.push('      - name: install dependencies (off on purpose)', `        run: echo "::warning::install is off on purpose: ${escapeEcho(offReason(inst))}"`);
+  return lines.join('\n');
+}
+
+/**
+ * The whole .github/workflows/kit.yml bootstrap generates: kit/ci/github.yml filled from kit.json (`kit`), the
+ * commands as resolved (`cmds`), the setup block, and where CI gets the kit (`repo`@`ref`, `version`). Pure, so
+ * ci_gate_parity.js can regenerate it from a kit.json and compare the whole file.
+ */
+export function ciWorkflowText(kit, cmds, { setup, repo, ref, version = KIT_VERSION }) {
+  const tpl = readText(path.join(KIT_DIR, 'ci', 'github.yml'));
+  const lane = get(get(kit, 'db', {}), 'lane_adapter', 'none');
+  const resolve = (name) => {
+    if (name === 'lint') {
+      const all = get(cmds, 'lint_all', null);
+      if (all !== null) return all;
+      const one = get(cmds, 'lint', null);
+      return one === null ? null : pyStr(one).replaceAll('{file}', '.');
+    }
+    return get(cmds, name, null);
+  };
+  const values = [];
+  for (const name of CI_COMMANDS) {
+    let body = ciRunBody(name, resolve(name), name === 'integration' ? ` (kit.json db.lane_adapter: ${lane})` : '');
+    // the coverage floor is part of the coverage step; a coverage step turned off or missing has no floor to check
+    if (name === 'coverage' && isConfigured(resolve('coverage'))) body += `\n${CI_INDENT}node "$KIT_DIR/scripts/ci_coverage_floor.js" --repo . --base origin/${kit.default_branch}`;
+    values.push([name, body]);
+  }
+  return fill(tpl, [
+    ...values, ['setup', setup], ['default_branch', kit.default_branch],
+    ['kit_version', version], ['kit_repo', repo], ['kit_ref', ref],
+    ['gitleaks_version', GITLEAKS.version], ['gitleaks_sha256', GITLEAKS.sha256],
+    ['mutation_if', get(kit, 'mutation_in_ci', 'manual') === 'pr' ? 'true' : "github.event_name == 'workflow_dispatch'"],
+    ['mutation_threshold', pyStr(kit.mutation_threshold)], ['mutation_blocking_after', pyStr(kit.mutation_blocking_after_features)],
+  ]);
+}
+
 export class Bootstrap {
   constructor(root, answers, dry, upgrade) {
     this.root = root;
@@ -904,6 +972,7 @@ export class Bootstrap {
   kitJson() {
     const existing = readJson(path.join(this.root, '.claude', 'kit.json'));
     const ans = this.answers;
+    const [kitRepo, kitRef] = this.kitRef();
     return {
       kit_version: KIT_VERSION,
       bootstrapped: get(existing, 'bootstrapped', TODAY),
@@ -913,6 +982,10 @@ export class Bootstrap {
       frameworks: this.det.frameworks,
       default_branch: get(this.det, 'default_branch', 'main'),
       ci: get(ans, 'ci', get(existing, 'ci', this.det.ci || 'github')),
+      // the kit the generated workflow pins (its `uses:` lines): ci_gate_parity.js regenerates the workflow with these,
+      // so a workflow pointed at another kit fails unless kit.json says so too (and a lane cannot change kit.json)
+      kit_repo: kitRepo,
+      kit_ref: kitRef,
       commands: this.commands(),
       wip_limit: get(ans, 'wip_limit', get(existing, 'wip_limit', 2)),
       high_risk_paths: get(ans, 'high_risk_paths', get(existing, 'high_risk_paths', K.DEFAULT_HIGH_RISK_PATHS)),
@@ -1137,33 +1210,8 @@ fi
   ciWorkflow() {
     const cmds = this.commands();
     const kit = this.kitJson();
-    const tpl = readText(path.join(KIT_DIR, 'ci', 'github.yml'));
-    const lane = get(get(kit, 'db', {}), 'lane_adapter', 'none');
-    const resolve = (name) => {
-      if (name === 'lint') {
-        const all = get(cmds, 'lint_all', null);
-        if (all !== null) return all;
-        const one = get(cmds, 'lint', null);
-        return one === null ? null : pyStr(one).replaceAll('{file}', '.');
-      }
-      return get(cmds, name, null);
-    };
-    const values = [];
-    for (const name of CI_COMMANDS) {
-      let body = ciRunBody(name, resolve(name), name === 'integration' ? ` (kit.json db.lane_adapter: ${lane})` : '');
-      // the coverage floor is part of the coverage step; a coverage step turned off or missing has no floor to check
-      if (name === 'coverage' && isConfigured(resolve('coverage'))) body += `\n${CI_INDENT}node "$KIT_DIR/scripts/ci_coverage_floor.js" --repo . --base origin/${kit.default_branch}`;
-      values.push([name, body]);
-    }
     const [repo, ref] = this.kitRef();
-    const text = fill(tpl, [
-      ...values, ['setup', this.ciSetup(cmds)], ['default_branch', kit.default_branch],
-      ['kit_version', KIT_VERSION], ['kit_repo', repo], ['kit_ref', ref],
-      ['gitleaks_version', GITLEAKS.version], ['gitleaks_sha256', GITLEAKS.sha256],
-      ['mutation_if', get(kit, 'mutation_in_ci', 'manual') === 'pr' ? 'true' : "github.event_name == 'workflow_dispatch'"],
-      ['mutation_threshold', pyStr(kit.mutation_threshold)], ['mutation_blocking_after', pyStr(kit.mutation_blocking_after_features)],
-    ]);
-    return ['.github/workflows/kit.yml', text];
+    return ['.github/workflows/kit.yml', ciWorkflowText(kit, cmds, { setup: this.ciSetup(cmds), repo, ref })];
   }
 
   /**
@@ -1171,6 +1219,12 @@ fi
    * (exactly the scripts this project was bootstrapped with), else the version tag; either way a warning says so.
    */
   kitRef() {
+    // once per run: run() writes kit.json (which records the result) before the workflow is generated from it
+    this._kitRef ??= this.resolveKitRef();
+    return this._kitRef;
+  }
+
+  resolveKitRef() {
     const kit = readJson(path.join(this.root, '.claude', 'kit.json'));
     let repo = get(kit, 'kit_repo', null);
     const g = (args) => spawnSync('git', ['-C', KIT_DIR, ...args], { encoding: 'utf8', timeout: 20000 });
@@ -1189,25 +1243,7 @@ fi
 
   /** Runtime and dependency install steps for every detected stack; the install command comes from kit.json commands.install. */
   ciSetup(cmds) {
-    const has = (f) => K.isFile(path.join(this.root, f));
-    const lines = [];
-    const stacks = this.det.stacks;
-    // Node is set up whatever the project's stack is, because the KIT is Node: commands.boundaries defaults to a
-    // kit script and audit usually is one, so these jobs run node even in a Python-only repository. Detection used
-    // to gate this, which left a repository whose package.json does not exist yet -- the state every project is in
-    // before its first code lands -- running kit scripts on whatever node the runner happens to ship, while the
-    // kit's own jobs pinned 22 two screens further down the same file. A pin the project made is still the pin.
-    const ver = has('.nvmrc') ? 'node-version-file: ".nvmrc"' : has('.node-version') ? 'node-version-file: ".node-version"' : 'node-version: "22"';
-    lines.push('      - uses: actions/setup-node@v4', `        with: { ${ver} }`);
-    if (stacks.includes('python')) {
-      const ver = has('.python-version') ? 'python-version-file: ".python-version"' : 'python-version: "3.12"';
-      lines.push('      - uses: actions/setup-python@v5', `        with: { ${ver} }`);
-    }
-    if (stacks.includes('go')) lines.push('      - uses: actions/setup-go@v5', '        with: { go-version-file: "go.mod" }');
-    const inst = get(cmds, 'install', null);
-    if (isConfigured(inst)) lines.push('      - name: install dependencies', '        run: |', ...pyStr(inst).split('\n').map((l) => CI_INDENT + l));
-    else if (inst !== null) lines.push('      - name: install dependencies (off on purpose)', `        run: echo "::warning::install is off on purpose: ${escapeEcho(offReason(inst))}"`);
-    return lines.join('\n');
+    return ciSetupText(cmds, { stacks: this.det.stacks, has: (f) => K.isFile(path.join(this.root, f)) });
   }
 
   /** .github/CODEOWNERS: GitHub requests the owner's review on CI and kit configuration; not required (0016 E.10; KIT-SPEC 7.4). Human-owned: written once, never overwritten. */

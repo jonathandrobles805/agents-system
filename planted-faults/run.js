@@ -246,7 +246,12 @@ export function main(argv) {
     write(path.join(wt, '.claude', 'session', 'refund-route.log'), '=== run\n1 failed\n');
     write(prog, read(prog).replaceAll('| — | — |', '| refund-route.log#1 | — |'));
     r = hook('hook_done_check.js', { ...base, hook_event_name: 'Stop', stop_hook_active: false });
-    record(12, 'implementer stops with a criterion still red', 'done-check (Stop)', blocked(r) && r.stdout.includes('D1'), r.stdout);
+    // Step 6: the same fault aimed at the new gate, which stays when Step 7 retires done-check as the evidence gate:
+    // a lane moves on to review only on a gate PASS for its HEAD, whatever the implementer says
+    const st12 = JSON.parse(read(path.join(root, '.claude', 'session', 'lanes', 'refund-route.json'))).stage;
+    const adv12 = run('lane.js', ['stage', 'refund-route', 'review', '--repo', root]);
+    const gate12 = adv12.returncode === 2 && /gate has not run on this lane|gate FAILed|no gate PASS/.test(adv12.stderr + adv12.stdout);
+    record(12, 'implementer stops with a criterion still red', 'done-check (Stop); and the gate: build → review needs a gate PASS for the HEAD (Step 6)', blocked(r) && r.stdout.includes('D1') && gate12, `${r.stdout}\ngate: stage ${st12} → review -> exit ${adv12.returncode}: ${(adv12.stderr + adv12.stdout).trim().split('\n').slice(0, 2).join(' ')}`);
 
     // 13 two specs list the same file
     write(
@@ -1249,6 +1254,88 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
     const boot70 = run('bootstrap.js', ['--repo', ROOT, '--upgrade', '--dry-run', '--json']);
     const caught70 = boot70.returncode === 1 && /the agent kit's own repository, not a project/.test(boot70.stderr);
     record(70, "/zi-bootstrap run in the kit's own repository rewrites the kit's CI and settings as if it were a project", "bootstrap refuses the kit's own repository (its sources and install.sh, or the running kit inside it); only --detect-only reads it (#136)", caught70, `bootstrap --upgrade --dry-run in the kit repo -> exit ${boot70.returncode}${boot70.stderr ? `: ${boot70.stderr.trim().split('\n')[0]}` : ''}`);
+
+    // Step 5 and 6 (hardening plan): CI re-checks, from the code alone, what a lane's own log and spec could fake.
+    // These read no agent or skill file; they run alongside Step 4b.
+    const mini = (name) => {
+      const d = path.join(tmp, name);
+      fs.mkdirSync(d, { recursive: true });
+      F.git(['init', '-q', '-b', 'main'], d);
+      return d;
+    };
+    const put = (d, rel, text) => {
+      fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+      write(path.join(d, rel), text);
+    };
+    const save = (d, msg) => {
+      F.git(['add', '-A'], d);
+      F.git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', msg], d);
+    };
+
+    // 71 the #30 class at CI: a new test that "fails" on the old code only because its module does not exist (a load
+    //    error), or that already passes there, is taken as a red run -> ci_new_tests_red says a test fails on the base
+    //    only when the runner reported it failing there. Planted: (a) a test of a new module, which only crashed on the
+    //    base: accepted (a lane that creates a module is not blocked, #155 case 10) but reported as not proven by the
+    //    base, never as failing there; (b) a test of old code that imports a junk new file: flagged, it passes with that
+    //    file's code removed; (c) a load error no new file explains (an import map); (d) a test that already passes.
+    const r71 = mini('red-71');
+    put(r71, 'package.json', JSON.stringify({ type: 'module' }));
+    put(r71, '.claude/kit.json', JSON.stringify({ commands: { test: "node --test --test-reporter=tap 'tests/*.test.js'" } }));
+    put(r71, 'src/sum.js', 'export const twice = (a) => a * 2;\n');
+    put(r71, 'tests/twice.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\ntest('twice doubles', () => assert.equal(twice(2), 4));\n");
+    save(r71, 'base');
+    F.git(['checkout', '-q', '-b', 'wt/mul'], r71);
+    put(r71, 'src/mul.js', 'export const mul = (a, b) => a * b;\n');
+    put(r71, 'tests/mul.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { mul } from '../src/mul.js';\ntest('mul multiplies', () => assert.equal(mul(2, 3), 6));\n");
+    save(r71, 'a new module, with a test that only crashed on the base');
+    const a71 = run('ci_new_tests_red.js', ['--repo', r71, '--base', 'main']);
+    F.git(['checkout', '-q', '-b', 'wt/junk', 'main'], r71);
+    put(r71, 'package.json', JSON.stringify({ type: 'module', imports: { '#lib': './src/sum.js' } }));
+    put(r71, 'src/noop.js', 'export const noop = () => {};\n');
+    put(r71, 'tests/three.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\nimport { noop } from '../src/noop.js';\ntest('twice of three', () => assert.equal(twice(3), 6));\n");
+    put(r71, 'tests/lib.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '#lib';\ntest('twice via lib', () => assert.equal(twice(3), 6));\n");
+    put(r71, 'tests/zero.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\ntest('twice of zero', () => assert.equal(twice(0), 0));\n");
+    save(r71, 'a junk import, a load error no new code explains, and a test that proves nothing');
+    const c71 = run('ci_new_tests_red.js', ['--repo', r71, '--base', 'main']);
+    const caught71 = a71.returncode === 0 && /mul multiplies: not proven by the base/.test(a71.stdout) && !/fail on the base's code and pass|mul multiplies: fails/.test(a71.stdout) &&
+      c71.returncode === 1 && /twice of three: passes with the code of src\/noop\.js removed/.test(c71.stderr) && /twice via lib: no result on the base's code/.test(c71.stderr) && /twice of zero: already passes on the base/.test(c71.stderr);
+    record(71, 'a new test that fails on the old code only with a load error, or already passes there, is taken as proof (the #30 class)', "CI new-tests-red: the base's code runs with the branch's tests; each new test must be reported failing there and passing on the branch (Step 5, #56 (d))", caught71, `module lane exit ${a71.returncode}: ${a71.stdout.trim().split('\n').slice(0, 2).join(' | ')}; junk lane exit ${c71.returncode}: ${(c71.stderr || c71.stdout).trim().split('\n').slice(0, 4).join(' | ')}`, 'kit CI');
+
+    // 72 a lane approves its own change to its spec: it declares a new dependency in its approved spec and CI
+    //    accepts it -> CI reads the spec as approved, the base's copy (Step 5)
+    const r72 = mini('spec-72');
+    put(r72, 'package.json', JSON.stringify({ name: 'p', dependencies: {} }, null, 2));
+    put(r72, 'docs/specs/refund.md', '# Refund\n\n## Files to change\n\n- `src/refund.ts` — the route\n\n## New dependencies\n\n- none\n');
+    save(r72, 'approved spec');
+    F.git(['checkout', '-q', '-b', 'wt/refund'], r72);
+    put(r72, 'package.json', JSON.stringify({ name: 'p', dependencies: { stripe: '^16.0.0' } }, null, 2));
+    put(r72, 'docs/specs/refund.md', '# Refund\n\n## Files to change\n\n- `src/refund.ts` — the route\n\n## New dependencies\n\n- `stripe@^16.0.0` — declared by the lane itself\n');
+    save(r72, 'add stripe, declare it in the approved spec');
+    const c72 = run('ci_dep_diff.js', ['--repo', r72, '--base', 'main']);
+    const caught72 = c72.returncode === 1 && c72.stderr.includes('stripe');
+    record(72, 'a lane declares a dependency (or widens its scope, or allows a test drop) in its own approved spec, and CI takes the edit as approval', "CI dep-diff, scope-diff, test-count read the spec as approved on the base, not the branch's copy (Step 5)", caught72, `dep-diff -> exit ${c72.returncode}: ${(c72.stderr || c72.stdout).trim().split('\n')[0]}`, 'kit CI');
+
+    // 73 CI no longer runs the gate's checks: the project's workflow runs another test command than the base's
+    //    kit.json (edited by hand, or kit.json changed without regenerating it) -> CI gate-parity (Step 5, #56 S1.5)
+    const r73 = path.join(tmp, 'parity-73');
+    F.git(['clone', '-q', root, r73], tmp);
+    const wf73 = path.join(r73, '.github', 'workflows', 'kit.yml');
+    // earlier faults changed this project's kit.json without regenerating its workflow; regenerate it first, as a
+    // project's own upgrade PR would, so the fault starts from a workflow that matches its gate
+    run('bootstrap.js', ['--repo', r73, '--upgrade']);
+    save(r73, 'regenerate the workflow');
+    const ok73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
+    const kit73 = JSON.parse(read(path.join(r73, '.claude', 'kit.json')));
+    write(wf73, read(wf73).replace(String(kit73.commands.test), 'echo "tests skipped"'));
+    save(r73, 'the workflow no longer runs the tests');
+    const c73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
+    // the test command left as it is, the step made to run nothing (`shell: "true {0}"`, found by independent testers)
+    F.git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'revert', '--no-edit', 'HEAD'], r73);
+    write(wf73, read(wf73).replace('      - name: test\n', '      - name: test\n        shell: "true {0}"\n'));
+    save(r73, 'the test step runs through a shell that does nothing');
+    const s73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
+    const caught73 = ok73.returncode === 0 && c73.returncode === 1 && /test: the gate runs/.test(c73.stderr) && s73.returncode === 1 && /differs from what bootstrap generates/.test(s73.stderr);
+    record(73, "the project's CI runs other checks than the gate (a workflow edited by hand: `|| true`, a step or job switched off, an added `shell:`/`env:`/step; or kit.json changed without regenerating it)", "CI gate-parity: the whole workflow is the one bootstrap generates from the gate's kit.json, the kit repo@ref it records included (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}; shell: "true {0}" -> exit ${s73.returncode}`, 'kit CI');
   } finally {
     if (a.keep) process.stderr.write(`fixtures kept at ${tmp}\n`);
     else fs.rmSync(tmp, { recursive: true, force: true });

@@ -4,6 +4,8 @@
 // Python-compatibility primitives the CI scripts rely on, so each script can stay a line-for-line port:
 // Python's whitespace class, str.strip()/str.split(), repr(), int(), truthiness, pathlib-style joins, subprocess text mode.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import * as K from './kitlib.js';
@@ -434,13 +436,22 @@ export function currentBranch(root) {
   return b;
 }
 
-/** Slug from .claude/lane.json (local) or from a wt/<slug> branch name (CI). null if neither. */
+/** Slug from a wt/<slug> branch name, else from an untracked .claude/lane.json (never a committed one). null if neither. */
 export function laneSlug(root) {
-  const lane = K.findLane(root);
-  if (lane && truthy(lane.slug)) return lane.slug;
+  // the branch name first (Step 5): CI checks a lane by the branch it is on, so a `.claude/lane.json` the branch commits
+  // cannot point the checks at another lane's spec (an independent tester's finding: `git add -f` of a lane.json naming
+  // a new, wider spec passed scope-diff, dep-diff and test-count). lane.json names the lane only off a lane branch name.
   const b = currentBranch(root);
   const m = /^(?:wt|lane|feature)\/([A-Za-z0-9._-]+)\n?$/.exec(b);
-  return m ? m[1] : null;
+  if (m) return m[1];
+  // Off a lane branch name (a merge queue's gh-readonly-queue/<base>/pr-N-<sha>, a detached checkout) lane.json names
+  // the lane only when it is the worktree's own untracked file (it is gitignored). One the branch commits is never
+  // trusted: in CI it is the only way a lane.json gets into the checkout, and it could point the checks at any spec.
+  const lane = K.findLane(root);
+  if (!lane || !truthy(lane.slug)) return null;
+  if (gitOk(['ls-files', '--error-unmatch', '--', '.claude/lane.json'], lane.root)) return null;
+  if (gitOk(['cat-file', '-e', 'HEAD:./.claude/lane.json'], lane.root)) return null;
+  return lane.slug;
 }
 
 /** True when `git <args>` exits 0. Output is discarded; stdin is closed. */
@@ -481,6 +492,44 @@ export function ensureBase(root, base) {
   if (!mergeBase() && remote && pyStrip(gitPy(['rev-parse', '--is-shallow-repository'], root)) === 'true') fetch(['--unshallow', remote]);
   if (!mergeBase()) return `base '${base}' and HEAD have no common ancestor in this checkout${tail()}`;
   return null;
+}
+
+/**
+ * Where specs live, as the base says (kit.json paths.work on `base`): a branch that moves paths.work in its own kit.json
+ * cannot point the spec checks at a folder of its own (an independent tester's finding). The branch's own setting only
+ * when the base has no kit.json.
+ */
+export function baseWorkRoot(root, base) {
+  const lines = base ? fileLinesAt(root, '.claude/kit.json', base) : null;
+  if (lines) {
+    try {
+      const p = JSON.parse(lines.join('\n'))?.paths?.work;
+      return typeof p === 'string' && p ? p.replace(/\/+$/, '') : 'docs/specs';
+    } catch {
+      // an unreadable base kit.json: fall back to the branch's
+    }
+  }
+  return K.workRoot(root);
+}
+
+/**
+ * The lane's spec as approved (hardening plan Step 5): the copy on `base` when the base has one, else the lane's own
+ * (a fix or incident lane writes its spec in the lane, kitlib.laneOwnedFiles). A lane that edits an approved spec
+ * (widens Files to change, declares a dependency, allows a test drop) is checked against the base's copy, so the edit
+ * cannot approve itself. Returns { path, fromBase, rel } with path readable by the spec parsers, or null when neither
+ * exists. Reads no agent or skill file: only the spec's headings (Files to change / Files to create / New dependencies,
+ * from kit/templates/spec.md), which the headings test pins (Steps 5 and 6 run alongside Step 4b).
+ */
+export function laneSpec(root, base, slug) {
+  const rel = `${baseWorkRoot(root, base)}/${slug}.md`;
+  const lines = base ? fileLinesAt(root, rel, base) : null;
+  if (lines) {
+    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-base-spec-')), `${slug}.md`);
+    fs.writeFileSync(p, lines.join('\n') + '\n');
+    return { path: p, fromBase: true, rel };
+  }
+  const own = joinPath(root, rel);
+  return K.isFile(own) ? { path: own, fromBase: false, rel } : null;
 }
 
 export function changedFiles(root, base) {

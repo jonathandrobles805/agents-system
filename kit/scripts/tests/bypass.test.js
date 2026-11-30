@@ -781,11 +781,11 @@ test('workRoot: nothing builds the work root itself any more [Step 1 landed]', (
   assert.doesNotMatch(read(SCRIPTS, 'kit_status.js'), /'docs', 'specs'/);
 });
 
-test('ci_test_count reports success when it cannot read the base [inverts at Step 5]', (t) => {
+test('ci_test_count fails when it cannot read the base (inverted at hardening plan Step 5)', (t) => {
   const { root } = project(t, {});
   const r = runScript('ci_test_count.js', ['--repo', root, '--base', 'origin/does-not-exist']);
-  assert.equal(r.returncode, 0, 'DEFECT: a check that could not run reports ok');
-  assert.match(r.stdout, /cannot read base .* skipped/);
+  assert.equal(r.returncode, 1, 'a check that could not run must not report ok');
+  assert.match(r.stderr, /base 'origin\/does-not-exist' not found/);
 });
 
 // ===========================================================================================================
@@ -796,7 +796,7 @@ test('README counts 19 planted faults; the suite runs 54 [inverts at Step 7]', (
   assert.match(read(REPO, 'README.md'), /the 19 faults from the spec/, 'DEFECT: the count is written by hand');
   const run = read(REPO, 'planted-faults', 'run.js');
   const ids = new Set([...run.matchAll(/\brecord\((\d+),/g)].map((m) => Number(m[1])));
-  assert.equal(ids.size, 70, 'the suite defines 70 (S0 added #46; #68 added #47, #48; 0016 E.11 added #49; 0016 E.7 added #50; hardening plan D3 added #51; #57-#59 added #52; #106 added #53; the shell scope fix added #54; hardening plan Step 2 added #55 and, for the spec approval (D1), #57; #107 added #56; #67/#82 added #58; dashboard step 0 added #59 and #60; the security sign-off (#58) added #61; rounds in the store added #62; the Step 2 narrowing (#63) added #63; the gate (Step 3) added #64, its protected files and risk re-check #65, its update from the base before the merge #66; review integrity (#146) added #67 and #68, the kept gate reports (#147) #69; bootstrap refusing the kit repo itself (#136) #70)');
+  assert.equal(ids.size, 73, 'the suite defines 73 (S0 added #46; #68 added #47, #48; 0016 E.11 added #49; 0016 E.7 added #50; hardening plan D3 added #51; #57-#59 added #52; #106 added #53; the shell scope fix added #54; hardening plan Step 2 added #55 and, for the spec approval (D1), #57; #107 added #56; #67/#82 added #58; dashboard step 0 added #59 and #60; the security sign-off (#58) added #61; rounds in the store added #62; the Step 2 narrowing (#63) added #63; the gate (Step 3) added #64, its protected files and risk re-check #65, its update from the base before the merge #66; review integrity (#146) added #67 and #68, the kept gate reports (#147) #69; bootstrap refusing the kit repo itself (#136) #70; Step 5 CI re-checks #71-#73)');
 });
 
 test('the generated audit names a commit that is not HEAD [inverts at Step 7]', () => {
