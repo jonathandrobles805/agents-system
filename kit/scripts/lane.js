@@ -2313,15 +2313,35 @@ export { citedFiles };
 
 export function indexLookup(root, question) {
   const q = words(question);
+  const scoreOf = (r) => {
+    const rw = union(words(r.question), words(r.keywords));
+    return rw.size === 0 ? -1 : intersect(q, rw).size / Math.max(1, union(q, rw).size);
+  };
+  const rows = indexRows(root);
+  // A live (not superseded) row answers first, and on a tie the newest row wins: rows are appended, so an old
+  // superseded or pre-reverify row above its replacement would otherwise always be chosen, and research that
+  // was added or re-verified once could never be reused (lookup answered new, or reverify, forever).
   let best = null;
   let score = 0.0;
-  for (const r of indexRows(root)) {
-    const rw = union(words(r.question), words(r.keywords));
-    if (rw.size === 0) continue;
-    const s = intersect(q, rw).size / Math.max(1, union(q, rw).size);
-    if (s > score) {
+  for (const r of rows) {
+    if (r.status === 'superseded') continue;
+    const s = scoreOf(r);
+    if (s > 0 && s >= score) {
       best = r;
       score = s;
+    }
+  }
+  // No live row matches well enough: fall back to every row, so a match that only a superseded row has still
+  // answers new with why: superseded.
+  if (!best || score < 0.5) {
+    best = null;
+    score = 0.0;
+    for (const r of rows) {
+      const s = scoreOf(r);
+      if (s > score) {
+        best = r;
+        score = s;
+      }
     }
   }
   if (!best || score < 0.5) return { decision: 'new', score: new PyFloat(pyRound2(score)), match: best };

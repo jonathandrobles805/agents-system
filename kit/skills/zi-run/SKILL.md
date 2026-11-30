@@ -65,6 +65,7 @@ Stop: "No agreed goal; run `/zi-start`." Never invent a goal.
 ### research (researcher, through /zi-research)
 1. `kit lane goal-set <slug> running`, then `kit lane roadmap-set <slug> researching`.
 2. Run `/zi-research <slug>`. Write no questions; spawn no researcher.
+3. zi-research's Next is `stopped:` or `fix Failed first:`: show its Output and stop; do not re-run.
 
 ### plan (planner and spec-critic, through /zi-plan)
 - fix, incident: spawn `planner`: "Lane `<slug>`. Write docs/specs/<slug>.md from the goal and
