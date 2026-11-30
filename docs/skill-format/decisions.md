@@ -83,3 +83,13 @@ Each entry: what, why, who decided, what was rejected. Never edit an old entry; 
   on each.
 - Why: the owner wants to follow the user's path and review every part, not a whole skill at once.
 - Rejected: zi-run first (S6); rewriting a whole skill in one change.
+
+## S10. Five work-type skills stay skills (amends S9's absorption)
+
+- Date: 2026-11-30 · Decided by: the owner
+- What: zi-fix, zi-migrate, zi-security, zi-ui (covering UI and UX) and zi-architecture are rewritten
+  as skills of their own and join the list in checklist.md and check.js (14 skills). zi-start still
+  agrees the goal and sets the work type; these skills hold what each work type needs.
+- Why: the owner judges them essential for the agents; folding them into zi-start lost the
+  type-specific guidance each lane needs.
+- Rejected: keeping them only as work types inside zi-start (S9's absorption) for these five.
