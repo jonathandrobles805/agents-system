@@ -463,6 +463,34 @@ test('index lookup reuse stale new', (t) => {
   assert.ok(text.split('| payment-charge |').length - 1 === 2 && text.includes('| superseded |'));
 });
 
+test('index lookup reuses research that was added or re-verified more than once', (t) => {
+  const { root, commit } = project(t);
+  const c = commit.slice(0, 7);
+  const q = 'How does PaymentService charge a user?';
+  const add = (keywords) => lane('index', 'add', q, '--repo', root, '--slug', 'payment-charge', '--keywords', keywords,
+    '--files', 'src/domain/payment.ts', '--commit', c);
+  const look = () => JSON.parse(lane('index', 'lookup', q, '--repo', root, '--json').stdout);
+  // added twice: the old row is superseded above the new one; the new one is reused
+  add('payment charge service');
+  add('payment charge service');
+  let res = look();
+  assert.ok(res.decision === 'reuse' && res.match.status === 'current', JSON.stringify(res));
+  // a researcher appends a fresh current row under an older one for the same question (re-verify): the newest wins
+  const p = path.join(root, 'docs', 'research', 'INDEX.md');
+  const payment = path.join(root, 'src', 'domain', 'payment.ts');
+  write(payment, '// changed\n' + read(payment));
+  commitAll(root, 'change payment');
+  assert.equal(look().decision, 'reverify');
+  const head = git(['rev-parse', '--short', 'HEAD'], root).trim();
+  fs.appendFileSync(p, `| ${q} | payment-charge | payment charge service | src/domain/payment.ts | ${head} | 2026-11-30 | current |\n`);
+  res = look();
+  assert.ok(res.decision === 'reuse' && res.match.commit === head, JSON.stringify(res));
+  // a question only a superseded row matches still answers new, with why: superseded
+  write(p, read(p).replaceAll('| current |', '| superseded |'));
+  res = look();
+  assert.ok(res.decision === 'new' && res.why === 'superseded', JSON.stringify(res));
+});
+
 test('unknowns budget', (t) => {
   const { root } = project(t);
   const sp = path.join(root, 'docs', 'specs', 'refund-route.md');
