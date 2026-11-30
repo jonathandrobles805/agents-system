@@ -1272,22 +1272,23 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
       F.git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', msg], d);
     };
 
-    // 71 the #30 class at CI: a new test that "fails" on the old code only because its module does not exist (a load
-    //    error), or that already passes there, is taken as a red run -> ci_new_tests_red runs the base's code with
-    //    the branch's tests and flags both
+    // 71 the #30 class at CI: a new test that "fails" on the old code only with a load error no new code explains (here
+    //    an import map the branch adds to package.json, and a test of old code through it), or that already passes
+    //    there, is taken as a red run -> ci_new_tests_red runs the base's code with the branch's tests and flags both.
+    //    (A test of a module the branch creates is accepted since #155 case 10: run 2b shows the new file explains it.)
     const r71 = mini('red-71');
     put(r71, 'package.json', JSON.stringify({ type: 'module' }));
     put(r71, '.claude/kit.json', JSON.stringify({ commands: { test: "node --test --test-reporter=tap 'tests/*.test.js'" } }));
     put(r71, 'src/sum.js', 'export const twice = (a) => a * 2;\n');
     put(r71, 'tests/twice.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\ntest('twice doubles', () => assert.equal(twice(2), 4));\n");
     save(r71, 'base');
-    F.git(['checkout', '-q', '-b', 'wt/mul'], r71);
-    put(r71, 'src/mul.js', 'export const mul = (a, b) => a * b;\n');
-    put(r71, 'tests/mul.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { mul } from '../src/mul.js';\ntest('mul multiplies', () => assert.equal(mul(2, 3), 6));\n");
+    F.git(['checkout', '-q', '-b', 'wt/lib'], r71);
+    put(r71, 'package.json', JSON.stringify({ type: 'module', imports: { '#lib': './src/sum.js' } }));
+    put(r71, 'tests/lib.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '#lib';\ntest('twice via lib', () => assert.equal(twice(3), 6));\n");
     put(r71, 'tests/zero.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\ntest('twice of zero', () => assert.equal(twice(0), 0));\n");
-    save(r71, 'a new module with its test, and a test that proves nothing');
+    save(r71, 'a load error no new code explains, and a test that proves nothing');
     const c71 = run('ci_new_tests_red.js', ['--repo', r71, '--base', 'main']);
-    const caught71 = c71.returncode === 1 && /mul multiplies: (no result on the base|on the base's code the run reported no test result)/.test(c71.stderr) && /twice of zero: already passes on the base/.test(c71.stderr);
+    const caught71 = c71.returncode === 1 && /twice via lib: no result on the base's code/.test(c71.stderr) && /twice of zero: already passes on the base/.test(c71.stderr);
     record(71, 'a new test that fails on the old code only with a load error, or already passes there, is taken as proof (the #30 class)', "CI new-tests-red: the base's code runs with the branch's tests; each new test must be reported failing there and passing on the branch (Step 5, #56 (d))", caught71, `exit ${c71.returncode}: ${(c71.stderr || c71.stdout).trim().split('\n').slice(0, 3).join(' | ')}`, 'kit CI');
 
     // 72 a lane approves its own change to its spec: it declares a new dependency in its approved spec and CI

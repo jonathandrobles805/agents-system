@@ -7,7 +7,7 @@ import { isMain } from './kitlib.js';
 const S = C.WS;
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec)(\/|$)|\.(test|spec)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|rs)$/;
 // Python's re.M ^ (after '\n' only) and \b (Unicode-aware) spelled out; the text is a "\n".join of split lines.
-const CASE = new RegExp(
+export const CASE = new RegExp(
   String.raw`^${S}*(it|test|describe\.each|it\.each|test\.each)${S}*\(|^${S}*def test_|^${S}*func Test[A-Z]|^${S}*#\[test\]|^${S}*@Test(?![\p{L}\p{N}_])`,
   'gmu',
 );
