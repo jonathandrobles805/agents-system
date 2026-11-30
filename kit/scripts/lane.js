@@ -46,7 +46,7 @@ import * as G from './pr_gate.js';
 import * as V from './validate_docs.js';
 import * as SB from './sandbox.js';
 import * as APP from './app_token.js';
-import { CI_COMMANDS, isConfigured } from './bootstrap.js';
+import { CI_COMMANDS, isConfigured, offOnPurpose } from './bootstrap.js';
 
 const DOC = `lane: the mechanical half of the pipeline commands. Agents do the thinking; this does the git and file bookkeeping.
 
@@ -1341,8 +1341,9 @@ export function gateChecks(kit) {
       v = all !== null ? all : v === null ? null : pyStr(v).replaceAll('{file}', '.');
     }
     if (isConfigured(v)) return { name, status: 'run', command: pyStr(v) };
-    const off = typeof v === 'string' ? /^\s*none\s*:?\s*(\S[\s\S]*)$/i.exec(v) : null;
-    if (off) return { name, status: 'off', reason: pyStrip(off[1]) };
+    // the same rule as the generated CI step (bootstrap.ciRunBody): off on purpose only with a reason
+    const off = offOnPurpose(v);
+    if (off !== null) return { name, status: 'off', reason: off };
     return { name, status: 'missing', reason: v === null ? 'not recorded in kit.json commands' : '"none" with no reason' };
   });
 }

@@ -10,6 +10,9 @@ export function main(argv) {
   const ap = C.makeParser('ci_pr_size.js', [{ flag: '--repo', default: '.' }, { flag: '--base', default: 'origin/main' }, { flag: '--max-files', int: true, default: 25 }, { flag: '--max-lines', int: true, default: 800 }]);
   const a = C.parseArgs(ap, argv);
   const root = K.realResolve(a.repo);
+  // fetch the base first (#56): without it the size is measured against the wrong commits
+  const why = C.ensureBase(root, a.base);
+  if (why) return C.fail(`pr-size: ${why}`);
   const files = C.changedFiles(root, a.base);
   let stat;
   try {

@@ -51,6 +51,8 @@
     "ci:scope_diff": { "purpose": "Fails a lane branch that changes files outside its spec." },
     "ci:test_count": { "purpose": "Fails when the number of test cases drops without the spec saying why." },
     "ci:dep_diff": { "purpose": "Fails when a dependency is added that the spec does not declare." },
+    "ci:new_tests_red": { "purpose": "Fails a lane branch whose new tests do not fail on the base's code with a reported failure, or do not pass on the branch (hardening plan Step 5)." },
+    "ci:gate_parity": { "purpose": "Fails when the project's CI workflow does not run exactly the base's kit.json checks that kit lane gate runs (hardening plan Step 5)." },
     "ci:claude_md_cap": { "purpose": "Fails when CLAUDE.md grows past its size cap." },
     "ci:guards_present": { "purpose": "Fails when a kit hook is missing or changed, hooks are disabled, or hooks point at scripts that no longer exist; the project's own hooks may sit next to the kit's." },
     "ci:audit": { "purpose": "Fails on a dependency advisory at or above the level that is neither fixed nor accepted, with reason and expiry, by a named human in .claude/audit-baseline.json." },

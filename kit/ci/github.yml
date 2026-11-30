@@ -28,6 +28,11 @@ jobs:
       - name: test
         run: |
 {{test}}
+      - name: new tests fail on the base, pass here (report-only for now, hardening plan Step 5)
+        # a lane's new tests must fail on the base's code with a reported failure (not a load error) and pass here.
+        # Report-only until it passes independent tests on real runners (#155): a failure is shown, never blocks.
+        continue-on-error: true
+        run: node "$KIT_DIR/scripts/ci_new_tests_red.js" --repo . --base origin/{{default_branch}}
       - name: coverage (floor only rises; KIT-SPEC 7.4)
         run: |
 {{coverage}}
@@ -87,6 +92,9 @@ jobs:
       - uses: {{kit_repo}}@{{kit_ref}}
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
+      - name: gate-parity
+        # CI runs the same gate as kit lane gate: the base's kit.json checks (hardening plan Step 5)
+        run: node "$KIT_DIR/scripts/ci_gate_parity.js" --repo . --base origin/{{default_branch}}
       - name: scope-diff
         run: node "$KIT_DIR/scripts/ci_scope_diff.js" --repo . --base origin/{{default_branch}}
       - name: test-count
@@ -103,8 +111,11 @@ jobs:
         run: node "$KIT_DIR/scripts/ci_lane_artifacts.js" --repo .
       - name: validate-docs
         run: node "$KIT_DIR/scripts/ci_changed_docs.js" --repo . --base origin/{{default_branch}}
-      - name: review-report
+      - name: review-report (a record, not a required check)
+        # The review report is a record (hardening plan Step 5): kit lane merge refuses, before reading CI, a PR head the
+        # review does not cover (#146), so a failure here is reported and never blocks.
         # On pull_request, HEAD is GitHub's synthetic merge commit; compare the review with the PR's own head (#69).
+        continue-on-error: true
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node "$KIT_DIR/scripts/ci_review_report.js" --repo .
