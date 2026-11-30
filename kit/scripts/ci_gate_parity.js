@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // CI (hardening plan Step 5, #56 S1.5): the project CI runs the same gate as `kit lane gate`. The gate runs the
 // kit.json checks (lane.gateChecks); the CI jobs run what .github/workflows/kit.yml says. This check fails unless the
-// WHOLE workflow is the one bootstrap generates from that kit.json (bootstrap.ciWorkflowText), byte for byte, except:
-//   - the kit version in the header comment, and the kit's `owner/repo@ref` in its `uses:` lines and header comment:
-//     they say which kit generated the file, which may be another commit than the one checking it. Masked, but every
-//     occurrence must be the same repo and ref, the ref a commit id or a version tag, the repo kit.json kit_repo when
-//     it names one;
+// WHOLE workflow is the one bootstrap generates from that kit.json (bootstrap.ciWorkflowText), line for line, with
+// line endings normalized (CRLF on a checkout with eol=crlf, a missing final newline), except:
+//   - nothing about the kit: its repo, ref and version are kit.json's kit_repo, kit_ref and kit_version, recorded by
+//     bootstrap with the workflow it pins. A kit.json from before they were recorded fails until /zi-bootstrap
+//     --upgrade records them, rather than accept whichever kit the workflow names;
 //   - the setup block's runtime pins (.nvmrc / .node-version, Python, Go): bootstrap reads them from the project's
 //     tree, so every block ciSetupText can generate for this kit.json's install command is accepted (the same block
 //     in every job, as generated).
@@ -14,13 +14,15 @@
 // kit-checks step deleted or switched off all passed it (independent testers on #154). Comparing the whole file
 // refuses every edit; the step-by-step check is kept first only to name the check a common edit breaks.
 // Which kit.json: on a lane branch the base's committed one, which is what `kit lane gate` runs and which a lane
-// cannot change (.claude/ is protected); a lane's workflow must also be the base's, byte for byte. On any other branch
+// cannot change (.claude/ is protected); a lane's workflow must also be the base's, line for line. On any other branch
 // the branch's own, so a PR that changes kit.json and regenerates the workflow together passes, and one that changes
 // either alone fails before it reaches main.
 //
-// What this proves, and no more: the workflow file is the generated one. It does not prove what runs on the runner
-// (a kit repo@ref that is someone else's code, the project's own scripts the commands call, the runner image), and
-// it says nothing of other workflow files. Branch protection and CODEOWNERS on .github/ guard those.
+// What this proves, and no more: the workflow file is the one generated from the gate's kit.json. A PR's CI runs the
+// PR's own workflow and the kit it names, so this check cannot stop a non-lane PR that changes kit.json's kit_repo /
+// kit_ref (or the kit source) and the workflow together: such a PR passes here, and the owner's review is what stops
+// it. A lane cannot: the gate refuses its changes to .claude/ and .github/ (protected files) before CI. It also does
+// not prove what the project's own scripts do, and says nothing of other workflow files (branch protection, CODEOWNERS).
 //
 // Why a comparison and not a second run: re-running every check here would double the project's CI minutes (decision
 // 0018: CI cost), for the same commands the jobs already run.
@@ -106,13 +108,6 @@ export function stepBody(lines, jobId, stepRe, generated = []) {
   return { body: body.join('\n').replace(/\s+$/, '') };
 }
 
-// the values masked in the whole-file comparison (see the header): placeholders bootstrap fills in, and what may stand there
-const MASK = { version: '\u0000kit-version\u0000', repo: '\u0000kit-repo\u0000', ref: '\u0000kit-ref\u0000' };
-const SEMVER = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`;
-const MASK_RE = { [MASK.version]: SEMVER, [MASK.repo]: '[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+', [MASK.ref]: `[0-9a-f]{40}|v${SEMVER}` };
-const MASK_SPLIT = new RegExp(`(${Object.values(MASK).join('|')})`);
-const reEscape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /** Every setup block ciSetupText can generate for these commands: each runtime pin it reads from the project's tree. */
 function setupVariants(cmds) {
   const out = new Set();
@@ -128,46 +123,34 @@ function setupVariants(cmds) {
   return [...out];
 }
 
-/**
- * Compare the workflow's text with one generated text holding MASK placeholders, line by line. Returns
- * { at: -1, values } when they match (values: each masked value found, by kind), else { at, want, got } for the
- * first line that differs.
- */
-function compareMasked(got, want) {
-  const g = got.split('\n');
-  const w = want.split('\n');
-  const values = { repo: [], ref: [], version: [] };
-  const kinds = Object.fromEntries(Object.entries(MASK).map(([k, v]) => [v, k]));
-  for (let i = 0; i < Math.max(g.length, w.length); i++) {
-    if (i >= g.length || i >= w.length) return { at: i, want: w[i], got: g[i] };
-    if (!w[i].includes('\u0000')) {
-      if (g[i] !== w[i]) return { at: i, want: w[i], got: g[i] };
-      continue;
-    }
-    const parts = w[i].split(MASK_SPLIT);
-    const order = parts.filter((x) => kinds[x]).map((x) => kinds[x]);
-    const m = new RegExp(`^${parts.map((x) => (kinds[x] ? `(${MASK_RE[x]})` : reEscape(x))).join('')}$`).exec(g[i]);
-    if (!m) return { at: i, want: w[i].replaceAll(MASK.repo, '<kit repo>').replaceAll(MASK.ref, '<kit ref>').replaceAll(MASK.version, '<kit version>'), got: g[i] };
-    order.forEach((k, j) => values[k].push(m[j + 1]));
-  }
-  return { at: -1, values };
+/** Text with its line endings normalized: CRLF or CR as LF (a checkout with eol=crlf), no trailing newlines. */
+export const normalized = (text) => text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+
+/** The first line where `got` differs from `want` (line endings normalized): { at, want, got }, or null. */
+function firstDifference(got, want) {
+  const g = normalized(got).split('\n');
+  const w = normalized(want).split('\n');
+  for (let i = 0; i < Math.max(g.length, w.length); i++) if (g[i] !== w[i]) return { at: i, want: w[i], got: g[i] };
+  return null;
 }
+
+const REF = /^(?:[0-9a-f]{40}|v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/;
 
 /** The problem with the whole workflow text against what bootstrap generates from `kit`, or null when it is that file. */
 export function wholeFileProblem(text, kit) {
+  const { kit_repo: repo, kit_ref: ref, kit_version: version } = kit;
+  // the kit the workflow pins comes from kit.json too: one that records none (from before 0.3.0) cannot say which kit
+  // CI should run, so it fails until the upgrade records it, instead of accepting whatever kit the workflow names
+  if (typeof repo !== 'string' || !REPO.test(repo) || typeof ref !== 'string' || !REF.test(ref) || typeof version !== 'string') {
+    return 'kit.json records no kit_repo / kit_ref (owner/repo and a commit id or version tag), so it does not say which kit CI runs; run /zi-bootstrap --upgrade, which records them';
+  }
   const cmds = kit.commands ?? {};
   let best = null;
   for (const setup of setupVariants(cmds)) {
-    const want = ciWorkflowText(kit, cmds, { setup, repo: MASK.repo, ref: MASK.ref, version: MASK.version });
-    const r = compareMasked(text, want);
-    if (r.at < 0) {
-      const repos = [...new Set(r.values.repo)];
-      const refs = [...new Set(r.values.ref)];
-      if (repos.length > 1 || refs.length > 1) return `the kit's \`uses:\` lines do not all name the same kit (${[...repos, ...refs].join(', ')}); bootstrap pins one`;
-      if (typeof kit.kit_repo === 'string' && kit.kit_repo && repos[0] !== kit.kit_repo) return `the workflow gets the kit from ${repos[0]}, not kit.json kit_repo ${kit.kit_repo}`;
-      return null;
-    }
-    if (!best || r.at > best.at) best = r;
+    const d = firstDifference(text, ciWorkflowText(kit, cmds, { setup, repo, ref, version }));
+    if (!d) return null;
+    if (!best || d.at > best.at) best = d;
   }
   const show = (x) => (x === undefined ? '(end of file)' : `\`${x.trim() === '' ? x : x.trim()}\``);
   return `line ${best.at + 1} differs from what bootstrap generates: expected ${show(best.want)}, found ${show(best.got)}`;
@@ -230,12 +213,12 @@ export function main(argv) {
   if (whole) differ.push(`${WORKFLOW}: ${whole}`);
   if (lane) {
     const onBase = rawAt(root, WORKFLOW, a.base);
-    if (onBase !== null && onBase !== text) differ.push(`${WORKFLOW}: a lane does not change the workflow; it differs from ${a.base}'s`);
+    if (onBase !== null && normalized(onBase) !== normalized(text)) differ.push(`${WORKFLOW}: a lane does not change the workflow; it differs from ${a.base}'s`);
   }
   if (differ.length) {
     return C.fail(`gate-parity: the workflow is not the one bootstrap generates from ${source}:\n  ${differ.join('\n  ')}\nRegenerate ${WORKFLOW} with /zi-bootstrap --upgrade, in the same PR as any kit.json change.`);
   }
-  return C.ok(`gate-parity: ${WORKFLOW} is the workflow bootstrap generates from ${source} (kit version and kit repo@ref aside), so CI runs the gate's ${checks.length} checks as generated`);
+  return C.ok(`gate-parity: ${WORKFLOW} is the workflow bootstrap generates from ${source} (the kit repo@ref it records included), so CI runs the gate's ${checks.length} checks as generated`);
 }
 
 if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
