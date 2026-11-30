@@ -218,7 +218,6 @@
     {"file": "kit/scripts/ci_mutation_gate.js", "from": "ci:mutation_gate", "kind": "imports", "to": "script:ci_common"},
     {"file": "kit/scripts/ci_mutation_gate.js", "from": "ci:mutation_gate", "kind": "imports", "to": "script:kitlib"},
     {"file": "kit/scripts/ci_mutation_gate.js", "from": "ci:mutation_gate", "kind": "imports", "to": "script:lane"},
-    {"file": "kit/scripts/ci_new_tests_red.js", "from": "ci:new_tests_red", "kind": "imports", "to": "ci:test_count"},
     {"file": "kit/scripts/ci_new_tests_red.js", "from": "ci:new_tests_red", "kind": "imports", "to": "script:ci_common"},
     {"file": "kit/scripts/ci_new_tests_red.js", "from": "ci:new_tests_red", "kind": "imports", "to": "script:kitlib"},
     {"file": "kit/scripts/ci_pr_size.js", "from": "ci:pr_size", "kind": "imports", "to": "script:ci_common"},

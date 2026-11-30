@@ -12,40 +12,86 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { git } from './fixtures.js';
 import { runScript, tmpPath } from './helpers.js';
 
-const CACHE = path.join(os.tmpdir(), 'kit-real-runners-v1');
+// Nothing is installed outside the cache directory (<tmpdir>/kit-real-runners-v2, or $KIT_REAL_RUNNERS_CACHE): npm runs
+// with its cache there (`npm ci` from the lockfiles in data/real-runners, every version pinned), pytest runs from a
+// virtualenv there (pinned, with its dependencies), and the checks' own `npx` uses the same npm cache, so $HOME is not
+// written. The first run downloads about 100 MB and clones unjs/defu; later runs reuse the cache. When the setup cannot
+// install (no network): in CI (CI set) every case fails, loudly; elsewhere every case is skipped with the reason.
+const CACHE = process.env.KIT_REAL_RUNNERS_CACHE || path.join(os.tmpdir(), 'kit-real-runners-v2');
+const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'real-runners');
 const ident = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
-const PY = process.platform === 'win32' ? 'python' : 'python3';
+const PY = 'python3'; // the virtualenv's, first on PATH in every check (pyEnv)
+const PYTEST = ['pytest==9.1.1', 'iniconfig==2.3.0', 'packaging==26.3', 'pluggy==1.6.0', 'pygments==2.21.0'];
+const VENV = path.join(CACHE, 'pytest-9.1.1');
+const NPM_CACHE = path.join(CACHE, 'npm-cache');
+const inCI = () => Boolean(process.env.CI) && !['false', '0'].includes(process.env.CI);
+const sh = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 600000, ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed: ${(r.stderr || r.stdout || String(r.error ?? '')).trim().split('\n').slice(-2).join(' ')}`);
+  return r;
+};
 
-/** node_modules with `pkgs` installed, cached across runs of this file. */
-function modules(name, pkgs) {
+/** node_modules for one of the pinned sets in data/real-runners, installed with `npm ci` into the cache. */
+function modules(name) {
   const dir = path.join(CACHE, name);
   const done = path.join(dir, '.installed');
   if (!fs.existsSync(done)) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"private":true}\n');
-    const install = (extra) => spawnSync('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', ...extra, ...pkgs], { cwd: dir, encoding: 'utf8', timeout: 600000 });
-    // npm 10's peer resolution can crash on vitest 4's optional peers ("reading 'edgesOut'"); vitest 4 lists vite as
-    // a dependency, so skipping peers is safe there, while vitest 5 needs its vite peer installed
-    let r = install([]);
-    if (r.status !== 0) r = install(['--legacy-peer-deps']);
-    if (r.status !== 0) throw new Error(`npm install ${pkgs.join(' ')} failed: ${r.stderr}`);
-    fs.writeFileSync(done, pkgs.join(' '));
+    for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(DATA, name, f), path.join(dir, f));
+    sh('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error', `--cache=${NPM_CACHE}`, '--update-notifier=false'], { cwd: dir });
+    fs.writeFileSync(done, name);
   }
   return path.join(dir, 'node_modules');
 }
-const VITEST5 = () => modules('vitest-5.1.2', ['vitest@5.1.2']);
-const VITEST4 = () => modules('vitest-4.1.12', ['vitest@4.1.12', 'expect-type@1']);
-const JEST = () => modules('jest-30.5.2', ['jest@30.5.2']);
-
-function pytestReady() {
-  if (spawnSync(PY, ['-m', 'pytest', '--version'], { encoding: 'utf8' }).status === 0) return;
-  const r = spawnSync(PY, ['-m', 'pip', 'install', '-q', '--break-system-packages', 'pytest'], { encoding: 'utf8', timeout: 600000 });
-  if (r.status !== 0) throw new Error(`pip install pytest failed: ${r.stderr}`);
+function pytestVenv() {
+  const done = path.join(VENV, '.installed');
+  if (fs.existsSync(done)) return;
+  fs.rmSync(VENV, { recursive: true, force: true });
+  sh('python3', ['-m', 'venv', VENV]);
+  sh(path.join(VENV, 'bin', 'python'), ['-m', 'pip', 'install', '-q', '--no-cache-dir', '--disable-pip-version-check', '--no-deps', ...PYTEST]);
+  fs.writeFileSync(done, PYTEST.join(' '));
 }
+function defuClone() {
+  const src = path.join(CACHE, 'defu');
+  if (fs.existsSync(path.join(src, '.installed'))) return;
+  fs.rmSync(src, { recursive: true, force: true });
+  sh('git', ['clone', '-q', 'https://github.com/unjs/defu', src], { timeout: 300000 });
+  sh('git', ['cat-file', '-e', '11ba022^{commit}'], { cwd: src });
+  fs.writeFileSync(path.join(src, '.installed'), '11ba022');
+}
+
+// everything at once, before any case: the cases share it
+const SETUP = (() => {
+  try {
+    fs.mkdirSync(CACHE, { recursive: true });
+    const nm = Object.fromEntries(['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2'].map((n) => [n, modules(n)]));
+    pytestVenv();
+    defuClone();
+    return { nm };
+  } catch (e) {
+    return { why: `cannot install the real runners into ${CACHE}: ${e.message}`.replace(/\s+/g, ' ').slice(0, 400) };
+  }
+})();
+/** A real-runner case: skipped locally when the setup could not install, failed in CI. */
+function rtest(name, fn) {
+  if (!SETUP.why) return test(name, fn);
+  if (inCI()) return test(name, () => { throw new Error(`${SETUP.why} -- in CI, where the real-runner cases must run`); });
+  return test(name, { skip: `${SETUP.why} (the network may be unavailable)` }, () => {});
+}
+const VITEST5 = () => SETUP.nm['vitest-5.1.2'];
+const VITEST4 = () => SETUP.nm['vitest-4.1.12'];
+const JEST = () => SETUP.nm['jest-30.5.2'];
+const pyEnv = () => ({});
+// the checks' runners write their per-user files (vitest 5: ~/.local/share/vitest) into the cache too
+const checkEnv = () => ({
+  PATH: `${path.join(VENV, 'bin')}${path.delimiter}${process.env.PATH}`, npm_config_cache: NPM_CACHE, npm_config_update_notifier: 'false',
+  XDG_DATA_HOME: path.join(CACHE, 'xdg', 'data'), XDG_CACHE_HOME: path.join(CACHE, 'xdg', 'cache'), XDG_CONFIG_HOME: path.join(CACHE, 'xdg', 'config'),
+});
 
 const write = (root, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -88,7 +134,7 @@ function snapshot(root) {
 /** Run the check; assert the checkout is exactly as it was before (every case, #155 "Done when"). */
 function check(t, root, env) {
   const before = snapshot(root);
-  const r = runScript('ci_new_tests_red.js', ['--repo', root, '--base', 'main'], env ? { env: { ...process.env, ...env } } : {});
+  const r = runScript('ci_new_tests_red.js', ['--repo', root, '--base', 'main'], { env: { ...process.env, ...checkEnv(), ...env } });
   assert.deepEqual(snapshot(root), before, `the checkout is exactly as before the check\n${r.stdout}${r.stderr}`);
   return r;
 }
@@ -159,8 +205,7 @@ const DEFAULT_OUTPUT = [
 ];
 
 for (const c of DEFAULT_OUTPUT) {
-  test(`#155 case 1: ${c.runner} (\`${c.cmd}\`), default CI output: a real fix with a real new test passes, a test that proves nothing is flagged`, (t) => {
-    if (c.py) pytestReady();
+  rtest(`#155 case 1: ${c.runner} (\`${c.cmd}\`), default CI output: a real fix with a real new test passes, a test that proves nothing is flagged`, (t) => {
     const nm = c.nm ? c.nm() : null;
     const good = project(t, { files: c.base, cmd: c.cmd, nm });
     lane(good, { ...c.fix, ...c.good }, 'fix sum, with its test');
@@ -171,7 +216,7 @@ for (const c of DEFAULT_OUTPUT) {
   });
 }
 
-test('#155 case 1: the runners\' AI-agent reporters (jest and vitest print only failures when AI_AGENT or CLAUDECODE is set) do not change the result', (t) => {
+rtest('#155 case 1: the runners\' AI-agent reporters (jest and vitest print only failures when AI_AGENT or CLAUDECODE is set) do not change the result', (t) => {
   const root = project(t, { files: CJS, cmd: 'npx jest --ci', nm: JEST() });
   lane(root, { ...CJS_FIX, ...CJS_SUM_TEST });
   passes(check(t, root, { AI_AGENT: 'some-agent', CLAUDECODE: '1' }));
@@ -184,11 +229,6 @@ test('#155 case 1: the runners\' AI-agent reporters (jest and vitest print only 
 
 function defu(t) {
   const src = path.join(CACHE, 'defu');
-  if (!fs.existsSync(path.join(src, '.git'))) {
-    fs.rmSync(src, { recursive: true, force: true });
-    const r = spawnSync('git', ['clone', '-q', 'https://github.com/unjs/defu', src], { encoding: 'utf8', timeout: 300000 });
-    if (r.status !== 0) throw new Error(`git clone unjs/defu failed: ${r.stderr}`);
-  }
   const root = path.join(tmpPath(t), 'defu');
   git(['clone', '-q', src, root], os.tmpdir());
   git(['checkout', '-q', '-B', 'main', '11ba022^'], root);
@@ -199,7 +239,7 @@ function defu(t) {
   return root;
 }
 
-test('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: the real fix 11ba022 and its new test pass', (t) => {
+rtest('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: the real fix 11ba022 and its new test pass', (t) => {
   const root = defu(t);
   git(['checkout', '-q', '-b', 'wt/inherited-props'], root);
   git([...ident, 'cherry-pick', '11ba022'], root);
@@ -208,7 +248,7 @@ test('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: the real fix 11b
   assert.match(r.stdout, /should ignore inherited enumerable properties/, out(r));
 });
 
-test('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: a new `expect(1).toBe(1)` test is flagged, and the stray TAP line node:test prints is not taken for a test', (t) => {
+rtest('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: a new `expect(1).toBe(1)` test is flagged, and the stray TAP line node:test prints is not taken for a test', (t) => {
   const root = defu(t);
   git(['checkout', '-q', '-b', 'wt/useless'], root);
   const f = path.join(root, 'test', 'defu.test.ts');
@@ -222,7 +262,7 @@ test('#155 case 2: unjs/defu at 11ba022^ with `npx vitest run`: a new `expect(1)
 
 // --- #155 case 3: jest --verbose, old tests counted as new ------------------------------------------------------------
 
-test('#155 case 3: jest --verbose: a test added to an existing file is the only new test; the file\'s old tests are not counted as new', (t) => {
+rtest('#155 case 3: jest --verbose: a test added to an existing file is the only new test; the file\'s old tests are not counted as new', (t) => {
   const root = project(t, { files: CJS, cmd: 'npx jest --ci --verbose', nm: JEST() });
   fs.appendFileSync(path.join(root, 'tests', 'twice.test.js'), "const { sum } = require('../src/sum.js');\ntest('sum adds two numbers', () => expect(sum(2, 3)).toBe(5));\n");
   lane(root, CJS_FIX);
@@ -233,7 +273,7 @@ test('#155 case 3: jest --verbose: a test added to an existing file is the only 
 
 // --- #155 case 4: a file the branch deletes is left staged ------------------------------------------------------------
 
-test('#155 case 4: vitest: a branch that deletes a file leaves the checkout exactly as the branch has it', (t) => {
+rtest('#155 case 4: vitest: a branch that deletes a file leaves the checkout exactly as the branch has it', (t) => {
   const root = project(t, { files: { ...ESM, 'src/old.js': 'export const old = 1;\n' }, cmd: 'npx vitest run', nm: VITEST5() });
   git(['rm', '-q', 'src/old.js'], root);
   lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
@@ -243,12 +283,14 @@ test('#155 case 4: vitest: a branch that deletes a file leaves the checkout exac
 
 // --- #155 case 5: renamed source files ---------------------------------------------------------------------------------
 
-test('#155 case 5: vitest: a branch that renames a source file (and fixes it) is judged on the base\'s code under the new name; old tests stay old', (t) => {
-  const files = { ...ESM, 'tests/twice.test.js': ESM['tests/twice.test.js'] };
+rtest('#155 case 5: vitest: a branch that renames a source file (and fixes it) is judged on the base\'s code under the new name; old tests stay old', (t) => {
+  // a module of some size, so that git's rename detection (50% similar by default) pairs the old name with the new
+  const more = 'export const half = (a) => a / 2;\nexport const third = (a) => a / 3;\nexport const square = (a) => a * a;\n';
+  const files = { ...ESM, 'src/sum.js': ESM['src/sum.js'] + more };
   const root = project(t, { files, cmd: 'npx vitest run', nm: VITEST5() });
   git(['mv', 'src/sum.js', 'src/math.js'], root);
   lane(root, {
-    'src/math.js': ESM_FIX['src/sum.js'],
+    'src/math.js': ESM_FIX['src/sum.js'] + more,
     'tests/twice.test.js': ESM['tests/twice.test.js'].replace('../src/sum.js', '../src/math.js'),
     'tests/sum.test.js': ESM_SUM_TEST['tests/sum.test.js'].replace('../src/sum.js', '../src/math.js'),
   }, 'rename sum.js to math.js, fix sum');
@@ -259,8 +301,7 @@ test('#155 case 5: vitest: a branch that renames a source file (and fixes it) is
 
 // --- #155 case 6: pytest's stale bytecode ------------------------------------------------------------------------------
 
-test('#155 case 6: pytest: a red test whose fix keeps the file\'s size and second is still red on the base (no stale bytecode), and no __pycache__ is left', (t) => {
-  pytestReady();
+rtest('#155 case 6: pytest: a red test whose fix keeps the file\'s size and second is still red on the base (no stale bytecode), and no __pycache__ is left', (t) => {
   const files = {
     'pytest.ini': '[pytest]\npythonpath = src\n',
     'src/calc.py': 'def sub(a, b):\n    return a + b\n',
@@ -289,7 +330,7 @@ test('#155 case 6: pytest: a red test whose fix keeps the file\'s size and secon
 
 // --- #155 case 7: a new export (TypeError on base) and a new module (import error) are judged alike --------------------
 
-test('#155 case 7: vitest: a new export of an existing module and a brand-new module, each with its new test, are judged alike (both pass)', (t) => {
+rtest('#155 case 7: vitest: a new export of an existing module and a brand-new module, each with its new test, are judged alike (both pass)', (t) => {
   const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
   lane(root, {
     'src/sum.js': ESM['src/sum.js'] + 'export const half = (a) => a / 2;\n',
@@ -300,12 +341,13 @@ test('#155 case 7: vitest: a new export of an existing module and a brand-new mo
   const r = check(t, root);
   assert.equal(r.returncode, 0, out(r));
   assert.match(r.stdout, /half halves: fails on the base/, out(r));
-  assert.match(r.stdout, /mul multiplies: tests src\/mul\.js, which the branch creates/, out(r));
+  assert.match(r.stdout, /mul multiplies: not proven by the base: it tests src\/mul\.js, which the branch creates/, out(r));
+  assert.match(r.stdout, /2 new test\(s\) pass on the branch: 1 fail on the base's code, 1 not proven by the base/, out(r));
 });
 
 // --- #155 case 8: renaming an existing test (decision: flagged, with the test it replaces named) ------------------------
 
-test('#155 case 8: vitest: renaming an existing test is flagged as passing on the base, naming the test it replaces and how to declare it', (t) => {
+rtest('#155 case 8: vitest: renaming an existing test is flagged as passing on the base, naming the test it replaces and how to declare it', (t) => {
   const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
   lane(root, { 'tests/twice.test.js': ESM['tests/twice.test.js'].replace("'twice doubles'", "'twice doubles a number'") }, 'rename a test');
   const r = check(t, root);
@@ -316,8 +358,7 @@ test('#155 case 8: vitest: renaming an existing test is flagged as passing on th
 
 // --- #155 case 9: timeouts --------------------------------------------------------------------------------------------
 
-test('#155 case 9: pytest: a run that times out fails the check, and the output says which run timed out', (t) => {
-  pytestReady();
+rtest('#155 case 9: pytest: a run that times out fails the check, and the output says which run timed out', (t) => {
   const root = project(t, { files: PYP, cmd: `${PY} -m pytest -q && sleep 15`, kit: { gate_timeout_min: 0.1 } });
   lane(root, { ...PY_FIX, ...PY_ADD_TEST });
   const started = Date.now();
@@ -334,18 +375,19 @@ const NEW_MODULE = [
   { runner: 'pytest', cmd: `${PY} -m pytest -q`, py: true, base: PYP, files: { 'src/mul.py': 'def mul(a, b):\n    return a * b\n', 'tests/test_mul.py': 'from mul import mul\n\n\ndef test_mul_multiplies():\n    assert mul(2, 3) == 6\n' }, mod: 'src/mul.py' },
 ];
 for (const c of NEW_MODULE) {
-  test(`#155 case 10: ${c.runner}: a lane that creates a module and its test passes; a load error the new file does not explain is still flagged`, (t) => {
-    if (c.py) pytestReady();
+  rtest(`#155 case 10: ${c.runner}: a lane that creates a module and its test passes; a load error the new file does not explain is still flagged`, (t) => {
     const nm = c.nm ? c.nm() : null;
     const root = project(t, { files: c.base, cmd: c.cmd, nm });
     lane(root, c.files, 'a new module with its test');
     const r = check(t, root);
-    passes(r);
-    assert.match(r.stdout, new RegExp(`tests ${c.mod.replace('.', '\\.')}, which the branch creates`), out(r));
+    // the #30 class: it only failed to load on the base, so it is accepted as not proven, never reported as failing there
+    assert.equal(r.returncode, 0, out(r));
+    assert.match(r.stdout, new RegExp(`not proven by the base: it tests ${c.mod.replace('.', '\\.')}, which the branch creates`), out(r));
+    assert.match(r.stdout, /1 new test\(s\) pass on the branch: 0 fail on the base's code, 1 not proven by the base/, out(r));
   });
 }
 
-test('#155 case 10: vitest: a new test that cannot load on the base for a reason no new file explains (a config change only) is flagged as a load error', (t) => {
+rtest('#155 case 10: vitest: a new test that cannot load on the base for a reason no new file explains (a config change only) is flagged as a load error', (t) => {
   const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
   // the branch maps '#lib' to an existing module in package.json; the test exercises old code that already works
   lane(root, {
@@ -358,7 +400,7 @@ test('#155 case 10: vitest: a new test that cannot load on the base for a reason
 // --- #155 case 11: refactor and test-only lanes, declared in the approved spec on the base --------------------------------
 
 const DECLARED = '# Spec: tidy\n\n## Files to change\n\n- `src/sum.js`\n\nNew tests may pass on the base: a refactor; behaviour is unchanged and the new tests pin it\n';
-test('#155 case 11: vitest: a refactor lane whose approved spec (on the base) declares it passes with tests that pass on the base', (t) => {
+rtest('#155 case 11: vitest: a refactor lane whose approved spec (on the base) declares it passes with tests that pass on the base', (t) => {
   const root = project(t, { files: { ...ESM, 'docs/specs/tidy.md': DECLARED }, cmd: 'npx vitest run', nm: VITEST5(), slug: 'tidy' });
   lane(root, {
     'src/sum.js': 'const add = (a, b) => a + b;\nexport const sum = (a, b) => add(a, b) + 1;\nexport const twice = (a) => add(a, a);\n',
@@ -369,7 +411,7 @@ test('#155 case 11: vitest: a refactor lane whose approved spec (on the base) de
   assert.match(r.stdout, /twice of zero: passes on the base too, as the approved spec declares/, out(r));
 });
 
-test('#155 case 11: vitest: the same refactor lane is flagged when the declaration is missing, or is added by the branch itself', (t) => {
+rtest('#155 case 11: vitest: the same refactor lane is flagged when the declaration is missing, or is added by the branch itself', (t) => {
   const pin = { 'tests/pin.test.js': "import { test, expect } from 'vitest';\nimport { twice } from '../src/sum.js';\ntest('twice of zero', () => expect(twice(0)).toBe(0));\n" };
   const none = project(t, { files: { ...ESM, 'docs/specs/tidy.md': '# Spec: tidy\n' }, cmd: 'npx vitest run', nm: VITEST5(), slug: 'tidy' });
   lane(none, pin);
@@ -379,8 +421,7 @@ test('#155 case 11: vitest: the same refactor lane is flagged when the declarati
   flagged(check(t, self), /twice of zero: already passes on the base's code/);
 });
 
-test('#155 case 11: pytest: a test-only lane declared in its approved spec passes', (t) => {
-  pytestReady();
+rtest('#155 case 11: pytest: a test-only lane declared in its approved spec passes', (t) => {
   const spec = '# Spec: cover\n\nNew tests may pass on the base: test-only lane, covering existing behaviour\n';
   const root = project(t, { files: { ...PYP, 'docs/specs/cover.md': spec }, cmd: `${PY} -m pytest -q`, slug: 'cover' });
   lane(root, { 'tests/test_more.py': 'from calc import twice\n\n\ndef test_twice_of_zero():\n    assert twice(0) == 0\n' });
@@ -391,7 +432,7 @@ test('#155 case 11: pytest: a test-only lane declared in its approved spec passe
 
 // --- #155 case 12: known limits, pinned (deliberate tricks; listed, not blocked) -----------------------------------------
 
-test('#155 case 12 (known limits, pinned): a test that imports its module inside the test body fails on the base as a reported failure; a test file outside the test-path pattern is not judged', (t) => {
+rtest('#155 case 12 (known limits, pinned): a test that imports its module inside the test body fails on the base as a reported failure; a test file outside the test-path pattern is not judged', (t) => {
   const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
   lane(root, {
     'src/mul.js': 'export const mul = (a, b) => a * b;\n',
@@ -407,7 +448,7 @@ test('#155 case 12 (known limits, pinned): a test that imports its module inside
 
 // --- #155 case 13: CI cost -----------------------------------------------------------------------------------------------
 
-test('#155 case 13: vitest: the extra runs run only the changed test files (an unrelated test file is not run), and the output states the runs', (t) => {
+rtest('#155 case 13: vitest: the extra runs run only the changed test files (an unrelated test file is not run), and the output states the runs', (t) => {
   const marker = path.join(tmpPath(t), 'slow-ran');
   const slow = `import fs from 'node:fs';\nimport { test, expect } from 'vitest';\ntest('slow holds', () => { fs.appendFileSync(${JSON.stringify(marker)}, 'x'); expect(1).toBe(1); });\n`;
   const root = project(t, { files: { ...ESM, 'tests/slow.test.js': slow }, cmd: 'npx vitest run', nm: VITEST5() });
@@ -417,4 +458,193 @@ test('#155 case 13: vitest: the extra runs run only the changed test files (an u
   passes(r);
   assert.ok(!fs.existsSync(marker), `the unrelated test file was run ${fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').length : 0} time(s)`);
   assert.match(r.stdout, /3 runs of the 1 changed test file\(s\)/, out(r));
+});
+
+// --- review of #155 (fix 2): run 2b took any test that loaded once the branch's new files were added as proof --------
+
+rtest('#155 review V1: vitest and pytest: a test of EXISTING code that imports a junk file the branch creates is flagged, not taken as failing on the base', (t) => {
+  const v = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
+  lane(v, {
+    'src/noop.js': 'export const noop = () => {};\n',
+    'tests/three.test.js': "import { test, expect } from 'vitest';\nimport { twice } from '../src/sum.js';\nimport { noop } from '../src/noop.js';\ntest('twice of three', () => expect(twice(3)).toBe(6));\n",
+  });
+  flagged(check(t, v), /twice of three: passes with the code of src\/noop\.js removed/);
+  const p = project(t, { files: PYP, cmd: `${PY} -m pytest -q` });
+  lane(p, {
+    'src/noop.py': 'def noop():\n    return None\n',
+    'tests/test_three.py': 'from calc import twice\nfrom noop import noop\n\n\ndef test_twice_of_three():\n    assert twice(3) == 6\n',
+  });
+  flagged(check(t, p), /test_twice_of_three: passes with the code of src\/noop\.py removed/);
+});
+
+// --- this file's own setup: it must not change the machine it runs on, and must say why it cannot run -----------------
+
+const SELF = new URL(import.meta.url).pathname;
+function offlineRun(t, ci) {
+  const home = tmpPath(t);
+  const env = {
+    ...process.env, KIT_REAL_RUNNERS_META: '1', KIT_REAL_RUNNERS_CACHE: path.join(tmpPath(t), 'cache'), HOME: home,
+    HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9',
+    npm_config_fetch_retries: '0', PIP_RETRIES: '0', PIP_TIMEOUT: '3',
+  };
+  for (const k of ['NO_PROXY', 'no_proxy', 'npm_config_noproxy', 'NODE_TEST_CONTEXT', 'CI', 'GITHUB_ACTIONS']) delete env[k];
+  if (ci) env.CI = 'true';
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=case 4:|case 6:|the real fix 11ba022', SELF], { encoding: 'utf8', env, timeout: 300000 });
+  return { ...r, home, text: `${r.stdout}${r.stderr}` };
+}
+
+test('setup: offline and not in CI, the real-runner cases skip with a clear message and write nothing to $HOME', { skip: process.env.KIT_REAL_RUNNERS_META === '1' }, (t) => {
+  const r = offlineRun(t, false);
+  assert.equal(r.status, 0, r.text);
+  assert.match(r.text, /# pass 0/, r.text);
+  assert.match(r.text, /# skipped 3/, r.text);
+  assert.match(r.text, /SKIP .*cannot install .* \(the network may be unavailable\)/, r.text);
+  assert.deepEqual(fs.readdirSync(r.home), [], 'nothing is written to $HOME (no ~/.npm, no ~/.cache/pip)');
+});
+
+test('setup: offline in CI (CI=true), the real-runner cases fail loudly instead of skipping', { skip: process.env.KIT_REAL_RUNNERS_META === '1' }, (t) => {
+  const r = offlineRun(t, true);
+  assert.notEqual(r.status, 0, r.text);
+  assert.match(r.text, /# fail 3/, r.text);
+  assert.match(r.text, /cannot install .* in CI, where the real-runner cases must run/, r.text);
+  assert.deepEqual(fs.readdirSync(r.home), [], 'nothing is written to $HOME');
+});
+
+test('setup: online, the real-runner cases (npm, npx, vitest, jest, pytest, git) write nothing to $HOME', { skip: process.env.KIT_REAL_RUNNERS_META === '1' || Boolean(SETUP.why) }, (t) => {
+  const home = tmpPath(t);
+  const env = { ...process.env, KIT_REAL_RUNNERS_META: '1', HOME: home };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=case 4:|case 6:|the real fix 11ba022|case 1: jest 30 \\(', SELF], { encoding: 'utf8', env, timeout: 600000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /# pass 4/, r.stdout);
+  const left = [];
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => { left.push(path.join(d, e.name)); if (e.isDirectory()) walk(path.join(d, e.name)); });
+  walk(home);
+  assert.deepEqual(left, [], 'nothing is written to $HOME');
+});
+
+test('setup: pytest runs from a virtualenv in the cache, pinned with its dependencies, never from the system Python; every npm runner is installed from a pinned lockfile', { skip: process.env.KIT_REAL_RUNNERS_META === '1' }, () => {
+  const src = fs.readFileSync(SELF, 'utf8');
+  assert.ok(!src.includes('--break-' + 'system-packages'), 'no install into the system Python');
+  for (const p of PYTEST) assert.match(p, /^[a-z]+==\d/, p);
+  for (const n of ['vitest-5.1.2', 'vitest-4.1.12', 'jest-30.5.2']) {
+    const deps = JSON.parse(fs.readFileSync(path.join(DATA, n, 'package.json'), 'utf8')).dependencies;
+    for (const [d, v] of Object.entries(deps)) assert.match(v, /^\d+\.\d+\.\d+$/, `${n}: ${d}@${v} is exact`);
+    const lock = JSON.parse(fs.readFileSync(path.join(DATA, n, 'package-lock.json'), 'utf8'));
+    assert.ok(Object.values(lock.packages).filter((x) => x.version).every((x) => x.integrity), `${n}: every package in the lockfile is pinned by its hash`);
+  }
+});
+
+// --- second independent re-test of 8f9f0a4 (N1-N7) --------------------------------------------------------------------
+
+rtest('N1: vitest: a test file whose tests do not start a line (one-line describe, test.concurrent) is judged, not skipped as "no test file"', (t) => {
+  const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
+  lane(root, {
+    'tests/u1.test.js': "import { describe, test, expect } from 'vitest';\ndescribe('u', () => { test('useless', () => { expect(1).toBe(1); }); });\n",
+    'tests/u2.test.js': "import { test, expect } from 'vitest';\ntest.concurrent('concurrent useless', async () => { expect(1).toBe(1); });\n",
+  });
+  const r = check(t, root);
+  flagged(r, /u > useless: already passes on the base's code/);
+  assert.match(r.stderr, /concurrent useless: already passes on the base's code/, out(r));
+});
+
+rtest('N1: pytest: a class-nested or async test is judged, not skipped as "no test file"', (t) => {
+  const root = project(t, { files: PYP, cmd: `${PY} -m pytest -q` });
+  lane(root, { 'tests/test_u.py': 'class TestU:\n    def test_useless(self): assert 1 == 1\n' });
+  flagged(check(t, root, pyEnv()), /TestU > test_useless: already passes on the base's code/i);
+  // an async test, which pytest without a plugin fails: judged (here: it fails on the branch), not skipped
+  const a = project(t, { files: PYP, cmd: `${PY} -m pytest -q` });
+  lane(a, { 'tests/test_a.py': 'async def test_async_useless():\n    assert 1 == 1\n' });
+  flagged(check(t, a, pyEnv()), /test_async_useless: fails on the branch/);
+});
+
+const MUL_BASE = {
+  ...ESM,
+  'src/mul.js': 'export const mul = (a, b) => a * b;\n',
+  'tests/mul.test.js': "import { describe, test, expect } from 'vitest';\nimport { mul } from '../src/mul.js';\ndescribe('mul', () => {\n  test('multiplies', () => expect(mul(2, 3)).toBe(6));\n});\n",
+};
+rtest('N3: vitest: a new test named like an old one (top level, or an exact duplicate in the same describe) is still a new test', (t) => {
+  const top = project(t, { files: MUL_BASE, cmd: 'npx vitest run', nm: VITEST5() });
+  fs.appendFileSync(path.join(top, 'tests', 'mul.test.js'), "test('multiplies', () => { expect(true).toBe(true); });\n");
+  lane(top, {});
+  flagged(check(t, top), /tests\/mul\.test\.js > multiplies: already passes on the base's code/);
+  const dup = project(t, { files: MUL_BASE, cmd: 'npx vitest run', nm: VITEST5() });
+  write(dup, 'tests/mul.test.js', MUL_BASE['tests/mul.test.js'].replace('toBe(6));\n});', "toBe(6));\n  test('multiplies', () => expect(true).toBe(true));\n});"));
+  lane(dup, {});
+  flagged(check(t, dup), /mul > multiplies: already passes on the base's code/);
+});
+
+rtest('N4: vitest: run on the lane branch itself, a test the base renamed since the branch point (in a file the branch never touched) is not the branch\'s', (t) => {
+  const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });
+  git(['checkout', '-q', 'main'], root);
+  write(root, 'tests/twice.test.js', ESM['tests/twice.test.js'].replace("'twice doubles'", "'twice doubles small numbers'"));
+  commit(root, 'the base renames a test');
+  git(['checkout', '-q', 'wt/fix'], root);
+  lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
+  passes(check(t, root));
+});
+
+/** Run the check and send `sig` once the base's code is running (its module writes `marker` when imported). */
+async function interrupted(t, sig) {
+  const marker = path.join(tmpPath(t), 'base-running');
+  const slowBase = `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(marker)}, '1');\nconst until = Date.now() + 20000; while (Date.now() < until) {}\nexport const sum = (a, b) => a + b + 1;\nexport const twice = (a) => a * 2;\n`;
+  const root = project(t, { files: { ...ESM, 'src/sum.js': slowBase }, cmd: 'npx vitest run', nm: VITEST5() });
+  lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
+  const before = snapshot(root);
+  const { spawn } = await import('node:child_process');
+  const env = { ...process.env, ...checkEnv() };
+  delete env.NODE_TEST_CONTEXT;
+  const c = spawn(process.execPath, [path.join(path.dirname(SELF), '..', 'ci_new_tests_red.js'), '--repo', root, '--base', 'main'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let text = '';
+  c.stdout.on('data', (d) => { text += d; });
+  c.stderr.on('data', (d) => { text += d; });
+  const done = new Promise((res) => c.on('close', (code, signal) => res({ code, signal })));
+  while (!fs.existsSync(marker)) await new Promise((res) => setTimeout(res, 50));
+  c.kill(sig);
+  const r = await done;
+  return { root, before, r, text };
+}
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  rtest(`N5: vitest: ${sig} during the base run puts the checkout back exactly and stops the run`, async (t) => {
+    const started = Date.now();
+    const { root, before, r, text } = await interrupted(t, sig);
+    assert.deepEqual(snapshot(root), before, `the checkout is exactly as before\n${text}`);
+    assert.notEqual(r.code, 0, text);
+    assert.match(text, new RegExp(`stopped by ${sig}`), text);
+    assert.ok(Date.now() - started < 15000, `the run is stopped, not waited for (${Date.now() - started} ms)`);
+  });
+}
+rtest('N5: vitest: after SIGKILL during the base run (nothing can run then), the next run of the check puts the checkout back first', async (t) => {
+  const { root, before, text } = await interrupted(t, 'SIGKILL');
+  assert.notDeepEqual(snapshot(root), before, 'SIGKILL left the base\'s code in place (this is what the next run repairs)');
+  await new Promise((res) => setTimeout(res, 500));
+  const r = runScript('ci_new_tests_red.js', ['--repo', root, '--base', 'main'], { env: { ...process.env, ...checkEnv() } });
+  assert.match(r.stdout + r.stderr, /put back the checkout an interrupted run left/, `${text}\n${out(r)}`);
+  assert.deepEqual(snapshot(root), before, out(r));
+});
+
+rtest('N6: pnpm test, yarn test, `cd . && npx vitest run`, and jest with reporters:["summary"] in its config give per-test results', (t) => {
+  for (const cmd of ['pnpm test', 'yarn test', 'pnpm run test', 'cd . && npx vitest run']) {
+    const root = project(t, { files: ESM, cmd, nm: VITEST5() });
+    lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
+    passes(check(t, root));
+  }
+  const j = project(t, { files: { ...CJS, 'package.json': JSON.stringify({ jest: { reporters: ['summary'] } }) }, cmd: 'npx jest --ci', nm: JEST() });
+  lane(j, { ...CJS_FIX, ...CJS_SUM_TEST });
+  passes(check(t, j));
+});
+
+rtest('N6: a command the kit cannot extend (`make test`) is told what to change in the command, not to add a results pattern', (t) => {
+  const root = project(t, { files: { ...ESM, Makefile: 'test:\n\tnpx vitest run\n' }, cmd: 'make test', nm: VITEST5() });
+  lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
+  const r = check(t, root);
+  assert.equal(r.returncode, 1, out(r));
+  assert.match(r.stderr, /make commands\.test run the runner directly/, out(r));
+  assert.doesNotMatch(r.stderr, /add a \{"fail"/, out(r));
+});
+
+rtest('N7: vitest: a command that already names a reporter (--reporter=verbose) counts each new test once', (t) => {
+  const root = project(t, { files: ESM, cmd: 'npx vitest run --reporter=verbose', nm: VITEST5() });
+  lane(root, { ...ESM_FIX, ...ESM_SUM_TEST });
+  passes(check(t, root), 1);
 });
