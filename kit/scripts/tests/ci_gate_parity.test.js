@@ -11,8 +11,13 @@ import * as C from '../ci_common.js';
 import * as F from './fixtures.js';
 import { ciRunBody } from '../bootstrap.js';
 import { gateChecks } from '../lane.js';
-import { runScript, tmpPath } from './helpers.js';
+import { runScript, setEnv, tmpPath } from './helpers.js';
 import { write } from './testdata.js';
+
+// Hermetic: on the kit's own CI these are set to the PR's branch (lane/steps-5-6), and a detached checkout takes its
+// branch from them (ci_common.currentBranch). Neither this process nor the scripts it runs inherit them; a test that
+// needs one sets it.
+for (const v of ['GITHUB_HEAD_REF', 'GITHUB_BASE_REF', 'CI_COMMIT_REF_NAME']) delete process.env[v];
 
 const WF = path.join('.github', 'workflows', 'kit.yml');
 const read = (root, ...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
@@ -188,6 +193,8 @@ test('defect 4: in a merge queue branch a committed .claude/lane.json does not n
   // detached, as CI checks a merge group out
   F.git(['checkout', '-q', '--detach'], root);
   assert.equal(C.laneSlug(root), null, 'detached, a committed lane.json is not trusted');
+  setEnv(t, 'GITHUB_HEAD_REF', 'gh-readonly-queue/main/pr-7-0123456789abcdef');
+  assert.equal(C.laneSlug(root), null, 'detached with the queue branch in the CI variable');
   const r = runScript('ci_scope_diff.js', ['--repo', root, '--base', 'main']);
   assert.ok(!/zzz/.test(r.stdout + r.stderr), r.stdout + r.stderr);
 });
