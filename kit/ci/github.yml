@@ -28,8 +28,10 @@ jobs:
       - name: test
         run: |
 {{test}}
-      - name: new tests fail on the base, pass here (hardening plan Step 5)
-        # a lane's new tests must fail on the base's code with a reported failure (not a load error) and pass here
+      - name: new tests fail on the base, pass here (report-only for now, hardening plan Step 5)
+        # a lane's new tests must fail on the base's code with a reported failure (not a load error) and pass here.
+        # Report-only until it passes independent tests on real runners (#155): a failure is shown, never blocks.
+        continue-on-error: true
         run: node "$KIT_DIR/scripts/ci_new_tests_red.js" --repo . --base origin/{{default_branch}}
       - name: coverage (floor only rises; KIT-SPEC 7.4)
         run: |

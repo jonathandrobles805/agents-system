@@ -1309,13 +1309,17 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
     const r73 = path.join(tmp, 'parity-73');
     F.git(['clone', '-q', root, r73], tmp);
     const wf73 = path.join(r73, '.github', 'workflows', 'kit.yml');
+    // earlier faults changed this project's kit.json without regenerating its workflow; regenerate it first, as a
+    // project's own upgrade PR would, so the fault starts from a workflow that matches its gate
+    run('bootstrap.js', ['--repo', r73, '--upgrade']);
+    save(r73, 'regenerate the workflow');
     const ok73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
     const kit73 = JSON.parse(read(path.join(r73, '.claude', 'kit.json')));
     write(wf73, read(wf73).replace(String(kit73.commands.test), 'echo "tests skipped"'));
     save(r73, 'the workflow no longer runs the tests');
     const c73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
     const caught73 = ok73.returncode === 0 && c73.returncode === 1 && /test: the gate runs/.test(c73.stderr);
-    record(73, "the project's CI runs other checks than the gate (a workflow edited by hand, or kit.json changed without regenerating it)", "CI gate-parity: every check of the base's kit.json, as the gate runs it, is in the workflow as generated (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}`, 'kit CI');
+    record(73, "the project's CI runs other checks than the gate (a workflow edited by hand, `|| true`, a step or job switched off, or kit.json changed without regenerating it)", "CI gate-parity: each check's step runs exactly the command bootstrap generates, not switched off (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}`, 'kit CI');
   } finally {
     if (a.keep) process.stderr.write(`fixtures kept at ${tmp}\n`);
     else fs.rmSync(tmp, { recursive: true, force: true });
