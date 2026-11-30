@@ -53,13 +53,27 @@ test('new-tests-red: a new test that already passes on the base is flagged', (t)
   assert.equal(clean(root), '');
 });
 
-test('new-tests-red: a new test that fails on the base only because its module does not exist (a load error) is flagged', (t) => {
+test('new-tests-red: a new test that fails on the base only with a load error (no new code explains it) is flagged', (t) => {
+  // #155 case 10 changed what this pins: a lane that creates a module and its test now passes (the next test), so the
+  // load error planted here is one no file the branch creates explains: an import map added to package.json, and a
+  // test of old code through it
+  const root = repo(t);
+  write(root, 'package.json', JSON.stringify({ type: 'module', imports: { '#lib': './src/sum.js' } }));
+  write(root, 'tests/lib.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '#lib';\ntest('twice via lib', () => assert.equal(twice(3), 6));\n");
+  commit(root, 'an import map, and a test through it');
+  const r = check(root);
+  assert.ok(r.returncode === 1 && /twice via lib: (no result on the base's code|on the base's code the run reported no test result)/.test(r.stderr), r.stderr + r.stdout);
+  assert.equal(clean(root), '');
+});
+
+test('new-tests-red: a new test of a module the branch creates (it cannot load on the base) passes; the new file is put back (#155 case 10)', (t) => {
   const root = repo(t);
   write(root, 'src/mul.js', 'export const mul = (a, b) => a * b;\n');
   write(root, 'tests/mul.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { mul } from '../src/mul.js';\ntest('mul multiplies', () => assert.equal(mul(2, 3), 6));\n");
   commit(root, 'new module and its test');
   const r = check(root);
-  assert.ok(r.returncode === 1 && /mul multiplies: (no result on the base's code|on the base's code the run reported no test result)/.test(r.stderr), r.stderr + r.stdout);
+  assert.equal(r.returncode, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /mul multiplies: tests src\/mul\.js, which the branch creates/);
   assert.ok(fs.existsSync(path.join(root, 'src', 'mul.js')), 'the branch\'s new file is put back');
   assert.equal(clean(root), '');
 });
