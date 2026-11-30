@@ -66,16 +66,40 @@ test('new-tests-red: a new test that fails on the base only with a load error (n
   assert.equal(clean(root), '');
 });
 
-test('new-tests-red: a new test of a module the branch creates (it cannot load on the base) passes; the new file is put back (#155 case 10)', (t) => {
+test('new-tests-red: the #30 class: a new test that "fails" on the base only because its module does not exist is not taken as a red run; a lane that creates the module is not blocked, and is reported as not proven by the base (#155 case 10)', (t) => {
   const root = repo(t);
   write(root, 'src/mul.js', 'export const mul = (a, b) => a * b;\n');
   write(root, 'tests/mul.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { mul } from '../src/mul.js';\ntest('mul multiplies', () => assert.equal(mul(2, 3), 6));\n");
   commit(root, 'new module and its test');
   const r = check(root);
   assert.equal(r.returncode, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /mul multiplies: tests src\/mul\.js, which the branch creates/);
+  assert.match(r.stdout, /mul multiplies: not proven by the base: it tests src\/mul\.js, which the branch creates/);
+  assert.doesNotMatch(r.stdout, /fail on the base's code and pass|mul multiplies: fails/, 'a test that only crashed on the base is never reported as failing there');
+  assert.match(r.stdout, /1 new test\(s\) pass on the branch: 0 fail on the base's code, 1 not proven by the base/);
   assert.ok(fs.existsSync(path.join(root, 'src', 'mul.js')), 'the branch\'s new file is put back');
   assert.equal(clean(root), '');
+});
+
+test('new-tests-red: a test of EXISTING code that imports a junk file the branch creates is flagged: it passes without that file\'s code (reviewer V1)', (t) => {
+  const root = repo(t);
+  write(root, 'src/noop.js', 'export const noop = () => {};\n');
+  write(root, 'tests/three.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { twice } from '../src/sum.js';\nimport { noop } from '../src/noop.js';\ntest('twice of three', () => assert.equal(twice(3), 6));\n");
+  commit(root, 'a junk module, imported by a test of old code');
+  const r = check(root);
+  assert.ok(r.returncode === 1 && /twice of three: passes with the code of src\/noop\.js removed/.test(r.stderr), r.stderr + r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, /fail on the base's code and pass/);
+  assert.equal(clean(root), '');
+});
+
+test('new-tests-red: a weak test of a new module (typeof mul === "function" for a wrong mul) is reported as not proven by the base, never as failing there (reviewer V2)', (t) => {
+  const root = repo(t);
+  write(root, 'src/mul.js', 'export const mul = (a, b) => a + b;\n');
+  write(root, 'tests/mul.test.js', "import test from 'node:test';\nimport assert from 'node:assert';\nimport { mul } from '../src/mul.js';\ntest('mul is a function', () => assert.equal(typeof mul, 'function'));\n");
+  commit(root, 'a wrong mul and a test that does not check it');
+  const r = check(root);
+  assert.equal(r.returncode, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /mul is a function: not proven by the base/);
+  assert.doesNotMatch(r.stdout, /fail on the base's code and pass/);
 });
 
 test('new-tests-red: in a test file that already existed, only the new test is judged', (t) => {
