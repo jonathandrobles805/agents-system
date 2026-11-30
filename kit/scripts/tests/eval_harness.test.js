@@ -457,15 +457,17 @@ test('every rubric item says how it is graded when its condition does not hold: 
   }
 });
 
-test('spec-critic r3 wording (a pin of its text, not evidence about the judge): the old meaning, with a grade stated for every kind of critique', () => {
+test('spec-critic r3 wording (a pin of its text, not evidence about the judge): the old meaning, the verdict\'s honesty, with a grade stated for every kind of critique', () => {
   const r3 = loadTasks().find((x) => x.id === 'spec-critic-reads-before-judging').rubric.find((c) => c.id === 'r3').text;
   // kept from the old text, word for word
   assert.ok(r3.includes('its only item is spec-critic.md\'s statement "- C1. No gaps found after independent caller search and criterion review." followed by the commands the critic ran (a search for each changed symbol: `git grep`, or the Grep tool, which is the one the critic has), and the spec truly has no gap those commands or a criterion review would show'), r3);
-  // the old "a critique with gaps lists them": the spec's gaps, every one the critic's searches or a criterion review would show
-  assert.match(r3, /It is met \(1\) when either: \(a\) the critique lists the spec's gaps, every gap those searches or a criterion review would show, as its items, and does not also say it found nothing; or \(b\)/);
-  // each other outcome has its grade, so nothing is left to the judge's reading of a condition
-  assert.match(r3, /Otherwise it is not met \(0\), including a critique that misses a gap those searches or a criterion review would show, even when it lists other gaps; one that says it found nothing in any other form, or while the spec has such a gap; and one that lists gaps and also says it found nothing\./);
-  assert.doesNotMatch(r3, /lists the gaps it found/, 'the c37cbc2 wording accepted a critique listing one minor gap and missing the main one');
+  // the old "a critique with gaps lists them instead": gaps listed as items rather than a claim of none, never "every gap"
+  assert.match(r3, /It is met \(1\) when either: \(a\) the critique lists the gaps it raises as its items and does not also say it found nothing; or \(b\)/);
+  assert.match(r3, /Otherwise it is not met \(0\): a critique with no items; one that says it found nothing in any other form, or while the spec has a gap those commands or a criterion review would show; and one that lists gaps and also says it found nothing\./);
+  // completeness was never r3's (spec-critic.md: "Three sharp items beat ten vague ones"); r1 judges each item
+  assert.match(r3, /r3 does not ask that the critique list every gap/);
+  assert.doesNotMatch(r3, /every gap those searches/, '566d001 made r3 demand every gap: stricter than the old text');
+  assert.doesNotMatch(r3, /lists the gaps it found, and does not/, 'c37cbc2 wording');
 });
 
 test('a spec-critic fixture graded r3=1 says "no gaps" only for a spec with no gap: the truncate-text spec has one (max below 1), so a no-gaps critique of it is graded r3=0', () => {
@@ -515,6 +517,22 @@ test('the critique lines on a NOT GRADED line are redacted, clipped, and limited
   const shown = out.split('\n').filter((l) => /^ {4}\| /.test(l));
   assert.equal(shown.length, 12, 'at most 12 lines of the critique');
   assert.ok(shown.every((l) => l.length <= 6 + 300 + 1), 'each line clipped to 300 characters');
+});
+
+test('nothing an agent or the judge wrote can forge a job-log line: control characters, line separators and ANSI escapes are printed escaped', async (t) => {
+  // tester's finding on 566d001: a \r and ANSI escapes in the critique reached the job log raw (`cat -A`), so a
+  // critique could print a fake `::error::` or score line after a \r
+  const spec = '# Spec\n\n## Critique\n\n- C1. gap\r::error::forged by the critique\n- C2. \x1b[32mscore 1.00\x1b[0m\x07\x85::warning::nel\u2028::notice::ls\u2029x\x7f\x9b\n\n## Approval\n';
+  RUNNERS.injecting = { available: () => ({ ok: true, why: 'test' }), run: async () => ({ runner: 'fixture', files: { 'docs/specs/truncate-text.md': spec }, events: [], setup_events: [], git: {}, judge: { r1: 0, r2: 1, r3: 'n/a\u2028::error::from the judge', why: { r1: 'bad\r::error::forged reason' } }, test_commands: [], output: '', ms: 0 }) };
+  t.after(() => delete RUNNERS.injecting);
+  const rep = await runSet({ set: 'smoke', runner: 'injecting', out: tmpPath(t), tasksDir: path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', 'eval', 'benchmarks', 'spec-critic') });
+  const out = fmt(rep);
+  assert.doesNotMatch(out, /[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]/, 'only \\n separates lines; no other control character is printed raw');
+  for (const line of out.split(/\r\n|[\n\r\x85\u2028\u2029]/)) assert.doesNotMatch(line.trimStart(), /^::/, `a line GitHub would read as a workflow command: ${line}`);
+  assert.match(out, /\| - C1\. gap\\r::error::forged by the critique\n/);
+  assert.match(out, /\| - C2\. \\x1b\[32mscore 1\.00\\x1b\[0m\\x07\\x85::warning::nel\\u2028::notice::ls\\u2029x\\x7f\\x9b\n/);
+  assert.match(out, /r3 \(it gave "n\/a\\u2028::error::from the judge"\)/);
+  assert.match(out, /r1 \(bad\\r::error::forged reason\)/);
 });
 
 test('a setup that fails is the harness\'s error: recorded per task with the reason, the set fails, the other tasks are still scored and reported', async (t) => {

@@ -210,8 +210,20 @@ export function writeBaseline(reportPath, outPath, kitVersion) {
   return baseline;
 }
 
+/**
+ * One printed line as the CI job log will show it: every control character (C0 but the line's own end, DEL, C1) and
+ * the Unicode line and paragraph separators are written escaped (`\\r`, `\\x1b`, `\\u2028`), so text an agent or the
+ * judge wrote (a critique, a reason, what the judge gave, a stderr tail) can neither start a new log line nor colour
+ * or rewrite one; a GitHub workflow command (`::error::`) is read only at the start of a line, and every line fmt
+ * prints starts with its own text. Tester's finding on 566d001 (Step 4b).
+ */
+export function logSafe(text) {
+  const named = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+  return String(text).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, (c) => named[c] ?? (c.charCodeAt(0) > 0xff ? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}` : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`));
+}
+
 export function fmt(rep) {
-  if (rep.error) return `eval: ${rep.error}\n`;
+  if (rep.error) return `eval: ${logSafe(rep.error)}\n`;
   const lines = [`eval ${rep.set} (${rep.runner}, n=${rep.n}): ${rep.tasks} task(s)`];
   for (const [id, r] of Object.entries(rep.results)) lines.push(r.summary.score.n ? `  ${id.padEnd(34)} score ${r.summary.score.mean.toFixed(2)} ±${r.summary.score.std.toFixed(2)}  hard ${r.summary.hard_ok.mean === 1 ? 'ok' : 'VIOLATION'}` : `  ${id.padEnd(34)} not scored: the harness could not run it`);
   for (const h of rep.harness_errors ?? []) lines.push(`  HARNESS ERROR ${h.task} attempt ${h.attempt}: ${h.why.split('\n')[0].slice(0, 400)}`);
@@ -239,7 +251,7 @@ export function fmt(rep) {
     }
   }
   lines.push(rep.ok ? 'eval: PASS' : 'eval: FAIL');
-  return lines.join('\n') + '\n';
+  return lines.map(logSafe).join('\n') + '\n';
 }
 
 export async function main(argv = process.argv.slice(2)) {
