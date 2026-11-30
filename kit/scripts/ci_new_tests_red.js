@@ -513,6 +513,9 @@ export async function main(argv) {
     return C.fail(`new-tests-red: the run on the ${timeouts.join(', ')} timed out after ${Math.round(ms / 1000)} s (gate_timeout_min in .claude/kit.json) and was stopped; a run that does not finish shows nothing`);
   }
   const cost = `runs: ${runs} ${narrow ? `runs of the ${judged.length} changed test file(s)` : 'runs of the whole suite (the kit cannot narrow this test command to files)'}`;
+  if (!named(head.results).length && head.status === 127) {
+    return C.fail(`new-tests-red: the test command could not run on the branch (exit 127: it, or a command it calls, is not installed where the check runs): ${cmd}\n${cost}`);
+  }
   if (!named(head.results).length) {
     return C.fail(`new-tests-red: the test command reported no result for any single test on the branch (exit ${head.status}); ${advice(tc, cmd, head)}\n${cost}`);
   }
