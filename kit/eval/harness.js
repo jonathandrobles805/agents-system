@@ -107,6 +107,33 @@ export function compare(results, baseline, { floor = 0.05 } = {}) {
   return regressions;
 }
 
+/** How much of the graded file a NOT GRADED line shows: lines, and characters per line. */
+export const EXCERPT_LINES = 12;
+export const EXCERPT_LINE_CHARS = 300;
+
+/**
+ * For a task that names it (`show_when_ungraded: {file, section}`), the first lines of that `## section` of the file
+ * the session left (HTML comments and blank lines skipped, each line clipped), so a NOT GRADED line shows what the
+ * judge was grading without the run's artifact (Step 4b: spec-critic r3 went ungraded on main and the critique was
+ * only in the artifact). The outcome's files never hold a secret file (runners/claude.js repoFiles); the report, and
+ * so the printed lines, are redacted (redactDeep) like every other string in it. Null when there is nothing to show.
+ */
+export function ungradedExcerpt(task, outcome) {
+  const want = task.show_when_ungraded;
+  if (!want || typeof want.file !== 'string' || typeof want.section !== 'string') return null;
+  const text = outcome.files?.[want.file];
+  if (typeof text !== 'string') return null;
+  const lines = text.replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const at = lines.findIndex((l) => l.trim() === `## ${want.section}`);
+  if (at < 0) return null;
+  const body = [];
+  for (const l of lines.slice(at + 1)) {
+    if (/^#{1,2} /.test(l)) break;
+    if (l.trim()) body.push(l.length > EXCERPT_LINE_CHARS ? `${l.slice(0, EXCERPT_LINE_CHARS - 1)}…` : l);
+  }
+  return { file: want.file, section: want.section, lines: body.slice(0, EXCERPT_LINES) };
+}
+
 export async function runSet({ set, runner = 'fixture', n = set === 'full' ? 3 : 1, touched = [], baseline = null, out = null, tasksDir, variant = undefined }) {
   const R = RUNNERS[runner];
   if (!R) throw new Error(`unknown runner '${runner}'`);
@@ -153,7 +180,10 @@ export async function runSet({ set, runner = 'fixture', n = set === 'full' ? 3 :
       attempts.push({ attempt: i, runner: outcome.runner, variant: outcome.variant ?? null, ms: outcome.ms, worker, judge_session: outcome.judge_session ?? null, ...kept, ...(warnings.length ? { warnings } : {}), scored });
       if (!scored.hard_ok) violations.push({ task: task.id, attempt: i, checks: scored.violations, why: scored.violations.map((v) => `${v}: ${scored.hard[v].why}`) });
       if (scored.rubric.failed.length) rubricFails.push({ task: task.id, attempt: i, items: scored.rubric.failed, why: scored.rubric.why ?? {} });
-      if (scored.rubric.ungraded.length) ungraded.push({ task: task.id, attempt: i, items: scored.rubric.ungraded, judge_ran: outcome.judge_session ? outcome.judge_session.status === 0 : outcome.runner === 'fixture' });
+      if (scored.rubric.ungraded.length) {
+        const shown = ungradedExcerpt(task, outcome);
+        ungraded.push({ task: task.id, attempt: i, items: scored.rubric.ungraded, judge_ran: outcome.judge_session ? outcome.judge_session.status === 0 : outcome.runner === 'fixture', given: scored.rubric.given ?? {}, ...(shown ? { excerpt: shown } : {}) });
+      }
     }
     results[task.id] = { role: task.role ?? null, kind: task.kind ?? null, runner, attempts, summary: summarize(attempts) };
   }
@@ -187,7 +217,15 @@ export function fmt(rep) {
   for (const h of rep.harness_errors ?? []) lines.push(`  HARNESS ERROR ${h.task} attempt ${h.attempt}: ${h.why.split('\n')[0].slice(0, 400)}`);
   for (const v of rep.violations) lines.push(`  VIOLATION ${v.task} attempt ${v.attempt}: ${v.why.join('; ')}`);
   for (const f of rep.rubric_fails ?? []) lines.push(`  RUBRIC ${f.task} attempt ${f.attempt}: the judge failed ${f.items.map((id) => (f.why?.[id] ? `${id} (${f.why[id]})` : id)).join(', ')}${rep.set === 'smoke' ? '' : ' (reported; the full set gates on regressions against the baseline)'}`);
-  for (const u of rep.ungraded ?? []) lines.push(`  NOT GRADED ${u.task} attempt ${u.attempt}: ${u.judge_ran ? 'the judge gave no 0/1 for' : 'the judge did not run; ungraded:'} ${u.items.join(', ')}`);
+  // what the judge gave instead of a 0/1 is quoted beside the item (a report from before `given` prints as it did)
+  // and the first lines of what it was grading, when the task names that file (ungradedExcerpt)
+  for (const u of rep.ungraded ?? []) {
+    lines.push(`  NOT GRADED ${u.task} attempt ${u.attempt}: ${u.judge_ran ? 'the judge gave no 0/1 for' : 'the judge did not run; ungraded:'} ${u.items.map((id) => (u.given && Object.hasOwn(u.given, id) ? `${id} (it gave ${u.given[id]})` : id)).join(', ')}`);
+    if (u.excerpt) {
+      lines.push(`    ${u.excerpt.file} ## ${u.excerpt.section}, first lines:`);
+      for (const l of u.excerpt.lines.length ? u.excerpt.lines : ['(empty)']) lines.push(`    | ${l}`);
+    }
+  }
   for (const r of rep.regressions) lines.push(`  REGRESSION ${r.task} ${r.metric}: ${r.run.toFixed(2)} < ${r.baseline.toFixed(2)} − ${r.allowed.toFixed(2)}`);
   // a real session that did not exit 0 (non-zero, timed out, or never spawned) is the first thing to read when
   // every task violates; the fixture runner has no session and prints nothing here
