@@ -56,7 +56,7 @@ Claude copies and ticks. Orchestrators give each stage its own `### <stage>` und
 - [ ] (auto) Banned words: "feature" for a lane (the work type `feature` aside).
 - [ ] (review) One word per concept throughout; each term defined or linked.
 - [ ] (auto) Nothing time-sensitive: no dates, issue numbers or "not built yet" as rules.
-- [ ] (auto) Every path, `S<n>` and `/zi-*` it names exists; `/zi-*` is one of the 9.
+- [ ] (auto) Every path, `S<n>` and `/zi-*` it names exists; `/zi-*` is one of the 14.
 - [ ] (auto) Forward slashes in every path.
 - [ ] (review) Every value it writes has a source: asked, read or computed.
 - [ ] (review) No two steps contradict.
@@ -87,8 +87,9 @@ Claude copies and ticks. Orchestrators give each stage its own `### <stage>` und
 ## Our rules
 - [ ] (auto) Every `kit lane` command and flag stays, or is named in future.md (S8). Approval
   and merge rules stay word for word unless the owner approves a change.
-- [ ] (auto) Names or invokes only the 9 skills: zi-start, zi-run, zi-research, zi-plan,
-  zi-review, zi-retro, zi-status, zi-bootstrap, zi-quick. A need for another goes to future.md.
+- [ ] (auto) Names or invokes only the 14 skills: zi-start, zi-run, zi-research, zi-plan,
+  zi-review, zi-retro, zi-status, zi-bootstrap, zi-quick, and the work types zi-fix, zi-migrate,
+  zi-security, zi-ui, zi-architecture (S10). A need for another goes to future.md.
 - [ ] (auto) Close each skill: `node docs/skill-format/gen_registry.js`, its `· Done:` line in
   context.md, missing items in future.md, then `bash docs/skill-format/check.sh`.
   A failing check means the skill is not done.

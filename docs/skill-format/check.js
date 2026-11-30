@@ -10,7 +10,9 @@ const repo = git('rev-parse', '--show-toplevel');
 process.chdir(repo);
 const D = 'docs/skill-format';
 const SKILLS = ['zi-start', 'zi-run', 'zi-research', 'zi-plan', 'zi-review', 'zi-retro',
-  'zi-status', 'zi-bootstrap', 'zi-quick'];
+  'zi-status', 'zi-bootstrap', 'zi-quick',
+  // S10: the work-type skills the agents need, kept as skills of their own
+  'zi-fix', 'zi-migrate', 'zi-security', 'zi-ui', 'zi-architecture'];
 const AGENTS = ['debugger', 'implementer', 'planner', 'researcher', 'retro', 'reviewer',
   'spec-critic', 'tester'];
 // Old skill -> the piece that absorbs it. Its commands are checked once that piece is closed.
