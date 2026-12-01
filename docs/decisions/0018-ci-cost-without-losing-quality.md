@@ -20,6 +20,7 @@ The real-agent eval also uses Claude API usage, which is billed separately.
    - when the smoke set or a change calls for a closer measure.
 3. **One supported Node major per matrix value, starting at 22.** Node 20 reached end of life on 2026-04-30, so the kit's minimum is Node 22: `package.json` `engines`, `install.sh` and the README say the same. The unit-test matrix covers every supported major, and no value below the minimum.
 4. **A newer push to a pull request cancels its older run.** Runs on main are never cancelled.
+5. **The smoke set may also run before a merge, by hand, behind the owner's approval** (added with the pre-merge eval, 2026-11-30). `kit-eval-pr.yml` has `workflow_dispatch` as its only trigger; its keyed job uses the `eval` environment, whose required reviewer is the owner. One approval = one smoke run, so it costs nothing unless the owner starts and approves it. It adds a check and removes none; `ci_policy.test.js` holds it (by hand only, read-only permissions, every job that reads a secret uses `main` or `eval`, only `kit-eval-pr.yml` names `eval`, the changed `.github/` and `kit/eval/` files printed before any secret, a missing key failing, the smoke set and never the full set, `kit-eval-main.yml` unchanged). The approval releases the keys to the branch's own code; what the owner checks before approving is in `docs/EVAL-PRE-MERGE.md`.
 
 ## What stays the same (no check is lost)
 

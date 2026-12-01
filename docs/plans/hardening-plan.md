@@ -364,6 +364,10 @@ Step 4b (agents and skills) takes time. Steps 5 and 6 do not depend on it, so th
 - [ ] Run two real features end to end on the finished system.
 - **Done when:** both finish within their approved specs, with no new enforcement issue.
 
+## Parked
+
+- [ ] Pre-merge real-agent eval (kit-eval-pr.yml) parked: keys not in `eval`. Before the repo goes private again, run the checklist in docs/EVAL-PRE-MERGE.md; revisit when private (Enterprise or owner's machine).
+
 ## Reviewer system design (D5)
 
 Review judges what the gate and CI can't: whether a change is correct, safe, usable and no bigger than the spec. Review stays advisory. GitHub, CI and you decide the merge (0016 E.1 Add 3).
