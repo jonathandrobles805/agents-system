@@ -285,6 +285,123 @@ const TAG_DOCS_G = globalOf(K.TAG_DOCS);
 export const HIGH_RISK_KEYWORDS_SCAN = globalOf(K.HIGH_RISK_KEYWORDS);
 
 const CONFIDENCE_VALUE = new RegExp(`${WB_START}(High|Medium|Low)${WB_END}`, "u");
+/**
+ * The research citation check (hardening Step 4b, `validate_docs --research-citations`). See Validator.researchCitations.
+ * A finding or unknown id, `F2` or `U1`, with an optional range: `F1–F3`, `F1-3`, `F1 to F3`. Groups: the letter, the
+ * first number, the letter of the second end (optional), the second number (optional).
+ */
+const RESEARCH_CITE_G = /(?<![\p{L}\p{N}_])([FU])(\d+)(?:\s*(?:–|—|-|to)\s*([FU](?=\d))?(\d+))?(?![\p{L}\p{N}_])/gu;
+/**
+ * A finding or unknown definition at the start of a line, with the forms the research template and its writers use:
+ * `F7.`, `- F7`, `* F7`, `1. F7`, `- **F7.**`, `**F7.**`, `- (F1)`, `- [F1]`, `### F3.`, `- [unknown] U1.`.
+ */
+const RESEARCH_DEF = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})\s+)?(?:\[unknown\]\s*)?[*_]*\s*[\[(]?\s*([FU])(\d+)(?![\p{L}\p{N}_])/u;
+const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
+const TABLE_SEP = /^\|[\s:|-]*-{3,}[\s:|-]*$/;
+/** A horizontal rule (`---`, `***`, `___`, spaced or not): a break between claims, not a claim. */
+const HRULE = /^\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
+/**
+ * The Confidence level, bold or not, with what may come with it: `High`, `High.`, `**High**`, `**High.**`,
+ * `**High confidence**`, `High confidence`, `Confidence: High`, `High (see below)` (a parenthesis that cites no id).
+ * Matched on the text with its asterisks removed. What follows is the justification; if nothing does, the unit is the
+ * level alone.
+ */
+const CONFIDENCE_LEVEL = /^(?:confidence\s*:?\s*)?(?:high|medium|low)(?:\s+confidence)?(?:\s*\((?![^)]*[FU]\d)[^)]*\))?\s*(?:[—–:.-]\s*)?/i;
+/** A range wider than this is checked as its two ends, not expanded: a typo must not produce thousands of ids. */
+const RANGE_MAX = 100;
+
+/**
+ * The finding and unknown ids a text cites, ranges expanded: `F1–F3` is F1, F2, F3. Returns "F1"-style strings.
+ * A range whose ends differ in letter, or run backwards, or are wider than RANGE_MAX, is checked as its two ends.
+ */
+export function citedResearchIds(text) {
+  const out = [];
+  for (const m of text.matchAll(RESEARCH_CITE_G)) {
+    const [, letter, first, letter2, second] = m;
+    const a = Number(first);
+    if (second === undefined) {
+      out.push(letter + a);
+      continue;
+    }
+    const b = Number(second);
+    const l2 = letter2 ?? letter;
+    if (l2 !== letter || b < a || b - a > RANGE_MAX) out.push(letter + a, l2 + b);
+    else for (let k = a; k <= b; k++) out.push(letter + k);
+  }
+  return out;
+}
+
+/** The lines of each `## ` section, outside fenced code and HTML comments: Map(lowercased title -> {start, entries}). */
+function researchSections(lines) {
+  const out = new Map();
+  let cur = null;
+  let fence = null; // the marker of the open fence, ``` or ~~~: a fence closes only with the marker that opened it
+  K.stripHtmlComments(lines).forEach((raw, i) => {
+    const f = /^\s*(```|~~~)/.exec(raw);
+    if (fence) {
+      if (f && f[1] === fence) fence = null;
+      return;
+    }
+    if (f) {
+      fence = f[1];
+      return;
+    }
+    if (raw.startsWith("## ")) {
+      cur = { start: i + 1, entries: [] };
+      out.set(raw.slice(3).trim().toLowerCase(), cur);
+      return;
+    }
+    if (cur) cur.entries.push([i + 1, raw]);
+  });
+  return out;
+}
+
+/** A lead-in such as `**Next step:**` or `Next steps:`: only a label ending in a colon, with no citation and no sentence. */
+function isLabel(text) {
+  const plain = text.replace(/[*_]/g, "").trim();
+  return plain.endsWith(":") && !/[.!?]/.test(plain) && !citedResearchIds(text).length;
+}
+
+/**
+ * The claim units of a section, the unit being what a reader takes as one claim: a list item (its marker removed, its
+ * continuation lines joined), or a paragraph (consecutive non-blank lines, so a hard-wrapped line is part of it). A
+ * table row is a unit; its header row and separator are not. Returns {line, text} records.
+ */
+function claimUnits(sec) {
+  const units = [];
+  if (!sec) return units;
+  const e = sec.entries;
+  let cur = null;
+  for (let i = 0; i < e.length; i++) {
+    const [n, raw] = e[i];
+    const t = raw.trim();
+    if (!t || t.startsWith("#") || HRULE.test(t)) {
+      cur = null;
+      continue;
+    }
+    if (t.startsWith("|")) {
+      cur = null;
+      if (e[i + 1] && TABLE_SEP.test(e[i + 1][1].trim())) {
+        i++; // this row is the header, and the next line its separator
+        continue;
+      }
+      if (!TABLE_SEP.test(t)) units.push({ line: n, text: t });
+      continue;
+    }
+    const m = LIST_MARK.exec(raw);
+    if (m) {
+      cur = { line: n, text: raw.slice(m[0].length).trim() };
+      units.push(cur);
+    } else if (cur) {
+      cur.text += " " + t;
+    } else {
+      cur = { line: n, text: t };
+      units.push(cur);
+    }
+  }
+  return units;
+}
+
 const DONE_TEST_FILE = /\.(test|spec)\.[a-z]+/;
 const CHECKLIST_UNANSWERED = new RegExp(`^${S}*-${S}*\\[${S}\\]`, "u");
 const FAIL_ID = new RegExp(`^(R${D}+)`, "u");
@@ -490,6 +607,63 @@ export class Validator {
     }
     const fnd = sections.get("findings");
     if (fnd && !fnd.bullets().length) this.add(p, fnd.start, "empty-findings", "Findings has no bullets");
+  }
+
+  /**
+   * The research citation check (hardening Step 4b), run only by `validate_docs --research-citations` on the research
+   * files named on the command line (main). Units are list items, paragraphs and table rows (claimUnits), not sentences:
+   *  - every unit of `## Recommendation` cites at least one finding or unknown id;
+   *  - every unit of `## Confidence` that carries a justification (the level word alone, bold or not, is not one) cites
+   *    one, and a Confidence with no justification at all fails;
+   *  - every id cited in either section exists: as a finding in `## Findings` or an unknown in `## What I could not
+   *    verify`, a range (`F1–F3`) being checked id by id.
+   * Not claims, so not units: fenced code (``` or ~~~), HTML comments, table header and separator rows, horizontal
+   * rules, a lead-in label (`**Next step:**`, `Next steps:`: a line that is only a label ending in a colon), and a
+   * Recommendation that is only `None`. The Confidence level may stand alone or with its wording (`High.`, `**High
+   * confidence**`, `Confidence: High`, `High (see below)`); the justification is what follows, and it must cite.
+   *
+   * WHY IT IS OPT-IN AND NOT IN research(). research() runs for every research file CI validates (ci_changed_docs) and on
+   * every PostToolUse write, so a rule there would fail existing research documents the next time anyone touched them.
+   * The researcher runs this flag on its own file, /zi-research runs it on each new file, and the eval runs it on the
+   * documents a session created. Nothing runs it on a file nobody named.
+   *
+   * KNOWN LIMIT. Within one unit, a second claim after a citation is not caught: "Do X (F1). Y is also true." passes.
+   * It checks that ids are cited and exist, not that a cited finding supports the claim. The judge (rubric r3) grades that.
+   */
+  researchCitations(p, lines) {
+    const secs = researchSections(lines);
+    const defined = new Set();
+    for (const name of ["findings", "what i could not verify"]) {
+      for (const [, raw] of secs.get(name)?.entries ?? []) {
+        const m = RESEARCH_DEF.exec(raw);
+        if (m) defined.add(m[1] + Number(m[2]));
+      }
+    }
+    const claims = (sec) => claimUnits(sec).filter((u) => !isLabel(u.text));
+    let rec = claims(secs.get("recommendation"));
+    const conf = claims(secs.get("confidence"));
+    // a Recommendation that is only `None` recommends no change, so it has no claim to cite
+    if (rec.length === 1 && /^none\.?$/i.test(rec[0].text.replace(/[*_]/g, "").trim())) rec = [];
+    for (const u of rec) {
+      if (!citedResearchIds(u.text).length) this.add(p, u.line, "uncited-recommendation", `Recommendation unit cites no finding or unknown id: "${u.text.slice(0, 60)}"`);
+    }
+    let justified = 0;
+    for (const u of conf) {
+      const plain = u.text.replace(/[*_]/g, "");
+      const level = CONFIDENCE_LEVEL.exec(plain);
+      const why = (level ? plain.slice(level[0].length) : plain).trim();
+      if (!why) continue; // the level alone: its justification is the next unit
+      justified++;
+      if (!citedResearchIds(why).length) this.add(p, u.line, "uncited-confidence", `Confidence justification cites no finding or unknown id: "${why.slice(0, 60)}"`);
+    }
+    if (secs.has("confidence") && !justified) {
+      this.add(p, secs.get("confidence").start, "uncited-confidence", "Confidence has a level and no justification; the sentence after it cites the ids it rests on");
+    }
+    for (const u of [...rec, ...conf]) {
+      for (const id of citedResearchIds(u.text)) {
+        if (!defined.has(id)) this.add(p, u.line, "unknown-id", `${id} is neither a finding in ## Findings nor an unknown in ## What I could not verify`);
+      }
+    }
   }
 
   /**
@@ -806,7 +980,7 @@ function pyIter(v) {
 const USAGE = [
   "usage: validate_docs.js [-h] [--repo REPO] [--commit COMMIT]",
   "                        [--type {research,spec,review,lesson}] [--changed]",
-  "                        [--hook] [--json]",
+  "                        [--hook] [--json] [--research-citations]",
   "                        [paths ...]",
 ].join("\n");
 
@@ -814,7 +988,7 @@ const HELP = `validate-docs: reject research files, specs, review reports, and l
 untagged or unresolvable claims. See docs/KIT-SPEC.md section 5.
 
 Usage:
-  validate_docs.js PATH [PATH...] [--repo ROOT] [--commit HASH] [--json]
+  validate_docs.js PATH [PATH...] [--repo ROOT] [--commit HASH] [--json] [--research-citations]
   validate_docs.js --changed [--repo ROOT]        validate every changed doc (git status)
   validate_docs.js --hook                          read Claude Code hook JSON on stdin
 
@@ -833,7 +1007,8 @@ options:
                         force document type
   --changed             validate all changed docs per git status
   --hook                read Claude Code hook JSON on stdin
-  --json                machine-readable output`;
+  --json                machine-readable output
+  --research-citations  also check Recommendation and Confidence cite finding ids that exist (research files named on the command line only)`;
 
 /** @param {string[]} [argv] @returns {number} exit code */
 export function main(argv = process.argv.slice(2)) {
@@ -846,6 +1021,7 @@ export function main(argv = process.argv.slice(2)) {
   ap.addArgument("--changed", { action: "store_true", help: "validate all changed docs per git status" });
   ap.addArgument("--hook", { action: "store_true", help: "read Claude Code hook JSON on stdin" });
   ap.addArgument("--json", { action: "store_true", help: "machine-readable output" });
+  ap.addArgument("--research-citations", { action: "store_true", help: "also check that each Recommendation and Confidence unit cites finding ids that exist (research files named on the command line only; hardening Step 4b)" });
   const a = ap.parseArgs(argv);
 
   let paths = [...a.paths];
@@ -876,6 +1052,14 @@ export function main(argv = process.argv.slice(2)) {
   const v = new Validator(root, a.commit, K.loadKitJson(root));
   for (const p of paths) {
     v.run(K.realResolve(path.isAbsolute(p) ? p : path.join(root, p)), a.type);
+  }
+  // hardening Step 4b: opt-in, and only for the research files named on the command line. Never changed docs, never the
+  // hook, never CI: a file nobody names is not checked (Validator.researchCitations).
+  if (a.research_citations) {
+    for (const p of a.paths) {
+      const abs = K.realResolve(path.isAbsolute(p) ? p : path.join(root, p));
+      if (detectType(abs, K.workRoot(root)) === "research" && K.isFile(abs)) v.researchCitations(abs, K.readLines(abs));
+    }
   }
 
   if (a.json) {

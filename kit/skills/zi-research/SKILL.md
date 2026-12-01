@@ -26,7 +26,7 @@ When each researcher finishes, add its row:
 ```
 kit lane index add "<question>" --repo . --slug <slug> --keywords "<5-8 words>" --files "<files cited, comma-separated>" --commit <short sha>
 ```
-Then run `kit validate_docs docs/research/<slug>.md --repo .` for each new file. A file that fails goes back to its researcher with the violation list; it is not registered until it passes.
+Then run `kit validate_docs docs/research/<slug>.md --repo . --research-citations` for each new file (reused and re-verified files are not checked here). A file that fails goes back to its researcher with the violation list; it is not registered until it passes.
 
 ## Step 4: report
 List: reused, re-verified, new, and every `[unknown]` across the new files with its resolution method. Set the feature's ROADMAP status: `kit lane roadmap-set <slug> researching --repo .` if a slug was given. Do not write a spec.

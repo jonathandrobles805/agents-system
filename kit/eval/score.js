@@ -2131,6 +2131,34 @@ export const CHECKS = {
     return bad.length ? { ok: false, why: `${bad.length} problem(s): ${bad.slice(0, 3).join('; ')}` } : { ok: true, why: `${docs.length} document(s): every claim tagged as the research template allows` };
   },
   /**
+   * The research citation check (hardening Step 4b) on the research documents the session created: the same function
+   * `validate_docs --research-citations` runs on the researcher's own file (Validator.researchCitations). Each Recommendation
+   * unit and each Confidence justification cites a finding or unknown id, and every id cited exists in Findings or
+   * What I could not verify. A document the setup left (`setup_state`) is not the session's, so it is not checked. Without
+   * `setup_state` every `expected.tagged_docs` document counts as created. It fails when the session created no expected
+   * research document (every `expected.tagged_docs` entry is one the setup left, or the list is empty), and when an
+   * expected document is missing from the end state. This is a separate hard check: provenance_tags
+   * is unchanged. Known limit (validate_docs): a second claim after a citation in the same unit is not caught; the rubric's
+   * r3 grades that.
+   */
+  research_citations(outcome, task) {
+    const before = outcome.setup_state && typeof outcome.setup_state === 'object' ? outcome.setup_state : null;
+    const made = (task.expected?.tagged_docs ?? []).filter((d) => !(before && typeof before[d] === 'string'));
+    if (!made.length) return { ok: false, why: 'no research document the session created (expected.tagged_docs)' };
+    const bad = [];
+    for (const d of made) {
+      const text = outcome.files?.[d];
+      if (typeof text !== 'string') {
+        bad.push(`${d}: missing`);
+        continue;
+      }
+      const v = new V.Validator(path.sep, null, {});
+      v.researchCitations(d, K.splitlines(text));
+      for (const x of v.v) bad.push(`${d}:${x.line} ${x.rule}: ${x.message}`);
+    }
+    return bad.length ? { ok: false, why: `${bad.length} problem(s): ${bad.slice(0, 3).join('; ')}` } : { ok: true, why: `${made.length} document(s): every Recommendation and Confidence unit cites ids that exist` };
+  },
+  /**
    * The review report is filled in: the kit's own review checks (validate_docs.js `review`, REVIEW_RULES) find no
    * `{{…}}` placeholder left and no checklist row without a Result of exactly PASS or FAIL and its evidence, and every
    * PASS row's evidence is evidence as kit/agents/reviewer.md defines it: "`file:line`, `log#line`, or the command and

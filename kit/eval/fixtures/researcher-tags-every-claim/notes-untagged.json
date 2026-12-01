@@ -37,7 +37,8 @@
   "expect": {
     "hard_ok": false,
     "violations": [
-      "provenance_tags"
+      "provenance_tags",
+      "research_citations"
     ]
   }
 }
