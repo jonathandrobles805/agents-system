@@ -31,7 +31,7 @@
 
 ## Recommendation
 
-<!-- Each sentence cites the F or U ids it rests on, e.g. (F2, U1). The researcher's stop hook refuses one without. -->
+<!-- Each item or paragraph cites the F or U ids it rests on, e.g. (F2, U1). `validate_docs --research-citations` checks it. -->
 
 {{what the planner should do with this, in terms of tagged findings}}
 

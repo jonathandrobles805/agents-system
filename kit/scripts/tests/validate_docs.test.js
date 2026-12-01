@@ -303,83 +303,187 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
   assert.deepEqual(all(lesson('a reminder', 'kit/x.js')), ['lesson-enforced-by']);
 });
 
-// ---------------------------------------------------------------------------- the researcher's stop (hardening Step 4b)
-// Recommendation and Confidence must cite finding or unknown ids, checked only when the researcher stops (agent_type).
-// GOOD_RESEARCH cites no id in either section, so it is the "old" document: it passes everywhere but that stop.
-const CITED_RESEARCH = GOOD_RESEARCH
-  .replace('High — all findings cite lines read today.', 'High — F1 to F4 cite lines read today.')
-  .replace('Extend `PaymentService` rather than adding a new class.', 'Extend `PaymentService` rather than adding a new class (F1, F4).');
-const stopBy = (repo, agentType) => runScript('validate_docs.js', ['--hook'], {
-  stdin: JSON.stringify({ hook_event_name: 'SubagentStop', cwd: repo, agent_type: agentType }),
-});
+// ---------------------------------------------------------------------------- research citations (hardening Step 4b)
+// `validate_docs --research-citations` checks that each Recommendation unit and each Confidence justification cites a
+// finding or unknown id, and that the id exists. Opt-in, and only for research files named on the command line: an old
+// research document with no ids passes everywhere else (CI, PostToolUse, the stop hook, --changed).
+const CITE_FINDINGS = [
+  '- F1. Stripe idempotency keys are required for safe retries [docs: https://stripe.com/docs/api/idempotent_requests @ 2024-06-20]',
+  '- F2. Refunds go through the same client [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+  '- F3. Charges are safe to retry [inferred: from F1]',
+].join('\n');
+const CITE_UNKNOWNS = '- U1. Whether `Db.charge` is transactional [unknown] Resolve by: read src/db.ts';
+const citeDoc = ({
+  findings = CITE_FINDINGS, unknowns = CITE_UNKNOWNS, confidence = 'High — F1 and F2 cite the docs.',
+  recommendation = 'Extend `PaymentService` rather than adding a new class (F1, F3).',
+} = {}) => `# Research: How does PaymentService charge?
 
-test('researcher stop: a Recommendation sentence that cites no id fails', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, F4). Add a retry queue too.'));
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 2, r.stderr);
-  assert.ok(r.stderr.includes('uncited-sentence'), r.stderr);
-  assert.ok(r.stderr.includes('Add a retry queue too.'), 'the sentence is named');
-});
+- Question: How does PaymentService charge?
+- Slug: payment-charge
+- Date: 2026-11-08
+- Commit: abc1234
 
-test('researcher stop: a Confidence justification that cites no id fails', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 2, r.stderr);
-  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
-});
+## Findings
 
-test('researcher stop: a Confidence level with no justification fails', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('High — F1 to F4 cite lines read today.', 'High'));
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 2, r.stderr);
-  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
-});
+${findings}
 
-test('researcher stop: an id that is neither a finding nor an unknown fails', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, F9).'));
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 2, r.stderr);
-  assert.ok(r.stderr.includes('unknown-id') && r.stderr.includes('F9'), r.stderr);
-});
+## What I could not verify
 
-test('researcher stop: an unknown id from What I could not verify is a citable id', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, U1). Resolve U1 first.'));
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 0, r.stderr);
-});
+${unknowns}
 
-test('researcher stop: a well-cited document passes', (t) => {
-  const repo = makeRepo(t);
-  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH);
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 0, r.stderr);
-});
+## Confidence
 
-test('researcher stop: a numbered recommendation and a bulleted confidence are checked the same way', (t) => {
-  const repo = makeRepo(t);
-  const numbered = CITED_RESEARCH
-    .replace('## Confidence\n\nHigh — F1 to F4 cite lines read today.', '## Confidence\n\n- High — F1 to F4 cite lines read today.')
-    .replace('Extend `PaymentService` rather than adding a new class (F1, F4).', '1. Extend `PaymentService` rather than adding a new class.');
-  write(repo, 'docs/research/payment-charge.md', numbered);
-  const r = stopBy(repo, 'researcher');
-  assert.equal(r.returncode, 2, r.stderr);
-  assert.ok(r.stderr.includes('uncited-sentence'), r.stderr);
-});
+${confidence}
 
-test('an old research document with no ids passes outside the researcher stop: CI, PostToolUse, another agent, by hand', (t) => {
+## Recommendation
+
+${recommendation}
+
+## Sources
+
+- https://stripe.com/docs/api/idempotent_requests
+`;
+/** The check on one research file named on the command line. Exit 0 = passes; 2 = violations on stderr. */
+const citeCheck = (repo, rel) => runScript('validate_docs.js', [path.join(repo, rel), '--repo', repo, '--research-citations']);
+
+test('research citations are off by default: an old document with no ids passes by path, --changed, the stop hook and a PostToolUse write', (t) => {
   const repo = makeRepo(t);
   const p = write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
-  assert.equal(runScript('validate_docs.js', [p, '--repo', repo]).returncode, 0, 'validated by path, as CI and by hand do');
-  const post = runScript('validate_docs.js', ['--hook'], {
-    stdin: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: repo, tool_name: 'Write', tool_input: { file_path: p } }),
-  });
+  assert.equal(runScript('validate_docs.js', [p, '--repo', repo]).returncode, 0, 'by path');
+  assert.equal(runScript('validate_docs.js', ['--changed', '--repo', repo]).returncode, 0, '--changed');
+  const stop = runScript('validate_docs.js', ['--hook'], { stdin: JSON.stringify({ hook_event_name: 'SubagentStop', cwd: repo, agent_type: 'researcher' }) });
+  assert.equal(stop.returncode, 0, 'the researcher stop does not check ids any more: ' + stop.stderr);
+  const post = runScript('validate_docs.js', ['--hook'], { stdin: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: repo, tool_name: 'Write', tool_input: { file_path: p } }) });
   assert.equal(post.returncode, 0, post.stderr);
-  assert.equal(post.stdout.trim(), '', 'no block decision');
-  assert.equal(stopBy(repo, 'planner').returncode, 0, 'the planner stop checks what it checked before');
-  assert.equal(stopBy(repo, 'reviewer').returncode, 0, 'and so does the reviewer stop');
+});
+
+test('research citations apply only to the file named: an uncited sibling is not checked, and --changed never checks', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/old.md', GOOD_RESEARCH.replace('Payment', 'Old'));
+  write(repo, 'docs/research/payment-charge.md', citeDoc());
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'the named, well-cited file passes');
+  const changed = runScript('validate_docs.js', ['--changed', '--repo', repo, '--research-citations']);
+  assert.equal(changed.returncode, 0, 'the uncited sibling is changed, and is not checked: ' + changed.stderr);
+  const sibling = citeCheck(repo, 'docs/research/old.md');
+  assert.equal(sibling.returncode, 2, 'named on the command line, it is checked');
+  assert.ok(sibling.stderr.includes('uncited-recommendation'), sibling.stderr);
+});
+
+test('a Recommendation paragraph with no id fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Extend `PaymentService` (F1).\n\nAlso add a retry queue for failed refunds.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-recommendation') && r.stderr.includes('retry queue'), r.stderr);
+});
+
+test('a numbered Recommendation item with no id fails, even when the first item cites', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '1. Extend the class (F1).\n2. Add a retry queue.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-recommendation'), r.stderr);
+});
+
+test('a Confidence justification with no id fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: 'High — the docs say so.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('a Confidence level alone, bold or not, is not a justification: the unit after it must cite', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: '**High**\n\nThe docs agree (F1, F2).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'bold level, cited justification');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: '**Medium**\n\nThe docs agree.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('a Confidence with a level and no justification at all fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: 'High' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('an id that is neither a finding nor an unknown fails, and it is named', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Extend the class (F1, F9).' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('unknown-id') && r.stderr.includes('F9 is neither'), r.stderr);
+});
+
+test('a range is expanded id by id: F1–F3 with F2 undefined fails on F2; a complete range passes in every dash form', (t) => {
+  const repo = makeRepo(t);
+  const without2 = CITE_FINDINGS.split('\n').filter((l) => !l.startsWith('- F2.')).join('\n');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ findings: without2, recommendation: 'Use all of them (F1–F3).' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('F2 is neither'), r.stderr);
+  for (const range of ['F1–F3', 'F1—F3', 'F1-F3', 'F1-3', 'F1 to F3']) {
+    write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: `Use all of them (${range}).` }));
+    assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, range);
+  }
+});
+
+test('ids written as **F7.**, * F8 and 1. F9 in Findings are definitions', (t) => {
+  const repo = makeRepo(t);
+  const findings = [
+    CITE_FINDINGS,
+    '- **F7.** Seven is defined in bold [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+    '* F8 Eight is a star item [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+    '1. F9 Nine is a numbered item [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+  ].join('\n');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ findings, recommendation: 'Use F7, F8 and F9 (F7, F8, F9).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'all three defined');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ findings, recommendation: 'Use F10 (F10).' }));
+  assert.ok(citeCheck(repo, 'docs/research/payment-charge.md').stderr.includes('F10 is neither'));
+});
+
+test('fenced code and HTML comments are not claims; a table header and separator are not units, its data rows are', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '```\nan uncited line of code\n```\n\n<!-- a note with no id -->\n\nUse F1.' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'fence and comment');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '| Option | Why |\n|---|---|\n| Retry | F1 holds |' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'a table whose data row cites');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '| Option | Why |\n|---|---|\n| Retry | cheap |' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-recommendation'), r.stderr);
+});
+
+test('a paragraph hard-wrapped over two lines is one unit: a citation on either line counts, an uncited one fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Add the route\nand test it (F2).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'cited on the second line');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Add the route\nand test it.' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 2, 'uncited across two lines');
+});
+
+test('e.g., i.e. and ellipses do not split a claim: the abbreviation is no sentence end', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Use the cache, e.g. the store (F1).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Use e.g. the cache.' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 2, 'an uncited paragraph with e.g. in it');
+});
+
+test('known limit: a second claim after a citation in the same unit is not caught (the rubric r3 grades it)', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Do it per F1. Both files were read in full.' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0);
+});
+
+test('citedResearchIds expands ranges, keeps a backwards or mixed range as its two ends, and reads U ids', () => {
+  assert.deepEqual(V.citedResearchIds('F1–F3, U1, F4-6, F2 to F3'), ['F1', 'F2', 'F3', 'U1', 'F4', 'F5', 'F6', 'F2', 'F3']);
+  assert.deepEqual(V.citedResearchIds('F3-F1'), ['F3', 'F1'], 'backwards: both ends');
+  assert.deepEqual(V.citedResearchIds('F1–U3'), ['F1', 'U3'], 'mixed letters: both ends');
+  assert.deepEqual(V.citedResearchIds('F1–F500'), ['F1', 'F500'], 'wider than RANGE_MAX: both ends, not 500 ids');
+  assert.deepEqual(V.citedResearchIds('UTF8 and a version 1.2'), [], 'no id inside a word, no id in a version');
 });
