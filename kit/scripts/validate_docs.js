@@ -291,12 +291,22 @@ const CONFIDENCE_VALUE = new RegExp(`${WB_START}(High|Medium|Low)${WB_END}`, "u"
  * first number, the letter of the second end (optional), the second number (optional).
  */
 const RESEARCH_CITE_G = /(?<![\p{L}\p{N}_])([FU])(\d+)(?:\s*(?:–|—|-|to)\s*([FU](?=\d))?(\d+))?(?![\p{L}\p{N}_])/gu;
-/** A finding or unknown definition at the start of a line: `F7.`, `- F7`, `* F7`, `1. F7`, `- **F7.**`, `**F7.**`. */
-const RESEARCH_DEF = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?\**\s*([FU])(\d+)(?![\p{L}\p{N}_])/u;
+/**
+ * A finding or unknown definition at the start of a line, with the forms the research template and its writers use:
+ * `F7.`, `- F7`, `* F7`, `1. F7`, `- **F7.**`, `**F7.**`, `- (F1)`, `- [F1]`, `### F3.`, `- [unknown] U1.`.
+ */
+const RESEARCH_DEF = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})\s+)?(?:\[unknown\]\s*)?[*_]*\s*[\[(]?\s*([FU])(\d+)(?![\p{L}\p{N}_])/u;
 const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const TABLE_SEP = /^\|[\s:|-]*-{3,}[\s:|-]*$/;
-/** The Confidence level word, bold or not, and the separator after it. What follows is the justification. */
-const CONFIDENCE_LEVEL = /^\**(High|Medium|Low)\**(?![\p{L}\p{N}_])\s*(?:[—–:-]\s*)?/iu;
+/** A horizontal rule (`---`, `***`, `___`, spaced or not): a break between claims, not a claim. */
+const HRULE = /^\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
+/**
+ * The Confidence level, bold or not, with what may come with it: `High`, `High.`, `**High**`, `**High.**`,
+ * `**High confidence**`, `High confidence`, `Confidence: High`, `High (see below)` (a parenthesis that cites no id).
+ * Matched on the text with its asterisks removed. What follows is the justification; if nothing does, the unit is the
+ * level alone.
+ */
+const CONFIDENCE_LEVEL = /^(?:confidence\s*:?\s*)?(?:high|medium|low)(?:\s+confidence)?(?:\s*\((?![^)]*[FU]\d)[^)]*\))?\s*(?:[—–:.-]\s*)?/i;
 /** A range wider than this is checked as its two ends, not expanded: a typo must not produce thousands of ids. */
 const RANGE_MAX = 100;
 
@@ -325,13 +335,17 @@ export function citedResearchIds(text) {
 function researchSections(lines) {
   const out = new Map();
   let cur = null;
-  let fenced = false;
+  let fence = null; // the marker of the open fence, ``` or ~~~: a fence closes only with the marker that opened it
   K.stripHtmlComments(lines).forEach((raw, i) => {
-    if (raw.trim().startsWith("```")) {
-      fenced = !fenced;
+    const f = /^\s*(```|~~~)/.exec(raw);
+    if (fence) {
+      if (f && f[1] === fence) fence = null;
       return;
     }
-    if (fenced) return;
+    if (f) {
+      fence = f[1];
+      return;
+    }
     if (raw.startsWith("## ")) {
       cur = { start: i + 1, entries: [] };
       out.set(raw.slice(3).trim().toLowerCase(), cur);
@@ -340,6 +354,12 @@ function researchSections(lines) {
     if (cur) cur.entries.push([i + 1, raw]);
   });
   return out;
+}
+
+/** A lead-in such as `**Next step:**` or `Next steps:`: only a label ending in a colon, with no citation and no sentence. */
+function isLabel(text) {
+  const plain = text.replace(/[*_]/g, "").trim();
+  return plain.endsWith(":") && !/[.!?]/.test(plain) && !citedResearchIds(text).length;
 }
 
 /**
@@ -355,7 +375,7 @@ function claimUnits(sec) {
   for (let i = 0; i < e.length; i++) {
     const [n, raw] = e[i];
     const t = raw.trim();
-    if (!t || t.startsWith("#")) {
+    if (!t || t.startsWith("#") || HRULE.test(t)) {
       cur = null;
       continue;
     }
@@ -597,7 +617,10 @@ export class Validator {
    *    one, and a Confidence with no justification at all fails;
    *  - every id cited in either section exists: as a finding in `## Findings` or an unknown in `## What I could not
    *    verify`, a range (`F1–F3`) being checked id by id.
-   * Fenced code and HTML comments are not claims; table header and separator rows are not units.
+   * Not claims, so not units: fenced code (``` or ~~~), HTML comments, table header and separator rows, horizontal
+   * rules, a lead-in label (`**Next step:**`, `Next steps:`: a line that is only a label ending in a colon), and a
+   * Recommendation that is only `None`. The Confidence level may stand alone or with its wording (`High.`, `**High
+   * confidence**`, `Confidence: High`, `High (see below)`); the justification is what follows, and it must cite.
    *
    * WHY IT IS OPT-IN AND NOT IN research(). research() runs for every research file CI validates (ci_changed_docs) and on
    * every PostToolUse write, so a rule there would fail existing research documents the next time anyone touched them.
@@ -616,16 +639,20 @@ export class Validator {
         if (m) defined.add(m[1] + Number(m[2]));
       }
     }
-    const rec = claimUnits(secs.get("recommendation"));
-    const conf = claimUnits(secs.get("confidence"));
+    const claims = (sec) => claimUnits(sec).filter((u) => !isLabel(u.text));
+    let rec = claims(secs.get("recommendation"));
+    const conf = claims(secs.get("confidence"));
+    // a Recommendation that is only `None` recommends no change, so it has no claim to cite
+    if (rec.length === 1 && /^none\.?$/i.test(rec[0].text.replace(/[*_]/g, "").trim())) rec = [];
     for (const u of rec) {
       if (!citedResearchIds(u.text).length) this.add(p, u.line, "uncited-recommendation", `Recommendation unit cites no finding or unknown id: "${u.text.slice(0, 60)}"`);
     }
     let justified = 0;
     for (const u of conf) {
-      const level = CONFIDENCE_LEVEL.exec(u.text);
-      const why = level ? u.text.slice(level[0].length).trim() : u.text;
-      if (!why) continue; // the level word alone: its justification is the next unit
+      const plain = u.text.replace(/[*_]/g, "");
+      const level = CONFIDENCE_LEVEL.exec(plain);
+      const why = (level ? plain.slice(level[0].length) : plain).trim();
+      if (!why) continue; // the level alone: its justification is the next unit
       justified++;
       if (!citedResearchIds(why).length) this.add(p, u.line, "uncited-confidence", `Confidence justification cites no finding or unknown id: "${why.slice(0, 60)}"`);
     }
@@ -953,7 +980,7 @@ function pyIter(v) {
 const USAGE = [
   "usage: validate_docs.js [-h] [--repo REPO] [--commit COMMIT]",
   "                        [--type {research,spec,review,lesson}] [--changed]",
-  "                        [--hook] [--json]",
+  "                        [--hook] [--json] [--research-citations]",
   "                        [paths ...]",
 ].join("\n");
 
@@ -961,7 +988,7 @@ const HELP = `validate-docs: reject research files, specs, review reports, and l
 untagged or unresolvable claims. See docs/KIT-SPEC.md section 5.
 
 Usage:
-  validate_docs.js PATH [PATH...] [--repo ROOT] [--commit HASH] [--json]
+  validate_docs.js PATH [PATH...] [--repo ROOT] [--commit HASH] [--json] [--research-citations]
   validate_docs.js --changed [--repo ROOT]        validate every changed doc (git status)
   validate_docs.js --hook                          read Claude Code hook JSON on stdin
 
