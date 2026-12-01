@@ -1659,3 +1659,13 @@ test('research_citations (hardening Step 4b): each research document the session
   assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go (F1).') }, setup_state: { 'd.md': 'older' } }, P).ok, false, 'setup_state: no created document');
   assert.equal(CHECKS.research_citations({ files: {} }, P).ok, false, 'no document');
 });
+
+test('research_citations (tester round 2): correct output passes the eval hard check (label lines, a bare None, level-word forms, ~~~ fences, other definition forms); the round-1 Confidence still fails', () => {
+  const P = { expected: { tagged_docs: ['d.md'] } };
+  const doc = (conf, rec) => `# Research: q\n\n- Question: q\n- Slug: x\n\n## Findings\n\n- (F1) a claim [docs: https://expressjs.com/en/4x/api.html @ 4.19.2]\n\n## What I could not verify\n\n- [unknown] U1. a gap Resolve by: ask\n\n## Confidence\n\n${conf}\n\n## Recommendation\n\n${rec}\n\n## Sources\n\n- https://expressjs.com/en/4x/api.html\n`;
+  const ok = (conf, rec) => CHECKS.research_citations({ files: { 'd.md': doc(conf, rec) } }, P).ok;
+  assert.equal(ok('High.\n\nThe docs agree (F1).', '**Next step:**\n\n- Add X (F1).'), true, 'a level alone, a label line, a cited list');
+  assert.equal(ok('**High confidence**\n\nThe docs agree (F1).', 'None.'), true, 'bold level wording and a bare None');
+  assert.equal(ok('High — F1 holds.', '~~~\nuncited code\n~~~\n\nUse U1.'), true, 'a tilde fence and a cited U id');
+  assert.equal(ok('High — both files were read in full and the object has one key.', 'Go (F1).'), false, 'the round-1 Confidence with no id');
+});

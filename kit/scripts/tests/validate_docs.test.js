@@ -487,3 +487,100 @@ test('citedResearchIds expands ranges, keeps a backwards or mixed range as its t
   assert.deepEqual(V.citedResearchIds('F1–F500'), ['F1', 'F500'], 'wider than RANGE_MAX: both ends, not 500 ids');
   assert.deepEqual(V.citedResearchIds('UTF8 and a version 1.2'), [], 'no id inside a word, no id in a version');
 });
+
+// ---------------------------------------------------------------------------- tester round 2: false positives on a correct output
+// Each form below is correct research the check must accept; the failing cases keep the round-1 failures.
+const CITE_JUSTIFIED = 'The docs agree (F1, F2).';
+
+test('a label line ending in a colon is not a claim: `**Next step:**` and `Next steps:` before a cited list pass, with or without a blank line', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '**Next step:**\n\n- Add X (F1).\n- Add Y (F2).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'bold label, blank line, cited list');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'Next steps:\n1. Add X (F1).\n2. Add Y (F2).' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'plain label, no blank line, numbered cited list');
+});
+
+test('a label is only a label: an uncited claim after a label still fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '**Next step:**\n\n- Add a retry queue.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-recommendation') && r.stderr.includes('retry queue'), r.stderr);
+});
+
+test('a Recommendation that is only None (bare, with a period, bold) recommends no change and passes', (t) => {
+  const repo = makeRepo(t);
+  for (const rec of ['None.', 'none', 'None', '**None**']) {
+    write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: rec }));
+    assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, rec);
+  }
+});
+
+test('None is accepted only as the whole Recommendation: None plus an uncited claim fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: 'None.\n\nAdd a retry queue.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-recommendation'), r.stderr);
+});
+
+test('Confidence level-word forms pass when a cited justification follows: High., **High.**, **High confidence**, High confidence, Confidence: High, High (see below)', (t) => {
+  const repo = makeRepo(t);
+  for (const level of ['High.', '**High.**', '**High confidence**', 'High confidence', 'Confidence: High', 'High (see below)']) {
+    write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: `${level}\n\n${CITE_JUSTIFIED}` }));
+    assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, level);
+  }
+});
+
+test('a Confidence level with no justification anywhere still fails, whatever its wording', (t) => {
+  const repo = makeRepo(t);
+  for (const level of ['High.', '**High confidence**', 'Confidence: High', 'High (see below)']) {
+    write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: level }));
+    const r = citeCheck(repo, 'docs/research/payment-charge.md');
+    assert.equal(r.returncode, 2, level + ': ' + r.stderr);
+    assert.ok(r.stderr.includes('uncited-confidence'), level + ': ' + r.stderr);
+  }
+});
+
+test('the tester round-1 Confidence, "High — both files were read in full…" with no id, still fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ confidence: 'High — both files were read in full and the object has one key.' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('a ~~~ fence is skipped like a ``` fence, and a fence closes only with the marker that opened it', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '~~~\nan uncited line of code\n~~~\n\nUse F1.' }));
+  assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, 'tilde fence');
+  // the citation check alone: validate_docs' own parser does not read ~~~ fences, so the whole-file run is not used here
+  const p = path.join(repo, 'docs/research/payment-charge.md');
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: '~~~\n```\nstill inside the tilde fence\n~~~\n\nUse F1.' }));
+  const v = new V.Validator(repo, null, {});
+  v.researchCitations(p, fs.readFileSync(p, 'utf8').split('\n'));
+  assert.deepEqual(v.v.map((x) => x.rule), [], 'a backtick line inside a tilde fence does not close it');
+});
+
+test('a horizontal rule (---, ***) between claims is not a unit', (t) => {
+  const repo = makeRepo(t);
+  for (const rule of ['---', '***']) {
+    write(repo, 'docs/research/payment-charge.md', citeDoc({ recommendation: `Use F1.\n\n${rule}\n\nUse F2.` }));
+    assert.equal(citeCheck(repo, 'docs/research/payment-charge.md').returncode, 0, rule);
+  }
+});
+
+test('definitions in the other forms count: (F1), [F2], ### F3., - [unknown] U2., and each can be cited', (t) => {
+  const repo = makeRepo(t);
+  const findings = [
+    '- (F1) one [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+    '- [F2] two [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+    '### F3. three [docs: https://stripe.com/docs/api/refunds @ 2024-06-20]',
+  ].join('\n');
+  const unknowns = '- [unknown] U2. another open question Resolve by: ask the owner';
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ findings, unknowns, recommendation: 'Use F1, F2, F3 and U2 (F1, F2, F3, U2).' }));
+  const r = citeCheck(repo, 'docs/research/payment-charge.md');
+  assert.equal(r.returncode, 0, r.stderr);
+  write(repo, 'docs/research/payment-charge.md', citeDoc({ findings, unknowns, recommendation: 'Use F4 (F4).' }));
+  assert.ok(citeCheck(repo, 'docs/research/payment-charge.md').stderr.includes('F4 is neither'), 'an undefined id still fails');
+});

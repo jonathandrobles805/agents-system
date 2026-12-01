@@ -2135,7 +2135,9 @@ export const CHECKS = {
    * `validate_docs --research-citations` runs on the researcher's own file (Validator.researchCitations). Each Recommendation
    * unit and each Confidence justification cites a finding or unknown id, and every id cited exists in Findings or
    * What I could not verify. A document the setup left (`setup_state`) is not the session's, so it is not checked. Without
-   * `setup_state` every `expected.tagged_docs` document counts as created. This is a separate hard check: provenance_tags
+   * `setup_state` every `expected.tagged_docs` document counts as created. It fails when the session created no expected
+   * research document (every `expected.tagged_docs` entry is one the setup left, or the list is empty), and when an
+   * expected document is missing from the end state. This is a separate hard check: provenance_tags
    * is unchanged. Known limit (validate_docs): a second claim after a citation in the same unit is not caught; the rubric's
    * r3 grades that.
    */
