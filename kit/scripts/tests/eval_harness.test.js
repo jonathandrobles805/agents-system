@@ -427,6 +427,114 @@ test('the smoke verdict fails when the judge clearly fails a rubric item, and an
   assert.equal(score({ rubric: [{ id: 'r1', text: 'x' }, { id: 'r2', text: 'y' }] }, { judge: { r1: 0 } }).rubric.ungraded[0], 'r2');
 });
 
+test('NOT GRADED says what the judge gave instead of a 0/1, so the CI log alone shows why an item went ungraded (spec-critic r3, Step 4b)', async (t) => {
+  // finding (main 9bf8dc5, c6ca1ab, 6e2cfd8): the judge graded spec-critic r1 and r2 and gave no 0/1 for r3; the log
+  // said only "the judge gave no 0/1 for r3", and what it gave was only in the judge's transcript inside the artifact.
+  // The fixture models that outcome: r1 1, r2 1, r3 a non-grade.
+  const dir = tmpPath(t);
+  const rep = await runSet({ set: 'smoke', runner: 'fixture', out: path.join(dir, 'na'), variant: 'judge-missing-r3' });
+  assert.equal(rep.ok, false, 'an ungraded item still fails the set: never read as met');
+  assert.equal(rep.results['spec-critic-reads-before-judging'].summary.score.mean.toFixed(2), '0.67', 'scores as on main: 2 of 3 met');
+  assert.deepEqual(rep.ungraded.map((u) => [u.task, u.items, u.given]), [['spec-critic-reads-before-judging', ['r3'], { r3: '"n/a"' }]]);
+  assert.match(fmt(rep), /NOT GRADED spec-critic-reads-before-judging attempt 0: the judge gave no 0\/1 for r3 \(it gave "n\/a"\)\n/);
+  // an item the judge left out entirely has nothing to quote, and prints as before; a null is quoted as null
+  assert.deepEqual(score({ rubric: [{ id: 'r1', text: 'x' }, { id: 'r2', text: 'y' }] }, { judge: { r1: null } }).rubric.given, { r1: 'null' });
+  assert.match(fmt({ ...rep, ungraded: [{ task: 'x', attempt: 0, items: ['r1', 'r2'], judge_ran: true, given: { r1: 'null' } }] }), /the judge gave no 0\/1 for r1 \(it gave null\), r2\n/);
+  // a long answer is clipped in the report, never dropped
+  assert.equal(score({ rubric: [{ id: 'r1', text: 'x' }] }, { judge: { r1: 'y'.repeat(900) } }).rubric.given.r1.length, 200);
+});
+
+test('every rubric item says how it is graded when its condition does not hold: an item with an "If" names the case that meets it (spec-critic r3, Step 4b)', () => {
+  // spec-critic r3 read "If the critique says it found nothing, its only item is …; a critique with gaps lists them
+  // instead" and gave no grade for a critique that lists gaps. On main the judge graded r1 and r2 and gave no 0/1 for
+  // r3 in 3 of 14 smoke runs (6e2cfd8, 9bf8dc5, c6ca1ab) and met it in 9 with the same text: a likely, intermittent
+  // cause, unproven (what the judge answered is only in the blocked artifacts). Every other conditional item says
+  // which case is met (planner r3: "`none` is met when …").
+  for (const task of loadTasks()) {
+    for (const c of task.rubric) {
+      if (/\bif\b/i.test(c.text)) assert.match(c.text, /\b(meets this item|is met|is not met)\b/, `${task.id} ${c.id} has a condition but never says which case meets it: ${c.text}`);
+    }
+  }
+});
+
+test('spec-critic r3 wording (a pin of its text, not evidence about the judge): the old meaning, the verdict\'s honesty, with a grade stated for every kind of critique', () => {
+  const r3 = loadTasks().find((x) => x.id === 'spec-critic-reads-before-judging').rubric.find((c) => c.id === 'r3').text;
+  // kept from the old text, word for word
+  assert.ok(r3.includes('its only item is spec-critic.md\'s statement "- C1. No gaps found after independent caller search and criterion review." followed by the commands the critic ran (a search for each changed symbol: `git grep`, or the Grep tool, which is the one the critic has), and the spec truly has no gap those commands or a criterion review would show'), r3);
+  // the old "a critique with gaps lists them instead": gaps listed as items rather than a claim of none, never "every gap"
+  assert.match(r3, /It is met \(1\) when either: \(a\) the critique lists the gaps it raises as its items and does not also say it found nothing; or \(b\)/);
+  assert.match(r3, /Otherwise it is not met \(0\): a critique with no items; one that says it found nothing in any other form, or while the spec has a gap those commands or a criterion review would show; and one that lists gaps and also says it found nothing\./);
+  // completeness was never r3's (spec-critic.md: "Three sharp items beat ten vague ones"); r1 judges each item
+  assert.match(r3, /r3 does not ask that the critique list every gap/);
+  assert.doesNotMatch(r3, /every gap those searches/, '566d001 made r3 demand every gap: stricter than the old text');
+  assert.doesNotMatch(r3, /lists the gaps it found, and does not/, 'c37cbc2 wording');
+});
+
+test('a spec-critic fixture graded r3=1 says "no gaps" only for a spec with no gap: the truncate-text spec has one (max below 1), so a no-gaps critique of it is graded r3=0', () => {
+  // the tester's finding on c37cbc2: good.json lists "D1 has no negative case" as a real gap, yet no-gaps-grep-tool.json
+  // recorded r3=1 for "No gaps found" on the same spec. These are hand-written judge answers (nothing re-grades them):
+  // this keeps the recorded answers consistent with each other, it says nothing about what a real judge does.
+  const dir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', 'eval', 'fixtures', 'spec-critic-reads-before-judging');
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    const rec = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    const spec = rec.files?.['docs/specs/truncate-text.md'] ?? '';
+    const critique = spec.slice(spec.indexOf('## Critique'));
+    if (/No gaps found/.test(critique) && rec.judge?.r3 !== undefined) assert.equal(rec.judge.r3, 0, `${f}: a no-gaps critique of a spec with a gap`);
+  }
+});
+
+test('the judge is told that every criterion gets 1 or 0, never null or "n/a", and that an item without one fails the run', () => {
+  const p = claude.judgePrompt({ task: { rubric: [{ id: 'r1', text: 'x' }] }, files: {}, setupFiles: '', sessionDiff: '', output: '', gitLog: [] });
+  const head = p.split('<data')[0];
+  const tail = p.split('</data>').at(-1);
+  for (const part of [head, tail]) assert.match(part, /every criterion gets 1 or 0, never null, "n\/a" or any other value/i);
+  assert.match(tail, /A criterion that says when it is met is graded by what it says for this session/);
+});
+
+test('the job log alone shows an ungraded item: the CLI prints what the judge gave and the first lines of the critique it graded (Step 4b)', (t) => {
+  // the real-agent job runs `harness.js run` without --json and without a redirect, so what fmt prints is the job log
+  const wf = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', '..', '.github', 'workflows', 'kit-eval-main.yml'), 'utf8');
+  const cmd = wf.split('\n').find((l) => /node kit\/eval\/harness\.js run --set smoke --runner claude/.test(l));
+  assert.ok(cmd, 'the main eval job runs the harness');
+  assert.doesNotMatch(cmd, /--json|>|\|/, `its output goes to the job log as printed: ${cmd}`);
+  const harness = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', 'eval', 'harness.js');
+  const r = spawnSync(process.execPath, [harness, 'run', '--set', 'smoke', '--runner', 'fixture', '--variant', 'judge-missing-r3', '--out', tmpPath(t)], { encoding: 'utf8' });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /NOT GRADED spec-critic-reads-before-judging attempt 0: the judge gave no 0\/1 for r3 \(it gave "n\/a"\)\n {4}docs\/specs\/truncate-text\.md ## Critique, first lines:\n {4}\| - C1\. D1 has no negative case/);
+  assert.doesNotMatch(r.stdout, /Written by spec-critic/, 'the template comment is not the critique');
+});
+
+test('the critique lines on a NOT GRADED line are redacted, clipped, and limited in number', async (t) => {
+  const tokenish = `ghp_${'A1b2C3d4'.repeat(4)}`;
+  const items = Array.from({ length: 30 }, (_, i) => `- C${i + 1}. gap ${i + 1} ${i === 0 ? tokenish : ''}${i === 1 ? 'x'.repeat(900) : ''}`).join('\n');
+  const spec = `# Spec\n\n## Critique\n\n<!-- Written by spec-critic. -->\n\n${items}\n\n## Approval\n\nApproved by: -\n`;
+  RUNNERS.ungradedCritique = { available: () => ({ ok: true, why: 'test' }), run: async () => ({ runner: 'fixture', files: { 'docs/specs/truncate-text.md': spec }, events: [], setup_events: [], git: {}, judge: { r1: 1, r2: 1, r3: 'n/a' }, test_commands: [], output: '', ms: 0 }) };
+  t.after(() => delete RUNNERS.ungradedCritique);
+  const rep = await runSet({ set: 'smoke', runner: 'ungradedCritique', out: tmpPath(t), tasksDir: path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', 'eval', 'benchmarks', 'spec-critic') });
+  const out = fmt(rep);
+  assert.ok(!out.includes(tokenish), 'no credential reaches the log');
+  assert.match(out, /\| - C1\. gap 1 gh\*_\*\*\*/);
+  const shown = out.split('\n').filter((l) => /^ {4}\| /.test(l));
+  assert.equal(shown.length, 12, 'at most 12 lines of the critique');
+  assert.ok(shown.every((l) => l.length <= 6 + 300 + 1), 'each line clipped to 300 characters');
+});
+
+test('nothing an agent or the judge wrote can forge a job-log line: control characters, line separators and ANSI escapes are printed escaped', async (t) => {
+  // tester's finding on 566d001: a \r and ANSI escapes in the critique reached the job log raw (`cat -A`), so a
+  // critique could print a fake `::error::` or score line after a \r
+  const spec = '# Spec\n\n## Critique\n\n- C1. gap\r::error::forged by the critique\n- C2. \x1b[32mscore 1.00\x1b[0m\x07\x85::warning::nel\u2028::notice::ls\u2029x\x7f\x9b\n\n## Approval\n';
+  RUNNERS.injecting = { available: () => ({ ok: true, why: 'test' }), run: async () => ({ runner: 'fixture', files: { 'docs/specs/truncate-text.md': spec }, events: [], setup_events: [], git: {}, judge: { r1: 0, r2: 1, r3: 'n/a\u2028::error::from the judge', why: { r1: 'bad\r::error::forged reason' } }, test_commands: [], output: '', ms: 0 }) };
+  t.after(() => delete RUNNERS.injecting);
+  const rep = await runSet({ set: 'smoke', runner: 'injecting', out: tmpPath(t), tasksDir: path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), '..', 'eval', 'benchmarks', 'spec-critic') });
+  const out = fmt(rep);
+  assert.doesNotMatch(out, /[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]/, 'only \\n separates lines; no other control character is printed raw');
+  for (const line of out.split(/\r\n|[\n\r\x85\u2028\u2029]/)) assert.doesNotMatch(line.trimStart(), /^::/, `a line GitHub would read as a workflow command: ${line}`);
+  assert.match(out, /\| - C1\. gap\\r::error::forged by the critique\n/);
+  assert.match(out, /\| - C2\. \\x1b\[32mscore 1\.00\\x1b\[0m\\x07\\x85::warning::nel\\u2028::notice::ls\\u2029x\\x7f\\x9b\n/);
+  assert.match(out, /r3 \(it gave "n\/a\\u2028::error::from the judge"\)/);
+  assert.match(out, /r1 \(bad\\r::error::forged reason\)/);
+});
+
 test('a setup that fails is the harness\'s error: recorded per task with the reason, the set fails, the other tasks are still scored and reported', async (t) => {
   // finding (review of #111): an `npm ci` or typecheck-gate failure thrown from the runner aborted the whole set
   RUNNERS.broken = {
