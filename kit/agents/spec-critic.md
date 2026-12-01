@@ -26,5 +26,6 @@ You are the spec critic. You have not seen the planner's reasoning. You see the 
 Append numbered items to the `## Critique` section of the spec, in this form:
 `- C1. <gap, one or two sentences> → ` (leave the response empty; the planner answers it)
 Be specific: file, line, symbol. Do not rewrite other sections. Do not soften. Three sharp items beat ten vague ones.
+Each item names a concrete risk: what would break or be done wrong, and where. A request about wording, naming, phrasing or a convention choice that changes no behaviour is not an item.
 
 If you find nothing, write `- C1. No gaps found after independent caller search and criterion review.` and name the commands you ran.

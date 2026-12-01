@@ -302,3 +302,84 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
   assert.deepEqual(all(lesson('text-only and ci', 'none')), ['lesson-enforced-by', 'lesson-debt-reason']);
   assert.deepEqual(all(lesson('a reminder', 'kit/x.js')), ['lesson-enforced-by']);
 });
+
+// ---------------------------------------------------------------------------- the researcher's stop (hardening Step 4b)
+// Recommendation and Confidence must cite finding or unknown ids, checked only when the researcher stops (agent_type).
+// GOOD_RESEARCH cites no id in either section, so it is the "old" document: it passes everywhere but that stop.
+const CITED_RESEARCH = GOOD_RESEARCH
+  .replace('High — all findings cite lines read today.', 'High — F1 to F4 cite lines read today.')
+  .replace('Extend `PaymentService` rather than adding a new class.', 'Extend `PaymentService` rather than adding a new class (F1, F4).');
+const stopBy = (repo, agentType) => runScript('validate_docs.js', ['--hook'], {
+  stdin: JSON.stringify({ hook_event_name: 'SubagentStop', cwd: repo, agent_type: agentType }),
+});
+
+test('researcher stop: a Recommendation sentence that cites no id fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, F4). Add a retry queue too.'));
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-sentence'), r.stderr);
+  assert.ok(r.stderr.includes('Add a retry queue too.'), 'the sentence is named');
+});
+
+test('researcher stop: a Confidence justification that cites no id fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('researcher stop: a Confidence level with no justification fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('High — F1 to F4 cite lines read today.', 'High'));
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-confidence'), r.stderr);
+});
+
+test('researcher stop: an id that is neither a finding nor an unknown fails', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, F9).'));
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('unknown-id') && r.stderr.includes('F9'), r.stderr);
+});
+
+test('researcher stop: an unknown id from What I could not verify is a citable id', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH.replace('(F1, F4).', '(F1, U1). Resolve U1 first.'));
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 0, r.stderr);
+});
+
+test('researcher stop: a well-cited document passes', (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'docs/research/payment-charge.md', CITED_RESEARCH);
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 0, r.stderr);
+});
+
+test('researcher stop: a numbered recommendation and a bulleted confidence are checked the same way', (t) => {
+  const repo = makeRepo(t);
+  const numbered = CITED_RESEARCH
+    .replace('## Confidence\n\nHigh — F1 to F4 cite lines read today.', '## Confidence\n\n- High — F1 to F4 cite lines read today.')
+    .replace('Extend `PaymentService` rather than adding a new class (F1, F4).', '1. Extend `PaymentService` rather than adding a new class.');
+  write(repo, 'docs/research/payment-charge.md', numbered);
+  const r = stopBy(repo, 'researcher');
+  assert.equal(r.returncode, 2, r.stderr);
+  assert.ok(r.stderr.includes('uncited-sentence'), r.stderr);
+});
+
+test('an old research document with no ids passes outside the researcher stop: CI, PostToolUse, another agent, by hand', (t) => {
+  const repo = makeRepo(t);
+  const p = write(repo, 'docs/research/payment-charge.md', GOOD_RESEARCH);
+  assert.equal(runScript('validate_docs.js', [p, '--repo', repo]).returncode, 0, 'validated by path, as CI and by hand do');
+  const post = runScript('validate_docs.js', ['--hook'], {
+    stdin: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: repo, tool_name: 'Write', tool_input: { file_path: p } }),
+  });
+  assert.equal(post.returncode, 0, post.stderr);
+  assert.equal(post.stdout.trim(), '', 'no block decision');
+  assert.equal(stopBy(repo, 'planner').returncode, 0, 'the planner stop checks what it checked before');
+  assert.equal(stopBy(repo, 'reviewer').returncode, 0, 'and so does the reviewer stop');
+});
