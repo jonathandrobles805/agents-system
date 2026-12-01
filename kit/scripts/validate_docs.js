@@ -285,6 +285,34 @@ const TAG_DOCS_G = globalOf(K.TAG_DOCS);
 export const HIGH_RISK_KEYWORDS_SCAN = globalOf(K.HIGH_RISK_KEYWORDS);
 
 const CONFIDENCE_VALUE = new RegExp(`${WB_START}(High|Medium|Low)${WB_END}`, "u");
+/** The level word at the start of a Confidence unit, and the separator after it: what is left is the justification. */
+const CONFIDENCE_LEVEL = /^(High|Medium|Low)\b\s*(?:[—–:-]\s*)?/i;
+/** A finding or unknown id as the research template writes it: `F2`, `U1`. */
+const RESEARCH_ID = /\b[FU]\d+\b/g;
+/** Sentence ends. A dot right after a digit is an id (`F1.`, `U1.`) or a version, not the end of a sentence. */
+const SENTENCE_END = /(?<=[^FU\d][.!?])\s+/;
+
+/**
+ * The claim units of a section: each non-blank prose line or list item outside a fence, with its list marker removed.
+ * Returns [line, text] pairs.
+ */
+function proseUnits(sec) {
+  const out = [];
+  let fenced = false;
+  for (const [n, raw] of sec?.lines ?? []) {
+    if (raw.trim().startsWith("```")) {
+      fenced = !fenced;
+      continue;
+    }
+    const t = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+    if (fenced || !t || t.startsWith("#")) continue;
+    out.push([n, t]);
+  }
+  return out;
+}
+
+const sentencesOf = (text) => text.split(SENTENCE_END).map((s) => s.trim()).filter(Boolean);
+
 const DONE_TEST_FILE = /\.(test|spec)\.[a-z]+/;
 const CHECKLIST_UNANSWERED = new RegExp(`^${S}*-${S}*\\[${S}\\]`, "u");
 const FAIL_ID = new RegExp(`^(R${D}+)`, "u");
@@ -319,6 +347,8 @@ export class Validator {
     this.root = root;
     this.commit = commit;
     this.kit = kit;
+    /** Set by main() when the validator runs as the researcher's SubagentStop hook: see researchCitations. */
+    this.researcherStop = false;
     /** @type {K.Violation[]} */
     this.v = [];
   }
@@ -490,6 +520,51 @@ export class Validator {
     }
     const fnd = sections.get("findings");
     if (fnd && !fnd.bullets().length) this.add(p, fnd.start, "empty-findings", "Findings has no bullets");
+  }
+
+  /**
+   * The researcher's stop check (hardening Step 4b). In `## Recommendation` and `## Confidence` every sentence cites at
+   * least one finding or unknown id, and every id cited there exists in `## Findings` or `## What I could not verify`.
+   * The Confidence level word and its separator are not a sentence; the justification after them is.
+   *
+   * WHY IT RUNS ONLY AT THE RESEARCHER'S STOP, NOT IN research(). research() runs for every research file that CI
+   * validates (ci_changed_docs) and on every PostToolUse write, so a rule there would fail an existing research document
+   * the next time anyone touched it. main() sets researcherStop only when the SubagentStop payload's agent_type is
+   * `researcher`, so the planner's and reviewer's stops and every CI run check exactly what they checked before.
+   *
+   * WHAT IT IS NOT. It checks that ids are cited, not that the cited finding supports the sentence: "(F1)" passes for
+   * any sentence. Whether the recommendation rests on the findings is the eval's rubric (r3) and the planner's reading.
+   */
+  researchCitations(p, lines) {
+    const sections = K.parseSections(K.stripHtmlComments(lines));
+    const defined = new Set();
+    for (const [name, re] of [["findings", /^\s*-\s+(F\d+)\b/], ["what i could not verify", /^\s*-\s+(U\d+)\b/]]) {
+      for (const [, t] of sections.get(name)?.bullets() ?? []) {
+        const m = re.exec(t);
+        if (m) defined.add(m[1]);
+      }
+    }
+    const rec = proseUnits(sections.get("recommendation"));
+    const conf = proseUnits(sections.get("confidence")).map(([n, t]) => [n, t.replace(CONFIDENCE_LEVEL, "")]);
+    for (const [n, text] of rec) {
+      for (const s of sentencesOf(text)) {
+        if (!s.match(RESEARCH_ID)) this.add(p, n, "uncited-sentence", `Recommendation sentence cites no finding or unknown id: "${s.slice(0, 60)}"`);
+      }
+    }
+    for (const [n, why] of conf) {
+      if (!why) {
+        this.add(p, n, "uncited-confidence", "Confidence gives a level and no justification; the sentence after it must cite the ids it rests on");
+        continue;
+      }
+      for (const s of sentencesOf(why)) {
+        if (!s.match(RESEARCH_ID)) this.add(p, n, "uncited-confidence", `Confidence justification cites no finding or unknown id: "${s.slice(0, 60)}"`);
+      }
+    }
+    for (const [n, text] of [...rec, ...conf]) {
+      for (const id of text.match(RESEARCH_ID) ?? []) {
+        if (!defined.has(id)) this.add(p, n, "unknown-id", `${id} is neither a finding in ## Findings nor an unknown in ## What I could not verify`);
+      }
+    }
   }
 
   /**
@@ -782,6 +857,7 @@ export class Validator {
     }
     const lines = K.readLines(p);
     this[kind](p, lines);
+    if (kind === "research" && this.researcherStop) this.researchCitations(p, lines);
   }
 }
 
@@ -850,9 +926,13 @@ export function main(argv = process.argv.slice(2)) {
 
   let paths = [...a.paths];
   let hookEvent = null;
+  let researcherStop = false;
   if (a.hook) {
     const data = K.readHookInput();
     hookEvent = pyGet(data, "hook_event_name");
+    // hardening Step 4b: only the researcher's own stop also holds its Recommendation and Confidence to finding ids
+    // (Validator.researchCitations). Claude Code sends agent_type with SubagentStop, as hook_event_log reads it.
+    researcherStop = hookEvent === "SubagentStop" && pyGet(data, "agent_type") === "researcher";
     const cwdValue = pyGet(data, "cwd");
     const cwd = pyPathArg(pyTruthy(cwdValue) ? cwdValue : ".");
     const toolInput = pyGet(data, "tool_input");
@@ -874,6 +954,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   const v = new Validator(root, a.commit, K.loadKitJson(root));
+  v.researcherStop = researcherStop;
   for (const p of paths) {
     v.run(K.realResolve(path.isAbsolute(p) ? p : path.join(root, p)), a.type);
   }

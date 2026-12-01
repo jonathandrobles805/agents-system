@@ -119,7 +119,7 @@ All agents are subagents in `~/.claude/agents/`. Each file has: frontmatter (`na
 - Input: exactly one question, the research INDEX, repo access, web access, installed package source.
 - Tools: Read, Grep, Glob, Bash (read-only commands), WebSearch, WebFetch. No Edit/Write except to its own output file.
 - Output: `docs/research/<slug>.md` in the research template, and an INDEX entry.
-- Hard rules: every finding carries a tag; every `[verified: path:line]` must have been read in this session; library claims carry `@ version` from the lockfile; unknowns get a resolution method; hedge words are not permitted in Findings.
+- Hard rules: every finding carries a tag; every `[verified: path:line]` must have been read in this session; library claims carry `@ version` from the lockfile; unknowns get a resolution method; hedge words are not permitted in Findings. Every sentence of Recommendation and Confidence cites a finding or unknown id that exists in the document; `validate_docs` checks this only at the researcher's own stop (SubagentStop with `agent_type` `researcher`), so older research documents and CI are unaffected (hardening plan Step 4b).
 - Refuses: more than one question; writing outside its output file; untagged findings.
 - Hooks (frontmatter): `SubagentStop` runs `validate-docs` on the output file; failure feeds the errors back and the agent must fix them before it may stop.
 

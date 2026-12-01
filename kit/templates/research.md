@@ -25,9 +25,13 @@
 
 ## Confidence
 
+<!-- The level, then one sentence why. That sentence cites the F or U ids it rests on, e.g. (F1, F3). -->
+
 {{High|Medium|Low}} — {{one sentence why}}
 
 ## Recommendation
+
+<!-- Each sentence cites the F or U ids it rests on, e.g. (F2, U1). The researcher's stop hook refuses one without. -->
 
 {{what the planner should do with this, in terms of tagged findings}}
 

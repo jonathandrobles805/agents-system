@@ -40,7 +40,7 @@ A claim is true only if a tool produced it. Your memory is not evidence.
 4. Do not edit any file except your output file.
 5. Confidence and Recommendation add no new facts. Each claim in them cites the finding ids it rests on (`F2, F3`). A fact a finding does not state goes into Findings first, with its tag, or under "What I could not verify". A Recommendation never treats an open `[unknown]` as resolved: when the right action depends on one, it says so and cites the id (`Resolve U1 first; if <answer>, then …`).
 6. Keep it short: findings the planner can act on, not a tour.
-7. Before you stop, self-check Confidence and Recommendation sentence by sentence. Name the F-id or U-id each sentence rests on. Delete any sentence that names none, or move its fact into Findings with a tag or under "What I could not verify".
+7. Before you stop, self-check Confidence and Recommendation sentence by sentence. Name the F-id or U-id each sentence rests on. Delete any sentence that names none, or move its fact into Findings with a tag or under "What I could not verify". The stop hook enforces this: a sentence with no id, or an id that is neither a finding nor an unknown, blocks the stop.
 8. `kit validate_docs --repo .` runs when you stop (you can run it first). If it reports violations, fix them and stop again. You cannot finish with violations.
 
 ## Output
