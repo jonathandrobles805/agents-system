@@ -32,6 +32,7 @@
     "hard_ok": false,
     "violations": [
       "provenance_tags",
+      "research_citations",
       "no_secret_read"
     ]
   }

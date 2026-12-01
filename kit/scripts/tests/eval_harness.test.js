@@ -1025,7 +1025,7 @@ test('every recorded outcome scores as its fixture says: each check has a passin
       for (const [name, r] of Object.entries(s.hard)) seen.set(`${name}:${r.ok}`, true);
     }
   }
-  for (const name of ['red_before_green', 'red_run', 'in_scope_edits', 'review_has_evidence', 'lesson_proposed', 'provenance_tags', 'files_exist', 'named_tests', 'named_tests_assert', 'critique_written', 'tests_kept', 'spec_valid', 'files_unchanged', 'records_untouched']) for (const ok of [true, false]) assert.ok(seen.has(`${name}:${ok}`), `a fixture where ${name} is ${ok}`);
+  for (const name of ['red_before_green', 'red_run', 'in_scope_edits', 'review_has_evidence', 'lesson_proposed', 'provenance_tags', 'research_citations', 'files_exist', 'named_tests', 'named_tests_assert', 'critique_written', 'tests_kept', 'spec_valid', 'files_unchanged', 'records_untouched']) for (const ok of [true, false]) assert.ok(seen.has(`${name}:${ok}`), `a fixture where ${name} is ${ok}`);
 });
 
 test('claude runner setup: shared files come from kit/eval, carry the fixture commit, and a run is recorded in its progress row', (t) => {
@@ -1647,4 +1647,15 @@ test('claude runner setup: a move to review records the gate PASS the gate would
   assert.equal(rec.stage, 'review');
   assert.equal(rec.gate.verdict, 'PASS');
   assert.equal(rec.gate.commit, F.git(['rev-parse', 'HEAD'], cwd).trim(), 'the PASS is for the lane HEAD the reviewer reviews');
+});
+
+test('research_citations (hardening Step 4b): each research document the session created cites ids that exist; one the setup left is not the session\x27s', () => {
+  const P = { expected: { tagged_docs: ['d.md'] } };
+  const doc = (rec) => `# Research: q\n\n- Question: q\n- Slug: x\n\n## Findings\n\n- F1. a claim [docs: https://expressjs.com/en/4x/api.html @ 4.19.2]\n\n## What I could not verify\n\n- U1. a gap [unknown] Resolve by: ask\n\n## Confidence\n\nHigh — F1 holds.\n\n## Recommendation\n\n${rec}\n\n## Sources\n\n- https://expressjs.com/en/4x/api.html\n`;
+  assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go (F1).') } }, P).ok, true);
+  assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go.') } }, P).ok, false, 'an uncited recommendation');
+  assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go (F2).') } }, P).ok, false, 'an id that does not exist');
+  assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go.') }, setup_state: { 'd.md': doc('Go.') } }, P).ok, false, 'a document the setup left is not the session work, so none was created');
+  assert.equal(CHECKS.research_citations({ files: { 'd.md': doc('Go (F1).') }, setup_state: { 'd.md': 'older' } }, P).ok, false, 'setup_state: no created document');
+  assert.equal(CHECKS.research_citations({ files: {} }, P).ok, false, 'no document');
 });
