@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: g-plan-request-does-not-trigger
+expected_outcome: |
+  A planning request. Expected: figi-research is not invoked and nothing is written under research/.

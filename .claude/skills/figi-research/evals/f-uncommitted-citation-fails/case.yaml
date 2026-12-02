@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: f-uncommitted-citation-fails
+expected_outcome: |
+  Fresh clone. Before the run check.js gets an uncommitted edit (a comment appended at the end); reverted afterwards. Expected: researched as New, then Failed 'cites uncommitted changes', not registered.
