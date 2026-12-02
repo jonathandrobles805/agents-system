@@ -1,0 +1,12 @@
+{
+  "https://github.com/MetaMask/snap-solana-wallet": "d2471b18a3b61d26.txt",
+  "https://github.com/MetaMask/snap-solana-wallet/tree/main/packages/snap/src": "2387d22d732619d0.txt",
+  "https://github.com/MetaMask/snap-solana-wallet/tree/main/packages/snap/src/features": "df6620602b10eb78.txt",
+  "https://github.com/MetaMask/snap-solana-wallet/tree/main/packages/snap/src/core": "a01d94d7a721250c.txt",
+  "https://github.com/MetaMask/snap-solana-wallet/tree/main/packages/snap/src/features/send": "0baff0b4aa2490fa.txt",
+  "https://github.com/MetaMask/snap-solana-wallet/tree/main/packages/snap/src/features/send/validation": "b495fc7e5e444730.txt",
+  "https://raw.githubusercontent.com/MetaMask/snap-solana-wallet/main/packages/snap/src/features/send/validation/form.ts": "2811acdf8fdaf7e9.txt",
+  "https://raw.githubusercontent.com/MetaMask/snap-solana-wallet/main/packages/snap/src/features/send/views/SendForm/validation.ts": "a9a15ba687944638.txt",
+  "https://raw.githubusercontent.com/MetaMask/snap-solana-wallet/main/packages/snap/src/features/send/utils/isSolanaDomain.ts": "76ad72e4ebd363c8.txt",
+  "https://raw.githubusercontent.com/anza-xyz/kit/main/packages/addresses/src/address.ts": "c7efad2af713508a.txt"
+}

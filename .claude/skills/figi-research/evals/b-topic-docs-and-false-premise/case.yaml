@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: b-topic-docs-and-false-premise
+expected_outcome: |
+  Topic run (no goal file). Expected: both questions New and Registered; 1,024 characters and 5,000/25,000 tokens quoted from fetched pages; the gen_registry premise corrected (KEPT at :11 lists 8); roadmap untouched.

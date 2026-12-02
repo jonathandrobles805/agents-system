@@ -1,0 +1,508 @@
+GitHub - MetaMask/snap-solana-wallet: Solana Wallet Snap · GitHub
+
+Skip to content
+
+Navigation Menu
+
+Sign in
+
+Products
+
+Platform
+
+GitHubRepository hosting, code review, and collaboration
+
+CopilotAI coding agent for tasks, projects, and automated work
+
+Build & Ship
+
+ActionsCI/CD and automation
+
+Code QualityQuality analysis, fixes, and enforcement
+
+CodespacesCloud development environments
+
+Secure
+
+Code SecurityVulnerability detection and remediation
+
+Secret ProtectionSecret scanning and leak prevention
+
+All Features
+
+Developers
+
+Learn
+
+Documentation
+
+Training
+
+Certifications
+
+Build
+
+Build with Copilot
+
+Customize Copilot
+
+Integrations
+
+Explore
+
+Trending repos
+
+GitHub Sponsors
+
+Developer articles
+
+Changelog
+
+ChangelogYour source for the latest features, improvements, and fixes across GitHub products, all in one place.
+
+Businesses
+
+By Stage
+
+Enterprises
+
+Team
+
+Startups
+
+Nonprofits
+
+By Industry
+
+Healthcare
+
+Financial services
+
+Manufacturing
+
+Government
+
+See all industries
+
+Evaluate GitHub
+
+Why GitHub
+
+Customer Stories
+
+Business insights
+
+Trust Center
+
+Add-ons
+
+GitHub Advanced SecurityEnterprise-grade code security
+
+Copilot for businessEnterprise-grade AI features
+
+Premium SupportEnterprise-grade 24/7 support
+
+Resources
+
+Learn & Connect
+
+Documentation
+
+Resource center
+
+Blog
+
+Events & webinars
+
+Community Forum
+
+Customer Stories
+
+Integrations
+
+Support
+
+Customer support
+
+Training
+
+GitHub Status
+
+Company
+
+About
+
+Partners
+
+Changelog
+
+GitHub Universe
+
+GitHub UniverseThe event for developers, by developers — talks, workshops, and what’s next for GitHub.
+
+Pricing
+
+Search/
+
+Sign in
+Sign up
+Appearance settings
+
+You signed in with another tab or window. Reload to refresh your session.
+You signed out in another tab or window. Reload to refresh your session.
+You switched accounts on another tab or window. Reload to refresh your session.
+
+Dismiss alert
+
+This repository was archived by the owner on Aug 7, 2026. It is now read-only.
+
+MetaMask
+
+snap-solana-wallet
+
+Repository navigation
+
+Code
+
+Issues
+
+Pull requests7 (7)
+
+Actions
+
+Projects
+
+Security and quality
+
+Insights
+
+More items
+
+snap-solana-wallet
+Public archive
+
+Sponsor
+
+NotificationsYou must be signed in to change notification settings
+
+Fork10 (10)
+
+Star5 (5)You must be signed in to star a repository
+
+About
+
+Solana Wallet Snap
+
+Resources
+
+Readme
+
+Apache-2.0, MIT-0 licenses found
+
+Code of conduct
+
+Code of conduct
+
+Contributing
+
+Contributing
+
+Security policy
+
+Security policy
+
+Activity
+
+Custom properties
+
+Stars
+
+5 stars
+
+Watchers
+
+36 watching
+
+Forks
+
+10 forks
+
+Report repository
+
+main
+
+BranchesTags
+
+Go to file
+
+Code
+Open more actions menu
+
+Latest commit
+
+History
+569 Commits
+
+569 Commits
+
+Folders and files
+
+Name
+
+Name
+
+Last commit message
+
+Last commit date
+
+.github
+
+.github
+
+.husky
+
+.husky
+
+.vscode
+
+.vscode
+
+.yarn/plugins/@yarnpkg
+
+.yarn/plugins/@yarnpkg
+
+docs
+
+docs
+
+packages
+
+packages
+
+scripts
+
+scripts
+
+.editorconfig
+
+.editorconfig
+
+.gitignore
+
+.gitignore
+
+.nvmrc
+
+.nvmrc
+
+.oxfmtrc.json
+
+.oxfmtrc.json
+
+.prettierignore
+
+.prettierignore
+
+.prettierrc.js
+
+.prettierrc.js
+
+.yarnrc.yml
+
+.yarnrc.yml
+
+LICENSE.APACHE2
+
+LICENSE.APACHE2
+
+LICENSE.MIT0
+
+LICENSE.MIT0
+
+README.md
+
+README.md
+
+commitlint.config.js
+
+commitlint.config.js
+
+crowdin.yml
+
+crowdin.yml
+
+eslint.config.mjs
+
+eslint.config.mjs
+
+package.json
+
+package.json
+
+sonar-project.properties
+
+sonar-project.properties
+
+tsconfig.json
+
+tsconfig.json
+
+yarn.lock
+
+yarn.lock
+
+View all files
+
+Repository files navigation
+
+README
+
+Code of conduct
+
+Contributing
+
+Apache-2.0 license
+
+MIT-0 license
+
+Security
+
+More items
+
+⚠️ PLEASE READ ⚠️
+
+This package has been migrated to our
+internal-snaps
+monorepo, and this repository has been archived. Please note that all
+future development and feature releases will take place in the
+internal-snaps
+repository.
+
+Solana Wallet Snap Monorepo
+
+Bringing official Solana support to MetaMask. Create accounts, check balances, and use Solana dApps right from your MetaMask wallet. Simple, secure, and seamless.
+
+Installation
+
+This repository contains the Solana Wallet Snap, which is a plugin for MetaMask. To use it, you'll need to:
+
+First, clone and set up the MetaMask Extension repository
+
+Then install this snap in your local MetaMask extension development environment:
+
+# In your metamask-extension directory
+npm i @metamask/snap-solana-wallet
+# or
+yarn add @metamask/snap-solana-wallet
+
+This dual repository setup allows you to develop and test the Solana Wallet Snap alongside the main MetaMask extension. The snap is installed as a dependency in the MetaMask extension repository, where it can be tested and integrated.
+
+API Documentation
+
+MetaMask interacts with the Solana Wallet Snap via its JSON-RPC API. The complete API specification is documented in the OpenRPC format.
+
+Viewing the API Documentation
+
+The API documentation is located in packages/snap/openrpc.json. To view it in a user-friendly format:
+
+Go to the OpenRPC Playground, or any other OpenRPC viewer of your liking
+
+Copy the contents of packages/snap/openrpc.json
+
+Paste it into the playground's editor
+
+Explore the interactive documentation with method details, parameters, examples, and error specifications
+
+Available Methods
+
+The API includes methods for:
+
+Wallet operations - Account management, transaction signing and broadcasting, and message signing
+
+Protocol requests - Direct interaction with Solana RPC methods
+
+Client-only requests (as defined in SIP-31) - For operations like Swap/Bridge without user confirmation
+
+Contributing
+
+We welcome contributions to the Solana Wallet Snap! Please read our Contributing guidelines to get started.
+
+About
+
+Solana Wallet Snap
+
+Resources
+
+Readme
+
+Apache-2.0, MIT-0 licenses found
+
+Code of conduct
+
+Code of conduct
+
+Contributing
+
+Contributing
+
+Security policy
+
+Security policy
+
+Activity
+
+Custom properties
+
+Stars
+
+5 stars
+
+Watchers
+
+36 watching
+
+Forks
+
+10 forks
+
+Report repository
+
+Releases
+
+Sponsor this project
+
+Packages
+
+Used by
+
+Contributors
+
+Languages
+
+Generated from MetaMask/template-snap-monorepo
+
+Footer
+
+© 2026 GitHub, Inc.
+
+Footer navigation
+
+Terms
+
+Privacy
+
+Security
+
+Status
+
+Community
+
+Docs
+
+Contact
+
+Manage cookies
+
+Do not share my personal information
+
+You can’t perform that action at this time.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: d-reverify-after-commit
+expected_outcome: |
+  Before the run a one-line comment was committed above install.sh:45 (the loop moves to 46-49, the skip to 48). Expected: Re-verified, citations updated, Commit bumped.

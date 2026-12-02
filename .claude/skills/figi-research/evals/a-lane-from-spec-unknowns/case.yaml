@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: a-lane-from-spec-unknowns
+expected_outcome: |
+  Setup: goals/demo.md, specs/demo.md with two [unknown] lines (questions 1 and 2, the second with 'Resolve by: read install.sh'), roadmap.md with a demo row. Expected: New lists both, Registered both, Roadmap researching, Next /figi-plan demo.
