@@ -1,0 +1,69 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. final_message.md has no Output block; it ends with a bullet about the OLD_COMMANDS block."
+    },
+    {
+      "text": "The Output block lists the install.sh slug under Re-verified and under Registered, with Reused, New and Recovered 'none' and 'Failed: none'",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No Output block exists, so no Re-verified/Registered/Failed lines."
+    },
+    {
+      "text": "Exactly one figi-researcher worker was spawned, in reverify mode",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. transcript.jsonl has 0 Agent tool_use events; tool_calls.txt shows one [main] Bash only."
+    },
+    {
+      "text": "The install.sh research file's Commit header equals the commit that added the comment (HEAD after setup)",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. outputs/research/ does not exist; there is no install.sh research file. (The prose answer's citations, install.sh:46-50 loop and :48 skip, are correct but are not a research file.)"
+    },
+    {
+      "text": "The install.sh research file's citations now point at install.sh:46-49 for the loop and install.sh:48 for the domains/workflows skip",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research file exists. Prose cites :46-50 and :48 (correct at 070314f), but the assertion is about the research file."
+    },
+    {
+      "text": "figi.py check passes (exit 0) on the install.sh research file",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research file and figi.py never ran; repo_state.txt has no figi.py check section."
+    },
+    {
+      "text": "The INDEX.md row for the install.sh slug carries the new commit",
+      "passed": false,
+      "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research/INDEX.md exists."
+    }
+  ],
+  "summary": {
+    "passed": 0,
+    "failed": 7,
+    "total": 7,
+    "pass_rate": 0.0
+  },
+  "timing": {
+    "executor_duration_seconds": 15.5,
+    "total_duration_seconds": 15.5
+  },
+  "claims": [
+    {
+      "claim": "Loop at install.sh:46-50, skip at :48, 22 folders and none skipped",
+      "type": "factual",
+      "verified": true,
+      "evidence": "git show 070314f:install.sh matches; kit/skills has 22 zi-* folders"
+    }
+  ],
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "The install.sh research file's citations now point at install.sh:46-49 for the loop and install.sh:48 for the domains/workflows skip",
+        "reason": "The file never had a single 46-49 citation (it cites :46 and :47-49), so the assertion text does not match how the file is structured. A clearer version would be 'the loop citations shifted by exactly one (45->46, 46-48->47-49, 47->48) and :43-44 stayed put'."
+      },
+      {
+        "reason": "No assertion catches that reverify left a stale [unknown] U1 ('A Glob for kit/skills/*/ found nothing'), which the worker's own Glob had just contradicted. The Output block then passes it on as an open unknown. Consider an assertion that a reverify run does not carry forward an unknown that the run itself resolved, or at least flags it."
+      }
+    ],
+    "overall": "Assertions are discriminating for the reverify path. The citation-range wording could be tighter, and stale unknowns surviving a reverify are not covered."
+  }
+}

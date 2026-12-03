@@ -1,0 +1,21 @@
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py questions <<'FIGI_ARGS'
+demo 'What does install.sh do with the folders in kit/skills, and which does it skip?'
+FIGI_ARGS
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+What does install.sh do with the folders in kit/skills, and which does it skip?
+FIGI_Q
+git rev-parse --short HEAD
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py keep install-sh-folders-kit-skills-skip
+[main] Agent: subagent_type=figi-researcher :: Mode: reverify
+Question: What does install.sh do with the folders in kit/skills, and which does it skip?
+Slug: install-sh-folders-kit-skills-skip
+Commit: 7f539c4
+Path: research/install-sh-folders-kit-skills-skip.md
+Stale files: install.sh
+Stale pages: none
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/research/install-sh-folders-kit-skills-skip.md
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/install.sh
+[worker] Glob: kit/skills/*/*
+[worker] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/research/install-sh-folders-kit-skills-skip.md
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/install-sh-folders-kit-skills-skip.md --expect-commit 7f539c4
+[main] Bash: git status --porcelain -- install.sh && echo "---clean-check-done" && python3 .claude/skills/figi-research/scripts/figi.py index-add research/install-sh-folders-kit-skills-skip.md --lane demo && python3 .claude/skills/figi-research/scripts/figi.py roadmap-set demo researching

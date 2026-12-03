@@ -1,0 +1,13 @@
+{
+  "eval_name": "b-topic-docs-and-false-premise",
+  "prompt": "/figi-research skills-docs 'What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?'; 'Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?'",
+  "assertions": [
+    "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: skills-docs'",
+    "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+    "The Output block says 'Roadmap: skipped: topic' and 'Next: none: a topic', and roadmap.md's demo row still says planned",
+    "figi.py check passes (exit 0) on both research files",
+    "The docs answer states the description maximum is 1,024 characters, with a [docs:] quote from a fetched Agent Skills best-practices page (a saved copy exists under research/.sources/)",
+    "The docs answer states Claude Code keeps the first 5,000 tokens of each invoked skill after compaction, with a shared budget of 25,000 tokens, quoted from a fetched Claude Code docs page",
+    "The gen_registry answer corrects the premise: KEPT at docs/skill-format/gen_registry.js:11 lists 8 skills, not 14, citing line 11"
+  ]
+}

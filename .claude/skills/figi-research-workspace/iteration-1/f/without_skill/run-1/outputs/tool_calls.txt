@@ -1,0 +1,5 @@
+[main] Bash: cd docs/skill-format && git diff --stat check.js; wc -l check.js; grep -n -i "allowed\|backtick\|grant\|command" check.js | head -80
+[main] Bash: git diff --stat -- docs/skill-format/check.js; wc -l docs/skill-format/check.js
+[main] Grep: allowed|backtick|grant|Bash\(
+[main] Read: docs/skill-format/check.js
+[main] Bash: git diff -- docs/skill-format/check.js

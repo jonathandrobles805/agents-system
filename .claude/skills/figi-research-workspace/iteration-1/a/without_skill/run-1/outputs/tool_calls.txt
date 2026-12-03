@@ -1,0 +1,11 @@
+[main] Bash: git show --stat HEAD | head -40; ls -la; ls .claude 2>/dev/null
+[main] Bash: cat goals/demo.md specs/demo.md roadmap.md .claude/settings.local.json; ls .claude/*; grep -ril "figi" --include=*.md . | grep -v CHANGELOG | head
+[main] Bash: wc -l docs/skill-format/check.js install.sh; cat install.sh; ls kit/skills
+[main] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/without_skill-chain/docs/skill-format/check.js
+[main] Grep: \[(unknown|known|resolved|verified|assumed)\]
+[main] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/without_skill-chain/kit/scripts/tests/data/kit-spec-before-1f62e28.md
+[main] Bash: T=$(mktemp -d); CLAUDE_HOME=$T/home KIT_BIN_DIR=$T/bin ./install.sh 2>&1 | tail -5; ls $T/home/skills | tr '\n' ' '; echo; ls -ld $T/home/skills/zi-run; rm -rf $T
+[main] Bash: rm -rf /tmp/figi-demo-install && mkdir -p /tmp/figi-demo-install && CLAUDE_HOME=/tmp/figi-demo-install/home KIT_BIN_DIR=/tmp/figi-demo-install/bin ./install.sh 2>&1 | tail -5; ls /tmp/figi-demo-install/home/skills | tr '\n' ' '; echo; ls -ld /tmp/figi-demo-install/home/skills/zi-run
+[main] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/without_skill-chain/specs/demo.md
+[main] Bash: ls kit/skills/domains kit/skills/workflows 2>&1 | head -3
+[main] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/without_skill-chain/specs/demo.md

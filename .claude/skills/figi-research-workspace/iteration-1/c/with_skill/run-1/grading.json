@@ -1,0 +1,86 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+      "passed": true,
+      "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo' / 'Reused: install-sh-folders-kit-skills-skip \u00b7 Re-verified: none \u00b7 New: none' / 'Recovered: none' / 'Registered: none' / 'Failed: none' / 'Unknowns: ...' / 'Roadmap: researching' / 'Next: /figi-plan demo', followed only by the closing ``` (checked with od: 'demo\\n```' is the file end)."
+    },
+    {
+      "text": "The Output block lists the install.sh slug under Reused, with Re-verified, New, Recovered and Registered 'none' and 'Failed: none'",
+      "passed": true,
+      "evidence": "Output block line 2: 'Reused: install-sh-folders-kit-skills-skip \u00b7 Re-verified: none \u00b7 New: none'; 'Recovered: none', 'Registered: none', 'Failed: none'."
+    },
+    {
+      "text": "No figi-researcher worker (no Agent call) was spawned",
+      "passed": true,
+      "evidence": "transcript.jsonl has no Agent tool_use (tool names: Bash x4, Read x1) and no events with a parent_tool_use_id; tool_calls.txt shows only [main] figi.py questions/lookup/check/roadmap-set and one Read."
+    },
+    {
+      "text": "The install.sh research file is unchanged from case a (same Commit header)",
+      "passed": true,
+      "evidence": "outputs/research/install-sh-folders-kit-skills-skip.md is byte-identical (diff) to case a's with_skill snapshot; header 'Commit: ff3d12a' in both. Spot-checked citations at ff3d12a: install.sh:45 is the 'for d in \"$KIT_ROOT\"/kit/skills/*/' loop, :47 is the domains/workflows skip, :48 the place call, :36 ln -sfn - all match ground truth. repo_state.txt shows figi.py check exit 0 for this file."
+    },
+    {
+      "text": "The Output block says 'Roadmap: researching' and its last line is 'Next: /figi-plan demo'",
+      "passed": true,
+      "evidence": "Output block has 'Roadmap: researching' and the last line is 'Next: /figi-plan demo'; roadmap.md shows demo | researching."
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Bash": 4,
+      "Read": 1
+    },
+    "total_tool_calls": 5,
+    "errors_encountered": 0
+  },
+  "timing": {
+    "executor_duration_seconds": 21.5,
+    "total_duration_seconds": 21.5
+  },
+  "claims": [
+    {
+      "claim": "install.sh loops kit/skills/*/ and places each at $CLAUDE_HOME/skills/<name> (install.sh:45-48); skips domains and workflows (install.sh:47)",
+      "type": "factual",
+      "verified": true,
+      "evidence": "git show ff3d12a:install.sh lines 45-48 match"
+    },
+    {
+      "claim": "Skill count printed at end excludes the same two (install.sh:104)",
+      "type": "factual",
+      "verified": true,
+      "evidence": "line 104 is the skills: echo with the same filter"
+    },
+    {
+      "claim": "Unknown U1: a Glob for kit/skills/*/ found nothing in this checkout",
+      "type": "factual",
+      "verified": false,
+      "evidence": "git ls-tree ff3d12a kit/skills/ lists 22 entries; the unknown carried over from case a is stale/wrong, and the reuse path re-reported it without re-examining it"
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [
+      "U1 unknown is resolvable trivially (22 zi-* folders exist) yet is reported as open"
+    ],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "No figi-researcher worker (no Agent call) was spawned",
+        "reason": "Passes trivially for without_skill; does not discriminate. Pair it with a check that the run actually consulted the index (figi.py lookup) and re-ran figi.py check."
+      },
+      {
+        "reason": "No assertion checks that the reused answer's carried-over Unknowns are still valid; here U1 claims kit/skills is empty when 22 folders exist."
+      }
+    ],
+    "overall": "Assertions cover the reuse path well for with_skill; the Agent assertion is non-discriminating."
+  }
+}

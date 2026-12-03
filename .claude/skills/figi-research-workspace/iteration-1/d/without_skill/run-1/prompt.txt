@@ -1,0 +1,1 @@
+figi-research demo 'What does install.sh do with the folders in kit/skills, and which does it skip?'

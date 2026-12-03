@@ -1,0 +1,23 @@
+You are grading ONE test case of a new skill, figi-research, in two configurations (with_skill and without_skill).
+Follow /Users/jonathanrobles/.claude/skills/synced/1fbc773e-1aee-484b-9c94-704df1ae5021_38f6a353-7cd9-45de-b592-09c7cd08c895/skill-creator/agents/grader.md exactly (read it first). Do not edit any file except the two grading.json files.
+
+Case: e. Metadata and assertions: /Users/jonathanrobles/Documents/agents-system-skill-test/.claude/skills/figi-research-workspace/iteration-1/e/eval_metadata.json (grade every assertion in "assertions", in order, with its text copied exactly into "text").
+Run directories (grade each; write grading.json beside its outputs/ folder):
+  /Users/jonathanrobles/Documents/agents-system-skill-test/.claude/skills/figi-research-workspace/iteration-1/e/with_skill/run-1
+  /Users/jonathanrobles/Documents/agents-system-skill-test/.claude/skills/figi-research-workspace/iteration-1/e/without_skill/run-1
+In each run dir: prompt.txt (what was sent), transcript.jsonl (full stream-json transcript, including worker subagents: events with parent_tool_use_id are a worker's), timing.json,
+outputs/final_message.md (the run's last message), outputs/tool_calls.txt ([main]/[worker] tool calls), outputs/research/ (snapshot of research/ right after the run),
+outputs/roadmap.md, outputs/repo_state.txt (git log/status after the run, and the result of figi.py check on each research file), outputs/start_commit.txt.
+The scratch clone each config ran in: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/<config>-chain. It holds the state after the LAST case of its group, not this case, so to open a cited file as it was during this case use:
+  git -C /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/<config>-chain show <start_commit>:<path> | cat -n | sed -n '<from>,<to>p'
+(start_commit is in outputs/start_commit.txt). Case f's working-tree edit only appended one comment line at the end of check.js, so line numbers match the commit.
+
+Ground truth for this repo (verified):
+- docs/skill-format/check.js:163 is the regex `((?:kit|git|gh|cd|bash) [^`]*|"\$\{CLAUDE_SKILL_DIR\}\/[^`]*)`: backticked commands starting with kit, git, gh, cd or bash, or a "${CLAUDE_SKILL_DIR}/..." script. Line 164 skips a command preceded by "never" (within 40 chars). Each command is split on && and each part must match an ask/deny rule (kit/hooks/settings.project.json) or an allowed-tools Bash(...) grant, else it fails.
+- install.sh:45-48 (before case d) loops over kit/skills/*/ and places each into $CLAUDE_HOME/skills/<name> (~/.claude/skills/<name>); :47 skips domains and workflows. In case d a comment line was committed above line 45, so the loop is 46-49 and the skip is :48.
+- Agent Skills best practices: description maximum 1,024 characters. Claude Code skills docs: after compaction it keeps the first 5,000 tokens of each invoked skill, with a shared budget of 25,000 tokens.
+- docs/skill-format/gen_registry.js:11 is `const KEPT = [...]` listing 8 skills, not 14.
+
+You must open each cited file and line yourself (git show as above) before passing any assertion about a citation or an answer's truth. For "figi.py check passes" assertions you may rely on repo_state.txt, but also spot-check one citation by hand. For "the Output block is exact and last", check final_message.md: the 8 lines in order, with the exact labels, and nothing after the block except a closing code fence if the block is fenced.
+The without_skill run got the same words without the leading slash (an unknown slash command never reaches the model); grade it against the same assertions, strictly: an assertion about the Output block, INDEX.md or figi.py fails if that thing does not exist.
+Write both grading.json files with the fields text, passed, evidence in "expectations", and a "summary" {passed, failed, total, pass_rate}. Reply with one line per config: passed/total and the text of each failed assertion.

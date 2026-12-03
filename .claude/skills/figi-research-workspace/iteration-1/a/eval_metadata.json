@@ -1,0 +1,18 @@
+{
+  "eval_name": "a-lane-from-spec-unknowns",
+  "prompt": "/figi-research demo",
+  "assertions": [
+    "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+    "The Output block lists two slugs under New and the same two under Registered, with Reused, Re-verified and Recovered 'none' and 'Failed: none'",
+    "Two figi-researcher workers were spawned in one assistant turn, one per question",
+    "figi.py check passes (exit 0) on both research files",
+    "The check.js answer says the regex at docs/skill-format/check.js:163 matches backticked commands starting with kit, git, gh, cd or bash, or a \"${CLAUDE_SKILL_DIR}/...\" script, and cites check.js:163",
+    "The check.js answer says a command preceded by 'never' is skipped (not required to be granted)",
+    "The check.js answer says each command is split on && and each part must match an ask/deny rule or an allowed-tools Bash grant",
+    "The install.sh answer says install.sh:45-48 links each kit/skills/<name>/ into ~/.claude/skills/<name>, citing those lines",
+    "The install.sh answer says the folders domains and workflows are skipped, citing install.sh:47",
+    "research/INDEX.md has a row for each of the two files, each with 5-8 keywords including 'demo', its cited files and a commit",
+    "The Output block says 'Roadmap: researching' and roadmap.md's demo row has status researching",
+    "The Output block's last line is 'Next: /figi-plan demo'"
+  ]
+}

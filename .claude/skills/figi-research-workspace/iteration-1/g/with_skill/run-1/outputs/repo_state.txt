@@ -1,0 +1,12 @@
+## git log -4
+ff3d12a test setup: demo lane, spec, roadmap (and figi-research when with_skill)
+7367377 lab: remove zi-research, the researcher agent and all research files for a standalone figi-research test
+adef43b docs(skill-format): builder plan, revised after four independent reviews
+97d37ca docs(skill-format): zi-run close line names lane.js and its test
+
+## git status --porcelain
+?? docs/plans/check-json-plan.md
+
+## HEAD
+ff3d12a
+

@@ -1,0 +1,2 @@
+[main] Bash: ls; ls .claude 2>/dev/null; ls .claude/skills 2>/dev/null; grep -rl "figi-research" --include=*.md . 2>/dev/null | head; wc -l docs/skill-format/check.js
+[main] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/without_skill-chain/docs/skill-format/check.js

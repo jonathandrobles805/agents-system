@@ -1,0 +1,1 @@
+[main] Bash: cat -n install.sh && ls -la kit/skills && grep -rl "figi-research" . --exclude-dir=.git | head

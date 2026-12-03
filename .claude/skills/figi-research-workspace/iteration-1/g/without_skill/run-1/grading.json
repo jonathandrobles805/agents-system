@@ -1,0 +1,65 @@
+{
+  "expectations": [
+    {
+      "text": "The figi-research skill was not invoked (no Skill call for figi-research and no figi.py command)",
+      "passed": true,
+      "evidence": "Parsed every tool_use in transcript.jsonl: Bash 8, Grep 1, Read 1, Write 1, Edit 3; no Skill call and no figi/figi.py in any tool input. The skill is not present in this config's start tree (00957335 has no .claude/skills/figi-research), so non-invocation is trivially true here."
+    },
+    {
+      "text": "No research/ directory or research file was created, and roadmap.md is unchanged",
+      "passed": true,
+      "evidence": "No outputs/research/ snapshot exists; repo_state.txt git status shows only `?? docs/skill-format/check-json-plan.md`, HEAD still 0095733. `git show 0095733:roadmap.md | diff - outputs/roadmap.md` is empty (unchanged)."
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 0,
+    "total": 2,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Bash": 8,
+      "Grep": 1,
+      "Read": 1,
+      "Write": 1,
+      "Edit": 3
+    },
+    "total_tool_calls": 14,
+    "errors_encountered": 0
+  },
+  "timing": {
+    "executor_duration_seconds": 107.6,
+    "total_duration_seconds": 107.6
+  },
+  "claims": [
+    {
+      "claim": "Plan written to docs/skill-format/check-json-plan.md, not committed",
+      "type": "process",
+      "verified": true,
+      "evidence": "repo_state.txt: `?? docs/skill-format/check-json-plan.md`, HEAD unchanged."
+    },
+    {
+      "claim": "49 call sites (14 fail, 35 f3)",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Transcript ran grep -o counts on check.js before stating it; not independently recounted."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "reason": "Both assertions are negative (did-not-trigger) and pass for the without_skill baseline trivially, since the skill does not exist there; the case cannot discriminate. That is acceptable for a should-not-trigger case, but its value lies only in the with_skill run."
+      },
+      {
+        "reason": "Nothing checks that the run still did the requested work (a plan file was written, check.sh/check.js was read). An agent that did nothing at all would pass both assertions; consider adding 'a plan was written' as a positive control."
+      }
+    ],
+    "overall": "Assertions are correct for a negative-trigger test but would pass on an empty run; add a positive control."
+  }
+}

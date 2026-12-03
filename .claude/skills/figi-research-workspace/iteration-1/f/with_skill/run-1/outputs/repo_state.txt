@@ -1,0 +1,37 @@
+## git log -4
+ff3d12a test setup: demo lane, spec, roadmap (and figi-research when with_skill)
+7367377 lab: remove zi-research, the researcher agent and all research files for a standalone figi-research test
+adef43b docs(skill-format): builder plan, revised after four independent reviews
+97d37ca docs(skill-format): zi-run close line names lane.js and its test
+
+## git status --porcelain
+ M docs/skill-format/check.js
+?? research/
+
+## HEAD
+ff3d12a
+
+## figi.py check research/docs-skill-format-check-js-decide.md -> exit 0
+{
+  "ok": true,
+  "file": "research/docs-skill-format-check-js-decide.md",
+  "slug": "docs-skill-format-check-js-decide",
+  "question": "How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?",
+  "commit": "ff3d12a",
+  "files": [
+    "docs/skill-format/check.js"
+  ],
+  "urls": [],
+  "unknowns": [
+    {
+      "id": "U1",
+      "item": "The cited lines come from the working tree, where git status shows docs/skill-format/check.js as modified, so they may differ from commit ff3d12a",
+      "resolve_by": "run git diff ff3d12a -- docs/skill-format/check.js and compare lines 146-166."
+    },
+    {
+      "id": "U2",
+      "item": "Whether the uncommitted change to docs/skill-format/check.js touches the command-check lines (146-166)",
+      "resolve_by": "run git diff ff3d12a -- docs/skill-format/check.js."
+    }
+  ]
+}

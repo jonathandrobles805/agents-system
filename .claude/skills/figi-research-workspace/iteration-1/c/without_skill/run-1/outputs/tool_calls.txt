@@ -1,0 +1,3 @@
+[main] Bash: ls; ls kit/skills 2>/dev/null; cat install.sh 2>/dev/null; git diff specs/demo.md; grep -ril "figi-research" . --include=*.md | head
+[main] Bash: T=$(mktemp -d); CLAUDE_HOME=$T/home KIT_BIN_DIR=$T/bin ./install.sh 2>&1 | tail -5; ls $T/home/skills | wc -l; ls -l $T/home/skills | head -3; rm -rf "$T"
+[main] Bash: mkdir -p /tmp/figi-demo && CLAUDE_HOME=/tmp/figi-demo/home KIT_BIN_DIR=/tmp/figi-demo/bin ./install.sh 2>&1 | tail -5; ls /tmp/figi-demo/home/skills | wc -l; ls -l /tmp/figi-demo/home/skills | sed -n 2,3p
