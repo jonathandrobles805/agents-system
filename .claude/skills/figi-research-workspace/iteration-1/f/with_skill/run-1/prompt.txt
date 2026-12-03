@@ -1,0 +1,1 @@
+/figi-research uncommitted-check 'How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?'

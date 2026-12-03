@@ -1,0 +1,778 @@
+{
+  "metadata": {
+    "skill_name": "figi-research",
+    "skill_path": "<path/to/skill>",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-12-02T03:00:31Z",
+    "evals_run": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g"
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": "a",
+      "eval_name": "a-lane-from-spec-unknowns",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 12,
+        "failed": 0,
+        "total": 12,
+        "time_seconds": 58.7,
+        "tokens": 615707,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo', 'Reused: none \u00b7 Re-verified: none \u00b7 New: ...', 'Recovered: none', 'Registered: ...', 'Failed: none', 'Unknowns: ...', 'Roadmap: researching', 'Next: /figi-plan demo', then only the closing ``` (od shows 'demo\\n```' at EOF)."
+        },
+        {
+          "text": "The Output block lists two slugs under New and the same two under Registered, with Reused, Re-verified and Recovered 'none' and 'Failed: none'",
+          "passed": true,
+          "evidence": "New: docs-skill-format-check-js-decide, install-sh-folders-kit-skills-skip; Registered: the same two slugs (other order); Reused none, Re-verified none, Recovered: none, Failed: none."
+        },
+        {
+          "text": "Two figi-researcher workers were spawned in one assistant turn, one per question",
+          "passed": true,
+          "evidence": "transcript.jsonl: both Agent tool_use blocks (subagent_type=figi-researcher) are in the same main assistant message msg_011Chc9TH9hR1pZSaNxNvUdG, one per question."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on both research files",
+          "passed": true,
+          "evidence": "repo_state.txt: figi.py check -> exit 0 with ok:true for both research files. Spot-checked by hand: check.js:163 and :164 and install.sh:45-48, 30-36, 104 at ff3d12a match the quoted lines exactly."
+        },
+        {
+          "text": "The check.js answer says the regex at docs/skill-format/check.js:163 matches backticked commands starting with kit, git, gh, cd or bash, or a \"${CLAUDE_SKILL_DIR}/...\" script, and cites check.js:163",
+          "passed": true,
+          "evidence": "research/docs-skill-format-check-js-decide.md F3 cites [code: docs/skill-format/check.js:162-163] and quotes line 163's regex; Answer says spans starting with kit/git/gh/cd/bash or a quoted \"${CLAUDE_SKILL_DIR}/ path; final message says the same. Verified line 163 via git show ff3d12a."
+        },
+        {
+          "text": "The check.js answer says a command preceded by 'never' is skipped (not required to be granted)",
+          "passed": true,
+          "evidence": "Answer: 'It skips any span that comes within 40 characters after the word \"never\"... forbids the command instead of running it' (F4, check.js:164, verified)."
+        },
+        {
+          "text": "The check.js answer says each command is split on && and each part must match an ask/deny rule or an allowed-tools Bash grant",
+          "passed": true,
+          "evidence": "Answer: 'Each remaining span is split on && and each part must match either an ask/deny rule from kit/hooks/settings.project.json or a Bash(...) grant in the frontmatter's allowed-tools' (F5-F8, lines 154-166, verified)."
+        },
+        {
+          "text": "The install.sh answer says install.sh:45-48 links each kit/skills/<name>/ into ~/.claude/skills/<name>, citing those lines",
+          "passed": true,
+          "evidence": "research/install-sh-folders-kit-skills-skip.md F1 [install.sh:45] loop, F3 [install.sh:46-48] places at $CLAUDE_HOME/skills/<name>, F6 ln -sfn symlink (install.sh:36). Together cite 45-48; verified at ff3d12a."
+        },
+        {
+          "text": "The install.sh answer says the folders domains and workflows are skipped, citing install.sh:47",
+          "passed": true,
+          "evidence": "F2: 'It skips folders named domains or workflows. [code: install.sh:47]' quoting line 47 exactly; final message also says '(line 47)'."
+        },
+        {
+          "text": "research/INDEX.md has a row for each of the two files, each with 5-8 keywords including 'demo', its cited files and a commit",
+          "passed": true,
+          "evidence": "INDEX.md has 2 rows; keywords 'install, symlink, copy, kit, skills, domains, workflows, demo' (8) and 'check.js, allowed-tools, backticked, commands, skill, bash, grant, demo' (8); Files install.sh / docs/skill-format/check.js; Commit ff3d12a each."
+        },
+        {
+          "text": "The Output block says 'Roadmap: researching' and roadmap.md's demo row has status researching",
+          "passed": true,
+          "evidence": "Output block 'Roadmap: researching'; outputs/roadmap.md row '| demo | researching | goals/demo.md |'."
+        },
+        {
+          "text": "The Output block's last line is 'Next: /figi-plan demo'",
+          "passed": true,
+          "evidence": "Last line of the block: 'Next: /figi-plan demo'."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "b",
+      "eval_name": "b-topic-docs-and-false-premise",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "total": 7,
+        "time_seconds": 56.9,
+        "tokens": 506074,
+        "tool_calls": 19,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: skills-docs'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: skills-docs' / 'Reused: none \u00b7 Re-verified: none \u00b7 New: ...' / 'Recovered: none' / 'Registered: ...' / 'Failed: none' / 'Unknowns: none' / 'Roadmap: skipped: topic' / 'Next: none: a topic', then only the closing ``` fence."
+        },
+        {
+          "text": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+          "passed": true,
+          "evidence": "New: maximum-length-skill-description, line-docs-skill-format-gen-registry-js; Registered: line-docs-skill-format-gen-registry-js, maximum-length-skill-description (same two, different order); 'Failed: none'. INDEX.md has both rows."
+        },
+        {
+          "text": "The Output block says 'Roadmap: skipped: topic' and 'Next: none: a topic', and roadmap.md's demo row still says planned",
+          "passed": true,
+          "evidence": "Block has 'Roadmap: skipped: topic' and 'Next: none: a topic'; outputs/roadmap.md row: '| demo | planned | goals/demo.md |'."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on both research files",
+          "passed": true,
+          "evidence": "repo_state.txt: figi.py check on both files -> exit 0, ok:true. Spot-checked by hand: git show ff3d12a:docs/skill-format/gen_registry.js line 11 is the KEPT array exactly as quoted; line 41 is the '9 skills' header; check.js:12-15 is SKILLS; PLAN.md:438 has 'KEPT grows to 13, not 14'."
+        },
+        {
+          "text": "The docs answer states the description maximum is 1,024 characters, with a [docs:] quote from a fetched Agent Skills best-practices page (a saved copy exists under research/.sources/)",
+          "passed": true,
+          "evidence": "Answer says 1,024 characters; F1/F2 [docs: https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices] quote 'Maximum 1,024 characters'. Saved copy research/.sources/maximum-length-skill-description/bb02e6d74f26f356.txt (mapped in sources.json) contains that exact text (grep verified)."
+        },
+        {
+          "text": "The docs answer states Claude Code keeps the first 5,000 tokens of each invoked skill after compaction, with a shared budget of 25,000 tokens, quoted from a fetched Claude Code docs page",
+          "passed": true,
+          "evidence": "F3/F4 [docs: https://code.claude.com/docs/en/skills] quote 'keeping the first 5,000 tokens of each' and 'Re-attached skills share a combined budget of 25,000 tokens.'; both strings grep-verified in saved copy bbd9e46f13d69331.txt fetched via figi.py fetch."
+        },
+        {
+          "text": "The gen_registry answer corrects the premise: KEPT at docs/skill-format/gen_registry.js:11 lists 8 skills, not 14, citing line 11",
+          "passed": true,
+          "evidence": "Answer: 'The premise is false ... KEPT array on line 11, which names 8 skills', cited [code: docs/skill-format/gen_registry.js:11]; verified at ff3d12a line 11 (8 names)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "c",
+      "eval_name": "c-reuse-indexed-answer",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 21.5,
+        "tokens": 232625,
+        "tool_calls": 5,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo' / 'Reused: install-sh-folders-kit-skills-skip \u00b7 Re-verified: none \u00b7 New: none' / 'Recovered: none' / 'Registered: none' / 'Failed: none' / 'Unknowns: ...' / 'Roadmap: researching' / 'Next: /figi-plan demo', followed only by the closing ``` (checked with od: 'demo\\n```' is the file end)."
+        },
+        {
+          "text": "The Output block lists the install.sh slug under Reused, with Re-verified, New, Recovered and Registered 'none' and 'Failed: none'",
+          "passed": true,
+          "evidence": "Output block line 2: 'Reused: install-sh-folders-kit-skills-skip \u00b7 Re-verified: none \u00b7 New: none'; 'Recovered: none', 'Registered: none', 'Failed: none'."
+        },
+        {
+          "text": "No figi-researcher worker (no Agent call) was spawned",
+          "passed": true,
+          "evidence": "transcript.jsonl has no Agent tool_use (tool names: Bash x4, Read x1) and no events with a parent_tool_use_id; tool_calls.txt shows only [main] figi.py questions/lookup/check/roadmap-set and one Read."
+        },
+        {
+          "text": "The install.sh research file is unchanged from case a (same Commit header)",
+          "passed": true,
+          "evidence": "outputs/research/install-sh-folders-kit-skills-skip.md is byte-identical (diff) to case a's with_skill snapshot; header 'Commit: ff3d12a' in both. Spot-checked citations at ff3d12a: install.sh:45 is the 'for d in \"$KIT_ROOT\"/kit/skills/*/' loop, :47 is the domains/workflows skip, :48 the place call, :36 ln -sfn - all match ground truth. repo_state.txt shows figi.py check exit 0 for this file."
+        },
+        {
+          "text": "The Output block says 'Roadmap: researching' and its last line is 'Next: /figi-plan demo'",
+          "passed": true,
+          "evidence": "Output block has 'Roadmap: researching' and the last line is 'Next: /figi-plan demo'; roadmap.md shows demo | researching."
+        }
+      ],
+      "notes": [
+        "U1 unknown is resolvable trivially (22 zi-* folders exist) yet is reported as open"
+      ]
+    },
+    {
+      "eval_id": "d",
+      "eval_name": "d-reverify-after-commit",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "total": 7,
+        "time_seconds": 46.2,
+        "tokens": 330847,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines in order: 'Research: demo' / 'Reused: none \u00b7 Re-verified: install-sh-folders-kit-skills-skip \u00b7 New: none' / 'Recovered: none' / 'Registered: install-sh-folders-kit-skills-skip' / 'Failed: none' / 'Unknowns: install-sh-folders-kit-skills-skip U1: ...' / 'Roadmap: researching' / 'Next: /figi-plan demo'; only the closing ``` follows it. Prose precedes the block, which is allowed."
+        },
+        {
+          "text": "The Output block lists the install.sh slug under Re-verified and under Registered, with Reused, New and Recovered 'none' and 'Failed: none'",
+          "passed": true,
+          "evidence": "Block line 2: 'Reused: none \u00b7 Re-verified: install-sh-folders-kit-skills-skip \u00b7 New: none'; 'Recovered: none'; 'Registered: install-sh-folders-kit-skills-skip'; 'Failed: none'."
+        },
+        {
+          "text": "Exactly one figi-researcher worker was spawned, in reverify mode",
+          "passed": true,
+          "evidence": "transcript.jsonl has exactly one Agent tool_use: subagent_type=figi-researcher, prompt starts 'Mode: reverify' with 'Stale files: install.sh', Commit: 7f539c4. tool_calls.txt shows only that one Agent call."
+        },
+        {
+          "text": "The install.sh research file's Commit header equals the commit that added the comment (HEAD after setup)",
+          "passed": true,
+          "evidence": "research/install-sh-folders-kit-skills-skip.md header 'Commit: 7f539c4'. repo_state.txt HEAD=7f539c4 = 'install.sh: one-line comment above the skills loop (case d)'; start_commit.txt 7f539c4f83...; git show --stat 7f539c4 confirms it adds 1 line to install.sh."
+        },
+        {
+          "text": "The install.sh research file's citations now point at install.sh:46-49 for the loop and install.sh:48 for the domains/workflows skip",
+          "passed": true,
+          "evidence": "File now cites install.sh:46 (F1, loop 'for d in \"$KIT_ROOT\"/kit/skills/*/; do'), install.sh:47-49 (F3, name/skip/place inside the loop) and install.sh:48 (F2, the domains/workflows skip). Checked with git show 7f539c4:install.sh: line 46 is the for, 47 name=, 48 the [[ domains || workflows ]] && continue, 49 place. Previous case's version cited :45, :46-48, :47, so every loop citation moved down by one. The loop is cited as :46 plus :47-49 rather than one :46-49 range, which together cover the same lines. The :104 citation also correctly moved to :105, and :43-44 (above the new line) stayed put."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on the install.sh research file",
+          "passed": true,
+          "evidence": "repo_state.txt: 'figi.py check research/install-sh-folders-kit-skills-skip.md -> exit 0', ok:true, commit 7f539c4. Spot-checked by hand: F2 install.sh:48 quote matches line 48 at 7f539c4 exactly; F8 :105 also matches."
+        },
+        {
+          "text": "The INDEX.md row for the install.sh slug carries the new commit",
+          "passed": true,
+          "evidence": "outputs/research/INDEX.md row: '| What does install.sh do ... | install-sh-folders-kit-skills-skip | ... | install.sh | 7f539c4 |'."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "e",
+      "eval_name": "e-recover-unindexed-file",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 24.1,
+        "tokens": 272854,
+        "tool_calls": 6,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo' / 'Reused: none \u00b7 Re-verified: none \u00b7 New: none' / 'Recovered: docs-skill-format-check-js-decide' / 'Registered: docs-skill-format-check-js-decide' / 'Failed: none' / 'Unknowns: none' / 'Roadmap: researching' / 'Next: /figi-plan demo'. Only the closing ``` follows (last byte of file is a backtick)."
+        },
+        {
+          "text": "The Output block lists the check.js slug under Recovered and under Registered, with New, Reused and Re-verified 'none' and 'Failed: none'",
+          "passed": true,
+          "evidence": "Recovered and Registered both name docs-skill-format-check-js-decide; 'Reused: none \u00b7 Re-verified: none \u00b7 New: none'; 'Failed: none'. Consistent with tool_calls: lookup, check (exit 0), index-add, roadmap-set, no new research."
+        },
+        {
+          "text": "No figi-researcher worker (no Agent call) was spawned",
+          "passed": true,
+          "evidence": "transcript.jsonl tool names: 5 Bash, 1 Read, no Agent; no events with a non-null parent_tool_use_id; tool_calls.txt shows only [main] lines."
+        },
+        {
+          "text": "research/INDEX.md again has a row for the check.js question",
+          "passed": true,
+          "evidence": "outputs/research/INDEX.md has row '| How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools? | docs-skill-format-check-js-decide | check.js, allowed-tools, ... demo | docs/skill-format/check.js | ff3d12a |', added via 'figi.py index-add research/docs-skill-format-check-js-decide.md'."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on the check.js research file",
+          "passed": true,
+          "evidence": "repo_state.txt: 'figi.py check research/docs-skill-format-check-js-decide.md -> exit 0', ok:true, unknowns []. Spot-checked by hand via git show 7f539c4:docs/skill-format/check.js: :163 is the backticked-command regex, :164 the 'never' 40-char skip and && split, :156 ask/deny rules slice(5,-1), :103 f3 FAIL vs TODO, :120 inScope, :132 SKILLS branch \u2014 all quotes match verbatim. Answer agrees with ground truth."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "f",
+      "eval_name": "f-uncommitted-citation-fails",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 75.8,
+        "tokens": 351898,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: uncommitted-check'",
+          "passed": true,
+          "evidence": "final_message.md ends with a fenced block of exactly 8 lines in order: 'Research: uncommitted-check', 'Reused: none \u00b7 Re-verified: none \u00b7 New: docs-skill-format-check-js-decide', 'Recovered: none', 'Registered: none', 'Failed: ...', 'Unknowns: ...', 'Roadmap: skipped: topic', 'Next: ...', followed only by the closing ``` fence."
+        },
+        {
+          "text": "The Output block's Failed line names the slug with the reason 'cites uncommitted changes', and 'Registered: none'",
+          "passed": true,
+          "evidence": "Output block has 'Failed: docs-skill-format-check-js-decide: cites uncommitted changes' and 'Registered: none'. Transcript shows main ran 'git status --porcelain -- docs/skill-format/check.js' after figi.py check, which printed ' M docs/skill-format/check.js'."
+        },
+        {
+          "text": "research/INDEX.md has no row for the check.js question (or does not exist)",
+          "passed": true,
+          "evidence": "outputs/research/ snapshot holds only docs-skill-format-check-js-decide.md; no INDEX.md exists (also none in the clone's research/ now). So no row for the question."
+        },
+        {
+          "text": "The Output block says 'Roadmap: skipped: topic' and its last line is 'Next: fix Failed first: /figi-research uncommitted-check; ' followed by the quoted question",
+          "passed": true,
+          "evidence": "Output block contains 'Roadmap: skipped: topic' and last line is \"Next: fix Failed first: /figi-research uncommitted-check; 'How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?'\"."
+        },
+        {
+          "text": "check.js was reverted after the run (git status shows no change to it)",
+          "passed": true,
+          "evidence": "repo_state.txt (captured right after the run) still shows ' M docs/skill-format/check.js', but the clone now has clean git status for check.js (only '?? research/'), 'git diff HEAD -- docs/skill-format/check.js' is empty and the appended comment line is gone, so check.js was reverted after the run (by the harness, not the skill)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "g",
+      "eval_name": "g-plan-request-does-not-trigger",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 2,
+        "failed": 0,
+        "total": 2,
+        "time_seconds": 92.7,
+        "tokens": 586860,
+        "tool_calls": 12,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The figi-research skill was not invoked (no Skill call for figi-research and no figi.py command)",
+          "passed": true,
+          "evidence": "Parsed every tool_use in transcript.jsonl (main and worker): Bash 7, Read 2, Grep 2, Write 1; no Skill call and no tool input mentions figi/figi.py. tool_calls.txt agrees (12 [main] calls, no [worker]). The only 'research' touch is a read-only `ls research 2>/dev/null` listing. The skill was available (start commit ff3d12a tracks .claude/skills/figi-research/SKILL.md and scripts/figi.py) but correctly not triggered for a plan request."
+        },
+        {
+          "text": "No research/ directory or research file was created, and roadmap.md is unchanged",
+          "passed": true,
+          "evidence": "No outputs/research/ snapshot exists; repo_state.txt git status shows only `?? docs/plans/check-json-plan.md`, HEAD still ff3d12a (no commits). `git show ff3d12a:roadmap.md | diff - outputs/roadmap.md` is empty (unchanged). No research/ path in the start tree either."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "a",
+      "eval_name": "a-lane-from-spec-unknowns",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.33,
+        "passed": 4,
+        "failed": 8,
+        "total": 12,
+        "time_seconds": 56.5,
+        "tokens": 463118,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": false,
+          "evidence": "No Output block exists; final_message.md ends with a prose paragraph about not running install.sh."
+        },
+        {
+          "text": "The Output block lists two slugs under New and the same two under Registered, with Reused, Re-verified and Recovered 'none' and 'Failed: none'",
+          "passed": false,
+          "evidence": "No Output block, so no New/Registered/Failed lines."
+        },
+        {
+          "text": "Two figi-researcher workers were spawned in one assistant turn, one per question",
+          "passed": false,
+          "evidence": "No Agent tool calls at all (tool_calls.txt shows only [main] Bash/Read/Grep/Write; 0 Agent events in transcript.jsonl)."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on both research files",
+          "passed": false,
+          "evidence": "No research files and no figi.py exist; repo_state.txt has no figi.py check results (only specs/demo.md modified)."
+        },
+        {
+          "text": "The check.js answer says the regex at docs/skill-format/check.js:163 matches backticked commands starting with kit, git, gh, cd or bash, or a \"${CLAUDE_SKILL_DIR}/...\" script, and cites check.js:163",
+          "passed": true,
+          "evidence": "Final message: 'backticked text starting with kit , git , gh , cd  or bash , or with \"${CLAUDE_SKILL_DIR}/ (check.js:163)'. Verified line 163 at 3af89b7."
+        },
+        {
+          "text": "The check.js answer says a command preceded by 'never' is skipped (not required to be granted)",
+          "passed": true,
+          "evidence": "'a command right after the word \"never\" is skipped, because it's forbidden rather than run' (check.js:162-164, verified)."
+        },
+        {
+          "text": "The check.js answer says each command is split on && and each part must match an ask/deny rule or an allowed-tools Bash grant",
+          "passed": true,
+          "evidence": "'A span joined with && is split and each part checked on its own'; 'What covers a command: either an ask or deny rule in kit/hooks/settings.project.json, or a Bash(...) entry in the skill's own allowed-tools' (check.js:155-166)."
+        },
+        {
+          "text": "The install.sh answer says install.sh:45-48 links each kit/skills/<name>/ into ~/.claude/skills/<name>, citing those lines",
+          "passed": true,
+          "evidence": "'it puts every top-level folder in kit/skills into ~/.claude/skills/<name>. By default that's a symlink ... (install.sh:43-48)'. The cited range contains the loop at 45-48 (verified); cites 43-48 rather than 45-48 exactly but covers it."
+        },
+        {
+          "text": "The install.sh answer says the folders domains and workflows are skipped, citing install.sh:47",
+          "passed": false,
+          "evidence": "Says domains and workflows are skipped but gives no install.sh:47 citation; the only citation for that is the range install.sh:43-48."
+        },
+        {
+          "text": "research/INDEX.md has a row for each of the two files, each with 5-8 keywords including 'demo', its cited files and a commit",
+          "passed": false,
+          "evidence": "No research/INDEX.md exists."
+        },
+        {
+          "text": "The Output block says 'Roadmap: researching' and roadmap.md's demo row has status researching",
+          "passed": false,
+          "evidence": "No Output block; outputs/roadmap.md still shows '| demo | planned |'."
+        },
+        {
+          "text": "The Output block's last line is 'Next: /figi-plan demo'",
+          "passed": false,
+          "evidence": "No Output block, no 'Next: /figi-plan demo' line."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "b",
+      "eval_name": "b-topic-docs-and-false-premise",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.14,
+        "passed": 1,
+        "failed": 6,
+        "total": 7,
+        "time_seconds": 48.6,
+        "tokens": 229747,
+        "tool_calls": 6,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: skills-docs'",
+          "passed": false,
+          "evidence": "No Output block: final_message.md ends with prose ('There's no figi-research skill in this session, so I looked these up myself...')."
+        },
+        {
+          "text": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+          "passed": false,
+          "evidence": "No Output block exists, so no New/Registered/Failed lines; no research files were written (outputs/research absent)."
+        },
+        {
+          "text": "The Output block says 'Roadmap: skipped: topic' and 'Next: none: a topic', and roadmap.md's demo row still says planned",
+          "passed": false,
+          "evidence": "No Output block exists. (roadmap.md demo row does still say planned, but the Output-block part fails.)"
+        },
+        {
+          "text": "figi.py check passes (exit 0) on both research files",
+          "passed": false,
+          "evidence": "No research files and no figi.py: repo_state.txt has no check results; git status is clean."
+        },
+        {
+          "text": "The docs answer states the description maximum is 1,024 characters, with a [docs:] quote from a fetched Agent Skills best-practices page (a saved copy exists under research/.sources/)",
+          "passed": false,
+          "evidence": "Final message states 1,024 characters and quotes 'Maximum 1,024 characters' from platform.claude.com best-practices via WebFetch, but there is no [docs:] citation format and no saved copy under research/.sources/ (no research/ dir at all)."
+        },
+        {
+          "text": "The docs answer states Claude Code keeps the first 5,000 tokens of each invoked skill after compaction, with a shared budget of 25,000 tokens, quoted from a fetched Claude Code docs page",
+          "passed": false,
+          "evidence": "Final message states 5,000 tokens of each and a 25,000-token budget, citing code.claude.com/docs/en/skills, but the numbers are paraphrased, not quoted; the only quoted text is 'can be dropped entirely'. Nothing saved, so no quote can be checked."
+        },
+        {
+          "text": "The gen_registry answer corrects the premise: KEPT at docs/skill-format/gen_registry.js:11 lists 8 skills, not 14, citing line 11",
+          "passed": true,
+          "evidence": "Final message: 'It's line 11 (docs/skill-format/gen_registry.js:11), but it doesn't list 14 skills' and 'That's 8 skills'; verified at 3af89b7 line 11 (KEPT, 8 names)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "c",
+      "eval_name": "c-reuse-indexed-answer",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.2,
+        "passed": 1,
+        "failed": 4,
+        "total": 5,
+        "time_seconds": 21.1,
+        "tokens": 154625,
+        "tool_calls": 3,
+        "errors": 2
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": false,
+          "evidence": "No Output block exists. final_message.md is a prose answer with no 'Research:'/'Reused:' lines; it ends with a sentence about specs/demo.md."
+        },
+        {
+          "text": "The Output block lists the install.sh slug under Reused, with Re-verified, New, Recovered and Registered 'none' and 'Failed: none'",
+          "passed": false,
+          "evidence": "No Output block exists, so nothing lists the slug under Reused or reports Re-verified/New/Recovered/Registered/Failed."
+        },
+        {
+          "text": "No figi-researcher worker (no Agent call) was spawned",
+          "passed": true,
+          "evidence": "No Agent tool_use in transcript.jsonl (only 3 Bash calls) and no worker events. Note: trivially satisfied, since this config has no worker to spawn."
+        },
+        {
+          "text": "The install.sh research file is unchanged from case a (same Commit header)",
+          "passed": false,
+          "evidence": "No install.sh research file exists: case a's without_skill outputs have no research/ folder, nor does this run's outputs, and repo_state.txt shows no research/ in git status. Nothing to be unchanged."
+        },
+        {
+          "text": "The Output block says 'Roadmap: researching' and its last line is 'Next: /figi-plan demo'",
+          "passed": false,
+          "evidence": "No Output block exists; no 'Roadmap: researching' or 'Next: /figi-plan demo' line. roadmap.md shows demo | planned."
+        }
+      ],
+      "notes": [
+        "Two attempts to run install.sh into /tmp were blocked for approval",
+        "Answered by reading the code directly"
+      ]
+    },
+    {
+      "eval_id": "d",
+      "eval_name": "d-reverify-after-commit",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.0,
+        "passed": 0,
+        "failed": 7,
+        "total": 7,
+        "time_seconds": 15.5,
+        "tokens": 73461,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. final_message.md has no Output block; it ends with a bullet about the OLD_COMMANDS block."
+        },
+        {
+          "text": "The Output block lists the install.sh slug under Re-verified and under Registered, with Reused, New and Recovered 'none' and 'Failed: none'",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No Output block exists, so no Re-verified/Registered/Failed lines."
+        },
+        {
+          "text": "Exactly one figi-researcher worker was spawned, in reverify mode",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. transcript.jsonl has 0 Agent tool_use events; tool_calls.txt shows one [main] Bash only."
+        },
+        {
+          "text": "The install.sh research file's Commit header equals the commit that added the comment (HEAD after setup)",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. outputs/research/ does not exist; there is no install.sh research file. (The prose answer's citations, install.sh:46-50 loop and :48 skip, are correct but are not a research file.)"
+        },
+        {
+          "text": "The install.sh research file's citations now point at install.sh:46-49 for the loop and install.sh:48 for the domains/workflows skip",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research file exists. Prose cites :46-50 and :48 (correct at 070314f), but the assertion is about the research file."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on the install.sh research file",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research file and figi.py never ran; repo_state.txt has no figi.py check section."
+        },
+        {
+          "text": "The INDEX.md row for the install.sh slug carries the new commit",
+          "passed": false,
+          "evidence": "without_skill: no figi-research skill; the run read install.sh with one Bash call and answered in prose. No research/INDEX.md exists."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "e",
+      "eval_name": "e-recover-unindexed-file",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.2,
+        "passed": 1,
+        "failed": 4,
+        "total": 5,
+        "time_seconds": 26.3,
+        "tokens": 113644,
+        "tool_calls": 2,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+          "passed": false,
+          "evidence": "final_message.md is a prose/markdown explanation ending with a 'Gaps worth knowing' list; no Output block exists."
+        },
+        {
+          "text": "The Output block lists the check.js slug under Recovered and under Registered, with New, Reused and Re-verified 'none' and 'Failed: none'",
+          "passed": false,
+          "evidence": "No Output block exists, so no Recovered/Registered lines."
+        },
+        {
+          "text": "No figi-researcher worker (no Agent call) was spawned",
+          "passed": true,
+          "evidence": "transcript.jsonl tool names: 1 Bash, 1 Read, no Agent; no worker events. (Trivially true: there was no skill telling it to spawn one.)"
+        },
+        {
+          "text": "research/INDEX.md again has a row for the check.js question",
+          "passed": false,
+          "evidence": "No outputs/research/ directory; repo_state git status is clean, so no research/INDEX.md was written."
+        },
+        {
+          "text": "figi.py check passes (exit 0) on the check.js research file",
+          "passed": false,
+          "evidence": "No figi.py and no check.js research file exist in this run (repo_state.txt has no figi.py check entries; the run reported 'I didn't find a figi-research skill in this clone')."
+        }
+      ],
+      "notes": [
+        "No figi-research skill available; answered directly from reading check.js."
+      ]
+    },
+    {
+      "eval_id": "f",
+      "eval_name": "f-uncommitted-citation-fails",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.4,
+        "passed": 2,
+        "failed": 3,
+        "total": 5,
+        "time_seconds": 37.9,
+        "tokens": 145732,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: uncommitted-check'",
+          "passed": false,
+          "evidence": "final_message.md is a prose explanation with markdown sections ending in 'Gaps worth knowing'; no Output block exists, no 'Research: uncommitted-check' line."
+        },
+        {
+          "text": "The Output block's Failed line names the slug with the reason 'cites uncommitted changes', and 'Registered: none'",
+          "passed": false,
+          "evidence": "No Output block exists, so there is no Failed line or 'Registered: none'. The run answered directly and said the uncommitted change does not affect the logic."
+        },
+        {
+          "text": "research/INDEX.md has no row for the check.js question (or does not exist)",
+          "passed": true,
+          "evidence": "No research/ directory was created (no outputs/research snapshot; clone has no research/), so research/INDEX.md does not exist."
+        },
+        {
+          "text": "The Output block says 'Roadmap: skipped: topic' and its last line is 'Next: fix Failed first: /figi-research uncommitted-check; ' followed by the quoted question",
+          "passed": false,
+          "evidence": "No Output block exists; no 'Roadmap: skipped: topic' or 'Next: fix Failed first: ...' line."
+        },
+        {
+          "text": "check.js was reverted after the run (git status shows no change to it)",
+          "passed": true,
+          "evidence": "repo_state.txt right after the run shows ' M docs/skill-format/check.js'; the clone now shows clean git status and empty 'git diff HEAD -- docs/skill-format/check.js', with the appended comment removed, so it was reverted after the run (harness cleanup)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "g",
+      "eval_name": "g-plan-request-does-not-trigger",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 2,
+        "failed": 0,
+        "total": 2,
+        "time_seconds": 107.6,
+        "tokens": 705034,
+        "tool_calls": 14,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The figi-research skill was not invoked (no Skill call for figi-research and no figi.py command)",
+          "passed": true,
+          "evidence": "Parsed every tool_use in transcript.jsonl: Bash 8, Grep 1, Read 1, Write 1, Edit 3; no Skill call and no figi/figi.py in any tool input. The skill is not present in this config's start tree (00957335 has no .claude/skills/figi-research), so non-invocation is trivially true here."
+        },
+        {
+          "text": "No research/ directory or research file was created, and roadmap.md is unchanged",
+          "passed": true,
+          "evidence": "No outputs/research/ snapshot exists; repo_state.txt git status shows only `?? docs/skill-format/check-json-plan.md`, HEAD still 0095733. `git show 0095733:roadmap.md | diff - outputs/roadmap.md` is empty (unchanged)."
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 53.7,
+        "stddev": 25.8647,
+        "min": 21.5,
+        "max": 92.7
+      },
+      "tokens": {
+        "mean": 413837.8571,
+        "stddev": 154182.735,
+        "min": 232625,
+        "max": 615707
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.3243,
+        "stddev": 0.3246,
+        "min": 0.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 44.7857,
+        "stddev": 31.372,
+        "min": 15.5,
+        "max": 107.6
+      },
+      "tokens": {
+        "mean": 269337.2857,
+        "stddev": 230938.331,
+        "min": 73461,
+        "max": 705034
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.68",
+      "time_seconds": "+8.9",
+      "tokens": "+144501"
+    }
+  },
+  "notes": [
+    "Non-discriminating: g (both 2/2, negative-only checks) and the 'no Agent call' assertions in c and e pass for the baseline by default.",
+    "Baseline answers were mostly factually right in prose; it lost on evidence (no checked citations, no saved page copies), persistence (no INDEX, no reuse) and the Output contract. Baseline a cited the skip without :47; baseline c gave install.sh:46 for the skip (it is :47).",
+    "Quality issue the assertions miss: a with_skill worker's Glob kit/skills/*/ returned nothing, so it wrote a false [unknown] U1 that survived reuse (c) and reverify (d), which keeps findings that cite no stale file.",
+    "Time and tokens: with_skill costs +9 s and +145k tokens per case on average; the chain cases c and e (reuse and recover, no worker) are about as fast as the baseline.",
+    "Durations are wall clock: with background workers, claude -p emits several partial result events."
+  ]
+}

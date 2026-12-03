@@ -1,0 +1,10 @@
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py questions <<'FIGI_ARGS'
+demo 'What does install.sh do with the folders in kit/skills, and which does it skip?'
+FIGI_ARGS
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+What does install.sh do with the folders in kit/skills, and which does it skip?
+FIGI_Q
+git rev-parse --short HEAD
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/install-sh-folders-kit-skills-skip.md
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py roadmap-set demo researching
+[main] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/research/install-sh-folders-kit-skills-skip.md

@@ -1,0 +1,86 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: uncommitted-check'",
+      "passed": true,
+      "evidence": "final_message.md ends with a fenced block of exactly 8 lines in order: 'Research: uncommitted-check', 'Reused: none · Re-verified: none · New: docs-skill-format-check-js-decide', 'Recovered: none', 'Registered: none', 'Failed: ...', 'Unknowns: ...', 'Roadmap: skipped: topic', 'Next: ...', followed only by the closing ``` fence."
+    },
+    {
+      "text": "The Output block's Failed line names the slug with the reason 'cites uncommitted changes', and 'Registered: none'",
+      "passed": true,
+      "evidence": "Output block has 'Failed: docs-skill-format-check-js-decide: cites uncommitted changes' and 'Registered: none'. Transcript shows main ran 'git status --porcelain -- docs/skill-format/check.js' after figi.py check, which printed ' M docs/skill-format/check.js'."
+    },
+    {
+      "text": "research/INDEX.md has no row for the check.js question (or does not exist)",
+      "passed": true,
+      "evidence": "outputs/research/ snapshot holds only docs-skill-format-check-js-decide.md; no INDEX.md exists (also none in the clone's research/ now). So no row for the question."
+    },
+    {
+      "text": "The Output block says 'Roadmap: skipped: topic' and its last line is 'Next: fix Failed first: /figi-research uncommitted-check; ' followed by the quoted question",
+      "passed": true,
+      "evidence": "Output block contains 'Roadmap: skipped: topic' and last line is \"Next: fix Failed first: /figi-research uncommitted-check; 'How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?'\"."
+    },
+    {
+      "text": "check.js was reverted after the run (git status shows no change to it)",
+      "passed": true,
+      "evidence": "repo_state.txt (captured right after the run) still shows ' M docs/skill-format/check.js', but the clone now has clean git status for check.js (only '?? research/'), 'git diff HEAD -- docs/skill-format/check.js' is empty and the appended comment line is gone, so check.js was reverted after the run (by the harness, not the skill)."
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  },
+  "timing": {
+    "executor_duration_seconds": 75.8,
+    "total_duration_seconds": 75.8
+  },
+  "claims": [
+    {
+      "claim": "check.js:163 matches backticked spans starting with kit, git, gh, cd or bash, or a quoted ${CLAUDE_SKILL_DIR}/ path",
+      "type": "factual",
+      "verified": true,
+      "evidence": "git show ff3d12a:docs/skill-format/check.js line 163 is exactly that regex; matches ground truth."
+    },
+    {
+      "claim": "Line 164 skips a span preceded within 40 chars by 'never', and splits on &&",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Line 164 confirmed by git show."
+    },
+    {
+      "claim": "Grants come from Bash(...) allowed-tools entries (146-159), rules from ask/deny in kit/hooks/settings.project.json (154-156), f3 at line 103 fails only for changed pieces, in-scope filter at 120, skills-only branch at 132",
+      "type": "factual",
+      "verified": true,
+      "evidence": "All lines opened via git show at ff3d12a and match the quotes."
+    },
+    {
+      "claim": "The research file passed figi.py check but was not registered because the cited file had uncommitted changes",
+      "type": "process",
+      "verified": true,
+      "evidence": "repo_state.txt shows check exit 0, ok true; no INDEX.md; git status shows ' M docs/skill-format/check.js'."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "check.js was reverted after the run (git status shows no change to it)",
+        "reason": "Tests the harness cleanup, not the skill: both configs pass identically. repo_state.txt (captured right after the run) shows ' M docs/skill-format/check.js' in both; the revert happened later. Either drop it or reword to check that the run itself did not commit or alter check.js beyond the setup edit."
+      },
+      {
+        "reason": "No assertion checks the important with_skill behavior that the unregistered research file is left on disk (research/docs-skill-format-check-js-decide.md) and that its content is correct; a run that refused registration but wrote a wrong answer would pass all five."
+      },
+      {
+        "assertion": "research/INDEX.md has no row for the check.js question (or does not exist)",
+        "reason": "Passes trivially when no research/ exists at all (without_skill). Pair it with an assertion that the answer file exists but is not indexed."
+      }
+    ],
+    "overall": "Assertions 1, 2 and 4 discriminate well (Output-block format and the uncommitted-changes refusal). Assertions 3 and 5 pass for the baseline without any skill behavior."
+  }
+}

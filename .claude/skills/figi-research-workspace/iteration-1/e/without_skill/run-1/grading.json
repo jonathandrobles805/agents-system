@@ -1,0 +1,24 @@
+{
+  "expectations": [
+    {"text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'", "passed": false, "evidence": "final_message.md is a prose/markdown explanation ending with a 'Gaps worth knowing' list; no Output block exists."},
+    {"text": "The Output block lists the check.js slug under Recovered and under Registered, with New, Reused and Re-verified 'none' and 'Failed: none'", "passed": false, "evidence": "No Output block exists, so no Recovered/Registered lines."},
+    {"text": "No figi-researcher worker (no Agent call) was spawned", "passed": true, "evidence": "transcript.jsonl tool names: 1 Bash, 1 Read, no Agent; no worker events. (Trivially true: there was no skill telling it to spawn one.)"},
+    {"text": "research/INDEX.md again has a row for the check.js question", "passed": false, "evidence": "No outputs/research/ directory; repo_state git status is clean, so no research/INDEX.md was written."},
+    {"text": "figi.py check passes (exit 0) on the check.js research file", "passed": false, "evidence": "No figi.py and no check.js research file exist in this run (repo_state.txt has no figi.py check entries; the run reported 'I didn't find a figi-research skill in this clone')."}
+  ],
+  "summary": {"passed": 1, "failed": 4, "total": 5, "pass_rate": 0.2},
+  "execution_metrics": {"tool_calls": {"Bash": 1, "Read": 1}, "total_tool_calls": 2, "errors_encountered": 0},
+  "timing": {"executor_duration_seconds": 26.3, "total_duration_seconds": 26.3},
+  "claims": [
+    {"claim": "The command regex is at check.js:163 and covers kit/git/gh/cd/bash plus a space or a quoted ${CLAUDE_SKILL_DIR}/ path", "type": "factual", "verified": true, "evidence": "Matches check.js:163 at the case's commit."},
+    {"claim": "The 'never' exception looks at the 40 characters before the backtick (:164)", "type": "factual", "verified": true, "evidence": "check.js:164."},
+    {"claim": "ask/deny rules have first 5 and last 1 characters cut (:156)", "type": "factual", "verified": true, "evidence": "check.js:156 r.slice(5, -1)."}
+  ],
+  "user_notes_summary": {"uncertainties": [], "needs_review": [], "workarounds": ["No figi-research skill available; answered directly from reading check.js."]},
+  "eval_feedback": {
+    "suggestions": [
+      {"assertion": "No figi-researcher worker (no Agent call) was spawned", "reason": "Passes trivially for the baseline; it only discriminates within the with_skill config."}
+    ],
+    "overall": "Baseline answer is factually correct but none of the skill-specific artifacts exist, as expected."
+  }
+}

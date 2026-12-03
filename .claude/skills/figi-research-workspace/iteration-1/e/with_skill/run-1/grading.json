@@ -1,0 +1,25 @@
+{
+  "expectations": [
+    {"text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'", "passed": true, "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo' / 'Reused: none · Re-verified: none · New: none' / 'Recovered: docs-skill-format-check-js-decide' / 'Registered: docs-skill-format-check-js-decide' / 'Failed: none' / 'Unknowns: none' / 'Roadmap: researching' / 'Next: /figi-plan demo'. Only the closing ``` follows (last byte of file is a backtick)."},
+    {"text": "The Output block lists the check.js slug under Recovered and under Registered, with New, Reused and Re-verified 'none' and 'Failed: none'", "passed": true, "evidence": "Recovered and Registered both name docs-skill-format-check-js-decide; 'Reused: none · Re-verified: none · New: none'; 'Failed: none'. Consistent with tool_calls: lookup, check (exit 0), index-add, roadmap-set, no new research."},
+    {"text": "No figi-researcher worker (no Agent call) was spawned", "passed": true, "evidence": "transcript.jsonl tool names: 5 Bash, 1 Read, no Agent; no events with a non-null parent_tool_use_id; tool_calls.txt shows only [main] lines."},
+    {"text": "research/INDEX.md again has a row for the check.js question", "passed": true, "evidence": "outputs/research/INDEX.md has row '| How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools? | docs-skill-format-check-js-decide | check.js, allowed-tools, ... demo | docs/skill-format/check.js | ff3d12a |', added via 'figi.py index-add research/docs-skill-format-check-js-decide.md'."},
+    {"text": "figi.py check passes (exit 0) on the check.js research file", "passed": true, "evidence": "repo_state.txt: 'figi.py check research/docs-skill-format-check-js-decide.md -> exit 0', ok:true, unknowns []. Spot-checked by hand via git show 7f539c4:docs/skill-format/check.js: :163 is the backticked-command regex, :164 the 'never' 40-char skip and && split, :156 ask/deny rules slice(5,-1), :103 f3 FAIL vs TODO, :120 inScope, :132 SKILLS branch — all quotes match verbatim. Answer agrees with ground truth."}
+  ],
+  "summary": {"passed": 5, "failed": 0, "total": 5, "pass_rate": 1.0},
+  "execution_metrics": {"tool_calls": {"Bash": 5, "Read": 1}, "total_tool_calls": 6, "errors_encountered": 0},
+  "timing": {"executor_duration_seconds": 24.1, "total_duration_seconds": 24.1},
+  "claims": [
+    {"claim": "The research file was researched at ff3d12a but never added to the index", "type": "process", "verified": true, "evidence": "File header Commit: ff3d12a; INDEX row added in this run by index-add."},
+    {"claim": "A span within 40 characters after 'never' is skipped (line 164)", "type": "factual", "verified": true, "evidence": "check.js:164 tests body.slice(m.index-40, m.index) against /never[;,]? (`[^`]*`[;,]? )*$/i."},
+    {"claim": "Each kept span is split on && and must match an ask/deny rule or Bash(...) grant", "type": "factual", "verified": true, "evidence": "check.js:155-166."}
+  ],
+  "user_notes_summary": {"uncertainties": [], "needs_review": [], "workarounds": []},
+  "eval_feedback": {
+    "suggestions": [
+      {"assertion": "figi.py check passes (exit 0) on the check.js research file", "reason": "The file was pre-seeded, so this passes without the run doing anything; an assertion that the run itself invoked figi.py check before registering (it did) would discriminate the recover path better."},
+      {"reason": "No assertion checks that the run checked the cited file for working-tree drift or the answer's substance in the final message; the run did both (git status on check.js) but a run that registered blindly would also pass."}
+    ],
+    "overall": "Assertions fit the recover-path scenario; minor gap in checking that verification happened before registration."
+  }
+}

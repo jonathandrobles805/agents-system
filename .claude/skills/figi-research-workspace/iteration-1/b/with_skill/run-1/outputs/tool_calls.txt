@@ -1,0 +1,35 @@
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py questions <<'FIGI_ARGS'
+skills-docs 'What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?'; 'Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?'
+FIGI_ARGS
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?
+FIGI_Q
+echo ---
+python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?
+F
+[main] Agent: subagent_type=figi-researcher :: Mode: new
+Question: What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?
+Slug: maximum-length-skill-description
+Commit: ff3d12a
+Path: research/maximum-length-skill-description.md
+[main] Agent: subagent_type=figi-researcher :: Mode: new
+Question: Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?
+Slug: line-docs-skill-format-gen-registry-js
+Commit: ff3d12a
+Path: research/line-docs-skill-format-gen-registry-js.md
+[worker] Glob: docs/skill-format/**
+[worker] Bash: python3 .claude/skills/figi-research/scripts/figi.py fetch https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices maximum-length-skill-description; python3 .claude/skills/figi-research/scripts/figi.py fetch https://code.claude.com/docs/en/skills maximum-length-skill-description
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/docs/skill-format/gen_registry.js
+[worker] Grep: 14 in all|\b14\b
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/docs/skill-format/check.js
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/docs/skill-format/builder/PLAN.md
+[worker] Grep: 1024|1,024|compact|5,000|25,000
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/research/.sources/maximum-length-skill-description/bb02e6d74f26f356.txt
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/research/.sources/maximum-length-skill-description/bb02e6d74f26f356.txt
+[worker] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/research/line-docs-skill-format-gen-registry-js.md
+[worker] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-b/research/maximum-length-skill-description.md
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/line-docs-skill-format-gen-registry-js.md --expect-commit ff3d12a
+[main] Bash: git status --porcelain -- docs/skill-format/gen_registry.js docs/skill-format/check.js docs/skill-format/builder/PLAN.md
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/maximum-length-skill-description.md --expect-commit ff3d12a; echo ---; python3 .claude/skills/figi-research/scripts/figi.py index-add research/line-docs-skill-format-gen-registry-js.md --keywords gen_registry,kept,skills,registry,skill-format,check.js
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py index-add research/maximum-length-skill-description.md --keywords skill,description,length,compaction,claude-code,best-practices,tokens

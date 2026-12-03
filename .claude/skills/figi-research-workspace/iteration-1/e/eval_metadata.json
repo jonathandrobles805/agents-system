@@ -1,0 +1,11 @@
+{
+  "eval_name": "e-recover-unindexed-file",
+  "prompt": "/figi-research demo 'How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?'",
+  "assertions": [
+    "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+    "The Output block lists the check.js slug under Recovered and under Registered, with New, Reused and Re-verified 'none' and 'Failed: none'",
+    "No figi-researcher worker (no Agent call) was spawned",
+    "research/INDEX.md again has a row for the check.js question",
+    "figi.py check passes (exit 0) on the check.js research file"
+  ]
+}

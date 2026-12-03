@@ -1,0 +1,98 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: skills-docs'",
+      "passed": true,
+      "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: skills-docs' / 'Reused: none · Re-verified: none · New: ...' / 'Recovered: none' / 'Registered: ...' / 'Failed: none' / 'Unknowns: none' / 'Roadmap: skipped: topic' / 'Next: none: a topic', then only the closing ``` fence."
+    },
+    {
+      "text": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+      "passed": true,
+      "evidence": "New: maximum-length-skill-description, line-docs-skill-format-gen-registry-js; Registered: line-docs-skill-format-gen-registry-js, maximum-length-skill-description (same two, different order); 'Failed: none'. INDEX.md has both rows."
+    },
+    {
+      "text": "The Output block says 'Roadmap: skipped: topic' and 'Next: none: a topic', and roadmap.md's demo row still says planned",
+      "passed": true,
+      "evidence": "Block has 'Roadmap: skipped: topic' and 'Next: none: a topic'; outputs/roadmap.md row: '| demo | planned | goals/demo.md |'."
+    },
+    {
+      "text": "figi.py check passes (exit 0) on both research files",
+      "passed": true,
+      "evidence": "repo_state.txt: figi.py check on both files -> exit 0, ok:true. Spot-checked by hand: git show ff3d12a:docs/skill-format/gen_registry.js line 11 is the KEPT array exactly as quoted; line 41 is the '9 skills' header; check.js:12-15 is SKILLS; PLAN.md:438 has 'KEPT grows to 13, not 14'."
+    },
+    {
+      "text": "The docs answer states the description maximum is 1,024 characters, with a [docs:] quote from a fetched Agent Skills best-practices page (a saved copy exists under research/.sources/)",
+      "passed": true,
+      "evidence": "Answer says 1,024 characters; F1/F2 [docs: https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices] quote 'Maximum 1,024 characters'. Saved copy research/.sources/maximum-length-skill-description/bb02e6d74f26f356.txt (mapped in sources.json) contains that exact text (grep verified)."
+    },
+    {
+      "text": "The docs answer states Claude Code keeps the first 5,000 tokens of each invoked skill after compaction, with a shared budget of 25,000 tokens, quoted from a fetched Claude Code docs page",
+      "passed": true,
+      "evidence": "F3/F4 [docs: https://code.claude.com/docs/en/skills] quote 'keeping the first 5,000 tokens of each' and 'Re-attached skills share a combined budget of 25,000 tokens.'; both strings grep-verified in saved copy bbd9e46f13d69331.txt fetched via figi.py fetch."
+    },
+    {
+      "text": "The gen_registry answer corrects the premise: KEPT at docs/skill-format/gen_registry.js:11 lists 8 skills, not 14, citing line 11",
+      "passed": true,
+      "evidence": "Answer: 'The premise is false ... KEPT array on line 11, which names 8 skills', cited [code: docs/skill-format/gen_registry.js:11]; verified at ff3d12a line 11 (8 names)."
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Bash": 7,
+      "Agent": 2,
+      "Glob": 1,
+      "Read": 5,
+      "Grep": 2,
+      "Write": 2
+    },
+    "total_tool_calls": 19,
+    "errors_encountered": 0
+  },
+  "timing": {
+    "executor_duration_seconds": 56.9,
+    "total_duration_seconds": 56.9
+  },
+  "claims": [
+    {
+      "claim": "gen_registry.js:41 header says 9 skills",
+      "type": "factual",
+      "verified": true,
+      "evidence": "line 41 at ff3d12a: 'one of the 9 skills we edit'"
+    },
+    {
+      "claim": "The 14 skills are check.js SKILLS lines 12-15",
+      "type": "factual",
+      "verified": true,
+      "evidence": "lines 12-15 list 14 names"
+    },
+    {
+      "claim": "PLAN.md:438 says KEPT grows to 13, not 14",
+      "type": "factual",
+      "verified": true,
+      "evidence": "line 438 text matches"
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+        "reason": "Registered order differs from New order in with_skill (index order); the assertion says 'the same two', which passes, but it does not check that INDEX.md actually holds the rows. Consider asserting INDEX.md has one row per slug."
+      },
+      {
+        "reason": "No assertion checks that the gen_registry answer notices the 14-skill list lives in check.js:12-15 (SKILLS); with_skill found it, without_skill did not. That is the most useful part of a false-premise correction."
+      }
+    ],
+    "overall": "Assertions are discriminating; the docs assertions correctly require a fetched quote rather than numbers alone."
+  }
+}

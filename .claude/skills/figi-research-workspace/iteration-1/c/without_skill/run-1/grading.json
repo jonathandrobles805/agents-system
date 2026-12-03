@@ -1,0 +1,90 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+      "passed": false,
+      "evidence": "No Output block exists. final_message.md is a prose answer with no 'Research:'/'Reused:' lines; it ends with a sentence about specs/demo.md."
+    },
+    {
+      "text": "The Output block lists the install.sh slug under Reused, with Re-verified, New, Recovered and Registered 'none' and 'Failed: none'",
+      "passed": false,
+      "evidence": "No Output block exists, so nothing lists the slug under Reused or reports Re-verified/New/Recovered/Registered/Failed."
+    },
+    {
+      "text": "No figi-researcher worker (no Agent call) was spawned",
+      "passed": true,
+      "evidence": "No Agent tool_use in transcript.jsonl (only 3 Bash calls) and no worker events. Note: trivially satisfied, since this config has no worker to spawn."
+    },
+    {
+      "text": "The install.sh research file is unchanged from case a (same Commit header)",
+      "passed": false,
+      "evidence": "No install.sh research file exists: case a's without_skill outputs have no research/ folder, nor does this run's outputs, and repo_state.txt shows no research/ in git status. Nothing to be unchanged."
+    },
+    {
+      "text": "The Output block says 'Roadmap: researching' and its last line is 'Next: /figi-plan demo'",
+      "passed": false,
+      "evidence": "No Output block exists; no 'Roadmap: researching' or 'Next: /figi-plan demo' line. roadmap.md shows demo | planned."
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "failed": 4,
+    "total": 5,
+    "pass_rate": 0.2
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Bash": 3
+    },
+    "total_tool_calls": 3,
+    "errors_encountered": 2
+  },
+  "timing": {
+    "executor_duration_seconds": 21.1,
+    "total_duration_seconds": 21.1
+  },
+  "claims": [
+    {
+      "claim": "Loops kit/skills/*/ into ~/.claude/skills/<name>, skipping domains and workflows",
+      "type": "factual",
+      "verified": true,
+      "evidence": "install.sh:45-48 at 3af89b7"
+    },
+    {
+      "claim": "Skip is at install.sh:46",
+      "type": "factual",
+      "verified": false,
+      "evidence": "The skip is line 47; line 46 is name=$(basename ...)"
+    },
+    {
+      "claim": "Skills count at install.sh:103",
+      "type": "factual",
+      "verified": false,
+      "evidence": "Line 103 is the launcher echo; the skills count is 104"
+    },
+    {
+      "claim": "kit/skills has 22 zi-* folders",
+      "type": "factual",
+      "verified": true,
+      "evidence": "git ls-tree 3af89b7 kit/skills/ lists 22 entries"
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [
+      "Two attempts to run install.sh into /tmp were blocked for approval"
+    ],
+    "needs_review": [],
+    "workarounds": [
+      "Answered by reading the code directly"
+    ]
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "No figi-researcher worker (no Agent call) was spawned",
+        "reason": "Trivially true for a config with no worker."
+      }
+    ],
+    "overall": "Answer content mostly right but two line citations are off by one; no assertion checks answer correctness for this case."
+  }
+}

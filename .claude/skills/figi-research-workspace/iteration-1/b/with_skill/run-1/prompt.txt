@@ -1,0 +1,1 @@
+/figi-research skills-docs 'What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?'; 'Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?'

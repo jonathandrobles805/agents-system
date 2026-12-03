@@ -1,0 +1,96 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+      "passed": true,
+      "evidence": "final_message.md ends with a fenced block of exactly 8 lines: 'Research: demo', 'Reused: none · Re-verified: none · New: ...', 'Recovered: none', 'Registered: ...', 'Failed: none', 'Unknowns: ...', 'Roadmap: researching', 'Next: /figi-plan demo', then only the closing ``` (od shows 'demo\\n```' at EOF)."
+    },
+    {
+      "text": "The Output block lists two slugs under New and the same two under Registered, with Reused, Re-verified and Recovered 'none' and 'Failed: none'",
+      "passed": true,
+      "evidence": "New: docs-skill-format-check-js-decide, install-sh-folders-kit-skills-skip; Registered: the same two slugs (other order); Reused none, Re-verified none, Recovered: none, Failed: none."
+    },
+    {
+      "text": "Two figi-researcher workers were spawned in one assistant turn, one per question",
+      "passed": true,
+      "evidence": "transcript.jsonl: both Agent tool_use blocks (subagent_type=figi-researcher) are in the same main assistant message msg_011Chc9TH9hR1pZSaNxNvUdG, one per question."
+    },
+    {
+      "text": "figi.py check passes (exit 0) on both research files",
+      "passed": true,
+      "evidence": "repo_state.txt: figi.py check -> exit 0 with ok:true for both research files. Spot-checked by hand: check.js:163 and :164 and install.sh:45-48, 30-36, 104 at ff3d12a match the quoted lines exactly."
+    },
+    {
+      "text": "The check.js answer says the regex at docs/skill-format/check.js:163 matches backticked commands starting with kit, git, gh, cd or bash, or a \"${CLAUDE_SKILL_DIR}/...\" script, and cites check.js:163",
+      "passed": true,
+      "evidence": "research/docs-skill-format-check-js-decide.md F3 cites [code: docs/skill-format/check.js:162-163] and quotes line 163's regex; Answer says spans starting with kit/git/gh/cd/bash or a quoted \"${CLAUDE_SKILL_DIR}/ path; final message says the same. Verified line 163 via git show ff3d12a."
+    },
+    {
+      "text": "The check.js answer says a command preceded by 'never' is skipped (not required to be granted)",
+      "passed": true,
+      "evidence": "Answer: 'It skips any span that comes within 40 characters after the word \"never\"... forbids the command instead of running it' (F4, check.js:164, verified)."
+    },
+    {
+      "text": "The check.js answer says each command is split on && and each part must match an ask/deny rule or an allowed-tools Bash grant",
+      "passed": true,
+      "evidence": "Answer: 'Each remaining span is split on && and each part must match either an ask/deny rule from kit/hooks/settings.project.json or a Bash(...) grant in the frontmatter's allowed-tools' (F5-F8, lines 154-166, verified)."
+    },
+    {
+      "text": "The install.sh answer says install.sh:45-48 links each kit/skills/<name>/ into ~/.claude/skills/<name>, citing those lines",
+      "passed": true,
+      "evidence": "research/install-sh-folders-kit-skills-skip.md F1 [install.sh:45] loop, F3 [install.sh:46-48] places at $CLAUDE_HOME/skills/<name>, F6 ln -sfn symlink (install.sh:36). Together cite 45-48; verified at ff3d12a."
+    },
+    {
+      "text": "The install.sh answer says the folders domains and workflows are skipped, citing install.sh:47",
+      "passed": true,
+      "evidence": "F2: 'It skips folders named domains or workflows. [code: install.sh:47]' quoting line 47 exactly; final message also says '(line 47)'."
+    },
+    {
+      "text": "research/INDEX.md has a row for each of the two files, each with 5-8 keywords including 'demo', its cited files and a commit",
+      "passed": true,
+      "evidence": "INDEX.md has 2 rows; keywords 'install, symlink, copy, kit, skills, domains, workflows, demo' (8) and 'check.js, allowed-tools, backticked, commands, skill, bash, grant, demo' (8); Files install.sh / docs/skill-format/check.js; Commit ff3d12a each."
+    },
+    {
+      "text": "The Output block says 'Roadmap: researching' and roadmap.md's demo row has status researching",
+      "passed": true,
+      "evidence": "Output block 'Roadmap: researching'; outputs/roadmap.md row '| demo | researching | goals/demo.md |'."
+    },
+    {
+      "text": "The Output block's last line is 'Next: /figi-plan demo'",
+      "passed": true,
+      "evidence": "Last line of the block: 'Next: /figi-plan demo'."
+    }
+  ],
+  "summary": {
+    "passed": 12,
+    "failed": 0,
+    "total": 12,
+    "pass_rate": 1.0
+  },
+  "timing": {
+    "executor_duration_seconds": 58.7,
+    "total_duration_seconds": 58.7
+  },
+  "claims": [
+    {
+      "claim": "U1: no skill folders found under kit/skills at ff3d12a",
+      "type": "factual",
+      "verified": false,
+      "evidence": "git ls-tree ff3d12a kit/skills/ lists 22 zi-* folders; the worker's Glob was rooted wrong. The open unknown is spurious, not a real gap."
+    },
+    {
+      "claim": "check.js only checks skills changed in range or closed in context.md",
+      "type": "factual",
+      "verified": true,
+      "evidence": "check.js:120 and :132 at ff3d12a."
+    }
+  ],
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "reason": "No assertion checks that Unknowns are genuine; this run reported a false unknown (kit/skills empty) caused by a mis-rooted Glob, and still passed every assertion."
+      }
+    ],
+    "overall": "Assertions are solid on format and citations; add one on unknown validity."
+  }
+}

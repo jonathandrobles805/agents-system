@@ -1,0 +1,7 @@
+[main] Grep: .
+[main] Agent: subagent_type=web-fetch :: Answer two questions from official Anthropic docs, quoting the exact sentences and giving the URL for each:
+1. In Anthropic's Agent Skills best practices (https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices, and if needed https://docs.claude.com/en/docs/agents-and-tools/agen
+[worker] WebFetch: https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices
+[worker] WebFetch: https://code.claude.com/docs/en/skills
+[worker] WebFetch: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
+[worker] WebFetch: https://code.claude.com/docs/en/skills

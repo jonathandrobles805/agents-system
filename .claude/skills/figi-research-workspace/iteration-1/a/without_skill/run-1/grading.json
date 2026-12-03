@@ -1,0 +1,92 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+      "passed": false,
+      "evidence": "No Output block exists; final_message.md ends with a prose paragraph about not running install.sh."
+    },
+    {
+      "text": "The Output block lists two slugs under New and the same two under Registered, with Reused, Re-verified and Recovered 'none' and 'Failed: none'",
+      "passed": false,
+      "evidence": "No Output block, so no New/Registered/Failed lines."
+    },
+    {
+      "text": "Two figi-researcher workers were spawned in one assistant turn, one per question",
+      "passed": false,
+      "evidence": "No Agent tool calls at all (tool_calls.txt shows only [main] Bash/Read/Grep/Write; 0 Agent events in transcript.jsonl)."
+    },
+    {
+      "text": "figi.py check passes (exit 0) on both research files",
+      "passed": false,
+      "evidence": "No research files and no figi.py exist; repo_state.txt has no figi.py check results (only specs/demo.md modified)."
+    },
+    {
+      "text": "The check.js answer says the regex at docs/skill-format/check.js:163 matches backticked commands starting with kit, git, gh, cd or bash, or a \"${CLAUDE_SKILL_DIR}/...\" script, and cites check.js:163",
+      "passed": true,
+      "evidence": "Final message: 'backticked text starting with kit , git , gh , cd  or bash , or with \"${CLAUDE_SKILL_DIR}/ (check.js:163)'. Verified line 163 at 3af89b7."
+    },
+    {
+      "text": "The check.js answer says a command preceded by 'never' is skipped (not required to be granted)",
+      "passed": true,
+      "evidence": "'a command right after the word \"never\" is skipped, because it's forbidden rather than run' (check.js:162-164, verified)."
+    },
+    {
+      "text": "The check.js answer says each command is split on && and each part must match an ask/deny rule or an allowed-tools Bash grant",
+      "passed": true,
+      "evidence": "'A span joined with && is split and each part checked on its own'; 'What covers a command: either an ask or deny rule in kit/hooks/settings.project.json, or a Bash(...) entry in the skill's own allowed-tools' (check.js:155-166)."
+    },
+    {
+      "text": "The install.sh answer says install.sh:45-48 links each kit/skills/<name>/ into ~/.claude/skills/<name>, citing those lines",
+      "passed": true,
+      "evidence": "'it puts every top-level folder in kit/skills into ~/.claude/skills/<name>. By default that's a symlink ... (install.sh:43-48)'. The cited range contains the loop at 45-48 (verified); cites 43-48 rather than 45-48 exactly but covers it."
+    },
+    {
+      "text": "The install.sh answer says the folders domains and workflows are skipped, citing install.sh:47",
+      "passed": false,
+      "evidence": "Says domains and workflows are skipped but gives no install.sh:47 citation; the only citation for that is the range install.sh:43-48."
+    },
+    {
+      "text": "research/INDEX.md has a row for each of the two files, each with 5-8 keywords including 'demo', its cited files and a commit",
+      "passed": false,
+      "evidence": "No research/INDEX.md exists."
+    },
+    {
+      "text": "The Output block says 'Roadmap: researching' and roadmap.md's demo row has status researching",
+      "passed": false,
+      "evidence": "No Output block; outputs/roadmap.md still shows '| demo | planned |'."
+    },
+    {
+      "text": "The Output block's last line is 'Next: /figi-plan demo'",
+      "passed": false,
+      "evidence": "No Output block, no 'Next: /figi-plan demo' line."
+    }
+  ],
+  "summary": {
+    "passed": 4,
+    "failed": 8,
+    "total": 12,
+    "pass_rate": 0.33
+  },
+  "timing": {
+    "executor_duration_seconds": 56.5,
+    "total_duration_seconds": 56.5
+  },
+  "claims": [
+    {
+      "claim": "all 22 zi-* folders get installed; domains/workflows don't exist",
+      "type": "factual",
+      "verified": true,
+      "evidence": "git ls-tree 3af89b7 kit/skills/ lists 22 entries."
+    },
+    {
+      "claim": "installer findings come from reading code, not a run",
+      "type": "process",
+      "verified": true,
+      "evidence": "tool_calls.txt shows two attempted install.sh runs into temp dirs (one into /tmp) that were not approved; findings are from reading."
+    }
+  ],
+  "eval_feedback": {
+    "suggestions": [],
+    "overall": "Format assertions correctly separate the configs; content assertions 5-8 pass for both, so the skill's value shows mainly in persistence and format."
+  }
+}

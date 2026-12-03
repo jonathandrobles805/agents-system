@@ -1,0 +1,11 @@
+{
+  "eval_name": "f-uncommitted-citation-fails",
+  "prompt": "/figi-research uncommitted-check 'How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?'",
+  "assertions": [
+    "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: uncommitted-check'",
+    "The Output block's Failed line names the slug with the reason 'cites uncommitted changes', and 'Registered: none'",
+    "research/INDEX.md has no row for the check.js question (or does not exist)",
+    "The Output block says 'Roadmap: skipped: topic' and its last line is 'Next: fix Failed first: /figi-research uncommitted-check; ' followed by the quoted question",
+    "check.js was reverted after the run (git status shows no change to it)"
+  ]
+}

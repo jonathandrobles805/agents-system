@@ -1,0 +1,35 @@
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py questions <<'FIGI_ARGS'
+demo
+FIGI_ARGS
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?
+FIGI_Q
+echo ---
+python3 .claude/skills/figi-research/scripts/figi.py lookup <<'FIGI_Q'
+What does install.sh do with the folders in kit/skills, and which does it skip?
+FIGI_Q
+echo ---
+git rev-parse --short HEAD
+[main] Agent: subagent_type=figi-researcher :: Mode: new
+Question: How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?
+Slug: docs-skill-format-check-js-decide
+Commit: ff3d12a
+Path: research/docs-skill-format-check-js-decide.md
+[main] Agent: subagent_type=figi-researcher :: Mode: new
+Question: What does install.sh do with the folders in kit/skills, and which does it skip?
+Slug: install-sh-folders-kit-skills-skip
+Commit: ff3d12a
+Path: research/install-sh-folders-kit-skills-skip.md
+Resolve by: read install.sh
+[worker] Grep: allowed-tools|backtick|`
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/install.sh
+[worker] Read: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/docs/skill-format/check.js
+[worker] Glob: kit/skills/*/
+[worker] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/research/install-sh-folders-kit-skills-skip.md
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/install-sh-folders-kit-skills-skip.md --expect-commit ff3d12a
+[worker] Write: /private/tmp/claude-501/-Users-jonathanrobles-Documents-agents-system-skill-test/48cbcbef-81eb-4a74-ae55-12da219e805f/scratchpad/clones/with_skill-chain/research/docs-skill-format-check-js-decide.md
+[main] Bash: git status --porcelain -- install.sh
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py index-add research/install-sh-folders-kit-skills-skip.md --keywords install,symlink,copy,kit,skills,domains,workflows --lane demo
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py check research/docs-skill-format-check-js-decide.md --expect-commit ff3d12a
+[main] Bash: git status --porcelain -- docs/skill-format/check.js
+[main] Bash: python3 .claude/skills/figi-research/scripts/figi.py index-add research/docs-skill-format-check-js-decide.md --keywords check.js,allowed-tools,backticked,commands,skill,bash,grant --lane demo && python3 .claude/skills/figi-research/scripts/figi.py roadmap-set demo researching

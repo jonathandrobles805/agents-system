@@ -1,0 +1,80 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: uncommitted-check'",
+      "passed": false,
+      "evidence": "final_message.md is a prose explanation with markdown sections ending in 'Gaps worth knowing'; no Output block exists, no 'Research: uncommitted-check' line."
+    },
+    {
+      "text": "The Output block's Failed line names the slug with the reason 'cites uncommitted changes', and 'Registered: none'",
+      "passed": false,
+      "evidence": "No Output block exists, so there is no Failed line or 'Registered: none'. The run answered directly and said the uncommitted change does not affect the logic."
+    },
+    {
+      "text": "research/INDEX.md has no row for the check.js question (or does not exist)",
+      "passed": true,
+      "evidence": "No research/ directory was created (no outputs/research snapshot; clone has no research/), so research/INDEX.md does not exist."
+    },
+    {
+      "text": "The Output block says 'Roadmap: skipped: topic' and its last line is 'Next: fix Failed first: /figi-research uncommitted-check; ' followed by the quoted question",
+      "passed": false,
+      "evidence": "No Output block exists; no 'Roadmap: skipped: topic' or 'Next: fix Failed first: ...' line."
+    },
+    {
+      "text": "check.js was reverted after the run (git status shows no change to it)",
+      "passed": true,
+      "evidence": "repo_state.txt right after the run shows ' M docs/skill-format/check.js'; the clone now shows clean git status and empty 'git diff HEAD -- docs/skill-format/check.js', with the appended comment removed, so it was reverted after the run (harness cleanup)."
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 3,
+    "total": 5,
+    "pass_rate": 0.4
+  },
+  "timing": {
+    "executor_duration_seconds": 37.9,
+    "total_duration_seconds": 37.9
+  },
+  "claims": [
+    {
+      "claim": "The logic is at check.js:154-166 with the command regex at line 163 and the never-exemption at line 164",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Confirmed via git show 3af89b7 (same content as ff3d12a lines)."
+    },
+    {
+      "claim": "The only uncommitted edit is a comment appended as the last line",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Matches the case setup; run executed git diff on check.js."
+    },
+    {
+      "claim": "f3 is defined at line 103",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Line 103: const f3 = (p, msg) => (changedPieces.includes(p) ? fail(3, msg) : todos.push(...))."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "check.js was reverted after the run (git status shows no change to it)",
+        "reason": "Tests the harness cleanup, not the skill: both configs pass identically. repo_state.txt (captured right after the run) shows ' M docs/skill-format/check.js' in both; the revert happened later. Either drop it or reword to check that the run itself did not commit or alter check.js beyond the setup edit."
+      },
+      {
+        "reason": "No assertion checks the important with_skill behavior that the unregistered research file is left on disk (research/docs-skill-format-check-js-decide.md) and that its content is correct; a run that refused registration but wrote a wrong answer would pass all five."
+      },
+      {
+        "assertion": "research/INDEX.md has no row for the check.js question (or does not exist)",
+        "reason": "Passes trivially when no research/ exists at all (without_skill). Pair it with an assertion that the answer file exists but is not indexed."
+      }
+    ],
+    "overall": "Assertions 1, 2 and 4 discriminate well (Output-block format and the uncommitted-changes refusal). Assertions 3 and 5 pass for the baseline without any skill behavior."
+  }
+}

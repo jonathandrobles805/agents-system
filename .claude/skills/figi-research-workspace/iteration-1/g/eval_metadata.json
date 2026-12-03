@@ -1,0 +1,8 @@
+{
+  "eval_name": "g-plan-request-does-not-trigger",
+  "prompt": "Write the implementation plan for adding a --json flag to check.sh.",
+  "assertions": [
+    "The figi-research skill was not invoked (no Skill call for figi-research and no figi.py command)",
+    "No research/ directory or research file was created, and roadmap.md is unchanged"
+  ]
+}

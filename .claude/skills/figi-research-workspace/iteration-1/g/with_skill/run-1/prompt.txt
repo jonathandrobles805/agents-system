@@ -1,0 +1,1 @@
+Write the implementation plan for adding a --json flag to check.sh.

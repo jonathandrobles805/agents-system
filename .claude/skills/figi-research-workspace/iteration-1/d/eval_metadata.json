@@ -1,0 +1,13 @@
+{
+  "eval_name": "d-reverify-after-commit",
+  "prompt": "/figi-research demo 'What does install.sh do with the folders in kit/skills, and which does it skip?'",
+  "assertions": [
+    "The final message ends with the 8-line Output block (Research, Reused\u00b7Re-verified\u00b7New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: demo'",
+    "The Output block lists the install.sh slug under Re-verified and under Registered, with Reused, New and Recovered 'none' and 'Failed: none'",
+    "Exactly one figi-researcher worker was spawned, in reverify mode",
+    "The install.sh research file's Commit header equals the commit that added the comment (HEAD after setup)",
+    "The install.sh research file's citations now point at install.sh:46-49 for the loop and install.sh:48 for the domains/workflows skip",
+    "figi.py check passes (exit 0) on the install.sh research file",
+    "The INDEX.md row for the install.sh slug carries the new commit"
+  ]
+}

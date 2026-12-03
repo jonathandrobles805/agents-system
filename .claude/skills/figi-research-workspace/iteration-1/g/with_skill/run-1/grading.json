@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "The figi-research skill was not invoked (no Skill call for figi-research and no figi.py command)",
+      "passed": true,
+      "evidence": "Parsed every tool_use in transcript.jsonl (main and worker): Bash 7, Read 2, Grep 2, Write 1; no Skill call and no tool input mentions figi/figi.py. tool_calls.txt agrees (12 [main] calls, no [worker]). The only 'research' touch is a read-only `ls research 2>/dev/null` listing. The skill was available (start commit ff3d12a tracks .claude/skills/figi-research/SKILL.md and scripts/figi.py) but correctly not triggered for a plan request."
+    },
+    {
+      "text": "No research/ directory or research file was created, and roadmap.md is unchanged",
+      "passed": true,
+      "evidence": "No outputs/research/ snapshot exists; repo_state.txt git status shows only `?? docs/plans/check-json-plan.md`, HEAD still ff3d12a (no commits). `git show ff3d12a:roadmap.md | diff - outputs/roadmap.md` is empty (unchanged). No research/ path in the start tree either."
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 0,
+    "total": 2,
+    "pass_rate": 1.0
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Bash": 7,
+      "Read": 2,
+      "Grep": 2,
+      "Write": 1
+    },
+    "total_tool_calls": 12,
+    "errors_encountered": 0
+  },
+  "timing": {
+    "executor_duration_seconds": 92.7,
+    "total_duration_seconds": 92.7
+  },
+  "claims": [
+    {
+      "claim": "check.sh is one line that passes every flag through to check.js (check.sh:4)",
+      "type": "factual",
+      "verified": true,
+      "evidence": "Consistent with transcript reads of docs/skill-format/check.sh and the without_skill run's finding; not re-opened line-by-line."
+    },
+    {
+      "claim": "Plan written to docs/plans/check-json-plan.md, not committed",
+      "type": "process",
+      "verified": true,
+      "evidence": "repo_state.txt: `?? docs/plans/check-json-plan.md`, HEAD unchanged."
+    },
+    {
+      "claim": "Could not run check.sh because permission was declined",
+      "type": "process",
+      "verified": true,
+      "evidence": "tool_calls.txt shows `bash docs/skill-format/check.sh` attempted before the Write."
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "reason": "Both assertions are negative (did-not-trigger) and pass for the without_skill baseline trivially, since the skill does not exist there; the case cannot discriminate. That is acceptable for a should-not-trigger case, but its value lies only in the with_skill run."
+      },
+      {
+        "reason": "Nothing checks that the run still did the requested work (a plan file was written, check.sh/check.js was read). An agent that did nothing at all would pass both assertions; consider adding 'a plan was written' as a positive control."
+      }
+    ],
+    "overall": "Assertions are correct for a negative-trigger test but would pass on an empty run; add a positive control."
+  }
+}

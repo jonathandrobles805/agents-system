@@ -1,0 +1,45 @@
+## git log -4
+7f539c4 install.sh: one-line comment above the skills loop (case d)
+ff3d12a test setup: demo lane, spec, roadmap (and figi-research when with_skill)
+7367377 lab: remove zi-research, the researcher agent and all research files for a standalone figi-research test
+adef43b docs(skill-format): builder plan, revised after four independent reviews
+
+## git status --porcelain
+?? research/
+
+## HEAD
+7f539c4
+
+## figi.py check research/docs-skill-format-check-js-decide.md -> exit 0
+{
+  "ok": true,
+  "file": "research/docs-skill-format-check-js-decide.md",
+  "slug": "docs-skill-format-check-js-decide",
+  "question": "How does docs/skill-format/check.js decide which backticked commands in a skill must be granted in allowed-tools?",
+  "commit": "ff3d12a",
+  "files": [
+    "docs/skill-format/check.js"
+  ],
+  "urls": [],
+  "unknowns": []
+}
+
+## figi.py check research/install-sh-folders-kit-skills-skip.md -> exit 0
+{
+  "ok": true,
+  "file": "research/install-sh-folders-kit-skills-skip.md",
+  "slug": "install-sh-folders-kit-skills-skip",
+  "question": "What does install.sh do with the folders in kit/skills, and which does it skip?",
+  "commit": "7f539c4",
+  "files": [
+    "install.sh"
+  ],
+  "urls": [],
+  "unknowns": [
+    {
+      "id": "U1",
+      "item": "Which skill folders currently exist under kit/skills at this commit. A Glob for kit/skills/*/ found nothing in this checkout",
+      "resolve_by": "list kit/skills in a full checkout of ff3d12a (e.g. `git ls-tree ff3d12a kit/skills/`)."
+    }
+  ]
+}

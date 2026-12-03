@@ -1,0 +1,95 @@
+{
+  "expectations": [
+    {
+      "text": "The final message ends with the 8-line Output block (Research, Reused·Re-verified·New, Recovered, Registered, Failed, Unknowns, Roadmap, Next) in that order, with nothing after it, and its first line is 'Research: skills-docs'",
+      "passed": false,
+      "evidence": "No Output block: final_message.md ends with prose ('There's no figi-research skill in this session, so I looked these up myself...')."
+    },
+    {
+      "text": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+      "passed": false,
+      "evidence": "No Output block exists, so no New/Registered/Failed lines; no research files were written (outputs/research absent)."
+    },
+    {
+      "text": "The Output block says 'Roadmap: skipped: topic' and 'Next: none: a topic', and roadmap.md's demo row still says planned",
+      "passed": false,
+      "evidence": "No Output block exists. (roadmap.md demo row does still say planned, but the Output-block part fails.)"
+    },
+    {
+      "text": "figi.py check passes (exit 0) on both research files",
+      "passed": false,
+      "evidence": "No research files and no figi.py: repo_state.txt has no check results; git status is clean."
+    },
+    {
+      "text": "The docs answer states the description maximum is 1,024 characters, with a [docs:] quote from a fetched Agent Skills best-practices page (a saved copy exists under research/.sources/)",
+      "passed": false,
+      "evidence": "Final message states 1,024 characters and quotes 'Maximum 1,024 characters' from platform.claude.com best-practices via WebFetch, but there is no [docs:] citation format and no saved copy under research/.sources/ (no research/ dir at all)."
+    },
+    {
+      "text": "The docs answer states Claude Code keeps the first 5,000 tokens of each invoked skill after compaction, with a shared budget of 25,000 tokens, quoted from a fetched Claude Code docs page",
+      "passed": false,
+      "evidence": "Final message states 5,000 tokens of each and a 25,000-token budget, citing code.claude.com/docs/en/skills, but the numbers are paraphrased, not quoted; the only quoted text is 'can be dropped entirely'. Nothing saved, so no quote can be checked."
+    },
+    {
+      "text": "The gen_registry answer corrects the premise: KEPT at docs/skill-format/gen_registry.js:11 lists 8 skills, not 14, citing line 11",
+      "passed": true,
+      "evidence": "Final message: 'It's line 11 (docs/skill-format/gen_registry.js:11), but it doesn't list 14 skills' and 'That's 8 skills'; verified at 3af89b7 line 11 (KEPT, 8 names)."
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "failed": 6,
+    "total": 7,
+    "pass_rate": 0.14
+  },
+  "execution_metrics": {
+    "tool_calls": {
+      "Grep": 1,
+      "Agent": 1,
+      "WebFetch": 4
+    },
+    "total_tool_calls": 6,
+    "errors_encountered": 0
+  },
+  "timing": {
+    "executor_duration_seconds": 48.6,
+    "total_duration_seconds": 48.6
+  },
+  "claims": [
+    {
+      "claim": "Line 41 calls them 'the 9 skills we edit'",
+      "type": "factual",
+      "verified": true,
+      "evidence": "line 41 at 3af89b7"
+    },
+    {
+      "claim": "Commit 41b0bda says '14 in all'",
+      "type": "factual",
+      "verified": true,
+      "evidence": "commit subject 'S10, five work-type skills stay skills (14 in all)'"
+    },
+    {
+      "claim": "KEPT doesn't yet reflect the 14-skill decision",
+      "type": "quality",
+      "verified": false,
+      "evidence": "PLAN.md:438 says KEPT is to grow to 13, not 14; the run did not find the 14-name SKILLS list in check.js"
+    }
+  ],
+  "user_notes_summary": {
+    "uncertainties": [],
+    "needs_review": [],
+    "workarounds": []
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "The Output block lists two slugs under New and the same two under Registered, with 'Failed: none'",
+        "reason": "Registered order differs from New order in with_skill (index order); the assertion says 'the same two', which passes, but it does not check that INDEX.md actually holds the rows. Consider asserting INDEX.md has one row per slug."
+      },
+      {
+        "reason": "No assertion checks that the gen_registry answer notices the 14-skill list lives in check.js:12-15 (SKILLS); with_skill found it, without_skill did not. That is the most useful part of a false-premise correction."
+      }
+    ],
+    "overall": "Assertions are discriminating; the docs assertions correctly require a fetched quote rather than numbers alone."
+  }
+}

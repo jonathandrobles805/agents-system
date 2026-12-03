@@ -1,0 +1,42 @@
+## git log -4
+ff3d12a test setup: demo lane, spec, roadmap (and figi-research when with_skill)
+7367377 lab: remove zi-research, the researcher agent and all research files for a standalone figi-research test
+adef43b docs(skill-format): builder plan, revised after four independent reviews
+97d37ca docs(skill-format): zi-run close line names lane.js and its test
+
+## git status --porcelain
+?? research/
+
+## HEAD
+ff3d12a
+
+## figi.py check research/line-docs-skill-format-gen-registry-js.md -> exit 0
+{
+  "ok": true,
+  "file": "research/line-docs-skill-format-gen-registry-js.md",
+  "slug": "line-docs-skill-format-gen-registry-js",
+  "question": "Which line of docs/skill-format/gen_registry.js lists the 14 kept skills?",
+  "commit": "ff3d12a",
+  "files": [
+    "docs/skill-format/gen_registry.js",
+    "docs/skill-format/check.js",
+    "docs/skill-format/builder/PLAN.md"
+  ],
+  "urls": [],
+  "unknowns": []
+}
+
+## figi.py check research/maximum-length-skill-description.md -> exit 0
+{
+  "ok": true,
+  "file": "research/maximum-length-skill-description.md",
+  "slug": "maximum-length-skill-description",
+  "question": "What is the maximum length of a skill description in Anthropic's Agent Skills best practices, and how much of an invoked skill does Claude Code keep after compaction?",
+  "commit": "ff3d12a",
+  "files": [],
+  "urls": [
+    "https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices",
+    "https://code.claude.com/docs/en/skills"
+  ],
+  "unknowns": []
+}
