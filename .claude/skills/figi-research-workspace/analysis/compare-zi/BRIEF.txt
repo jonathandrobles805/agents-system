@@ -1,0 +1,19 @@
+Step 1 of a part-by-part comparison: zi-research vs figi-research. Read-only: edit, run, commit nothing.
+
+ZI  (root Z = /Users/jonathanrobles/Documents/agents-system-skills):
+  Z/kit/skills/zi-research/SKILL.md, Z/kit/agents/researcher.md, Z/kit/skills/zi-research/scripts/fetch.js,
+  Z/kit/scripts/validate_docs.js, Z/kit/scripts/lane.js, Z/kit/scripts/hook_guard_read.js, Z/kit/scripts/hook_guard_bash.js
+FIGI (root F = /Users/jonathanrobles/Documents/agents-system-skill-test):
+  F/.claude/skills/figi-research/SKILL.md, F/.claude/agents/figi-researcher.md, F/.claude/skills/figi-research/scripts/figi.py
+
+Task: a SECTION MAP. For every section of your zi file(s), find the figi part that plays the same role.
+Write a markdown table with columns:
+  # | Role | ZI part (file:start-end) | FIGI part (file:start-end) | Verdict | Exact difference
+Verdict is one of: SAME, DIFFERENT, ONLY-ZI, ONLY-FIGI.
+ - SAME: the rule says the same thing (wording may differ). Quote one line from each side.
+ - DIFFERENT: quote the two lines that differ, exactly, with their line numbers.
+ - ONLY-ZI / ONLY-FIGI: quote the line, and name what you searched for on the other side (grep pattern).
+Then add every figi part that has no zi match (ONLY-FIGI), so no section of either side is left out.
+Rules: line numbers must come from `cat -n` of the file. Never paraphrase a quote. No opinions on which is better.
+If unsure, write UNSURE and why. Write to the file named in your task.
+Reply in under 120 words: row count and counts per verdict.

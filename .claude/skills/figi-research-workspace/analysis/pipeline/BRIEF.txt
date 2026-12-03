@@ -1,0 +1,22 @@
+Shared brief for every reader agent. Read-only: do not edit, run, commit or install anything.
+
+Repo: /Users/jonathanrobles/Documents/agents-system-skill-test (branch lab/skill-test, HEAD 271bfa4).
+Commit 7367377 deleted the pipeline's research stage. To read a deleted file use:
+  git -C /Users/jonathanrobles/Documents/agents-system-skill-test show 7367377^:<path> | cat -n
+Cite current files as path:line, deleted files as path:line@7367377^.
+
+QUESTION: does the kit pipeline already do each of these six research stages?
+ S1 SCAN: look at what exists (search the repo/web/index) BEFORE deciding the questions or the plan.
+ S2 PLAN: turn a goal or question into sub-questions or research questions; who writes them; how many.
+ S3 GATHER: research several questions/sources in parallel; avoid fetching the same source twice.
+ S4 RANK/FILTER: prefer some sources over others; cut irrelevant text; limit how much is read.
+ S5 DEEPER: follow-up questions or a loop that goes deeper from what was found; stop rules.
+ S6 WRITE/SYNTHESIZE: combine several answers into one result for the next stage.
+For EACH stage give: DONE / PARTLY / NOT FOUND.
+ - DONE or PARTLY: the component (skill, agent, script function) and path:line with the EXACT quoted line(s),
+   and say whether a script enforces it or it is only an instruction to the model.
+ - NOT FOUND: list exactly what you searched (files read, grep patterns). Never guess.
+Never claim something you did not read. Anything you infer is marked INFERRED with the lines it rests on.
+
+Write notes to the file named in your task (markdown: S1..S6 headings, then "Files read" and "Searches run").
+Reply in under 150 words: the verdict per stage, one line each.
