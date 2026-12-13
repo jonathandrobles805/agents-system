@@ -4,6 +4,9 @@ All notable changes to the kit. Each entry names the decision or lesson that cau
 
 ## [0.3.0] - unreleased
 
+### Fixed (eval)
+- **The reviewer and retro real-agent eval cases start again (#152).** Since the gate (hardening plan Step 3), a lane's move from build to review needs a gate PASS for its HEAD. The eval's setup made that move without one, so on every main run since 2026-11-25 `reviewer-evidence-on-every-pass` and `retro-lesson-names-enforcement` were "not scored: the harness could not run it", and the real-agent eval failed. The setup (`kit/eval/runners/claude.js`, `startLane`) now records the gate PASS before any gated move, as it already records the spec approval. The setup is not the code under test. Only the runner's setup changed; no task, rubric or score did.
+
 ### Fixed (friction found in hardening plan Step 4: the kit blocked correct work or left a mess for the owner)
 - **A stage's budget counts working time, not idle time (#142).** The slugify lane was stopped at "13.3h > 4h" after an overnight wait on a human; its work had ended at 00:08. The budget hook now sums the gaps between the lane's tool calls, each counted at most 30 minutes (`hook_budget_check.activeHours`), and says so in its message.
 - **`kit lane resolve <slug> --by <name> --note "…"` clears an escalation (#148).** The owner had to know to reset progress.md's Escalation to its template by hand. The command moves the filled section into `## Resolved` (date, name, note, the former lines) and resets the template; it is an owner's decision (`ask` in the project, denied to lanes, in guard-bash's decisions and the permission probe). `/zi-run`'s `escalated` row names it. The budget hook no longer skips writing a budget escalation because the word "budget" appears elsewhere in progress.md.

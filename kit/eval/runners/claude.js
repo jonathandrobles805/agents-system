@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import * as K from '../../scripts/kitlib.js';
 import * as SB from '../../scripts/sandbox.js';
 import * as F from '../../scripts/tests/fixtures.js';
+import { MOVES } from '../../scripts/lane.js';
 
 const EVAL_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const name = 'claude';
@@ -160,7 +161,8 @@ export function setupGates(cwd, env = process.env) {
 
 /**
  * The lane a task's goal names, made the way the kit makes one: `lane.js start` (precheck, worktree on wt/<slug> from
- * origin's base, lane.json, progress skeleton), then the task's steps, each a kit operation: `stage` (lane.js stage),
+ * origin's base, lane.json, progress skeleton), then the task's steps, each a kit operation: `stage` (lane.js stage; a
+ * gated move first records a gate PASS for the lane's HEAD, #152),
  * `write` (files in the worktree), `check` (lane.js check runs the command host-side and logs it; its log ref goes into
  * the progress row, and a run whose exit contradicts `record` stops the setup), `commit`, `template` (lane.js template),
  * `hook` (one of the kit's hook scripts run on a tool call's input, as Claude Code runs it, so the event it records is
@@ -188,8 +190,21 @@ function startLane(root, dir, lane, env, head, install = installDeps) {
   install(wt, env);
   const short = () => F.git(['rev-parse', '--short', 'HEAD'], wt).trim();
   const base = short();
+  const stageNow = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(root, '.claude', 'session', 'lanes', `${lane.slug}.json`), 'utf8')).stage;
+    } catch {
+      return null;
+    }
+  };
   for (const step of lane.steps ?? []) {
-    if (step.stage) laneJs(['stage', lane.slug, step.stage, '--repo', root]);
+    if (step.stage) {
+      // a gated move (build -> review) needs a gate PASS for the lane's HEAD (hardening plan Step 3). The setup is not
+      // the code under test, so it records the PASS the gate would have given, as it records the spec approval above
+      // (#152: the reviewer and retro cases could not start since the gate)
+      if (MOVES[stageNow()]?.[step.stage] === 'gated') F.gatePass(root, lane.slug);
+      laneJs(['stage', lane.slug, step.stage, '--repo', root]);
+    }
     else if (step.write) writeSetupFiles(wt, step.write, head, { base, head: short() });
     else if (step.check) {
       const r = last(laneJs(['check', lane.slug, step.check, '--repo', root, '--', step.command]));
