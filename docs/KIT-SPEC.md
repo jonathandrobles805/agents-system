@@ -59,7 +59,7 @@ agents-system/
   VERSION
   install.sh                   copies/symlinks kit/ into ~/.claude/, idempotent
   kit/
-    agents/                    researcher, planner, spec-critic, implementer, reviewer, retro
+    agents/                    researcher, claim-checker, planner, spec-critic, implementer, reviewer, retro
     skills/                    one folder per skill, zi-<old command name> (23, decision 0017); domains/ and workflows/ reserved
     templates/                 research, spec, review, lesson, progress, roadmap, decision, index, claude-md, architecture, design
     scripts/                   validate-docs, citation-check, read-log, guard-edit, post-edit-check, scope-diff, test-count, dep-diff, claude-md-cap, guards-present, kit-status, event-log
@@ -117,11 +117,19 @@ All agents are subagents in `~/.claude/agents/`. Each file has: frontmatter (`na
 ### 4.1 `researcher`
 
 - Input: exactly one question, the research INDEX, repo access, web access, installed package source.
-- Tools: Read, Grep, Glob, Bash (read-only commands), WebSearch, WebFetch. No Edit/Write except to its own output file.
-- Output: `docs/research/<slug>.md` in the research template, and an INDEX entry.
+- Tools: Read, Grep, Glob, Bash (read-only commands and the fetch script), WebSearch. No WebFetch: it returns a model's answer about a page, so nothing could check a quote. No Edit/Write except to its own output file.
+- Output: `docs/research/<slug>.md` in the research template. `/zi-research` writes the INDEX entry after the claim check.
 - Hard rules: every finding carries a tag; every `[verified: path:line]` must have been read in this session; library claims carry `@ version` from the lockfile; unknowns get a resolution method; hedge words are not permitted in Findings.
 - Refuses: more than one question; writing outside its output file; untagged findings.
-- Hooks (frontmatter): `SubagentStop` runs `validate-docs` on the output file; failure feeds the errors back and the agent must fix them before it may stop.
+- Hooks (frontmatter): `SubagentStop` runs `validate-docs` on the output file; failure feeds the errors back once; a file that still fails is refused by `/zi-research`. The hook checks the files this agent wrote, and that its transcript holds the fetch line of every page it cites.
+
+### 4.1a `claim-checker`
+
+- Input: one file `docs/research/.checks/<slug>.input.md`, written by `kit lane index claims`: the question, each finding, its exact evidence, and what is listed as not verified. No CLAUDE.md, no conversation, no researcher prose.
+- Tools: Read, kept to that folder by `hook_claim_check.js`.
+- Output: one JSON verdict: each finding `supported` (with words copied from its evidence) or `not_supported`, and whether the question is fully answered.
+- The `SubagentStop` hook checks the verdict and saves it with the research file's sha256. `kit lane index add` registers nothing without a passing verdict for the file as it is; a row registered before claim checks existed may be rewritten unchanged but for its keywords.
+- Limit: this stops a skipped, stale or self-written check on the ordinary path. An agent with Bash that sets out to forge a verdict is stopped only by the container (10.9).
 
 ### 4.2 `planner`
 
@@ -213,7 +221,7 @@ Preconditions are checked by a script the skill calls first; if a precondition f
 | Skill | Preconditions | Steps | Output |
 |---|---|---|---|
 | `/zi-bootstrap [--upgrade]` | git repo; not bootstrapped unless `--upgrade` | detect stack → generate project layer from templates → draft ROADMAP, ARCHITECTURE, DESIGN from what it finds → ask you the questions in 7.3 → write `.claude/kit.json` → set branch protection via `gh` → run CI once | project layer, kit version stamp |
-| `/zi-research <topic or feature>` | bootstrapped | read INDEX → for each question: reuse (same commit), re-verify (cited files changed), or spawn researcher → parallel spawn → update INDEX | research files |
+| `/zi-research <topic or feature>` | bootstrapped | read INDEX → for each question: reuse (same commit), re-verify (cited files changed), or spawn researcher → parallel spawn → validate → claim-checker per file → update INDEX | research files |
 | `/zi-plan <feature>` | research exists; WIP limit not hit | run planner → resolve unknowns → run spec-critic → write spec with one-screen summary | spec, status `waiting-approval` in ROADMAP |
 | `/zi-implement <feature>` | the owner approved the spec by merging its `spec/<feature>` PR with `kit lane merge`, which recorded it (the spec on `main` with `Status: approved`, the recorded merge in `main`; an `Approved by:` line counts for nothing); Open questions empty; `main` fetched (the base is fetched with an explicit refspec; a failed fetch, or no `origin` unless `.claude/kit.json` has `"local_only": true`, refuses the start and creates nothing; the lane records `base_commit`) | create worktree `wt/<feature>` from fresh `main` → `/sync` → run implementer with lane hooks → on `done-check` pass, push branch and open PR | PR, progress file, log, events |
 | `/zi-review <feature>` | PR exists | run reviewer → if `high-risk`, run second reviewer with a different model and the security/data checklist → write report → post fail list to PR | review report |

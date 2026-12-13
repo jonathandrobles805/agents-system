@@ -22,6 +22,7 @@
 //   lane.js evidence <slug> --repo R          copy the check log to <work>/<slug>.checks.txt
 //   lane.js roadmap-set <slug> <status> --repo R
 //   lane.js index lookup "<question>" --repo R [--json]   reuse | stale | new, from docs/research/INDEX.md
+//   lane.js index claims --repo R --slug S   write the claim-checker's input for docs/research/S.md, print its path
 //   lane.js index add "<question>" --repo R --slug S --keywords K --files F --commit C
 //   lane.js next-step <slug> --repo R         JSON: the next stage for this feature, derived from files and git
 //   lane.js next --repo R                     JSON: next queued slug with an agreed goal (exit 2 if none / WIP full)
@@ -44,6 +45,7 @@ import { ArgumentParser } from './args.js';
 import * as K from './kitlib.js';
 import * as G from './pr_gate.js';
 import * as V from './validate_docs.js';
+import * as C from './hook_claim_check.js';
 import * as SB from './sandbox.js';
 import * as APP from './app_token.js';
 import { CI_COMMANDS, isConfigured } from './bootstrap.js';
@@ -59,6 +61,7 @@ const DOC = `lane: the mechanical half of the pipeline commands. Agents do the t
   lane.js unknowns <draft spec> --repo R    exit 0 none / 3 resolve (1..3, one researcher each) / 2 research insufficient (>3)
   lane.js roadmap-set <slug> <status> --repo R
   lane.js index lookup "<question>" --repo R [--json]   reuse | stale | new, from docs/research/INDEX.md
+  lane.js index claims --repo R --slug S   write the claim-checker's input for docs/research/S.md, print its path
   lane.js index add "<question>" --repo R --slug S --keywords K --files F --commit C
   lane.js next-step <slug> --repo R         JSON: the next stage for this feature, derived from files and git
   lane.js next --repo R                     JSON: next queued slug with an agreed goal (exit 2 if none / WIP full)
@@ -2283,7 +2286,8 @@ export function indexRows(root) {
   const rows = [];
   for (const line of K.splitlines(readText(p))) {
     if (line.startsWith('|') && !/^\|\s*-{2,}/.test(line) && !line.split('|')[1].includes('Question')) {
-      const c = K.stripChars(pyStrip(line), '|').split('|').map(pyStrip);
+      // a pipe inside a cell is written `\|` (indexAdd) and splits nothing
+      const c = pyStrip(line).replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((x) => pyStrip(x).replaceAll('\\|', '|'));
       if (c.length >= 7) rows.push({ question: c[0], slug: c[1], keywords: c[2], files: c[3], commit: c[4], date: c[5], status: c[6] });
     }
   }
@@ -2396,7 +2400,8 @@ export function indexAdd(root, question, slug, keywords, files, commit) {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     writeText(p, readText(path.join(kitDir(), 'templates', 'index.md')));
   }
-  const row = `| ${question} | ${pyStr(slug)} | ${keywords} | ${files} | ${commit} | ${todayIso()} | current |`;
+  const cell = (s) => String(s).replace(/\s+/g, ' ').replaceAll('|', '\\|');
+  const row = `| ${cell(question)} | ${pyStr(slug)} | ${cell(keywords)} | ${cell(files)} | ${commit} | ${todayIso()} | current |`;
   let lines = K.splitlines(readText(p).replace(/\n+$/, ''));
   lines = lines.map((l) => (!(l.startsWith('|') && l.includes(`| ${pyStr(slug)} |`)) ? l : l.replaceAll('| current |', '| superseded |')));
   lines.push(row);
@@ -2559,7 +2564,7 @@ export async function main(argv = process.argv.slice(2)) {
   s = sub.addParser('template');
   s.addArgument('name'); s.addArgument('--slug'); s.addArgument('--repo', { default: '.' });
   s = sub.addParser('index');
-  s.addArgument('action', { choices: ['lookup', 'add'] }); s.addArgument('question', { nargs: '?' }); s.addArgument('--repo', { default: '.' });
+  s.addArgument('action', { choices: ['lookup', 'claims', 'add'] }); s.addArgument('question', { nargs: '?' }); s.addArgument('--repo', { default: '.' });
   s.addArgument('--json', { action: 'store_true' }); s.addArgument('--slug'); s.addArgument('--keywords', { default: '' }); s.addArgument('--files', { default: '' }); s.addArgument('--commit', { default: '' });
   const a = ap.parseArgs(argv);
   // --repo may name a lane worktree; lane.js always works on the main checkout (field test #38: next-step from a worktree said 'merged')
@@ -2756,6 +2761,20 @@ export async function main(argv = process.argv.slice(2)) {
       else process.stdout.write(`${res.decision} (score ${pyFloatStr(res.score.v)})` + (pyTruthy(res.match) ? `: ${res.match.slug}` : '') + '\n');
       return 0;
     }
+    // the research file is the caller's (a worktree's, when --repo names one), the index the main checkout's
+    const here = K.repoRoot(K.realResolve(a.repo));
+    if (a.action === 'claims') {
+      try {
+        process.stdout.write(C.writeInput(here, a.slug) + '\n');
+        return 0;
+      } catch (e) {
+        return refuse([`index claims: ${e.message}`]);
+      }
+    }
+    // research registered before claim checks existed has no verdict: its row may be written again with other keywords
+    const known = indexRows(root).some((r) => r.status === 'current' && r.slug === a.slug && r.question === a.question && r.files === a.files && r.commit === a.commit);
+    const problem = known && !C.wasChecked(here, a.slug) ? null : C.verdictProblem(here, a.slug);
+    if (problem) return refuse([`index add: ${problem}`]);
     return indexAdd(root, a.question || '', a.slug, a.keywords, a.files, a.commit);
   }
   return 1;

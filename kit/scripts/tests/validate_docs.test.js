@@ -168,6 +168,15 @@ test('hook mode subagentstop exits 2 on changed docs', (t) => {
   assert.ok(r.stderr.includes('citation-out-of-range'));
 });
 
+test('a saved page printed by a command is not command evidence: it needs a [docs] quote', (t) => {
+  const repo = makeRepo(t);
+  const cmd = (c) => GOOD_RESEARCH.replace(/^## What I could not verify/m, `- F90. it says so [verified: cmd]\n  \`\`\`\n  $ ${c}\n  text\n  \`\`\`\n\n## What I could not verify`);
+  writeSource(repo);
+  const run = (c) => runScript('validate_docs.js', [write(repo, 'docs/research/payment-charge.md', cmd(c)), '--repo', repo]);
+  assert.match(run("sed -n '1,2p' docs/research/.sources/0123456789abcdef.txt").stderr, /cmd-on-saved-page/);
+  assert.equal(run('git log --oneline').returncode, 0);
+});
+
 test('hook mode ignores non doc files', (t) => {
   const repo = makeRepo(t);
   const payload = JSON.stringify({ hook_event_name: 'PostToolUse', cwd: repo, tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'x.ts') } });

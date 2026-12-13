@@ -7,7 +7,7 @@ import { splitlines } from '../kitlib.js';
 import * as C from '../ci_common.js';
 import * as F from './fixtures.js';
 import { SCRIPTS, runScript, makeRepo, setEnv, tmpPath } from './helpers.js';
-import { GOOD_REVIEW, spec as makeSpec, review as makeReview, toPythonEraKit, write } from './testdata.js';
+import { GOOD_REVIEW, spec as makeSpec, review as makeReview, toPythonEraKit, write, writeSource } from './testdata.js';
 
 const KIT = path.dirname(SCRIPTS);
 const read = (root, ...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
@@ -356,6 +356,7 @@ test('the generated validate-docs step fails a broken doc in a depth-1 checkout 
 test('the generated validate-docs step passes a valid old-format doc, after fetching the base [S0]', (t) => {
   const root = laneRepo(t);
   write(root, 'docs/research/payment-charge.md', OLD_FORMAT_RESEARCH);
+  writeSource(root);
   F.commitAll(root, 'research');
   const co = depthOneCheckout(t, root);
   const r = generatedDocsStep(co);
@@ -367,6 +368,7 @@ test('the generated validate-docs step passes a valid old-format doc, after fetc
 test('ci_changed_docs fails, not passes, when the base cannot be found [S0]', (t) => {
   const root = laneRepo(t);
   write(root, 'docs/research/payment-charge.md', OLD_FORMAT_RESEARCH);
+  writeSource(root);
   F.commitAll(root, 'research');
   const r = runScript('ci_changed_docs.js', ['--repo', depthOneCheckout(t, root), '--base', 'origin/no-such-branch']);
   assert.equal(r.returncode, 1);
@@ -378,6 +380,7 @@ test('a doc deleted on the branch is not reported as missing [S0]', (t) => {
   const root = laneRepo(t);
   F.git(['checkout', '-q', 'main'], root);
   write(root, 'docs/research/payment-charge.md', OLD_FORMAT_RESEARCH);
+  writeSource(root);
   F.commitAll(root, 'research on main');
   F.git(['checkout', '-q', 'wt/refund-route'], root);
   F.git(['merge', '-q', '--ff-only', 'main'], root);

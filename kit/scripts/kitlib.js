@@ -465,6 +465,8 @@ export function readHookInput() {
 export const LANE_FILE = path.join('.claude', 'lane.json');
 export const SESSION_DIR = path.join('.claude', 'session');
 export const ALWAYS_BLOCKED_EDIT = ['.claude/settings.json', '.claude/settings.local.json', '.claude/lane.json', '.claude/kit.json', '.claude/hooks/*', '.github/workflows/*'];
+/** Research evidence that only a script writes: pages saved by fetch.js, verdicts saved by hook_claim_check.js. */
+export const EVIDENCE_STORES = ['docs/research/.sources/**', 'docs/research/.checks/**'];
 export const SECRET_READ_PATTERNS = [
   '.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', '*.keystore',
   '**/secrets/**', '**/secret/**', '**/credentials*', '**/.aws/**', '**/.ssh/**', '**/.gnupg/**',

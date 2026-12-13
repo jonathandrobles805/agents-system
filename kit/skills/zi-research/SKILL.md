@@ -2,7 +2,7 @@
 name: zi-research
 description: "Answers the questions a lane or a topic needs before planning: one researcher per question, reusing or re-verifying research the index already holds, and writes only research files. Use before /zi-plan, or to research a topic on its own. Not for writing the spec (use zi-plan) or showing where research stands (use zi-status)."
 argument-hint: "<lane or topic> [question 1; question 2; ...]"
-allowed-tools: Read, Grep, Agent, WebSearch, Bash(kit lane index lookup *), Bash(kit lane index add *), Bash(kit lane unknowns *), Bash(kit validate_docs *), Bash(kit lane roadmap-set *), Bash(git rev-parse *), Bash(git status --porcelain *), Bash(node ~/.claude/skills/zi-research/scripts/fetch.js *), Write
+allowed-tools: Read, Grep, Agent, WebSearch, Bash(command -v kit), Bash(kit lane index lookup *), Bash(kit lane index claims *), Bash(kit lane index add *), Bash(kit lane unknowns *), Bash(kit validate_docs *), Bash(kit lane roadmap-set *), Bash(git rev-parse *), Bash(git status --porcelain *), Bash(node ~/.claude/skills/zi-research/scripts/fetch.js *), Write
 ---
 
 # Research
@@ -19,7 +19,9 @@ Run: $ARGUMENTS
 - Relay every `kit` refusal or error verbatim, then stop. Never work around it. Exceptions:
   `kit validate_docs` violations (step 4) and the exit code of `kit lane unknowns` (step 1).
 - In a zi-research run only this skill writes INDEX rows; a file that fails `kit validate_docs`
-  is never registered and never reported as passed.
+  or its claim check is never registered and never reported as passed.
+- The claim check is the `claim-checker`'s alone. Never write a verdict, never tell the checker
+  what you think of the research, never argue with its result.
 - Single-quote each question and keyword value; inside a quoted value write each ' as '\''.
 - Anything not covered here: stop and show it verbatim.
 
@@ -28,7 +30,7 @@ Copy and tick:
 - [ ] 1. Questions
 - [ ] 2. Look up each question
 - [ ] 3. Spawn researchers
-- [ ] 4. Validate each file
+- [ ] 4. Validate and check each file
 - [ ] 5. Register
 - [ ] 6. Roadmap
 - [ ] 7. Report
@@ -94,8 +96,8 @@ Copy and tick:
    - Every spawn, here and in step 4: "do not add an INDEX row; zi-research registers it
      after validation".
 
-### 4. Validate each file
-One budget per slug: at most 2 respawns in this step, shared by 4.1, 4.2 and 4.4.
+### 4. Validate and check each file
+One budget per slug: at most 2 respawns in this step, shared by 4.1, 4.2, 4.4 and 4.8.
 1. No file at `docs/research/<slug>.md` after its researcher returns: spawn a `researcher`
    again with its original instruction plus "zi-research's lookup found no reusable
    answer; write the file". Budget spent, still no file: that slug failed ("no file
@@ -114,6 +116,14 @@ One budget per slug: at most 2 respawns in this step, shared by 4.1, 4.2 and 4.4
 6. A `reverify` slug that failed, here or in step 5: Read `docs/research/<slug>.md` again
    (Claude Code refuses a write to a file changed since it was read), then Write its kept
    text back to it; Failed shows "old file restored".
+7. Claim check, for each file that passed 4.3: `kit lane index claims --slug <slug> --repo .`
+   prints the path of an input file. Spawn one `claim-checker` per path, all in one turn, each
+   with only "Check <path>". A hook saves its verdict.
+8. A verdict with a `not_supported` finding or `complete` false: spawn a `researcher` again with
+   the path and those entries of the verdict: "fix only these: make the claim say what its
+   evidence says, find evidence that shows it, or move it to What I could not verify; research
+   what is missing". Then 4.3 and 4.7 again. Budget spent: that slug failed ("claim check:
+   <finding: why>"), and a `reverify` slug is restored as in 4.6.
 
 ### 5. Register
 1. Each new, re-verified or Recovered slug that passed: first
@@ -158,7 +168,7 @@ Unknowns: <slug U<n>: item. Resolve by: method | none>
 Roadmap: <researching | skipped: no goal file | refused: <verbatim> | not run>
 Next: </zi-plan <lane> | none: a topic | stopped: <reason> | fix Failed first: <per slug>>
 ```
-Failed reasons: violations verbatim; "no file written" with the researcher's last message
+Failed reasons: violations verbatim; "claim check: <finding: why>"; "no file written" with the researcher's last message
 quoted; "not re-verified"; "cites uncommitted changes: <files>; commit or discard them, then
 re-run"; "not registered" (index add stopped first). Roadmap `not run`: a stop before step 6.
 Next `stopped: roadmap-set refused`: step 6 was refused.
@@ -174,7 +184,7 @@ Input: `/zi-research csv-export` (goal `docs/goals/csv-export.md` exists; no spe
 Step 1: two questions; step 2: one `reuse` (`csv-writer`, keywords without `csv-export`),
 one `new` (`csv-export-route`). Step 3: one researcher, told not to add an INDEX row. Step 5:
 `git status --porcelain` on its cited files prints nothing; `kit lane index add` for
-`csv-export-route` with `csv-export` among its keywords; `csv-writer` added again with its
+`csv-export-route` (its claim check passed) with `csv-export` among its keywords; `csv-writer` added again with its
 keywords plus `csv-export`.
 Output after step 7:
 ```

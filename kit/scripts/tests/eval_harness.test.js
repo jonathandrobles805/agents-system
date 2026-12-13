@@ -169,6 +169,7 @@ test('hard checks fail for the right reasons', () => {
   assert.equal(CHECKS.provenance_tags({ files: { 'd.md': freeForm } }, P).ok, true, CHECKS.provenance_tags({ files: { 'd.md': freeForm } }, P).why);
   const vd = new V.Validator(path.sep, null, {});
   vd.resolveCitations = () => {};
+  vd.checkDocsQuotes = () => {}; // like the citations: the fixture has no saved page
   vd.research('d.md', K.splitlines(freeForm));
   assert.deepEqual(vd.v.map((x) => x.rule), [], 'validate_docs passes the same document');
   // the claim sections stay checked with any list marker: a numbered untagged finding fails

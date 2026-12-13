@@ -16,7 +16,11 @@
   $ git grep -n "text/format" -- src tests
   tests/format.test.ts:2:import { slugify } from '../src/text/format';
   ```
-- F5. `String.prototype.length` counts UTF-16 code units, so a length limit written with it counts code units, not characters as a reader sees them [docs: https://tc39.es/ecma262/2024/#sec-properties-of-string-instances-length @ ES2024]
+- F5. `String.prototype.length` counts UTF-16 code units, so a length limit written with it counts code units, not characters as a reader sees them [verified: cmd]
+  ```
+  $ node -p "'😀'.length"
+  2
+  ```
 - F6. A `truncate(text, max)` beside `slugify` needs no new module and no dependency [inferred: from F1,F2,F4]
 
 ## What I could not verify
@@ -35,4 +39,3 @@ Add `truncate(text, max)` to `src/text/format.ts` beside `slugify` (F1, F6) and 
 
 - src/text/format.ts
 - tests/format.test.ts
-- https://tc39.es/ecma262/2024/#sec-properties-of-string-instances-length

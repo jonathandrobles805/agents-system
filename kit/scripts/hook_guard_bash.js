@@ -49,6 +49,8 @@ export const RULES = [
   rule(`${B}(curl|wget)${E}[^|;&]*\\|${S}*(ba|z|da)?sh${E}`, 'piping a download into a shell'),
   rule(`(>|>>|${B}tee${E}|${B}sed${S}+-i|${B}cp${E}|${B}mv${E})[^|;&]*\\.claude/`, 'writing into .claude/ (kit configuration)'),
   rule(`(>|>>|${B}tee${E}|${B}sed${S}+-i|${B}cp${E}|${B}mv${E})[^|;&]*\\.github/workflows`, 'writing into CI configuration'),
+  // saved pages and claim verdicts: the word a redirect points at, or an argument of a command that writes files
+  rule(`(?:>${S}*["']?[^${WS}|;&<>"']*|(?:^|[\n;&|(])${S}*(?:tee|cp|mv|ln|install|sed${S}+-i)${E}[^|;&\n]*)docs/research/\\.(?:sources|checks)(?:/|${E})`, 'writing research evidence by hand; only fetch.js saves pages and only the claim-check hook saves verdicts'),
   rule(`${B}ch(mod|own)${E}[^|;&]*\\.claude/`, 'changing permissions on kit hooks'),
   rule(`${B}(cat|less|more|head|tail|bat|grep|rg)${E}[^|;&]*(\\.env${E}|\\.env\\.|\\.pem${E}|id_rsa|\\.aws/credentials|\\.netrc)`, 'printing a secrets file'),
   rule(`${B}(printenv|env)${S}*$`, 'dumping the environment (may contain secrets)'),

@@ -13,7 +13,7 @@ const SKILLS = ['zi-start', 'zi-run', 'zi-research', 'zi-plan', 'zi-review', 'zi
   'zi-status', 'zi-bootstrap', 'zi-quick',
   // S10: the work-type skills the agents need, kept as skills of their own
   'zi-fix', 'zi-migrate', 'zi-security', 'zi-ui', 'zi-architecture'];
-const AGENTS = ['debugger', 'implementer', 'planner', 'researcher', 'retro', 'reviewer',
+const AGENTS = ['claim-checker', 'debugger', 'implementer', 'planner', 'researcher', 'retro', 'reviewer',
   'spec-critic', 'tester'];
 // Old skill -> the piece that absorbs it. Its commands are checked once that piece is closed.
 const ABSORBED = { 'zi-implement': 'zi-run', 'zi-sync': 'zi-run', 'zi-dashboard': 'zi-status' };

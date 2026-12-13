@@ -325,7 +325,7 @@ export const GRANDFATHERED_RESEARCH = new Set([
 ]);
 
 /** The saved source for a cited URL, from the shared store docs/research/.sources/, or null: {file, text, edited}. */
-function savedSource(researchPath, citedUrl) {
+export function savedSource(researchPath, citedUrl) {
   const dir = path.join(path.dirname(path.resolve(researchPath)), ".sources");
   const normalized = K.normalizeSourceUrl(citedUrl);
   const name = K.sourceFileName(normalized);
@@ -346,7 +346,51 @@ function savedSource(researchPath, citedUrl) {
   const sha = crypto.createHash("sha256").update(text).digest("hex");
   // the name is the hash of the normalized URL, so a hand-made or edited file shows up even when its header was edited to match
   const edited = head.get("SHA256") !== sha || head.get("Normalized-URL") !== normalized;
-  return { file: `.sources/${name}`, text, edited };
+  return { file: `.sources/${name}`, text, edited, sha };
+}
+
+/** The content blocks of a Claude Code transcript (tool_use, tool_result, text), in order; [] when it cannot be read. */
+export function transcriptEntries(file) {
+  let raw;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const line of raw.split("\n")) {
+    try {
+      const content = JSON.parse(line)?.message?.content;
+      if (Array.isArray(content)) out.push(...content.filter((c) => c && typeof c === "object"));
+    } catch {
+      // a blank or half-written line: the file is written while the session runs
+    }
+  }
+  return out;
+}
+
+/** The text of a tool_result block: a string, or a list of text blocks. */
+const resultText = (c) => (Array.isArray(c.content) ? c.content.map((x) => x?.text ?? "").join("\n") : String(c.content ?? ""));
+
+/**
+ * What a stopping researcher's own transcript shows: the research files it wrote, and the `sha256=<hash> -> <path>`
+ * lines fetch.js printed to it. Null when there is no readable transcript, or it wrote no research file: then every
+ * changed doc is checked, as before, and where a source came from stays unchecked.
+ */
+function researcherRun(data, root) {
+  if (pyGet(data, "hook_event_name") !== "SubagentStop" || pyGet(data, "agent_type") !== "researcher") return null;
+  const entries = transcriptEntries(pyGet(data, "agent_transcript_path"));
+  const files = new Set();
+  const fetched = new Set();
+  for (const e of entries) {
+    if (e.type === "tool_use" && ["Write", "Edit", "MultiEdit"].includes(e.name) && typeof e.input?.file_path === "string") {
+      const p = K.realResolve(path.resolve(root, e.input.file_path));
+      if (detectType(p) === "research" && K.isFile(p)) files.add(p);
+    } else if (e.type === "tool_result") {
+      for (const m of resultText(e).matchAll(/^sha256=([0-9a-f]{64}) -> (\S+)/gm)) fetched.add(`${m[1]} ${m[2]}`);
+    }
+  }
+  return files.size ? { files: [...files], fetched } : null;
 }
 
 function kitDir() {
@@ -357,6 +401,7 @@ export function detectType(p, work = 'docs/specs') {
   const s = pyNorm(p);
   const name = s === "." || s === "/" ? "" : s.slice(s.lastIndexOf("/") + 1);
   if (s.includes(".sources/")) return null; // saved page text (fetch.js), checked through the research file that cites it
+  if (s.includes("docs/research/.checks/")) return null; // claim-check inputs and verdicts (hook_claim_check.js)
   if (name === "LESSONS.md") return "lesson";
   if (s.includes("/docs/goals/") || s.startsWith("docs/goals/")) return name.toUpperCase() === "PROJECT.MD" ? null : "goal";
   if (s.includes("/docs/research/") || s.startsWith("docs/research/")) {
@@ -509,8 +554,9 @@ export class Validator {
    * Each [docs: URL @ version] finding must quote the page, and the quote must be in a copy of the page that
    * fetch.js saved: WebFetch returns a model's summary and memory is not a source, so without the copy a [docs] tag
    * proves nothing. The saved file's hash header is recomputed here, so editing the copy after the fetch is caught.
-   * What this cannot prove: that the quote supports the claim, or that the copy was fetched rather than written by
-   * hand with a matching hash (the transcript check is not built yet).
+   * A researcher that stops must also have run fetch.js itself for each source (`this.fetched`, from its transcript),
+   * so a copy written by hand with a matching hash is refused. Whether the quote supports the claim is the claim check's
+   * question (hook_claim_check.js), not this one's.
    */
   checkDocsQuotes(p, sec) {
     if (!sec) return;
@@ -543,11 +589,15 @@ export class Validator {
           src = null; // an unparseable URL
         }
         if (!src) {
-          this.add(p, n, "docs-no-source", `no saved source for ${url} in docs/research/.sources/; run: "\${CLAUDE_SKILL_DIR}/scripts/fetch.js" ${url} ${slug} --repo .`);
+          this.add(p, n, "docs-no-source", `no saved source for ${url} in docs/research/.sources/; run: node ~/.claude/skills/zi-research/scripts/fetch.js ${url} ${slug} --repo .`);
           continue;
         }
         if (src.edited) {
           this.add(p, n, "docs-source-edited", `${src.file} does not match its recorded sha256 or URL (edited or hand-made); delete it and fetch the page again`);
+          continue;
+        }
+        if (this.fetched && !this.fetched.has(`${src.sha} docs/research/${src.file}`)) {
+          this.add(p, n, "docs-not-fetched", `this session did not run fetch.js for ${url}; run: node ~/.claude/skills/zi-research/scripts/fetch.js ${url} ${slug} --repo . (a "(cached)" line is enough)`);
           continue;
         }
         const hay = normalizeQuote(src.text);
@@ -573,10 +623,9 @@ export class Validator {
         let found = false;
         for (const [, t2] of items.slice(idx + 1)) {
           if (pyLstrip(t2).startsWith("- ")) break;
-          if (pyStrip(t2).startsWith("```")) {
-            found = true;
-            break;
-          }
+          // printing a saved page and calling it a command would skip the quote check
+          if (/^\s*\$ /.test(t2) && t2.includes(".sources/")) this.add(p, n, "cmd-on-saved-page", "a saved page is cited as [docs: URL @ version] with a backticked quote, not as [verified: cmd]");
+          if (pyStrip(t2).startsWith("```")) found = true;
         }
         if (!found) this.add(p, n, "cmd-without-output", "[verified: cmd] needs a fenced block with the command and its output");
       }
@@ -968,9 +1017,12 @@ export function main(argv = process.argv.slice(2)) {
 
   let paths = [...a.paths];
   let hookEvent = null;
+  let run = null;
   if (a.hook) {
     const data = K.readHookInput();
     hookEvent = pyGet(data, "hook_event_name");
+    // asked once already: an agent that cannot fix a violation may stop; whoever spawned it validates the file again
+    if (hookEvent === "SubagentStop" && pyGet(data, "stop_hook_active") === true) return 0;
     const cwdValue = pyGet(data, "cwd");
     const cwd = pyPathArg(pyTruthy(cwdValue) ? cwdValue : ".");
     const toolInput = pyGet(data, "tool_input");
@@ -979,8 +1031,11 @@ export function main(argv = process.argv.slice(2)) {
       const f = pyPathArg(fp);
       paths = [path.isAbsolute(f) ? f : pyNorm(`${cwd}/${f}`)];
     } else {
-      a.changed = true;
       if (!a.repo) a.repo = cwd;
+      // researchers run in parallel: each answers for the files it wrote, never for another's half-written one
+      run = researcherRun(data, K.realResolve(a.repo));
+      if (run) paths = run.files;
+      else a.changed = true;
     }
   }
 
@@ -992,6 +1047,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   const v = new Validator(root, a.commit, K.loadKitJson(root));
+  v.fetched = run?.fetched ?? null;
   for (const p of paths) {
     v.run(K.realResolve(path.isAbsolute(p) ? p : path.join(root, p)), a.type);
   }

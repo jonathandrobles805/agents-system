@@ -394,11 +394,12 @@ test('guard-read: Grep is refused what Read is refused [Step 5 part 2]', (t) => 
   assert.ok(frag.permissions.deny.every((d) => !/^Grep\(|^Glob\(/.test(d)), 'DEFECT: permissions.deny is Read(...)-only');
 });
 
-test('every agent carries Grep and Glob [invariant]', () => {
+test('every agent but the claim-checker carries Grep and Glob [invariant]', () => {
   const dir = path.join(KIT, 'agents');
   const agents = fs.readdirSync(dir).filter((n) => n.endsWith('.md'));
-  assert.equal(agents.length, 8);
+  assert.equal(agents.length, 9);
   for (const a of agents) {
+    if (a === 'claim-checker.md') continue; // reads its one input file, on purpose (agents.test.js)
     const tools = /^tools:\s*(.+)$/m.exec(read(dir, a))?.[1] ?? '';
     assert.match(tools, /\bGrep\b/, `${a} carries Grep, so the Grep case above reaches every agent`);
     assert.match(tools, /\bGlob\b/, `${a} carries Glob`);

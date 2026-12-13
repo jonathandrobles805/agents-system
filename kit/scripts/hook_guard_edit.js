@@ -4,6 +4,7 @@
 // Blocks (exit 2):
 //   - editing an existing file that this session has not read
 //   - in a lane: editing a file outside the spec's 'Files to change' + 'Files to create' lists
+//   - always: saved pages and claim verdicts (docs/research/.sources/, .checks/), which only scripts write
 //   - always: .claude/settings*, .claude/lane.json, .claude/kit.json, .claude/hooks/*, .github/workflows/*
 //   - in a lane: editing the spec itself (changes need re-approval) or any other spec
 // Outside a lane only the read-before-edit and always-blocked rules apply.
@@ -47,6 +48,11 @@ export function main() {
 
   if (K.globMatch(rel, K.ALWAYS_BLOCKED_EDIT)) {
     return deny(`guard-edit: '${rel}' is kit configuration. Agents never edit it; change it through /zi-bootstrap or by hand.`);
+  }
+
+  // Saved pages and claim verdicts are evidence: only fetch.js and the claim-check hook write them.
+  if (K.globMatch(rel, K.EVIDENCE_STORES)) {
+    return deny(`guard-edit: '${rel}' is written by a script only. A page: run the zi-research fetch script. A verdict: run kit lane index claims and the claim-checker.`);
   }
 
   const exists = fs.existsSync(absPath);

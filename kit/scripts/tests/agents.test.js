@@ -16,7 +16,7 @@ const AGENTS = fs
 const stem = (p) => path.basename(p, '.md');
 const read = (p) => fs.readFileSync(p, 'utf8');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const EXPECTED = new Set(['researcher', 'planner', 'spec-critic', 'tester', 'implementer', 'reviewer', 'retro', 'debugger']);
+const EXPECTED = new Set(['researcher', 'claim-checker', 'planner', 'spec-critic', 'tester', 'implementer', 'reviewer', 'retro', 'debugger']);
 
 function frontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -99,6 +99,15 @@ const CLAUDE_CODE_TOOLS = new Set([
   'SubagentHandback', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskStop', 'TaskUpdate', 'TodoWrite', 'ToolSearch',
   'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
 ]);
+
+test('the researcher has no WebFetch, and the claim-checker can only read and starts without CLAUDE.md', () => {
+  const tools = (name) => /^tools:\s*(.+)$/m.exec(frontmatter(read(path.join(AGENTS_DIR, `${name}.md`))))[1].split(',').map((x) => x.trim());
+  assert.ok(!tools('researcher').includes('WebFetch'));
+  assert.deepEqual(tools('claim-checker'), ['Read']);
+  const fm = frontmatter(read(path.join(AGENTS_DIR, 'claim-checker.md')));
+  assert.match(fm, /^omitClaudeMd: true$/m);
+  assert.ok(/SubagentStop:[\s\S]*hook_claim_check\.js/.test(fm) && /PreToolUse:[\s\S]*hook_claim_check\.js/.test(fm));
+});
 
 test('every tool an agent lists is a Claude Code tool', () => {
   for (const p of AGENTS) {

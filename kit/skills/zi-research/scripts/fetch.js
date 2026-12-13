@@ -107,6 +107,7 @@ for (const [net4, bits] of [
   ["100.64.0.0", 10], // CGNAT: carrier-internal, often routes to provider services
   ["127.0.0.0", 8], // loopback
   ["169.254.0.0", 16], // link-local, includes the cloud metadata address 169.254.169.254
+  ["192.88.99.0", 24], // 6to4 relay anycast (deprecated): forwards to embedded addresses
   ["192.0.0.0", 24], ["192.0.2.0", 24], ["198.51.100.0", 24], ["203.0.113.0", 24], // IETF and documentation ranges
   ["198.18.0.0", 15], // benchmarking
   ["224.0.0.0", 4], // multicast
@@ -118,7 +119,8 @@ for (const [net6, bits] of [
   ["fe80::", 10], ["fec0::", 10], // link-local and deprecated site-local
   ["ff00::", 8], // multicast
   ["2001:db8::", 32], // documentation
-  ["64:ff9b::", 96], // NAT64: embeds an IPv4 address that could be private
+  ["64:ff9b::", 96], ["64:ff9b:1::", 48], // NAT64, global and local-use: embed an IPv4 address that could be private
+  ["::ffff:0:0:0", 96], // SIIT (::ffff:0:a.b.c.d): embeds an IPv4 address
   ["2002::", 16], // 6to4: embeds an IPv4 address
   ["2001::", 32], // Teredo: tunnels to an embedded IPv4 address
   ["100::", 64], // discard-only

@@ -6,7 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { git, commitAll, nodeApi, approveSpec, gatePass, reviewPass } from './fixtures.js';
 import { runScript, setEnv, tmpPath } from './helpers.js';
-import { project, spec, review, writeSource } from './testdata.js';
+import { checked, project, spec, review, write as writeIn, writeSource } from './testdata.js';
 import * as P from '../permission_probe.js';
 import * as K from '../kitlib.js';
 import * as L from '../lane.js';
@@ -444,6 +444,7 @@ test('wip count comes from the lane worktrees, not from ROADMAP', (t) => {
 
 test('index lookup reuse stale new', (t) => {
   const { root, commit } = project(t);
+  checked(root, 'payment-charge');
   let r = lane('index', 'add', 'How does PaymentService charge a user?', '--repo', root, '--slug', 'payment-charge',
     '--keywords', 'payment charge service', '--files', 'src/domain/payment.ts', '--commit', commit.slice(0, 7));
   assert.equal(r.returncode, 0, r.stderr);
@@ -470,6 +471,7 @@ test('index lookup: a research file citing [docs] URLs is reused while its saved
   const B = 'https://stripe.com/docs/api/charges';
   write(path.join(root, 'docs', 'research', 'payment-charge.md'),
     `# Research: ${q}\n\n## Findings\n\n- F1. one [docs: ${A}#x @ 2026-11-01] \`quote a\`\n- F2. two [docs: ${B} @ 2026-11-01] \`quote b\`\n`);
+  checked(root, 'payment-charge');
   lane('index', 'add', q, '--repo', root, '--slug', 'payment-charge', '--keywords', 'payment charge service',
     '--files', 'src/domain/payment.ts', '--commit', commit.slice(0, 7));
   const look = () => JSON.parse(lane('index', 'lookup', q, '--repo', root, '--json').stdout);
@@ -507,6 +509,7 @@ test('index lookup reuses research that was added or re-verified more than once'
   const add = (keywords) => lane('index', 'add', q, '--repo', root, '--slug', 'payment-charge', '--keywords', keywords,
     '--files', 'src/domain/payment.ts', '--commit', c);
   const look = () => JSON.parse(lane('index', 'lookup', q, '--repo', root, '--json').stdout);
+  checked(root, 'payment-charge');
   // added twice: the old row is superseded above the new one; the new one is reused
   add('payment charge service');
   add('payment charge service');
@@ -708,6 +711,7 @@ test('next step walks the pipeline from facts', (t) => {
   write(path.join(root, 'docs', 'goals', 'refund-route.md'), GOAL);
   // goal, no research -> research
   assert.equal(stage().stage, 'research');
+  checked(root, 'refund-route-shape');
   lane('index', 'add', 'How does the refund route work?', '--repo', root, '--slug', 'refund-route-shape', '--keywords', 'refund route', '--files', 'src/api/routes.ts', '--commit', commit.slice(0, 7));
   // research, no spec -> plan
   assert.equal(stage().stage, 'plan');

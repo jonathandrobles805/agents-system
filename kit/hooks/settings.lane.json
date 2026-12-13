@@ -21,6 +21,7 @@
     "debugger": [],
     "planner": ["Bash(kit lane template *)", "Bash(kit lane unknowns *)", "Bash(kit lane wip *)", "Bash(kit validate_docs *)"],
     "spec-critic": [],
+    "claim-checker": [],
     "researcher": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"],
     "reviewer": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"],
     "retro": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"]

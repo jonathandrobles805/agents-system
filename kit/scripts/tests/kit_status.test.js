@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git, commitAll, approveSpec } from './fixtures.js';
 import { runScript } from './helpers.js';
-import { project, review } from './testdata.js';
+import { checked, project, review } from './testdata.js';
 
 const ENV = { ...process.env, KIT_STATUS_NO_GH: '1' };
 
@@ -79,6 +79,7 @@ test('positions follow files not claims', (t) => {
 test('debt and research summary', (t) => {
   const { root, commit } = project(t);
   write(path.join(root, 'LESSONS.md'), '# Lessons\n\n## Debt\n\n- webhook handlers must be idempotent (text-only)\n- never log card numbers (text-only)\n');
+  checked(root, 'q1');
   runScript('lane.js', ['index', 'add', 'q1', '--repo', root, '--slug', 'q1', '--keywords', 'a b', '--files', 'src/domain/payment.ts', '--commit', commit.slice(0, 7)]);
   write(path.join(root, 'src', 'domain', 'payment.ts'), '//\n');
   commitAll(root, 'chg');

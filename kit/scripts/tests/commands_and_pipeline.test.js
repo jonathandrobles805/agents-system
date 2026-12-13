@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { jsonDumps, splitlines } from '../kitlib.js';
 import * as F from './fixtures.js';
 import { SCRIPTS, runScript, tmpPath } from './helpers.js';
-import { spec as makeSpec, review as makeReview } from './testdata.js';
+import { checked, spec as makeSpec, review as makeReview } from './testdata.js';
 
 const KIT = path.dirname(SCRIPTS);
 const SKILLS = path.join(KIT, 'skills');
@@ -199,6 +199,7 @@ test('pipeline mechanics end to end', (t) => {
   const short = commit.slice(0, 7);
 
   // --- research registered in the index
+  checked(root, 'routes-shape');
   let r = runScript('lane.js', ['index', 'add', 'How does routes() expose the service?', '--repo', root, '--slug', 'routes-shape', '--keywords', 'routes service export', '--files', 'src/api/routes.ts', '--commit', short]);
   assert.equal(r.returncode, 0);
   assert.equal(JSON.parse(runScript('lane.js', ['index', 'lookup', 'how does routes expose the service', '--repo', root, '--json']).stdout).decision, 'reuse');

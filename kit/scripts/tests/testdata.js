@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { composeFile, normalizeUrl, sourceName } from '../../skills/zi-research/scripts/fetch.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import { jsonDumps } from '../kitlib.js';
 import { nodeApi, commitAll, approveSpec } from './fixtures.js';
 import { runScript, tmpPath } from './helpers.js';
@@ -32,6 +33,14 @@ export function write(repo, rel, text) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text);
   return p;
+}
+
+/** A research file with a passing claim check, as the claim-checker's hook saves it: what `kit lane index add` asks for. */
+export function checked(repo, slug) {
+  const p = path.join(repo, 'docs', 'research', `${slug}.md`);
+  if (!fs.existsSync(p)) write(repo, `docs/research/${slug}.md`, `# Research: ${slug}\n`);
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  write(repo, `docs/research/.checks/${slug}.json`, jsonDumps({ slug, sha256, pass: true, complete: true, missing: '', claims: [] }));
 }
 
 /** A bootstrapped node project with a queued roadmap and an approved (or not: no recorded approval) "refund-route" spec. */

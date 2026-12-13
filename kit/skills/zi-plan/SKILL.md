@@ -24,7 +24,7 @@ Spawn the `planner` agent with: the slug, the research slugs, the paths of `ARCH
 kit lane unknowns docs/specs/$slug.md --repo . --json
 ```
 - exit 2 (`research`): more than 3 unknowns. Stop. Tell the human which questions are open and that `/zi-research $slug` must run again. Do not continue to critique.
-- exit 3 (`resolve`): 1–3 unknowns. For each item spawn a `researcher` with the item's `Resolve by` method (an item without a method goes back to the planner first). Then re-run the planner with the answers and run this step again.
+- exit 3 (`resolve`): 1–3 unknowns. An item without a `Resolve by` method goes back to the planner first. Then run `/zi-research $slug`: it takes the spec's unknowns as its questions, and its answers are checked and registered. Then re-run the planner with the answers and run this step again.
 - exit 0 (`none`): continue.
 
 ## Step 3: critique

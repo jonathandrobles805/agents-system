@@ -4,6 +4,17 @@ All notable changes to the kit. Each entry names the decision or lesson that cau
 
 ## [0.3.0] - unreleased
 
+### Added (research is checked by a fresh agent before it is registered)
+- **The claim check.** `/zi-research` could register a finding whose quote was real but did not support it: `validate_docs` checks that the quote is on the saved page, not what it means. `kit lane index claims` now writes the question, each finding and its exact evidence to one file; the new `claim-checker` agent (Read only, no CLAUDE.md, no researcher prose) judges each finding and whether the question is fully answered; a `SubagentStop` hook checks and saves the verdict; `kit lane index add` refuses research with no passing verdict for the file as it is.
+- **The researcher cites only pages it fetched with the fetch script.** WebFetch is removed from its tools (it returns a model's answer, so no quote can be checked), it no longer writes INDEX rows, and its stop hook requires the fetch line of each cited page in its own transcript.
+- **Saved pages and verdicts are written by scripts only**: guard-edit and guard-bash refuse writes into `docs/research/.sources/` and `.checks/`.
+
+### Fixed (research)
+- The researcher's stop hook could loop on a violation it could not fix, and blamed one parallel researcher for another's half-written file. It asks once, and judges the files that agent wrote.
+- A `|` or a line break in a question broke its row in the research index.
+- The fetch script's address check missed `64:ff9b:1::/48`, `::ffff:0:0:0/96` and `192.88.99.0/24`.
+- `/zi-plan` spawned researchers outside `/zi-research`, so their answers were never registered; it now runs `/zi-research`.
+
 ### Fixed (eval)
 - **The reviewer and retro real-agent eval cases start again (#152).** Since the gate (hardening plan Step 3), a lane's move from build to review needs a gate PASS for its HEAD. The eval's setup made that move without one, so on every main run since 2026-11-25 `reviewer-evidence-on-every-pass` and `retro-lesson-names-enforcement` were "not scored: the harness could not run it", and the real-agent eval failed. The setup (`kit/eval/runners/claude.js`, `startLane`) now records the gate PASS before any gated move, as it already records the spec approval. The setup is not the code under test. Only the runner's setup changed; no task, rubric or score did.
 
