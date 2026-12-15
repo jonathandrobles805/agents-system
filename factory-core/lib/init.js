@@ -2,13 +2,16 @@
 // PROPOSAL of sections (one level only), one card per section, and the empty
 // map inputs. Nothing is overwritten unless --force is given.
 //
-// Paths are proposed from folder names (up to two folder levels deep). A
-// folder whose name matches no rule is left unassigned and listed in the log
-// as "needs a section", so a person decides instead of the script guessing.
+// Paths are proposed from folder names, looking up to six folder levels deep,
+// and from workspace package names in a monorepo. A folder whose name matches
+// no rule is left unassigned and listed in the log as "needs a section", so a
+// person decides instead of the script guessing. The proposal never puts one
+// file in two sections.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { listFiles } from './repo.js';
+import { matchesAny } from './glob.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
@@ -21,6 +24,14 @@ export const DEFAULT_IGNORE = [
   '**/coverage/**',
   '**/.next/**',
   '**/.cache/**',
+  // Vendored and generated code: not written by the team, and full of strings
+  // that look like routes and calls.
+  '.yarn/**',
+  '**/vendor/**',
+  '**/*.min.js',
+  '**/*.bundle.js',
+  '**/__generated__/**',
+  '**/*.snap',
   '**/*.lock',
   '**/*.log',
   'package-lock.json',
@@ -69,83 +80,228 @@ const CONSUMES = {
   backend: ['data'],
 };
 
-// Folder name -> section. Exact (lower-case) name match only.
-const FOLDER_KEYWORDS = {
-  ui: ['components', 'pages', 'views', 'screens', 'ui', 'frontend', 'client', 'styles', 'public', 'hooks', 'layouts', 'assets', 'app-ui'],
-  api: ['api', 'routes', 'controllers', 'endpoints', 'handlers', 'graphql', 'contracts'],
-  backend: ['services', 'server', 'backend', 'domain', 'jobs', 'workers', 'queues'],
-  data: ['db', 'database', 'prisma', 'migrations', 'models', 'repositories', 'schema', 'seeds'],
-  security: ['auth', 'security', 'permissions', 'policies'],
-  platform: ['.github', 'infra', 'deploy', 'docker', 'config', 'scripts', 'terraform', 'k8s', '.circleci', '.husky'],
-  quality: ['test', 'tests', '__tests__', 'e2e', 'cypress', 'spec', 'playwright'],
-  knowledge: ['docs', 'doc', 'documentation', 'adr'],
-};
+// ---------- folder rules ----------
+//
+// A folder's name proposes a section. Some names are reliable anywhere
+// ("migrations", "__tests__", "docs"); others only mean something when no
+// section has been decided above them yet ("components", "routes", "config").
+// Inside a section, only a short list of switches is allowed, e.g. "routes"
+// inside a backend folder becomes api, but "api" inside a UI folder stays UI
+// (that is the UI's API client, not the API).
 
-const KEYWORD_TO_SECTION = new Map();
-for (const s of SECTION_ORDER) for (const k of FOLDER_KEYWORDS[s]) if (!KEYWORD_TO_SECTION.has(k)) KEYWORD_TO_SECTION.set(k, s);
+// Reliable names, with the sections they may override.
+const STRONG = [
+  { section: 'quality', names: ['test', 'tests', '__tests__', 'e2e', 'cypress', 'playwright', 'spec', 'specs'], inside: null },
+  { section: 'knowledge', names: ['docs', 'doc', 'documentation', 'adr', 'adrs'], inside: null },
+  { section: 'data', names: ['migrations', 'prisma', 'db', 'database', 'seeds', 'seeders'], inside: [null, 'api', 'backend', 'security'] },
+  { section: 'security', names: ['auth', 'security', 'permissions', 'policies', 'encryption'], inside: [null, 'api', 'backend', 'data'] },
+];
 
-// Root-level files (no folder) -> section.
+// Names that only count where nothing is decided yet (inside: null), or in
+// the listed sections.
+const WEAK = [
+  { section: 'ui', names: ['components', 'pages', 'views', 'screens', 'ui', 'frontend', 'client', 'styles', 'public', 'layouts', 'assets', 'app-ui', 'web', 'webapp'], inside: [null] },
+  { section: 'api', names: ['api', 'routes', 'controllers', 'endpoints', 'handlers', 'graphql', 'contracts', 'resolvers'], inside: [null, 'backend'] },
+  { section: 'backend', names: ['services', 'server', 'backend', 'domain', 'jobs', 'workers', 'queues'], inside: [null, 'api'] },
+  { section: 'data', names: ['models', 'repositories', 'schema', 'schemas', 'entities'], inside: [null, 'api', 'backend'] },
+  {
+    section: 'platform',
+    names: ['.github', '.gitlab', '.circleci', '.husky', '.githooks', 'githooks', 'git-hooks', 'infra', 'infrastructure', 'deploy', 'deployment', 'docker', 'terraform', 'k8s', 'helm', 'scripts', 'bin', 'tools', 'tooling', 'config', '.vscode', '.devcontainer', '.idea', '.cursor', '.codex', '.agents'],
+    inside: [null],
+  },
+  // A server's own config folder is still configuration.
+  { section: 'platform', names: ['config'], inside: ['backend', 'api'] },
+];
+
+const KNOWLEDGE_NAME = /(^|[-_.])(docs?|documentation|release-notes|releasenotes|changelogs?|adrs?)$/;
+const FRONTEND_FILE = /\.(jsx|tsx|vue|svelte)$/;
+
+function folderSection(node, inherited) {
+  const name = node.name.toLowerCase();
+  for (const rule of STRONG) {
+    if (rule.section === inherited) continue;
+    if (rule.inside && !rule.inside.includes(inherited)) continue;
+    if (rule.names.includes(name)) return rule.section;
+  }
+  if (inherited === null && KNOWLEDGE_NAME.test(name)) return 'knowledge';
+  for (const rule of WEAK) {
+    if (rule.section === inherited || !rule.inside.includes(inherited)) continue;
+    if (rule.names.includes(name)) return rule.section;
+  }
+  // "hooks" means React hooks only next to frontend code. Git hooks, Claude
+  // hooks and server hooks are not UI.
+  if (name === 'hooks' && inherited === null && node.parent && looksFrontend(node.parent)) return 'ui';
+  return null;
+}
+
+function looksFrontend(dir) {
+  const names = [...dir.children.keys()].map((n) => n.toLowerCase());
+  if (names.some((n) => ['components', 'pages', 'views', 'screens', 'layouts'].includes(n))) return true;
+  let total = 0;
+  let front = 0;
+  walkFiles(dir, (f) => {
+    total++;
+    if (FRONTEND_FILE.test(f)) front++;
+  });
+  return front > 0 && front * 4 >= total;
+}
+
+function walkFiles(dir, fn) {
+  for (const f of dir.files) fn(f);
+  for (const c of dir.children.values()) walkFiles(c, fn);
+}
+
+// ---------- workspace packages ----------
+
+const PACKAGE_RULES = [
+  { section: 'quality', tokens: ['e2e', 'test', 'tests', 'testing', 'playwright', 'cypress'] },
+  { section: 'knowledge', tokens: ['docs', 'doc', 'documentation'] },
+  {
+    section: 'platform',
+    tokens: ['eslint', 'prettier', 'vite', 'webpack', 'rollup', 'esbuild', 'babel', 'tsconfig', 'config', 'configs', 'ci', 'actions', 'electron', 'build', 'tooling', 'tools', 'scripts', 'infra', 'deploy'],
+  },
+  { section: 'ui', tokens: ['client', 'web', 'webapp', 'ui', 'components', 'component', 'frontend', 'mobile', 'react', 'design', 'storybook', 'views', 'widgets', 'app'] },
+  { section: 'api', tokens: ['api', 'gateway', 'graphql', 'bff'] },
+  { section: 'data', tokens: ['db', 'database', 'prisma', 'schema', 'migrations', 'models'] },
+  { section: 'backend', tokens: ['server', 'backend', 'core', 'shared', 'common', 'lib', 'crdt', 'service', 'services', 'worker', 'workers', 'engine', 'domain', 'sdk', 'plugins', 'functions'] },
+];
+
+export function packageSection(dir, pkgName, node) {
+  const base = dir.split('/').pop();
+  const name = (pkgName || '').replace(/^@[^/]+\//, '');
+  const tokens = new Set(`${name} ${base}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  for (const rule of PACKAGE_RULES) if (rule.tokens.some((t) => tokens.has(t))) return rule.section;
+  if (node && looksFrontend(node)) return 'ui';
+  return null;
+}
+
+function readJsonSafe(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// Workspace package folders: package.json "workspaces", pnpm-workspace.yaml,
+// lerna.json, or (when none is declared) packages/* and apps/* with a package.json.
+export function detectPackages(root, files) {
+  const patterns = [];
+  const rootPkg = readJsonSafe(join(root, 'package.json'));
+  const ws = rootPkg?.workspaces;
+  if (Array.isArray(ws)) patterns.push(...ws);
+  else if (ws && Array.isArray(ws.packages)) patterns.push(...ws.packages);
+  if (existsSync(join(root, 'pnpm-workspace.yaml'))) {
+    const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
+    for (const m of text.matchAll(/^\s*-\s*['"]?([^'"\n#]+?)['"]?\s*$/gm)) if (!m[1].startsWith('!')) patterns.push(m[1]);
+  }
+  const lerna = readJsonSafe(join(root, 'lerna.json'));
+  if (lerna && Array.isArray(lerna.packages)) patterns.push(...lerna.packages);
+  if (!patterns.length) patterns.push('packages/*', 'apps/*');
+
+  const dirs = files
+    .filter((f) => f.endsWith('/package.json'))
+    .map((f) => f.slice(0, -'/package.json'.length))
+    .filter((d) => matchesAny(d, patterns.map((p) => p.replace(/\/$/, ''))));
+  return [...new Set(dirs)].sort().map((dir) => ({ dir, name: readJsonSafe(join(root, dir, 'package.json'))?.name || null }));
+}
+
+// ---------- root files ----------
+
 const ROOT_FILE_RULES = [
-  { section: 'platform', test: (f) => /^(Dockerfile.*|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile)$/.test(f) },
-  { section: 'platform', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|\.nvmrc|\.node-version|\.npmrc|\.editorconfig|\.gitignore|\.gitattributes|\.dockerignore)$/.test(f) },
-  { section: 'platform', test: (f) => /\.config\.[cm]?[jt]s$/.test(f) || /^\.(eslintrc|prettierrc|babelrc|stylelintrc)/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
-  { section: 'knowledge', test: (f) => /\.md$/i.test(f) || /^LICENSE/i.test(f) },
+  { section: 'platform', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS)$/.test(f) },
+  { section: 'platform', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?)$/.test(f) },
+  { section: 'platform', test: (f) => /\.config\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
+  // Root dotfiles are tool configuration: .eslintrc, .prettierrc, .nvmrc, .yarnrc.yml, .gitignore, ...
+  { section: 'platform', test: (f) => /^\.[^/]+$/.test(f) },
+  { section: 'knowledge', test: (f) => /\.(md|mdx|txt|rst)$/i.test(f) || /^(LICENSE|LICENCE|NOTICE|AUTHORS)/i.test(f) || /\.(png|jpe?g|gif|svg|webp)$/i.test(f) },
+  // Any other root file in a config format.
+  { section: 'platform', test: (f) => /\.(json|jsonc|ya?ml|toml|ini)$/i.test(f) },
 ];
 
 const TEST_PATTERNS = ['**/*.test.*', '**/*.spec.*'];
+const MAX_DEPTH = 6;
 
-function sectionForName(name) {
-  return KEYWORD_TO_SECTION.get(name.toLowerCase()) || null;
+function buildTree(files) {
+  const root = { name: '', path: '', parent: null, children: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!node.children.has(parts[i])) {
+        const path = node.path ? `${node.path}/${parts[i]}` : parts[i];
+        node.children.set(parts[i], { name: parts[i], path, parent: node, children: new Map(), files: [] });
+      }
+      node = node.children.get(parts[i]);
+    }
+    node.files.push(f);
+  }
+  return root;
 }
 
 // Works out the proposed paths. Returns { paths: {section: [...]}, unassigned: [...] }.
-export function proposeSections(files) {
+export function proposeSections(files, { packages = [] } = {}) {
   const paths = Object.fromEntries(SECTION_ORDER.map((s) => [s, []]));
   const unassigned = [];
-
-  // Folder tree, two levels: top -> { files: bool, children: Map(child -> bool hasDeeper) }
-  const tops = new Map();
-  const rootFiles = [];
-  for (const f of files) {
-    const parts = f.split('/');
-    if (parts.length === 1) {
-      rootFiles.push(f);
-      continue;
-    }
-    const top = parts[0];
-    if (!tops.has(top)) tops.set(top, { direct: [], children: new Set() });
-    const t = tops.get(top);
-    if (parts.length === 2) t.direct.push(f);
-    else t.children.add(parts[1]);
-  }
-
+  const tree = buildTree(files);
+  const packageAt = new Map(packages.map((p) => [p.dir, p]));
   const isTestFile = (f) => /\.(test|spec)\.[^/]+$/.test(f);
 
-  for (const [top, info] of [...tops].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const topSection = sectionForName(top);
-    if (topSection) {
-      const own = [`${top}/**`];
-      for (const child of [...info.children].sort()) {
-        const cs = sectionForName(child);
-        if (cs && cs !== topSection) {
-          paths[cs].push(`${top}/${child}/**`);
-          own.push(`!${top}/${child}/**`);
-        }
-      }
-      paths[topSection].push(...own);
-      continue;
-    }
-    // Top folder has no rule: look one level down.
-    for (const child of [...info.children].sort()) {
-      const cs = sectionForName(child);
-      if (cs) paths[cs].push(`${top}/${child}/**`);
-      else unassigned.push(`${top}/${child}/`);
-    }
-    const loose = info.direct.filter((f) => !isTestFile(f));
-    if (loose.length) unassigned.push(`${top}/ (files directly in it: ${loose.slice(0, 3).join(', ')}${loose.length > 3 ? ', ...' : ''})`);
-  }
+  // The section a folder gets, given the section decided above it (or null).
+  const decide = (node, inherited) => {
+    const pkg = packageAt.get(node.path);
+    if (pkg && inherited === null) return packageSection(pkg.dir, pkg.name, node);
+    return folderSection(node, inherited);
+  };
 
-  for (const f of rootFiles.sort()) {
+  // Does anything inside this folder get a section, if nothing above it has one?
+  const memo = new Map();
+  const anyAssigned = (node, depth) => {
+    if (memo.has(node.path)) return memo.get(node.path);
+    let found = false;
+    for (const c of node.children.values()) {
+      if (decide(c, null) || (depth < MAX_DEPTH && anyAssigned(c, depth + 1))) {
+        found = true;
+        break;
+      }
+    }
+    memo.set(node.path, found);
+    return found;
+  };
+
+  // ancestors: the sections decided on the way down, nearest last.
+  const visit = (node, depth, ancestors) => {
+    const inherited = ancestors.length ? ancestors[ancestors.length - 1].section : null;
+    for (const child of [...node.children.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      let section = decide(child, inherited);
+      // Never switch back to a section decided further up: that pattern would
+      // be cancelled by the exclusion above it.
+      if (section && ancestors.some((a) => a.section === section)) section = null;
+      if (section) {
+        paths[section].push(`${child.path}/**`);
+        if (inherited) paths[inherited].push(`!${child.path}/**`);
+        if (depth < MAX_DEPTH) visit(child, depth + 1, [...ancestors, { section, path: child.path }]);
+        continue;
+      }
+      if (inherited) {
+        if (depth < MAX_DEPTH) visit(child, depth + 1, ancestors);
+        continue;
+      }
+      // Nothing decided yet: look deeper, or report the whole folder.
+      if (depth < MAX_DEPTH && anyAssigned(child, depth + 1)) {
+        visit(child, depth + 1, ancestors);
+        const loose = child.files.filter((f) => !isTestFile(f));
+        if (loose.length) {
+          unassigned.push(`${child.path}/ (files directly in it: ${loose.slice(0, 3).join(', ')}${loose.length > 3 ? ', ...' : ''})`);
+        }
+      } else if (!child.files.every(isTestFile) || child.children.size) {
+        unassigned.push(`${child.path}/`);
+      }
+    }
+  };
+  visit(tree, 1, []);
+
+  for (const f of tree.files.sort()) {
     if (isTestFile(f)) continue;
     const rule = ROOT_FILE_RULES.find((r) => r.test(f));
     if (rule) paths[rule.section].push(f);
@@ -201,7 +357,9 @@ export function init(root, { force = false } = {}) {
   // factory/ and .claude/ are always platform (added in proposeSections), so
   // they are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
   const files = listFiles(root, DEFAULT_IGNORE).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
-  const { paths, unassigned } = proposeSections(files);
+  const packages = detectPackages(root, files);
+  const { paths, unassigned } = proposeSections(files, { packages });
+  if (packages.length) log.push(`Found ${packages.length} workspace package(s); each is proposed as a whole folder.`);
 
   const write = (rel, value) => {
     const full = join(root, rel);

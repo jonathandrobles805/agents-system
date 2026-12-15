@@ -14,24 +14,30 @@ export const COCHANGE_DEFAULTS = {
 };
 
 export function buildCochange(root, mapNodes) {
-  if (!isGitRepo(root)) return { version: 1, settings: COCHANGE_DEFAULTS, pairs: [] };
+  if (!isGitRepo(root)) throw new Error('"map cochange" reads git history, and this folder is not a git repository.');
   const s = { ...COCHANGE_DEFAULTS, ...(readJson(configPath(root, 'map', 'settings.json'))?.cochange || {}) };
   const log = execFileSync(
     'git',
     ['log', `-n${s.commits}`, '--no-merges', '--name-only', '--pretty=format:@@commit'],
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
   );
-  const commits = log
+  // Every commit counts toward each file's total, whatever its size, so a
+  // file changed alone many times gets an honest (low) ratio. Pairs only come
+  // from commits small enough to mean real coupling.
+  const all = log
     .split('@@commit')
-    .map((c) => c.split('\n').map((x) => x.trim()).filter(Boolean))
-    .filter((c) => c.length > 1 && c.length <= s.max_files_per_commit)
-    .map((c) => c.filter((f) => mapNodes[f]?.kind === 'file'));
+    .map((c) => {
+      const raw = [...new Set(c.split('\n').map((x) => x.trim()).filter(Boolean))];
+      return { size: raw.length, files: raw.filter((f) => mapNodes[f]?.kind === 'file') };
+    })
+    .filter((c) => c.files.length > 0);
 
   const solo = new Map();
   const pair = new Map();
-  for (const c of commits) {
-    const fs = [...new Set(c)].sort();
+  for (const { size, files: fs } of all) {
     for (const f of fs) solo.set(f, (solo.get(f) || 0) + 1);
+    if (fs.length < 2 || size > s.max_files_per_commit) continue;
+    fs.sort();
     for (let i = 0; i < fs.length; i++) {
       for (let j = i + 1; j < fs.length; j++) {
         const k = `${fs[i]}\0${fs[j]}`;

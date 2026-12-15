@@ -2,7 +2,7 @@
 // Comments are blanked out (keeping line numbers) so commented-out code never
 // creates a link.
 
-export const CODE_EXT = /\.(?:[cm]?jsx?|tsx?|vue|svelte)$/;
+export const CODE_EXT = /\.(?:[cm]?jsx?|[cm]?tsx?|vue|svelte)$/;
 
 export function stripComments(src) {
   const out = src.split('');

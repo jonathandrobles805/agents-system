@@ -24,87 +24,432 @@ export function findImports(code, lineOf) {
   return [...seen].map(([spec, line]) => ({ spec, line }));
 }
 
-// Local names bound to each import, e.g. `import historyRouter from './history'`
-// or `const historyRouter = require('./history')`. Used to follow app.use().
-export function importBindings(code) {
+// ---------- import table (local name -> where it comes from) ----------
+// `imported` is the exported name: 'default', '*' (namespace / CommonJS module)
+// or a named export. Used to follow mounts and URL constants across files.
+export function importTable(code) {
   const map = new Map();
   let m;
-  const def = /\bimport\s+([A-Za-z_$][\w$]*)\s*(?:,\s*\{[^}]*\})?\s*from\s*(['"])([^'"]+)\2/g;
-  while ((m = def.exec(code))) map.set(m[1], m[3]);
-  const named = /\bimport\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g;
-  while ((m = named.exec(code))) {
-    for (const part of m[1].split(',')) {
-      const local = part.split(/\s+as\s+/).pop().trim();
-      if (local) map.set(local, m[3]);
+  const full = /\bimport\s+(?!type\b)([^'";]*?)\s+from\s*(['"])([^'"]+)\2/g;
+  while ((m = full.exec(code))) {
+    const clause = m[1].trim();
+    const spec = m[3];
+    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+    if (ns) map.set(ns[1], { spec, imported: '*' });
+    const def = /^([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause);
+    if (def) map.set(def[1], { spec, imported: 'default' });
+    const named = /\{([^}]*)\}/.exec(clause);
+    if (named) {
+      for (const part of named[1].split(',')) {
+        const p = part.trim().replace(/^type\s+/, '');
+        if (!p) continue;
+        const [orig, local] = p.split(/\s+as\s+/).map((x) => x.trim());
+        map.set(local || orig, { spec, imported: orig });
+      }
     }
   }
   const req = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*(['"])([^'"]+)\2\s*\)/g;
-  while ((m = req.exec(code))) map.set(m[1], m[3]);
+  while ((m = req.exec(code))) map.set(m[1], { spec: m[3], imported: '*' });
+  const reqd = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\s*\(\s*(['"])([^'"]+)\2\s*\)/g;
+  while ((m = reqd.exec(code))) {
+    for (const part of m[1].split(',')) {
+      const [orig, local] = part.split(':').map((x) => x.trim());
+      if (orig) map.set(local || orig, { spec: m[3], imported: orig });
+    }
+  }
   return map;
 }
 
+// Kept for callers that only need local name -> module path.
+export function importBindings(code) {
+  return new Map([...importTable(code)].map(([k, v]) => [k, v.spec]));
+}
+
+// String constants a file declares: `export const ORDERS_URL = '/api/orders'`.
+export function findStringConstants(code) {
+  const out = new Map();
+  const re = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w<>[\]| ]+)?=\s*(['"`])((?:\\.|(?!\2)[^\\\n$])*)\2\s*(?=[;,\n)]|$)/g;
+  let m;
+  while ((m = re.exec(code))) out.set(m[1], m[3]);
+  return out;
+}
+
+// ---------- small parsing helpers (comments are already stripped) ----------
+function skipString(code, i) {
+  const q = code[i];
+  i++;
+  while (i < code.length) {
+    const c = code[i];
+    if (c === '\\') i += 2;
+    else if (c === q) return i + 1;
+    else if (q === '`' && c === '$' && code[i + 1] === '{') i = matchBrace(code, i + 1) + 1;
+    else i++;
+  }
+  return i;
+}
+
+function matchBrace(code, i) {
+  let depth = 0;
+  for (; i < code.length; i++) {
+    const c = code[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipString(code, i) - 1;
+    } else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i;
+  }
+  return code.length;
+}
+
+// Index of the ")" that closes the "(" at `i`.
+export function matchParen(code, i) {
+  let depth = 0;
+  for (; i < code.length; i++) {
+    const c = code[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipString(code, i) - 1;
+    } else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (--depth === 0) return i;
+    }
+  }
+  return code.length;
+}
+
+// Top-level arguments between "(" at open and ")" at close.
+function splitArgs(code, open, close) {
+  const args = [];
+  let depth = 0;
+  let start = open + 1;
+  for (let i = open + 1; i < close; i++) {
+    const c = code[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipString(code, i) - 1;
+    } else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === ',' && depth === 0) {
+      args.push({ text: code.slice(start, i).trim(), start });
+      start = i + 1;
+    }
+  }
+  const last = code.slice(start, close).trim();
+  if (last) args.push({ text: last, start });
+  return args;
+}
+
+const IDENT = /[A-Za-z0-9_$]/;
+
+// What a method chain is called on: for `api.use(x)` it is "api"; for
+// `const api = Router().use(a).use(b)` it is "api"; for
+// `export default Router().use('/api', api)` it is "<default>".
+function chainReceiver(code, dot) {
+  let i = dot - 1;
+  let head = null;
+  let calledHead = false;
+  for (;;) {
+    while (i >= 0 && /\s/.test(code[i])) i--;
+    let called = false;
+    if (code[i] === ')') {
+      let depth = 0;
+      for (; i >= 0; i--) {
+        if (code[i] === ')') depth++;
+        else if (code[i] === '(' && --depth === 0) break;
+      }
+      i--;
+      while (i >= 0 && /\s/.test(code[i])) i--;
+      called = true;
+    }
+    const end = i + 1;
+    while (i >= 0 && IDENT.test(code[i])) i--;
+    const name = code.slice(i + 1, end);
+    if (!name) return { name: null, start: i + 1 };
+    let j = i;
+    while (j >= 0 && /\s/.test(code[j])) j--;
+    if (code[j] === '.') {
+      i = j - 1;
+      head = name;
+      calledHead = called;
+      continue;
+    }
+    if (j >= 3 && code.slice(j - 2, j + 1) === 'new') j -= 3;
+    head = name;
+    calledHead = called || calledHead;
+    if (!called && head && !calledHead) return { name: head, start: i + 1 };
+    // The chain starts with a call such as Router() or express(): the object is
+    // whatever that expression is assigned to.
+    const before = code.slice(Math.max(0, i - 200), i + 1);
+    const assign = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:new\s+)?$/.exec(before);
+    if (assign) return { name: assign[1], start: i + 1 };
+    if (/export\s+default\s+(?:new\s+)?$/.test(before)) return { name: '<default>', start: i + 1 };
+    if (/module\.exports\s*=\s*(?:new\s+)?$/.test(before)) return { name: '<default>', start: i + 1 };
+    return { name: `<anon:${i + 1}>`, start: i + 1 };
+  }
+}
+
 // ---------- routes ----------
-const HTTP = 'get|post|put|patch|delete|head|options|all';
-const ROUTE_DEF = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\.(${HTTP})\\s*\\(\\s*(['"\`])(/[^'"\`]*)\\3`, 'g');
-const ROUTE_CHAIN = new RegExp(`\\.route\\s*\\(\\s*(['"\`])(/[^'"\`]*)\\1\\s*\\)\\s*\\.(${HTTP})\\b`, 'g');
-const MOUNT = /\b[A-Za-z_$][\w$]*\.use\s*\(\s*(['"`])(\/[^'"`]*)\1\s*,\s*(?:require\s*\(\s*(['"])([^'"]+)\3\s*\)|([A-Za-z_$][\w$]*))/g;
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all'];
+const ROUTER_FACTORY = '(?:express(?:\\s*\\.\\s*Router)?|Router|Hono|Koa|KoaRouter|Fastify|fastify|Elysia|createRouter|polka|restify\\.createServer|require\\s*\\(\\s*[\'"]express[\'"]\\s*\\)(?:\\s*\\.\\s*Router)?)';
+const ROUTER_DECL = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]*)?=\\s*(?:new\\s+)?${ROUTER_FACTORY}\\s*\\(`, 'g');
+const CLIENT_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:axios\s*\.\s*create|ky\s*\.\s*(?:create|extend)|new\s+HttpClient|ofetch\s*\.\s*create|wretch)\s*\(/g;
+// Names that read as a server-side router when nothing else says what they are.
+const ROUTER_NAME = /^(?:app|router|server|routes?)$|(?:Router|App|Routes|Server)$/;
+const NEVER_ROUTER = /^(?:axios|fetch|http|https|client|request|superagent|ky|got|\$http|httpClient|apiClient|map|cache|headers|params|searchParams|store|storage|db|res|req|response|ctx|page|cy|window|document|url|router\.query)$/i;
 
-// Callers' HTTP clients are not routers: `axios.get('/api/x')` is a call.
-const CLIENT_NAMES = /^(?:axios|fetch|http|https|api|client|request|superagent|ky|got|\$http|httpClient|apiClient)$/i;
+export function findRouting(code, lineOf) {
+  const declared = new Set();
+  const clients = new Set();
+  let m;
+  ROUTER_DECL.lastIndex = 0;
+  while ((m = ROUTER_DECL.exec(code))) declared.add(m[1]);
+  CLIENT_DECL.lastIndex = 0;
+  while ((m = CLIENT_DECL.exec(code))) clients.add(m[1]);
+  const isRouter = (name) =>
+    !!name && !clients.has(name) && (declared.has(name) || name.startsWith('<') || (ROUTER_NAME.test(name) && !NEVER_ROUTER.test(name)));
 
-export function findRouteDefinitions(code, lineOf) {
   const defs = [];
-  let m;
-  ROUTE_DEF.lastIndex = 0;
-  while ((m = ROUTE_DEF.exec(code))) {
-    if (CLIENT_NAMES.test(m[1])) continue;
-    defs.push({ method: m[2].toUpperCase(), path: m[4], line: lineOf(m.index) });
+  const uses = [];
+  const consumed = new Set(); // offsets of strings that define or mount, never calls
+
+  // router.get('/x', ...)
+  const direct = new RegExp(`\\.\\s*(${HTTP_METHODS.join('|')})\\s*\\(\\s*(['"\`])(/[^'"\`$]*|\\*)\\2`, 'g');
+  while ((m = direct.exec(code))) {
+    const recv = chainReceiver(code, m.index);
+    if (!isRouter(recv.name)) continue;
+    const strAt = m.index + m[0].lastIndexOf(m[2] + m[3]);
+    consumed.add(strAt);
+    defs.push({ recv: recv.name, method: m[1].toUpperCase(), path: m[3], line: lineOf(m.index) });
   }
-  ROUTE_CHAIN.lastIndex = 0;
-  while ((m = ROUTE_CHAIN.exec(code))) {
-    defs.push({ method: m[3].toUpperCase(), path: m[2], line: lineOf(m.index) });
+
+  // router.route('/x').get(...).post(...)
+  const chain = /\.\s*route\s*\(\s*(['"`])(\/[^'"`$]*)\1\s*\)/g;
+  while ((m = chain.exec(code))) {
+    const recv = chainReceiver(code, m.index);
+    if (!isRouter(recv.name)) continue;
+    consumed.add(m.index + m[0].indexOf(m[1]));
+    let i = m.index + m[0].length;
+    for (;;) {
+      const next = /^\s*\.\s*([A-Za-z]+)\s*\(/.exec(code.slice(i, i + 200));
+      if (!next || !HTTP_METHODS.includes(next[1].toLowerCase())) break;
+      defs.push({ recv: recv.name, method: next[1].toUpperCase(), path: m[2], line: lineOf(i + next[0].indexOf(next[1])) });
+      i = matchParen(code, i + next[0].length - 1) + 1;
+    }
   }
-  return defs;
+
+  // x.use('/prefix', a, b) and x.use(a)
+  const use = /\.\s*use\s*\(/g;
+  while ((m = use.exec(code))) {
+    const open = m.index + m[0].length - 1;
+    const close = matchParen(code, open);
+    const args = splitArgs(code, open, close);
+    if (!args.length) continue;
+    const recv = chainReceiver(code, m.index);
+    if (!isRouter(recv.name)) continue;
+    let prefix = '';
+    let rest = args;
+    const first = /^(['"`])(\/[^'"`$]*)\1$/.exec(args[0].text);
+    if (first) {
+      prefix = first[2];
+      rest = args.slice(1);
+    } else if (/^['"`]/.test(args[0].text)) {
+      continue; // a prefix built at runtime: unknown
+    }
+    const targets = [];
+    for (const a of rest) {
+      const t = a.text;
+      let r;
+      if ((r = /^require\s*\(\s*(['"])([^'"]+)\1\s*\)(?:\s*\.\s*([A-Za-z_$][\w$]*))?$/.exec(t))) targets.push({ spec: r[2] });
+      else if ((r = /^([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)$/.exec(t))) targets.push({ ns: r[1], member: r[2] });
+      else if ((r = /^([A-Za-z_$][\w$]*)$/.exec(t))) targets.push({ name: r[1] });
+    }
+    uses.push({ recv: recv.name, prefix, targets, line: lineOf(m.index) });
+  }
+  // A use() prefix string is a mount, never a call.
+  const useStr = /\.\s*use\s*\(\s*(['"`])\/[^'"`$]*\1/g;
+  while ((m = useStr.exec(code))) consumed.add(m.index + m[0].indexOf(m[1]));
+
+  return { defs, uses, consumed };
 }
 
-// app.use('/api', historyRouter)  ->  { prefix: '/api', spec: './history' }
-export function findMounts(code, lineOf) {
-  const bindings = importBindings(code);
-  const mounts = [];
-  let m;
-  MOUNT.lastIndex = 0;
-  while ((m = MOUNT.exec(code))) {
-    const spec = m[4] || bindings.get(m[5]);
-    if (spec) mounts.push({ prefix: m[2], spec, line: lineOf(m.index) });
+// Prefixes a router variable gets from mounts inside the same file:
+// `const api = Router().use(tags); export default Router().use('/api', api)`
+// gives api the local prefix "/api".
+export function localPrefixes(uses, name, seen = new Set()) {
+  if (seen.has(name)) return [''];
+  seen.add(name);
+  const out = [];
+  for (const u of uses) {
+    if (!u.targets.some((t) => t.name === name)) continue;
+    for (const p of localPrefixes(uses, u.recv, new Set(seen))) out.push(joinPath(p, u.prefix));
   }
-  return mounts;
+  return out.length ? [...new Set(out)] : [''];
 }
 
-// Any string that looks like a URL path: '/api/history', `${base}/api/x/${id}`.
-export function findUrlStrings(code, lineOf) {
-  const urls = [];
-  for (const s of stringLiterals(code)) {
-    let v = s.value.split('?')[0].split('#')[0];
-    v = v.replace(/^https?:\/\/[^/]+/, '');
-    v = v.replace(/^(?::param)+(?=\/)/, '');
-    if (!/^\/[A-Za-z0-9_:.-]/.test(v)) continue;
-    if (/\s/.test(v)) continue;
-    if (/\.(?:css|png|jpe?g|svg|gif|ico|webp|woff2?|js|map)$/i.test(v)) continue;
-    urls.push({ path: v, line: lineOf(s.offset) });
-  }
-  return urls;
+export function joinPath(a, b) {
+  const s = `${a || ''}/${b || ''}`.replace(/\/+/g, '/');
+  return s.length > 1 ? s.replace(/\/$/, '') : s;
 }
 
 export function normalizeRoute(path) {
-  const segs = path.split('/').filter(Boolean).map((s) => (s.startsWith(':') || s === '*' ? ':param' : s));
+  if (path === '*' || path === '/*' || /\/\*$/.test(path) && path.replace(/\/\*$/, '') === '') return '/*';
+  const segs = path.split('/').filter(Boolean).map((s) => (s.startsWith(':') || s === '*' || s.includes(':param') ? ':param' : s));
   return '/' + segs.join('/');
 }
 
+// ---------- URLs in code that may call a route ----------
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?$/;
+
+// Turns a URL-looking value into { segs, literal } or null.
+function urlShape(value) {
+  let v = value.split('?')[0].split('#')[0];
+  const abs = /^https?:\/\/([^/]+)/.exec(v);
+  if (abs) {
+    if (!LOCAL_HOST.test(abs[1])) return null; // another service, not ours
+    v = v.slice(abs[0].length) || '/';
+  }
+  if (!v.startsWith('/')) return null;
+  if (/\s/.test(v)) return null;
+  if (/\.(?:css|png|jpe?g|svg|gif|ico|webp|woff2?|js|mjs|map|html?|json|txt|md|sqlite|db)$/i.test(v)) return null;
+  const segs = v.split('/').filter(Boolean).map((s) => (s.includes(':param') || s.startsWith(':') || s === '*' ? ':param' : s));
+  if (!segs.length) return null;
+  if (!segs.every((s) => s === ':param' || /^[A-Za-z0-9_.~@-]+$/.test(s))) return null;
+  if (!segs.some((s) => s !== ':param')) return null; // no literal evidence at all
+  return { segs, path: '/' + segs.join('/') };
+}
+
+// Every string that could be a call to one of our routes. `resolveConst(name)`
+// returns the string value of a constant visible in this file, or null.
+// mode "exact": the string is the whole path. mode "suffix": something unknown
+// comes before it (`base + '/x'`, `${server}/x`), so it matches route endings.
+export function findUrlCandidates(code, lineOf, consumed, resolveConst) {
+  const out = [];
+  const re = /(['"])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^\\`])*)`/g;
+  let m;
+  while ((m = re.exec(code))) {
+    if (consumed.has(m.index)) continue;
+    const end = m.index + m[0].length;
+    let k = m.index - 1;
+    while (k >= 0 && /\s/.test(code[k])) k--;
+    const afterPlus = code[k] === '+';
+    let n = end;
+    while (n < code.length && /\s/.test(code[n])) n++;
+    const beforePlus = code[n] === '+';
+    let mode = 'exact';
+    let text;
+    let hint = '';
+    if (m[3] !== undefined) {
+      const raw = m[3];
+      const parts = raw.split(/\$\{([^}]*)\}/);
+      // parts: [text, expr, text, expr, ...]
+      let prefix = parts[0];
+      let startIdx = 1;
+      if (parts[0] === '' && parts.length > 1) {
+        const head = parts[1].trim();
+        const val = /^[A-Za-z_$][\w$]*$/.test(head) ? resolveConst(head) : null;
+        if (val !== null && val !== undefined) prefix = val;
+        else {
+          mode = 'suffix';
+          hint = head;
+        }
+        startIdx = 3;
+        prefix += parts[2] ?? '';
+      }
+      text = prefix;
+      for (let i = startIdx; i < parts.length; i += 2) text += ':param' + (parts[i + 1] ?? '');
+      if (startIdx === 1) {
+        text = parts[0];
+        for (let i = 1; i < parts.length; i += 2) text += ':param' + (parts[i + 1] ?? '');
+      }
+    } else {
+      text = m[2];
+    }
+    if (afterPlus) {
+      // `X + '/path'`: use X when it is a known constant, otherwise unknown base.
+      const before = /([A-Za-z_$][\w$]*)\s*\+\s*$/.exec(code.slice(Math.max(0, m.index - 80), m.index));
+      const val = before ? resolveConst(before[1]) : null;
+      if (val !== null && val !== undefined && !/[.)\]]\s*$/.test(code.slice(Math.max(0, m.index - 81), m.index - before[0].length + before[1].length))) text = val + text;
+      else {
+        mode = 'suffix';
+        hint = (/([\w$.()]+)\s*\+\s*$/.exec(code.slice(Math.max(0, m.index - 120), m.index)) || [, ''])[1];
+      }
+    }
+    if (beforePlus && text.endsWith('/')) text += ':param';
+    if (mode === 'suffix' && !text.startsWith('/')) continue;
+    const shape = urlShape(text);
+    if (!shape) continue;
+    out.push({ ...shape, mode, hint, line: lineOf(m.index) });
+  }
+  return out;
+}
+
+// Bare uses of an imported URL constant: `url: ORDERS_URL`.
+export function findConstantUses(code, lineOf, names) {
+  const out = [];
+  for (const [name, value] of names) {
+    const shape = urlShape(value);
+    if (!shape) continue;
+    const re = new RegExp(`(?<![\\w$.{])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g');
+    let m;
+    while ((m = re.exec(code))) {
+      const lineStart = code.lastIndexOf('\n', m.index) + 1;
+      const lineText = code.slice(lineStart, code.indexOf('\n', m.index) === -1 ? undefined : code.indexOf('\n', m.index));
+      if (/^\s*(?:import\b|export\s*\{|.*\brequire\s*\()/.test(lineText)) continue;
+      if (code.slice(Math.max(0, m.index - 2), m.index) === '${') continue;
+      const after = code.slice(m.index + name.length).match(/^\s*(\+)?/);
+      const before = code.slice(Math.max(0, m.index - 3), m.index);
+      if (after[1] || /\+\s*$/.test(before)) continue;
+      out.push({ ...shape, mode: 'exact', line: lineOf(m.index) });
+    }
+  }
+  return out;
+}
+
+// The routes a URL calls: same shape, at least one literal segment equal at the
+// same place, and a URL parameter only where the route has one. Only the most
+// specific routes win. A "suffix" URL is matched against route endings and is
+// dropped when it fits more than three routes equally well.
+export function matchRoutes(routes, url) {
+  let best = 0;
+  let hits = [];
+  for (const r of routes) {
+    const rs = r.segs;
+    if (url.mode === 'exact' ? rs.length !== url.segs.length : rs.length < url.segs.length) continue;
+    const off = rs.length - url.segs.length;
+    let score = 0;
+    let ok = true;
+    for (let i = 0; i < url.segs.length; i++) {
+      const u = url.segs[i];
+      const s = rs[i + off];
+      if (u === ':param') {
+        if (s !== ':param') { ok = false; break; }
+      } else if (s === ':param') {
+        // a literal value in a parameter slot is fine
+      } else if (s === u) score++;
+      else { ok = false; break; }
+    }
+    if (!ok || score === 0) continue;
+    if (score > best) {
+      best = score;
+      hits = [r];
+    } else if (score === best) hits.push(r);
+  }
+  if (url.mode === 'suffix' && hits.length > 1 && url.hint) {
+    // `AKAHU_SERVER + '/accounts'`: prefer the route whose leading part the
+    // base's name mentions (route /akahu/accounts over /pluggyai/accounts).
+    const words = url.hint.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const named = hits.filter((r) =>
+      r.segs.slice(0, r.segs.length - url.segs.length).some((seg) => seg !== ':param' && words.some((w) => norm(w) === norm(seg) || norm(w).includes(norm(seg)) && norm(seg).length > 3)),
+    );
+    if (named.length) hits = named;
+  }
+  if (url.mode === 'suffix' && hits.length > 3) return [];
+  return hits;
+}
+
+// Kept for compatibility: exact-shape match of two paths.
 export function routeMatches(routePattern, urlPath) {
-  const a = normalizeRoute(routePattern).split('/');
-  const b = normalizeRoute(urlPath).split('/');
-  if (a.length !== b.length) return false;
-  return a.every((seg, i) => seg === ':param' || b[i] === ':param' || seg === b[i]);
+  const shape = urlShape(urlPath);
+  if (!shape) return false;
+  return matchRoutes([{ segs: normalizeRoute(routePattern).split('/').filter(Boolean) }], { ...shape, mode: 'exact' }).length > 0;
 }
 
 // ---------- environment variables ----------
@@ -115,13 +460,21 @@ export function findEnv(code, lineOf) {
   let m;
   ENV.lastIndex = 0;
   while ((m = ENV.exec(code))) found.push({ name: m[1] || m[3] || m[4], line: lineOf(m.index) });
+  // const { A, B: b, C = 'x', ...rest } = process.env  (or import.meta.env)
+  const destructure = /\{([^{}]*)\}\s*=\s*(?:process\.env|import\.meta\.env)\b/g;
+  while ((m = destructure.exec(code))) {
+    for (const part of m[1].split(',')) {
+      const key = part.trim().replace(/^\.\.\..*/, '').split(/[:=]/)[0].trim().replace(/^['"]|['"]$/g, '');
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) found.push({ name: key, line: lineOf(m.index) });
+    }
+  }
   return found;
 }
 
 // ---------- database tables ----------
 export function findPrismaModels(schemaText, lineOf) {
   const found = [];
-  const re = /^\s*model\s+([A-Za-z_]\w*)\s*\{/gm;
+  const re = /^[ \t]*model\s+([A-Za-z_]\w*)\s*\{/gm;
   let m;
   while ((m = re.exec(schemaText))) found.push({ table: m[1].toLowerCase(), line: lineOf(m.index) });
   return found;
@@ -129,7 +482,42 @@ export function findPrismaModels(schemaText, lineOf) {
 
 const PRISMA_USE = /\b(?:prisma|db|tx)\.([a-z][A-Za-z0-9_]*)\.(?:findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|create|createMany|update|updateMany|upsert|delete|deleteMany|count|aggregate|groupBy)\b/g;
 const SQL_TABLE = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+["`]?([A-Za-z_][A-Za-z0-9_]*)/gi;
-const SQL_HINT = /\b(?:SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|ALTER\s+TABLE)\b/i;
+// A string counts as SQL only when it reads like a statement: keywords in
+// capitals anywhere ("... SELECT id FROM users"), or any case when the string
+// starts with the statement ("select * from users"). Plain sentences such as
+// "delete from the list" or "update it" are not SQL.
+const SQL_STATEMENT = [
+  /\bSELECT\b[\s\S]*?\bFROM\s+["`]?[A-Za-z_]/,
+  /\bINSERT\s+INTO\s+["`]?[A-Za-z_]/,
+  /\bUPDATE\s+["`]?[A-Za-z_]\w*["`]?\s+SET\b/,
+  /\bDELETE\s+FROM\s+["`]?[A-Za-z_]/,
+  /\b(?:CREATE|ALTER|DROP)\s+TABLE\b/,
+];
+const SQL_START = /^\s*(?:select\b[\s\S]*?\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|(?:create|alter|drop)\s+table)\s/i;
+const NOT_TABLES = new Set([
+  'the', 'a', 'an', 'and', 'or', 'it', 'this', 'that', 'yet', 'which', 'as', 'is', 'if', 'not', 'exists', 'null',
+  'on', 'set', 'values', 'select', 'where', 'table', 'key', 'primary', 'references', 'default', 'unique', 'index',
+  'cascade', 'constraint', 'foreign', 'check', 'only', 'all', 'distinct', 'using', 'with', 'returning', 'temp',
+  'temporary', 'lateral', 'cross', 'inner', 'outer', 'left', 'right', 'natural', 'full', 'join', 'from', 'into',
+  'update', 'delete', 'insert', 'create', 'alter', 'drop', 'when', 'then', 'else', 'end', 'case', 'by', 'order', 'group',
+]);
+
+// SQL comments become spaces, so line numbers stay right and no comment word
+// is ever read as a table.
+export function stripSqlComments(text) {
+  const blank = (x) => x.replace(/[^\n]/g, ' ');
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/--[^\n]*/g, blank)
+    // quoted values ('from elsewhere') are data, not table names
+    .replace(/'(?:[^'\\\n]|''|\\.)*'/g, blank);
+}
+// Table-valued SQL functions that read like tables after FROM/JOIN.
+const SQL_FUNCTIONS = /^(?:json_each|json_tree|jsonb_each|jsonb_array_elements|json_array_elements|generate_series|unnest|pragma_\w+|sqlite_master|sqlite_schema|sqlite_sequence|information_schema|pg_catalog|dual)$/;
+
+export function looksLikeSql(text) {
+  return SQL_START.test(text) || SQL_STATEMENT.some((re) => re.test(text));
+}
 
 export function findTableUses(code, lineOf) {
   const found = [];
@@ -137,9 +525,13 @@ export function findTableUses(code, lineOf) {
   PRISMA_USE.lastIndex = 0;
   while ((m = PRISMA_USE.exec(code))) found.push({ table: m[1].toLowerCase(), line: lineOf(m.index) });
   for (const s of stringLiterals(code)) {
-    if (!SQL_HINT.test(s.value)) continue;
+    if (!looksLikeSql(s.value)) continue;
+    const sql = stripSqlComments(s.value);
     SQL_TABLE.lastIndex = 0;
-    while ((m = SQL_TABLE.exec(s.value))) found.push({ table: m[1].toLowerCase(), line: lineOf(s.offset) });
+    while ((m = SQL_TABLE.exec(sql))) {
+      const table = m[1].toLowerCase();
+      if (!NOT_TABLES.has(table) && !SQL_FUNCTIONS.test(table)) found.push({ table, line: lineOf(s.offset) });
+    }
   }
   return found;
 }
@@ -149,17 +541,29 @@ export function findSqlTables(text, lineOf) {
   const found = [];
   const re = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+["`]?([A-Za-z_][A-Za-z0-9_]*)/gi;
   let m;
-  while ((m = re.exec(text))) found.push({ table: m[1].toLowerCase(), line: lineOf(m.index) });
+  const sql = stripSqlComments(text);
+  while ((m = re.exec(sql))) {
+    const table = m[1].toLowerCase();
+    if (!NOT_TABLES.has(table) && !SQL_FUNCTIONS.test(table)) found.push({ table, line: lineOf(m.index) });
+  }
   return found;
 }
 
 // ---------- events ----------
-const EMIT = /\.(?:emit|publish|dispatch|send|produce|enqueue|add)\s*\(\s*(['"])([A-Za-z0-9_.:/-]+)\1/g;
+// `send` and `add` are left out on purpose: Set.add('x') and res.send('ok')
+// are far more common than message topics.
+const EMIT = /\.(?:emit|publish|dispatch|produce|enqueue)\s*\(\s*(['"])([A-Za-z0-9_.:/-]+)\1/g;
 const LISTEN = /\.(?:on|once|addListener|subscribe|consume|process|listen)\s*\(\s*(['"])([A-Za-z0-9_.:/-]+)\1/g;
 
 export const DEFAULT_IGNORED_EVENTS = [
   'click', 'change', 'submit', 'input', 'keydown', 'keyup', 'focus', 'blur', 'load', 'error',
   'data', 'end', 'close', 'open', 'finish', 'ready', 'connection', 'message', 'resize', 'scroll',
+  // Built-in Node.js, HTTP and browser-automation events, not app topics.
+  'SIGINT', 'SIGTERM', 'SIGHUP', 'exit', 'beforeExit', 'uncaughtException', 'unhandledRejection',
+  'spawn', 'timeout', 'listening', 'request', 'response', 'upgrade', 'drain', 'pipe', 'unpipe',
+  'console', 'pageerror', 'requestfailed', 'requestfinished', 'framenavigated', 'dialog',
+  // Stream events.
+  'pause', 'resume', 'readable', 'prefinish', 'abort', 'aborted', 'cork', 'uncork',
 ];
 
 export function findEvents(code, lineOf, ignored) {

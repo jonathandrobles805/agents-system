@@ -12,7 +12,7 @@
 //   factory check                    sections + cards + map check together (for CI)
 
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { findRoot, readJson } from '../lib/repo.js';
 import { checkSections } from '../lib/sections.js';
 import { checkCards } from '../lib/cards.js';
@@ -23,13 +23,82 @@ import { checkDiff } from '../lib/scope.js';
 import { configPath } from '../lib/repo.js';
 import { readFileSync, existsSync } from 'node:fs';
 
-const argv = process.argv.slice(2);
-const flag = (name) => argv.includes(name);
-const opt = (name) => {
-  const i = argv.indexOf(name);
-  return i === -1 ? null : argv[i + 1];
+// ---- arguments: every command lists the flags it accepts ----
+const FLAGS = {
+  init: { '--force': false },
+  sections: {},
+  cards: {},
+  map: {},
+  impact: { '--depth': true, '--json': false },
+  'scope-check': { '--base': true },
+  check: {},
 };
-const root = findRoot(opt('--repo') || process.cwd());
+const COMMON = { '--repo': true };
+
+const HELP = readFileSync(new URL(import.meta.url), 'utf8')
+  .split('\n')
+  .slice(1)
+  .filter((l) => l.startsWith('//'))
+  .map((l) => l.replace(/^\/\/ ?/, ''))
+  .join('\n');
+
+// Output is never followed by process.exit(): stdout to a pipe is written
+// asynchronously, and exiting early cuts long output (e.g. impact --json).
+// Every path sets process.exitCode and returns instead.
+class UsageError extends Error {}
+function usageError(message) {
+  throw new UsageError(message);
+}
+
+let argv = [];
+let options = {};
+let root = null;
+const flag = (name) => options[name] === true;
+const opt = (name) => (typeof options[name] === 'string' ? options[name] : null);
+
+// Returns the command to run, or null when there is nothing to run (help).
+function parseArgs() {
+  let raw = process.argv.slice(2);
+  // --repo <path> may come before the command too: factory --repo X sections
+  while (raw[0] === '--repo') {
+    if (raw[1] === undefined || raw[1].startsWith('-')) usageError('--repo needs a value');
+    options['--repo'] = raw[1];
+    raw = raw.slice(2);
+  }
+  if (!raw.length || raw.includes('--help') || raw.includes('-h')) {
+    console.log(HELP);
+    return null;
+  }
+  const command = raw[0];
+  if (!Object.hasOwn(FLAGS, command)) {
+    console.log(HELP);
+    usageError(`unknown command "${command}"`);
+  }
+  const allowed = { ...COMMON, ...FLAGS[command] };
+  const positional = [command];
+  for (let i = 1; i < raw.length; i++) {
+    const a = raw[i];
+    if (a.startsWith('-')) {
+      if (!Object.hasOwn(allowed, a)) {
+        usageError(`"${command}" does not accept ${a}. Valid flags: ${Object.keys(allowed).join(', ')}`);
+      }
+      if (allowed[a]) {
+        const v = raw[i + 1];
+        if (v === undefined || v.startsWith('--')) usageError(`${a} needs a value`);
+        options[a] = v;
+        i++;
+      } else {
+        options[a] = true;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  // argv[0] is the command, argv[1..] the positional arguments.
+  argv = positional;
+  root = findRoot(opt('--repo') || process.cwd());
+  return command;
+}
 
 function report({ errors = [], warnings = [] }, okText) {
   for (const w of warnings) console.log(`warning: ${w}`);
@@ -94,7 +163,7 @@ const commands = {
     if (sub === 'cochange') {
       const map = readJson(mapFile(root));
       if (!map) {
-        console.log('error:   build the map first: factory map build');
+        console.log('error:   factory/map/map.json does not exist yet. Run "factory map build" first.');
         return false;
       }
       const c = buildCochange(root, map.nodes);
@@ -102,27 +171,35 @@ const commands = {
       console.log(`Wrote factory/map/cochange.json: ${c.pairs.length} pair(s) of files that change together.`);
       return true;
     }
-    console.log('usage: factory map build | check | cochange');
-    return false;
+    usageError('usage: factory map build | check | cochange');
   },
 
   impact() {
-    const targets = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(all[i - 1] || '').startsWith('--'));
+    const targets = argv.slice(1).map((t) => {
+      if (/^(route|env|table|event|key|consumer):/.test(t)) return t;
+      // With --repo, relative paths are relative to that repository; otherwise to
+      // the current folder, like any command-line tool.
+      const abs = isAbsolute(t) ? t : resolve(opt('--repo') ? root : process.cwd(), t);
+      const rel = relative(root, abs).replace(/\\/g, '/');
+      if (rel.startsWith('..') || isAbsolute(rel)) usageError(`${t} is outside the repository`);
+      return rel;
+    });
     if (!targets.length) {
-      console.log('usage: factory impact <file | route:/path | env:NAME | table:name | event:topic> ... [--depth N] [--json]');
-      return false;
+      usageError('usage: factory impact <file | route:/path | env:NAME | table:name | event:topic | key:kind:name> ... [--depth N] [--json]');
     }
-    const r = impact(root, targets, { depth: Number(opt('--depth') || 2) });
+    let depth = 2;
+    if (opt('--depth') !== null) {
+      if (!/^[1-9]\d*$/.test(opt('--depth'))) usageError(`--depth must be a whole number of 1 or more (got "${opt('--depth')}")`);
+      depth = Number(opt('--depth'));
+    }
+    const r = impact(root, targets, { depth });
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatImpact(r));
     return true;
   },
 
   'scope-check'() {
     const base = opt('--base');
-    if (!base) {
-      console.log('usage: factory scope-check --base <git ref>');
-      return false;
-    }
+    if (!base) usageError('usage: factory scope-check --base <git ref>');
     const r = checkDiff(root, base);
     console.log(`Changed: ${r.changed.length} file(s). Sections touched: ${r.sections.join(', ') || 'none'}.`);
     const errors = [
@@ -146,15 +223,17 @@ const commands = {
   },
 };
 
-const cmd = commands[argv[0]];
-if (!cmd) {
-  console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(1).map((l) => l.slice(3)).join('\n'));
-  process.exit(argv[0] ? 1 : 0);
-}
 try {
-  const ok = await cmd();
-  process.exit(ok ? 0 : 1);
+  const command = parseArgs();
+  if (command) {
+    const ok = await commands[command]();
+    process.exitCode = ok ? 0 : 1;
+  } else {
+    process.exitCode = 0;
+  }
 } catch (err) {
-  console.log(`error:   ${err.message}`);
-  process.exit(1);
+  const lines = String(err?.message ?? err).split('\n');
+  console.log(`error:   ${lines[0]}`);
+  for (const line of lines.slice(1)) console.log(`         ${line}`);
+  process.exitCode = 1;
 }

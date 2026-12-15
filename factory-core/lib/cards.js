@@ -74,6 +74,14 @@ export function validateCard(card, id, riskTags) {
   if (typeof card.section === 'string' && card.section !== id) {
     errors.push(`card file "${id}.json" says "section": "${card.section}"; they must match`);
   }
+  for (const k of ['owner_agent', 'purpose', 'section']) {
+    if (typeof card[k] === 'string' && !card[k].trim()) errors.push(`card "${id}": "${k}" is blank`);
+  }
+  for (const k of ['verify', 'skills', 'invariants', 'consumes']) {
+    if (Array.isArray(card[k]) && card[k].some((x) => typeof x === 'string' && !x.trim())) {
+      errors.push(`card "${id}": "${k}" has a blank entry`);
+    }
+  }
   if (Array.isArray(card.verify) && card.verify.length === 0) {
     errors.push(`card "${id}": "verify" needs at least one command that proves the section works`);
   }
@@ -124,7 +132,13 @@ export function checkCards(root) {
       if (!n.parent) errors.push(`section "${n.id}" has no card (factory/cards/${n.id}.json)`);
       continue;
     }
-    if (typeof own.section === 'string' && own.section !== n.id) {
+    if (own === null || typeof own !== 'object' || Array.isArray(own)) {
+      errors.push(`card "${n.id}" must be a JSON object`);
+      continue;
+    }
+    if (own.section === undefined) {
+      errors.push(`card "${n.id}" is missing "section" (it must say "section": "${n.id}")`);
+    } else if (typeof own.section === 'string' && own.section !== n.id) {
       errors.push(`card file "${n.id}.json" says "section": "${own.section}"; they must match`);
     }
     // A sub-section's own card only needs to be valid once merged with its parent's.

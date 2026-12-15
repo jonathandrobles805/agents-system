@@ -9,27 +9,46 @@
 // byte-for-byte the same map. CI rebuilds it and fails if the committed copy
 // is out of date.
 
-import { readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { configPath, listFiles, readJson } from '../repo.js';
 import { classify, loadSections } from '../sections.js';
 import { CODE_EXT, lineIndex, stripComments } from './source.js';
+import { createResolver, mockTargets } from './packages.js';
+import { findKeys } from './keys.js';
 import {
   DEFAULT_IGNORED_EVENTS,
   findEnv,
   findEvents,
   findImports,
-  findMounts,
   findPrismaModels,
-  findRouteDefinitions,
   findSqlTables,
   findTableUses,
-  findUrlStrings,
   normalizeRoute,
-  routeMatches,
+  findConstantUses,
+  findRouting,
+  findStringConstants,
+  findUrlCandidates,
+  importTable,
+  joinPath,
+  localPrefixes,
+  matchRoutes,
 } from './extract.js';
 
-const RESOLVE_EXT = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.json'];
+
+const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
+const VENDORED = /(^|\/)(\.yarn|vendor|vendors|third[_-]party)\/|\.min\.[cm]?js$|\.bundle\.[cm]?js$/;
+const MAX_SCAN_BYTES = 1024 * 1024;
+
+function skipReason(root, f) {
+  if (VENDORED.test(f)) return 'vendored';
+  try {
+    if (statSync(join(root, f)).size > MAX_SCAN_BYTES) return 'over 1 MB';
+  } catch {
+    return 'unreadable';
+  }
+  return null;
+}
 
 export function buildMap(root) {
   const tree = loadSections(root);
@@ -50,28 +69,28 @@ export function buildMap(root) {
     nodes[f] = { kind: 'file', section: section || null };
   }
 
-  const resolveSpec = (fromFile, spec) => {
-    let base = null;
-    if (spec.startsWith('.')) base = posix.normalize(posix.join(posix.dirname(fromFile), spec));
-    else {
-      for (const [prefix, target] of Object.entries(tree.aliases)) {
-        if (spec.startsWith(prefix)) {
-          base = posix.normalize(target + spec.slice(prefix.length));
-          break;
-        }
-      }
-    }
-    if (base === null) return null; // a package from node_modules, not our file
-    for (const ext of RESOLVE_EXT) if (fileSet.has(base + ext)) return base + ext;
-    for (const ext of RESOLVE_EXT.slice(1)) if (fileSet.has(`${base}/index${ext}`)) return `${base}/index${ext}`;
-    return null;
-  };
+  const resolveAll = createResolver(root, files, tree.aliases, settings.platform_variants);
 
-  // First pass: read every code file once.
+  // First pass: read every code file once. Files too big or generated to be
+  // worth scanning stay in the map as files, marked "skipped" with the reason.
   const parsed = [];
   for (const f of files) {
     if (!CODE_EXT.test(f)) continue;
+    const why = skipReason(root, f);
+    if (why) {
+      nodes[f].skipped = why;
+      continue;
+    }
     const raw = readFileSync(join(root, f), 'utf8');
+    const firstLine = raw.slice(0, raw.indexOf('\n') === -1 ? raw.length : raw.indexOf('\n'));
+    if (/@generated\b/.test(firstLine)) {
+      nodes[f].skipped = 'generated';
+      continue;
+    }
+    if (raw.length > 5000 && raw.split('\n', 4).length <= 3 && raw.split('\n').some((l) => l.length > 5000)) {
+      nodes[f].skipped = 'minified';
+      continue;
+    }
     const code = stripComments(raw);
     parsed.push({ file: f, code, lineOf: lineIndex(code) });
   }
@@ -79,46 +98,127 @@ export function buildMap(root) {
   // Imports.
   for (const p of parsed) {
     for (const imp of findImports(p.code, p.lineOf)) {
-      const target = resolveSpec(p.file, imp.spec);
-      if (target && target !== p.file) add(p.file, target, 'imports', `${p.file}:${imp.line}`);
-    }
-  }
-
-  // Route prefixes from app.use('/api', router).
-  const prefixes = new Map(); // file -> [prefix]
-  for (const p of parsed) {
-    for (const m of findMounts(p.code, p.lineOf)) {
-      const target = resolveSpec(p.file, m.spec);
-      if (!target) continue;
-      if (!prefixes.has(target)) prefixes.set(target, []);
-      prefixes.get(target).push(m.prefix);
-    }
-  }
-
-  // Route definitions.
-  const routes = []; // { id, pattern, file }
-  for (const p of parsed) {
-    for (const d of findRouteDefinitions(p.code, p.lineOf)) {
-      for (const prefix of prefixes.get(p.file) || ['']) {
-        const pattern = normalizeRoute(prefix.replace(/\/$/, '') + d.path);
-        const id = `route:${pattern}`;
-        nodes[id] ||= { kind: 'route', methods: [] };
-        if (!nodes[id].methods.includes(d.method)) nodes[id].methods.push(d.method);
-        routes.push({ id, pattern, file: p.file });
-        add(p.file, id, 'defines', `${p.file}:${d.line}`, { method: d.method });
+      for (const target of resolveAll(p.file, imp.spec)) {
+        if (target !== p.file) add(p.file, target, 'imports', `${p.file}:${imp.line}`);
       }
     }
   }
 
-  // Route callers: any URL-looking string that matches a known route.
-  if (routes.length) {
-    for (const p of parsed) {
-      for (const u of findUrlStrings(p.code, p.lineOf)) {
-        for (const r of routes) {
-          if (r.file === p.file) continue;
-          if (routeMatches(r.pattern, u.path)) add(p.file, r.id, 'calls', `${p.file}:${u.line}`);
+  // Manual mocks stand in for the real module and must change with it.
+  for (const [mock, real] of mockTargets(files)) add(mock, real, 'mocks', `${mock}:1`);
+
+  // ----- Routes -----
+  // Each file: its routers, the routes they define, and what they mount where.
+  for (const p of parsed) {
+    p.imports = importTable(p.code);
+    p.consts = findStringConstants(p.code);
+    p.routing = findRouting(p.code, p.lineOf);
+  }
+  const byFile = new Map(parsed.map((p) => [p.file, p]));
+  const resolveImport = (p, local) => {
+    const imp = p.imports.get(local);
+    return imp ? resolveAll(p.file, imp.spec) : [];
+  };
+
+  // Mounts between files: parent.use('/prefix', childRouter).
+  const mounts = []; // { parent, child, prefix }
+  for (const p of parsed) {
+    if (TEST_PATH.test(p.file)) continue; // a test mounting a router is not the app
+    for (const u of p.routing.uses) {
+      for (const t of u.targets) {
+        let children = [];
+        if (t.spec) children = resolveAll(p.file, t.spec);
+        else if (t.ns) children = resolveImport(p, t.ns);
+        else if (t.name && p.imports.has(t.name)) children = resolveImport(p, t.name);
+        for (const child of children) {
+          if (child === p.file) continue;
+          for (const lp of localPrefixes(p.routing.uses, u.recv)) mounts.push({ parent: p.file, child, prefix: joinPath(lp, u.prefix) });
         }
       }
+    }
+  }
+  const prefixMemo = new Map();
+  const filePrefixes = (file, seen = new Set()) => {
+    if (prefixMemo.has(file)) return prefixMemo.get(file);
+    if (seen.has(file)) return [''];
+    seen.add(file);
+    const incoming = mounts.filter((m) => m.child === file);
+    let out = incoming.length
+      ? [...new Set(incoming.flatMap((m) => filePrefixes(m.parent, new Set(seen)).map((pp) => joinPath(pp, m.prefix))))]
+      : [''];
+    out = out.slice(0, 20);
+    prefixMemo.set(file, out);
+    return out;
+  };
+
+  const routeIndex = new Map(); // pattern -> { segs, id, files:Set }
+  for (const p of parsed) {
+    if (TEST_PATH.test(p.file)) continue; // mock servers in tests are not the app's routes
+    for (const d of p.routing.defs) {
+      for (const fp of filePrefixes(p.file)) {
+        for (const lp of localPrefixes(p.routing.uses, d.recv)) {
+          const pattern = d.path === '*' ? normalizeRoute(joinPath(joinPath(fp, lp), '*')) : normalizeRoute(joinPath(joinPath(fp, lp), d.path));
+          const id = `route:${pattern}`;
+          nodes[id] ||= { kind: 'route', methods: [] };
+          if (!nodes[id].methods.includes(d.method)) nodes[id].methods.push(d.method);
+          if (!routeIndex.has(pattern)) routeIndex.set(pattern, { id, segs: pattern.split('/').filter(Boolean), files: new Set() });
+          routeIndex.get(pattern).files.add(p.file);
+          add(p.file, id, 'defines', `${p.file}:${d.line}`, { method: d.method });
+        }
+      }
+    }
+  }
+
+  // Callers: strings and constants that name one of our routes.
+  // A catch-all route ("*") would match every URL, so callers are never linked to it.
+  const routeList = [...routeIndex.values()].filter((r) => r.segs.length && !r.segs.includes('*'));
+  if (routeList.length) {
+    const constOf = (file, name, depth = 0) => {
+      const p = byFile.get(file);
+      if (!p || depth > 3) return null;
+      if (p.consts.has(name)) return p.consts.get(name);
+      const imp = p.imports.get(name);
+      if (!imp || imp.imported === '*' || imp.imported === 'default') return null;
+      for (const f of resolveAll(file, imp.spec)) {
+        const v = constOf(f, imp.imported, depth + 1);
+        if (v !== null && v !== undefined) return v;
+      }
+      return null;
+    };
+    for (const p of parsed) {
+      const resolveConst = (name) => constOf(p.file, name);
+      const imported = [];
+      for (const [local, imp] of p.imports) {
+        if (imp.imported === '*' || imp.imported === 'default') continue;
+        const v = constOf(p.file, local);
+        if (typeof v === 'string') imported.push([local, v]);
+      }
+      const urls = [
+        ...findUrlCandidates(p.code, p.lineOf, p.routing.consumed, resolveConst),
+        ...findConstantUses(p.code, p.lineOf, imported),
+      ];
+      for (const u of urls) {
+        for (const r of matchRoutes(routeList, u)) {
+          if (r.files.has(p.file)) continue;
+          add(p.file, r.id, 'calls', `${p.file}:${u.line}`);
+        }
+      }
+    }
+  }
+
+  // Calls by text name (RPC handlers, IPC, modals, feature flags). A caller is
+  // linked only to a handler of the same kind and name.
+  for (const p of parsed) {
+    const { defines, calls } = findKeys(p.code, p.lineOf);
+    for (const d of defines) {
+      const id = `key:${d.kind}:${d.key}`;
+      nodes[id] ||= { kind: 'key' };
+      add(p.file, id, 'defines', `${p.file}:${d.line}`);
+    }
+    for (const c of calls) {
+      const id = `key:${c.kind}:${c.key}`;
+      nodes[id] ||= { kind: 'key' };
+      add(p.file, id, 'calls', `${p.file}:${c.line}`);
     }
   }
 

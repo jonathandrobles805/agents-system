@@ -1,0 +1,222 @@
+// Resolving imports the way Node and TypeScript do in real projects, not only
+// "./relative" paths:
+//   - workspace packages imported by name ("@acme/core/accounts/x")
+//     using each package.json's "exports" map, or its folders when it has none
+//   - "#subpath" imports from the importing package's "imports" map
+//   - TypeScript "paths" from any tsconfig*.json (scoped to its folder)
+//   - aliases from sections.json
+//   - platform variants: "./storage" also links storage.web.ts, storage.electron.ts, ...
+// Every resolver returns a LIST of files, because one import can point at
+// several real files (one per platform or build condition).
+
+import { readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+const EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '.json'];
+const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|json)$/;
+
+// Strict JSON first (package.json must be strict). Only if that fails, read it
+// as JSONC (tsconfig allows comments and trailing commas), stripping comments
+// OUTSIDE strings only: "src/icons/*/*.tsx" inside a string is not a comment.
+export function stripJsonc(text) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
+}
+
+function readJsonLoose(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    try {
+      return JSON.parse(stripJsonc(text));
+    } catch {
+      return null;
+    }
+  }
+}
+
+// All string targets inside an exports/imports value, whatever the conditions.
+function targetsOf(value) {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(targetsOf);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(targetsOf);
+  return [];
+}
+
+// Match "subpath" against a map whose keys may contain one "*".
+function matchMap(map, subpath) {
+  if (!map || typeof map !== 'object') return [];
+  if (map[subpath] !== undefined) return targetsOf(map[subpath]);
+  let best = null;
+  for (const key of Object.keys(map)) {
+    const star = key.indexOf('*');
+    if (star === -1) continue;
+    const pre = key.slice(0, star);
+    const post = key.slice(star + 1);
+    if (subpath.startsWith(pre) && subpath.endsWith(post) && subpath.length >= pre.length + post.length) {
+      if (!best || pre.length > best.pre.length) best = { key, pre, post };
+    }
+  }
+  if (!best) return [];
+  const middle = subpath.slice(best.pre.length, subpath.length - best.post.length);
+  return targetsOf(map[best.key]).map((t) => t.split('*').join(middle));
+}
+
+// Platform and build variants, as used by bundlers and React Native:
+// store.web.ts, store.electron.ts, index.native.tsx. Only these words count, so
+// auth.service.ts or auth.controller.ts are never treated as variants of auth.
+export const DEFAULT_PLATFORM_VARIANTS = [
+  'web', 'browser', 'electron', 'renderer', 'node', 'server', 'client', 'worker',
+  'native', 'ios', 'android', 'mobile', 'desktop', 'api', 'dom', 'edge', 'deno', 'bun',
+];
+
+export function createResolver(root, files, aliases = {}, platformVariants = DEFAULT_PLATFORM_VARIANTS) {
+  const platformWords = new Set(platformVariants);
+  const fileSet = new Set(files);
+
+  // Variant index: "src/a/storage" -> ["src/a/storage.web.ts", "src/a/storage.electron.ts"]
+  const variants = new Map();
+  for (const f of files) {
+    if (!CODE.test(f)) continue;
+    const noExt = f.replace(/\.[^./]+$/, '');
+    const m = /^(.*)\.([A-Za-z][\w-]*)$/.exec(noExt);
+    if (m && platformWords.has(m[2])) {
+      if (!variants.has(m[1])) variants.set(m[1], []);
+      variants.get(m[1]).push(f);
+    }
+  }
+
+  // Exact file for a path without extension, plus its platform variants.
+  const files_for = (base) => {
+    const out = new Set();
+    const clean = posix.normalize(base).replace(/^\.\//, '');
+    if (fileSet.has(clean)) out.add(clean);
+    const stem = clean.replace(/\.(?:[cm]?[jt]sx?)$/, '');
+    for (const ext of EXT) if (fileSet.has(stem + ext)) out.add(stem + ext);
+    for (const v of variants.get(stem) || []) out.add(v);
+    if (!out.size) {
+      for (const ext of EXT) if (fileSet.has(`${stem}/index${ext}`)) out.add(`${stem}/index${ext}`);
+      for (const v of variants.get(`${stem}/index`) || []) out.add(v);
+    }
+    // A target in a build folder (dist/, lib/ output) often mirrors src/.
+    if (!out.size && /(^|\/)(dist|build|lib)\//.test(stem)) {
+      return files_for(stem.replace(/(^|\/)(dist|build|lib)\//, '$1src/'));
+    }
+    return [...out];
+  };
+
+  // Packages: every package.json with a name.
+  const packages = [];
+  for (const f of files) {
+    if (!f.endsWith('package.json')) continue;
+    const pj = readJsonLoose(join(root, f));
+    if (!pj) continue;
+    const dir = f === 'package.json' ? '' : f.slice(0, -'/package.json'.length);
+    packages.push({ dir, name: pj.name || null, exports: pj.exports, imports: pj.imports });
+  }
+  packages.sort((a, b) => b.dir.length - a.dir.length);
+  const byName = new Map(packages.filter((p) => p.name).map((p) => [p.name, p]));
+  const ownerPackage = (file) => packages.find((p) => p.dir === '' || file.startsWith(p.dir + '/'));
+
+  // TypeScript paths, scoped to the tsconfig's folder.
+  const tsPaths = [];
+  for (const f of files) {
+    if (!/(^|\/)tsconfig[^/]*\.json$/.test(f)) continue;
+    const cfg = readJsonLoose(join(root, f));
+    const co = cfg?.compilerOptions;
+    if (!co?.paths) continue;
+    const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
+    const base = posix.join(dir, co.baseUrl || '.');
+    tsPaths.push({ dir, base, paths: co.paths });
+  }
+  tsPaths.sort((a, b) => b.dir.length - a.dir.length);
+
+  const join2 = (dir, p) => (dir ? posix.join(dir, p) : posix.normalize(p));
+
+  return function resolve(fromFile, spec) {
+    // 1. relative
+    if (spec.startsWith('.')) return files_for(posix.join(posix.dirname(fromFile), spec));
+
+    // 2. "#subpath" from the importing package
+    if (spec.startsWith('#')) {
+      const pkg = ownerPackage(fromFile);
+      const hits = matchMap(pkg?.imports, spec).flatMap((t) => files_for(join2(pkg.dir, t)));
+      if (hits.length) return [...new Set(hits)];
+    }
+
+    // 3. sections.json aliases
+    for (const [prefix, target] of Object.entries(aliases)) {
+      if (spec.startsWith(prefix)) {
+        const hits = files_for(target + spec.slice(prefix.length));
+        if (hits.length) return hits;
+      }
+    }
+
+    // 4. TypeScript paths (closest tsconfig that covers the importing file)
+    for (const t of tsPaths) {
+      if (t.dir && !fromFile.startsWith(t.dir + '/')) continue;
+      const hits = matchMap(t.paths, spec).flatMap((p) => files_for(join2(t.base, p)));
+      if (hits.length) return [...new Set(hits)];
+    }
+
+    // 5. workspace package by name
+    const parts = spec.split('/');
+    const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+    const pkg = byName.get(name);
+    if (pkg) {
+      const rest = spec.slice(name.length);
+      const subpath = rest ? '.' + rest : '.';
+      let hits = [];
+      if (pkg.exports !== undefined) {
+        const map = typeof pkg.exports === 'string' || Array.isArray(pkg.exports) || !Object.keys(pkg.exports).some((k) => k.startsWith('.'))
+          ? { '.': pkg.exports }
+          : pkg.exports;
+        hits = matchMap(map, subpath).flatMap((t) => files_for(join2(pkg.dir, t)));
+      }
+      if (!hits.length) {
+        const r = subpath === '.' ? 'index' : subpath.slice(2);
+        hits = [...files_for(join2(pkg.dir, r)), ...files_for(join2(pkg.dir, 'src/' + r))];
+      }
+      if (hits.length) return [...new Set(hits)];
+    }
+    return [];
+  };
+}
+
+// Jest-style manual mocks: dir/__mocks__/name.ts stands in for dir/name.ts.
+export function mockTargets(files) {
+  const fileSet = new Set(files);
+  const pairs = [];
+  for (const f of files) {
+    const m = /^(.*?)(?:^|\/)__mocks__\/(.+)\.[^./]+$/.exec(f);
+    if (!m) continue;
+    const dir = f.slice(0, f.indexOf('__mocks__/'));
+    const stem = dir + m[2];
+    for (const ext of EXT) if (fileSet.has(stem + ext) && stem + ext !== f) pairs.push([f, stem + ext]);
+  }
+  return pairs;
+}

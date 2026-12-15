@@ -30,6 +30,11 @@ export function validateSections(raw) {
   const errors = [];
   if (!raw || typeof raw !== 'object') return ['the file must hold a JSON object'];
   if (raw.version !== 1) errors.push('"version" must be 1');
+  for (const k of Object.keys(raw)) {
+    if (!['version', 'ignore', 'risk_tags', 'aliases', 'sections'].includes(k)) {
+      errors.push(`unknown top-level field "${k}" (valid: version, ignore, risk_tags, aliases, sections)`);
+    }
+  }
   if (raw.ignore !== undefined && !isStringArray(raw.ignore)) {
     errors.push('"ignore" must be a list of path patterns');
   }

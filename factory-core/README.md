@@ -20,6 +20,14 @@ factory impact src/api/index.js    # ask the map what a change to this file touc
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
 
+### Command-line rules
+
+- `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` works after any command too.
+- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force`, `impact --depth N --json`, `scope-check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
+- `--depth` must be a whole number of 1 or more.
+- `impact` takes paths as you'd type them: `src/a.js`, `./src/a.js`, or an absolute path inside the repository.
+- Exit codes: 0 = passed, 1 = a check failed or the command was used wrongly. Output is never cut short, even when piped (`factory impact x --json | jq`).
+
 All config lives in a `factory/` folder in the target repo:
 
 ```
@@ -41,7 +49,22 @@ factory/
 
 **What problem it solves.** Every agent and every step uses the same names for the same parts of the code. "This change touches api and ui" means one exact thing.
 
-**`factory init`** writes a first version for you. It proposes eight sections (ui, api, backend, data, security, platform, quality, knowledge) and fills in paths by recognizing common folder names (`components`, `pages`, `routes`, `services`, `prisma`, `auth`, `.github`, `tests`, `docs` and so on). Folders it can't place are listed so a person can decide. It never overwrites existing files unless you pass `--force`.
+**`factory init`** writes a first version for you. It proposes eight sections (ui, api, backend, data, security, platform, quality, knowledge). It never overwrites existing files unless you pass `--force`. How it proposes paths:
+
+- **Folder names, up to six levels deep.** It recognizes common names (`components`, `pages`, `routes`, `controllers`, `services`, `models`, `prisma`, `migrations`, `auth`, `.github`, `tests`, `docs` and so on) even under unnamed folders, so `src/app/routes` and `server/src/controllers` are found.
+- **Monorepo packages.** It reads the workspace list (`package.json` `workspaces`, `pnpm-workspace.yaml` or `lerna.json`; otherwise `packages/*` and `apps/*`) and assigns each package as a whole folder by its name. For example, `desktop-client`/`web`/`components` go to ui, `api` to api, `core`/`server`/`shared` to backend, `eslint-*`/`vite-*`/`electron`/`ci` to platform, `e2e` to quality and `docs` to knowledge. A package with an unknown name but mostly `.tsx`/`.jsx` files goes to ui.
+- **Context matters.** Inside a section, a folder only switches section when the switch is clearly right: `migrations`/`db` become data and `auth`/`encryption` become security inside server code, `routes` becomes api inside a backend, and `tests`/`__tests__`/`e2e` become quality anywhere. But `api/` or `auth/` inside a UI folder stays UI: that's the UI's API client and login screens. `hooks/` is UI only next to frontend code, never git hooks, `.claude/hooks` or server hooks.
+- **Root files.** Tool dotfiles (`.eslintrc`, `.yarnrc.yml`, ...), `Dockerfile`s, `CODEOWNERS` and config formats (`.json`, `.yaml`, `.toml`) go to platform. Markdown, licenses and images go to knowledge.
+- **Ignored by default:** dependencies, build output, and vendored or generated code (`node_modules`, `dist`, `build`, `coverage`, `.yarn`, `vendor`, `*.min.js`, `*.bundle.js`, `__generated__`, `*.snap`, lock files).
+- **Never two sections for one file.** Anything it can't place is listed as "needs a section" for a person to decide.
+
+On the three projects used in acceptance testing, what was left for a person to assign. These projects were also used while developing the tool, so expect more manual work on a project it hasn't seen:
+
+| Project | Left to assign |
+|---|---|
+| RealWorld API (67 files) | 1 file (`src/main.ts`) |
+| ProShop (92 files) | 1 folder (`uploads/`) |
+| Actual monorepo (4,832 files) | 2 folders (`data/`, `packages/cli/`) |
 
 ### One level now
 
@@ -171,7 +194,8 @@ It warns when a pattern matches no file (a dead pattern) or a section has no pat
 - a missing card for a top-level section
 - a card for a section that doesn't exist
 - a missing required field, a wrong type, or an unknown field
-- a `section` that doesn't match the file name
+- a missing `section`, or one that doesn't match the file name (every card file, sub-section cards included, must say which section it is)
+- a blank `owner_agent` or `purpose`, or a blank entry in `verify`, `skills`, `invariants` or `consumes`
 - an empty `verify`
 - `consumes` naming a non-existent section
 - a risk tag that isn't in `risk_tags`
@@ -190,14 +214,18 @@ It warns when a pattern in `contracts`, `co_change` or `risk` matches no file, o
 
 | Scanner | What it reads | Link it records |
 |---|---|---|
-| Imports | `import … from`, `export … from`, `require()`, `import()` with a fixed path; relative paths and `aliases` | file `imports` file |
-| Routes | `router.get('/x')`, `app.post(...)`, `.route('/x').get`, and prefixes from `app.use('/api', router)` | file `defines` route:/api/x |
-| Route callers | Any string that looks like a URL path and matches a known route, including `${base}/api/x/${id}` | file `calls` route:/api/x/:param |
-| Env vars | `process.env.X`, `process.env['X']`, `import.meta.env.X`; names in `.env.example` / `.env.sample` / `.env.template` | file `reads` / `declares` env:X |
-| Tables | Prisma `model` blocks; `prisma.user.findMany(...)`; table names in SQL strings and `.sql` files | file `declares` / `uses-table` table:user |
-| Events | `.emit/.publish/.send/...('topic')` and `.on/.subscribe/.consume/...('topic')`; common DOM and stream names ignored | file `emits` / `listens` event:topic |
+| Imports | `import … from`, `export … from`, `require()`, `import()` with a fixed path. Resolved like Node and TypeScript do: relative paths, workspace packages by name (using each `package.json`'s `exports`), `#subpath` imports (the package's `imports` map), TypeScript `paths` from any `tsconfig*.json`, and `aliases`. One import can link several files: every platform variant (`store.ts`, `store.web.ts`, `store.electron.ts`) and every build condition. | file `imports` file |
+| Mocks | `__mocks__/name.ts` next to `name.ts` | mock `mocks` real file |
+| Routes | `router.get('/x')`, `app.post(...)`, every method of `.route('/x').get(...).post(...)`. Only on a real router: created with `express()`, `Router()`, Hono, Koa and similar, or named like `app`, `router`, `*Router` (never `map.get`, `cache.get`, an `axios.create` client). Prefixes from `.use('/api', router)` on any router, followed across files and through `import * as X`, default, named and `require` imports. Routes and mounts inside test files (mock servers) are ignored. `app.get('*')` becomes `route:/*`, which no caller is ever linked to. | file `defines` route:/api/x |
+| Route callers | A URL string with at least one literal segment (`/${x}` alone gives nothing). Template heads and `X + '/path'` are resolved through string constants in the same or imported files (up to 3 hops). A `:param` in the URL only fills a `:param` in the route, and only the most specific route is linked. When the base can't be resolved, the URL's ending is matched instead, and dropped if it fits more than 3 routes; a base named after a route (`BILLING_SERVER`) picks the `/billing/...` route. URLs to other hosts are ignored; localhost is kept. Mount and route-definition strings never count as calls. | file `calls` route:/api/x/:param |
+| Env vars | `process.env.X`, `process.env['X']`, `import.meta.env.X`, and destructuring (`const { A, B: b } = process.env`); names in `.env.example` / `.env.sample` / `.env.template` | file `reads` / `declares` env:X |
+| Tables | Prisma `model` blocks (linked at the model's own line); `prisma.user.findMany(...)`; table names in SQL statements and `.sql` files. SQL comments and quoted values are ignored, as are SQL keywords and built-in table functions (`json_each`, `sqlite_master`). | file `declares` / `uses-table` table:user |
+| Events | `.emit/.publish/.dispatch/...('topic')` and `.on/.subscribe/.consume/...('topic')`; common DOM, Node.js and browser-automation names ignored | file `emits` / `listens` event:topic |
+| Text-named calls | Handlers registered by name (`app.method('x')`, `ipcMain.handle('x')`, `handlers['x'] =`, keys of objects named like `*handlers`/`*modals`/`*registry`/`*flags`, `case 'x':` in switches with 8+ name cases) and calls by name (`send('x')`, `invoke('x')`, `pushModal({ name: 'x' })`, `useFeatureFlag('x')`). A call links only to a handler of the same kind (`call`, `modal`, `flag`) and name. | file `defines` / `calls` key:call:x |
 
 Comments are ignored, so commented-out code never creates a link. Real `.env` files are never opened.
+
+**Files that are not scanned** stay in the map as file nodes with `"skipped": "<reason>"`, so sections and impact still see them: vendored code (`.yarn/`, `vendor/`, `*.min.js`, `*.bundle.js`), files over 1 MB, files whose first line says `@generated`, and minified files (one very long line).
 
 ### Links no script can see
 
@@ -212,6 +240,7 @@ Comments are ignored, so commented-out code never creates a link. Real `.env` fi
   It reads as "`from` depends on `to`". When a reviewer finds a missed file, the fix is to add a line here, so the same miss can't happen twice.
 
 Optional `factory/map/settings.json`:
+- `platform_variants`: the words that mark a build variant (`store.web.ts`, `index.native.tsx`). Default: web, browser, electron, renderer, node, server, client, worker, native, ios, android, mobile, desktop, api, dom, edge, deno, bun. Other names such as `auth.service.ts` are separate files, never variants.
 - `ignored_events`: replaces the default list of event names to skip
 - `cochange`: tunes the history scan
 
@@ -232,7 +261,7 @@ Optional `factory/map/settings.json`:
 }
 ```
 
-Node kinds: `file`, `route`, `env`, `table`, `event`, `consumer`.
+Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`.
 
 ### Same code, same map
 
@@ -242,7 +271,20 @@ The output has no timestamp and is sorted, so the same code always gives exactly
 
 `factory map cochange` reads git history and writes `factory/map/cochange.json`. It lists pairs of files that keep changing in the same commits even when no import links them. By default it requires at least 3 times together, in at least half the commits touching the rarer file, ignoring commits of more than 30 files. It depends on history rather than code, so it runs weekly, not on every pull request.
 
+- Run `factory map build` first: only files in the map are counted.
+- A file's total counts every commit that touched it, including commits that changed only that file. So a pair changed together 4 times out of 14 is reported at 29% and dropped, not at 100%. Pairs themselves only come from commits of at most 30 files.
+- Outside a git repository it fails with a clear message instead of writing an empty file.
+
 ### Asking the map
+
+> **Experimental: the order of the ranked candidates.** The links in the map are verified (an independent tester found 90 of 90 sampled links real). The *ranking* is not yet reliable. Measured by an independent tester on real commit history, as the share of files a change really touched that appear in the list:
+>
+> | Project | Full list | Top 10 | Top 20 | Same-folder baseline |
+> |---|---|---|---|---|
+> | Actual (held-out commits) | 61% (349 files) | 16% | 21% | about equal to top 20 |
+> | Outline (never seen during development) | 59% (538 files) | 14% | 18% | about equal to top 20 |
+>
+> Use the full list as a checklist of what to look at, not the order as a decision. A learned ranker is planned.
 
 ```
 factory impact src/api/history.js
@@ -250,7 +292,7 @@ factory impact route:/api/history env:DATABASE_URL --depth 3
 factory impact table:user --json
 ```
 
-Targets can be files or ids (`route:`, `env:`, `table:`, `event:`). `--depth` (default 2) limits how far it follows chains. `--json` gives machine-readable output for Step 3.
+Targets can be files or ids (`route:`, `env:`, `table:`, `event:`, `key:`). `--depth` (default 2) limits how far it follows chains. `--json` gives machine-readable output for Step 3.
 
 Output shape:
 
@@ -277,9 +319,27 @@ Card rules ("if this changes, also update"):
 
 Usually changed together (git history):
   src/ui/history.js  (5 times, 83%)
+
+Ranked candidates (score 0-1, highest first):
+  1.00  src/ui/history.js  (calls route:/api/history (src/ui/history.js:8))
+  0.90  docs/api.md  (card rule: src/api/history.js - API docs list every endpoint)
+  0.60  src/services/history.js  (imported by src/api/history.js (src/api/history.js:2))
+  0.50  src/ui/widget.js  (imports (src/ui/widget.js:1))
 ```
 
 These are **candidates**, each with the reason and the line behind it. Deciding which ones must really change is Step 3's job.
+
+**Ranked candidates** put everything above into one list, highest score first. In `--json` it is the `candidates` array: `{ file, score, why[] }`. How scores are given:
+
+| Reason | Score |
+|---|---|
+| Imports the changed file, calls its route or handler, listens to its event, uses its table | 1.0 (0.9 for mocks, declared links, card rules) |
+| A file the changed **test** file tests (the start was a test, so the code it imports matters) | 0.85 |
+| A file the changed file imports | 0.6 |
+| Changed together in history | 0.7 × how often |
+| Each extra step away | half the score of the step before |
+
+Step 3 can take the top of the list first and stop when candidates stop holding up.
 
 ---
 
@@ -296,13 +356,20 @@ These are **candidates**, each with the reason and the line behind it. Deciding 
    ```
    With no such file, there is no job limit.
 
-**Protected config.** `factory/**`, `.claude/**` and `.factory/**` can't be written by section agents. Only the main agent or a person may change them; their hooks pass `--allow-factory`.
+**Rules for every write.** The guard applies these in order. With or without `--section`, and with or without `--allow-factory`:
+1. **Secrets are never writable.** Real env files (`.env`, `.env.local`, `.env.production`, ...), `*.pem`, `*.key` and SSH keys (`id_rsa*`, `id_ed25519*`, ...) are blocked for every agent. `.env.example`, `.env.sample` and `.env.template` are ordinary files.
+2. **Protected config.** `factory/**`, `.claude/**` and `.factory/**` can't be written by section agents. Only the main agent or a person may change them; their hooks pass `--allow-factory`. Letter case doesn't matter (`FACTORY/` counts).
+3. **Every other file must belong to exactly one section.** A file in no section, or in two, is blocked until `sections.json` is fixed. This applies to the main session too.
+4. **Section limit** (with `--section <id>`): only that section and its sub-sections.
+5. **Job limit** (when `.factory/scope.json` exists): only the files in the plan.
+
+**Links can't get around the rules.** Each rule is checked on the path as written and again on its real path after following symlinks, including for new files in folders that don't exist yet. A link that leads outside the repository is blocked.
 
 **The guard** (`hooks/scope-guard.js`) is a Claude Code `PreToolUse` hook for `Write|Edit|MultiEdit|NotebookEdit`.
 - Exit 0 allows the write.
 - Exit 2 blocks it, and the message tells the agent why and to send an expansion request to the main agent.
-- A file that belongs to no section, or to two sections, is blocked until `sections.json` is fixed.
-- If the guard itself fails, it blocks to be safe.
+- It **fails safe**: empty or broken input, input that isn't a JSON object, a missing `tool_name` or `tool_input`, a write without a file path, `--section` without a value, or any error inside the guard (such as a missing `sections.json`) all block with exit 2. It never exits 1, which Claude Code would treat as "not blocked".
+- Tools that don't write (`Read`, `Bash`, ...) are allowed; register the guard only for the write tools.
 
 `examples/claude-settings.json` registers it for every session with `--allow-factory`, so it applies the job limit everywhere but lets the main session edit the factory's config. Section agents add their own hook with `--section <id>` (see `examples/agent-ui.md`). That second hook has no `--allow-factory`, so section agents stay blocked from `factory/`, `.claude/` and `.factory/`. When several hooks run, the strictest answer wins.
 
@@ -320,6 +387,12 @@ These are **candidates**, each with the reason and the line behind it. Deciding 
 
 ## Known limits
 
+- **Some changes can't be predicted by any map:** unrelated edits bundled into one commit, and links the commit itself creates. Step 7 re-traces the finished change to catch the second kind.
+- **The write guard reads its arguments strictly.** Only `--section <id>`, `--section=<id>` and `--allow-factory` are accepted. Any other argument (a typo such as `--sectoin`) blocks every write until the hook command is fixed, so a typo can never silently remove a limit.
+- **Text-name handlers from `switch` statements** are recorded even when nothing calls them; they create no links until a caller exists.
+- **SQL inside test strings** can create table nodes for test-only tables.
+- **URL paths with non-ASCII or percent-encoded segments** are not linked to routes.
+- **The write guard only watches file-writing tools.** A shell command can still write a file. Enforce section limits at the operating-system level too: run each agent in its own worktree or sandbox with write access only to its section.
 - **The scanners use patterns, not a full parser.** They miss imports whose path is built from a variable, routes whose path is built at runtime, and URLs assembled from many pieces. Add these to `declared.json`.
 - **Framework file-based routing isn't detected yet** (e.g. Next.js `pages/api/` or `app/` routes). Add those links to `declared.json` until a scanner exists.
 - **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files.
