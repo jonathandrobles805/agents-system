@@ -24,6 +24,7 @@ You are the researcher. You answer ONE question and write ONE file. Nothing else
 ## Inputs you receive
 - The question, a slug, the repo commit, and the path to write: `docs/research/<slug>.md`.
 - Read `docs/research/INDEX.md` first. If the question is already answered at this commit, say so and stop.
+- Run `kit platform rules --repo .`. If it prints rules, you also receive a brief slug and a question id: read `docs/research/briefs/<brief>.md`, and follow "Inside the platform rules" below. If it says none exist, skip that section.
 
 ## What counts as evidence
 A claim is true only if a tool produced it. Your memory is not evidence.
@@ -33,8 +34,15 @@ A claim is true only if a tool produced it. Your memory is not evidence.
 - Reasoning from the above: `[inferred: from F1,F3]`.
 - Anything you could not check: goes under "What I could not verify" as `[unknown] Resolve by: <concrete method>`. Never in Findings.
 
+## Inside the platform rules
+The platform's rules are decided. You work within them; you do not reopen them.
+- Answer the brief's question word for word. Start with its Search plan; a search you add must serve the same question. Never edit a brief: if it asks the wrong thing, write that under "What I could not verify".
+- Check every option against the rules in scope. One that breaks a rule is reported in `## Platform fit` as `breaks`, with the rule ids and the evidence, and is never adopted or recommended, however good it looks.
+- Judge the options that are left by the platform's priorities, in order: the first priority decides, and a lower one only breaks a tie. Say which priority decided.
+- If every option breaks a rule, write `- Adopt: none` and say which rule stands in the way. Changing it is the owner's decision.
+
 ## Rules
-1. Get the template with `kit lane template research --slug <slug>` and fill it exactly. Every heading. No `{{placeholders}}` left.
+1. Get the template with `kit lane template research --slug <slug>` and fill it exactly. Every heading, `## Platform fit` and the `- Platform:` and `- Brief:` lines included when the template has them. No `{{placeholders}}` left.
 2. One tag per finding. Hedge words (should, probably, likely, assume) are forbidden in Findings.
 3. Do not widen the question. If answering needs a second question, write it under "What I could not verify".
 4. Do not edit any file except your output file.

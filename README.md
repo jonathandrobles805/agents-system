@@ -35,6 +35,18 @@ npm test
 
 In the project, inside Claude Code: `/zi-bootstrap`. It detects the stack, asks the questions it must not guess (roadmap, WIP limit, layers, high-risk paths, commands), and generates `CLAUDE.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `DESIGN.md`, `LESSONS.md`, `docs/`, `.claude/settings.json` (hooks), `.claude/kit.json`, `scripts/sync.sh`, and the CI workflow. Without Claude: `node ~/.claude/kit/scripts/bootstrap.js --repo . --detect-only`.
 
+## Set the platform rules
+
+Run `/zi-platform` in Claude Code before the first research or migration. It reads your code, schema, infrastructure and past decisions, asks you for what those cannot tell, checks whether the architecture fits what the platform needs, and drafts `docs/platform/PLATFORM.draft.md`. You approve it by typing `! kit platform approve --repo . --by "<your name>"`.
+
+From then on:
+- research locks its question before it searches, and may only adopt an option within the rules;
+- code that breaks a rule a script can check is stopped at an agent's commit, at the lane gate and in CI (`kit platform install-hook` adds your own commits);
+- a decision record lists the rules it follows, and one that breaks a rule is refused;
+- only you change a rule, by running `/zi-platform` again.
+
+Rules marked `review` are read by the reviewer agent and by you; no script blocks them. Without an approved file nothing changes. Why it works this way: `docs/decisions/0020-platform-rules.md`.
+
 ## The pipeline
 
 `/zi-start` (we agree the goal) → `/zi-run <slug>`. From there the system researches, plans, asks you to approve, writes tests (tester), builds (implementer), reviews (reviewer), waits for your merge, runs the retro, and picks the next feature. The next stage is always decided by `lane.js next-step` from files and git. The stage commands (`/zi-research`, `/zi-plan`, `/zi-implement`, `/zi-review`, `/zi-retro`) still exist for running one stage by hand. `/zi-status` and `/zi-dashboard` show where everything is.

@@ -13,16 +13,17 @@
     "Bash(kit lane signoff *)",
     "Bash(kit lane resolve *)",
     "Bash(kit lane launch *)",
+    "Bash(kit platform approve *)",
     "Bash(kit bootstrap *)"
   ],
   "roles": {
     "tester": ["Bash(kit lane check *)"],
     "implementer": ["Bash(kit lane check *)"],
     "debugger": [],
-    "planner": ["Bash(kit lane template *)", "Bash(kit lane unknowns *)", "Bash(kit lane wip *)", "Bash(kit validate_docs *)"],
+    "planner": ["Bash(kit lane template *)", "Bash(kit lane unknowns *)", "Bash(kit lane wip *)", "Bash(kit validate_docs *)", "Bash(kit platform rules *)"],
     "spec-critic": [],
-    "researcher": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"],
-    "reviewer": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"],
+    "researcher": ["Bash(kit lane template *)", "Bash(kit validate_docs *)", "Bash(kit platform rules *)", "Bash(kit platform brief-check *)"],
+    "reviewer": ["Bash(kit lane template *)", "Bash(kit validate_docs *)", "Bash(kit platform rules *)"],
     "retro": ["Bash(kit lane template *)", "Bash(kit validate_docs *)"]
   },
   "session": ["Bash(kit lane next-step *)", "Bash(kit lane agent-for *)"]

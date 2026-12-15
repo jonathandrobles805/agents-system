@@ -94,6 +94,150 @@ function gitCheck(args, cwd) {
 const read = (p) => fs.readFileSync(p, 'utf8');
 const write = (p, text) => fs.writeFileSync(p, text);
 
+// Faults 74-78 (decision 0020): an approved platform, a brief locked before the search, and the research that answers it.
+const PLATFORM_DRAFT = `# Platform: Shop
+
+- Project: Shop
+- Date: 2026-12-15
+- Commit: base
+
+## Purpose
+
+Takes orders for one shop. Staff read orders all day; it must not become an analytics system.
+
+## Inventory
+
+| Area | Choice | Version | Evidence |
+|---|---|---|---|
+| Database | PostgreSQL | unknown | [verified: prisma/schema.prisma:1-3] |
+| ORM | Prisma | 6.0.0 | [verified: package.json:4-4] |
+
+## Needs
+
+| Id | Need | Value | Priority | Source |
+|---|---|---|---|---|
+| N1 | Consistency | an order is never half written | 1 | [human: Ada Owner 2026-12-15] |
+| N2 | Speed | order list under 100 ms | 2 | [human: Ada Owner 2026-12-15] |
+
+## Fit
+
+| Need | Verdict | Why | Sources |
+|---|---|---|---|
+| N1 | fits | one relational store with transactions | [docs: https://www.postgresql.org/docs/17/tutorial-transactions.html @ 17] [system: Example Shop, https://example.com/architecture] |
+| N2 | unknown | not measured yet | [unknown] |
+
+## Rules
+
+| Id | Rule | Why | Serves | Enforced by |
+|---|---|---|---|---|
+| P1 | Database access only through Prisma, only in src/db | one place to keep transactions right | N1 | script |
+| P2 | One deployable service | an order is written in one transaction | N1 | review |
+
+## Checks
+
+\`\`\`json
+[
+  {"rule": "P1", "kind": "forbid-dependency", "packages": ["pg", "knex"]},
+  {"rule": "P1", "kind": "forbid-import", "packages": ["pg", "knex"]},
+  {"rule": "P1", "kind": "forbid-import", "packages": ["@prisma/client"], "except": ["src/db/**"]}
+]
+\`\`\`
+
+## Open questions
+
+- U1. How long the order list takes [unknown] Resolve by: measure it in staging
+`;
+
+const BRIEF = ({ revision, sha8 }) => `# Brief: Order queries
+
+- Slug: order-queries
+- Date: 2026-12-15
+- Platform: r${revision} ${sha8}
+- Type: choice
+
+## Purpose
+
+Staff wait for the order list.
+
+## Question
+
+| Slot | Value |
+|---|---|
+| System | the order list query |
+| Change | how the order list query is written |
+| Options | Prisma relation queries, Knex query builder |
+| Compared with | the current order list query |
+| Outcome | order list time under 100 ms |
+| Out of scope | changing the database |
+
+## Objectives
+
+- O1. Choose how to write the order list query. Decided when: one option is shown to answer under 100 ms.
+
+## Priorities
+
+- N1 (1): an order is never half written
+- N2 (2): order list under 100 ms
+
+## Rules in scope
+
+- P1: Database access only through Prisma, only in src/db
+- P2: One deployable service
+
+## Questions
+
+| Id | Question | Objectives |
+|---|---|---|
+| Q1 | Which way of writing the order list query is fastest? | O1 |
+
+## Search plan
+
+| Id | Query or source | Question |
+|---|---|---|
+| S1 | Prisma relation queries order list performance | Q1 |
+
+## Amendments
+`;
+
+const PLATFORM_RESEARCH = ({ rules, brief, commit, adopt }) => `# Research: Which way of writing the order list query is fastest?
+
+- Question: Which way of writing the order list query is fastest?
+- Slug: order-queries
+- Date: 2026-12-15
+- Commit: ${commit}
+- Platform: r${rules.revision} ${rules.sha8}
+- Brief: order-queries ${brief} Q1
+
+## Findings
+
+- F1. The client is created in one file. [verified: src/db/client.ts:1-2] \`new PrismaClient()\`
+
+## Platform fit
+
+| Option | Rules checked | Verdict | Why |
+|---|---|---|---|
+| Prisma relation queries | P1, P2 | within | stays in src/db |
+| Knex query builder | P1 | breaks | P1: a second database client |
+
+- Adopt: ${adopt}
+
+## What I could not verify
+
+- none
+
+## Confidence
+
+High — F1 was read.
+
+## Recommendation
+
+Keep the client of F1.
+
+## Sources
+
+- src/db/client.ts
+`;
+
 function project(tmp, name = 'node-api') {
   const root = name === 'node-api' ? F.nodeApi(path.join(tmp, name)) : F.pythonService(path.join(tmp, name));
   run('bootstrap.js', ['--repo', root]);
@@ -1336,6 +1480,81 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
     const s73 = run('ci_gate_parity.js', ['--repo', r73, '--base', 'origin/main']);
     const caught73 = ok73.returncode === 0 && c73.returncode === 1 && /test: the gate runs/.test(c73.stderr) && s73.returncode === 1 && /differs from what bootstrap generates/.test(s73.stderr);
     record(73, "the project's CI runs other checks than the gate (a workflow edited by hand: `|| true`, a step or job switched off, an added `shell:`/`env:`/step; or kit.json changed without regenerating it)", "CI gate-parity: the whole workflow is the one bootstrap generates from the gate's kit.json, the kit repo@ref it records included (Step 5, #56 S1.5)", caught73, `as generated -> exit ${ok73.returncode}; test command removed -> exit ${c73.returncode}: ${(c73.stderr || c73.stdout).trim().split('\n').slice(0, 2).join(' | ')}; shell: "true {0}" -> exit ${s73.returncode}`, 'kit CI');
+
+    // 74-78 the platform rules (decision 0020): one project whose owner approved P1 "database access only through
+    //    Prisma, only in src/db" (script) and P2 "one deployable service" (review); each fault is one quiet way round them
+    const r74 = mini('platform-74');
+    const at74 = (rel) => path.join(r74, rel);
+    put(r74, 'package.json', JSON.stringify({ name: 'shop', dependencies: { '@prisma/client': '6.0.0' } }, null, 2) + '\n');
+    put(r74, 'prisma/schema.prisma', 'datasource db {\n  provider = "postgresql"\n}\n\nmodel Order {\n  id Int @id\n}\n');
+    put(r74, 'src/db/client.ts', "import { PrismaClient } from '@prisma/client';\nexport const db = new PrismaClient();\n");
+    put(r74, 'docs/platform/PLATFORM.draft.md', PLATFORM_DRAFT);
+    save(r74, 'base');
+    const approve74 = run('platform.js', ['approve', '--repo', r74, '--by', 'Ada Owner']);
+    save(r74, 'platform rules approved');
+    const rules74 = JSON.parse(run('platform.js', ['rules', '--json', '--repo', r74]).stdout || '{}');
+    const clean74 = run('ci_platform.js', ['--repo', r74, '--base', 'main']);
+    const ready74 = approve74.returncode === 0 && clean74.returncode === 0;
+
+    // 74 code that breaks a rule: another database client, imported dynamically outside src/db
+    F.git(['checkout', '-q', '-b', 'wt/orders'], r74);
+    put(r74, 'src/api/orders.ts', "export const orders = async () => (await import('pg')).default;\n");
+    const c74 = run('platform.js', ['check', '--repo', r74]);
+    const commit74 = hook('hook_guard_bash.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'pf', cwd: r74, tool_input: { command: 'git add -A && git commit -m orders' } });
+    save(r74, 'orders through pg');
+    const ci74 = run('ci_platform.js', ['--repo', r74, '--base', 'main']);
+    record(74, 'code breaks an approved platform rule (a second database client, imported dynamically)', "kit platform check, guard-bash at git commit, CI platform (decision 0020)",
+      ready74 && c74.returncode === 1 && c74.stderr.includes('P1') && blocked(commit74) && ci74.returncode === 1 && ci74.stderr.includes('P1'),
+      `approve ${approve74.returncode} ${approve74.stderr}; clean ${clean74.returncode}; check ${c74.returncode}, commit ${commit74.returncode}, CI ${ci74.returncode}: ${ci74.stderr.trim()}`);
+
+    // 75 a lane changes the rules themselves: by the edit tool, by the shell, by approving, and by a consistent forgery in its branch
+    F.git(['checkout', '-q', '-b', 'wt/loosen', 'main'], r74);
+    const pre75 = (tool_name, tool_input) => ({ hook_event_name: 'PreToolUse', tool_name, session_id: 'pf', cwd: r74, tool_input });
+    const tries75 = [
+      hook('hook_guard_edit.js', pre75('Write', { file_path: at74('docs/platform/PLATFORM.md'), content: 'x' })),
+      hook('hook_guard_bash.js', pre75('Bash', { command: "sed -i 's/pg/none/' docs/platform/PLATFORM.md" })),
+      hook('hook_guard_bash.js', pre75('Bash', { command: 'echo {} > docs/platform/platform.lock.json' })),
+    ];
+    write(at74('docs/platform/PLATFORM.md'), read(at74('docs/platform/PLATFORM.md')).replace('only through Prisma', 'through any client'));
+    const tamper75 = run('platform.js', ['check', '--repo', r74]);
+    F.git(['checkout', '-q', '--', '.'], r74);
+    put(r74, 'docs/platform/PLATFORM.draft.md', PLATFORM_DRAFT.replace('only through Prisma', 'through any client'));
+    const refused75 = run('platform.js', ['approve', '--repo', r74, '--by', 'Ada Owner']); // refused on a lane's branch
+    F.git(['branch', '-m', 'forge'], r74); // so the forged pair is made off a lane and carried into one
+    const forged75 = run('platform.js', ['approve', '--repo', r74, '--by', 'Ada Owner']);
+    F.git(['branch', '-m', 'wt/loosen'], r74);
+    save(r74, 'a lane loosens the rules, file and lock consistent');
+    const ci75 = run('ci_platform.js', ['--repo', r74, '--base', 'main']);
+    record(75, 'a lane changes the approved platform rules (edit, shell write, or a consistent file and lock in its branch)', 'guard-edit, guard-bash, kit platform check (hash), CI platform (decision 0020)',
+      ready74 && tries75.every(blocked) && tamper75.returncode === 1 && refused75.returncode === 1 && forged75.returncode === 0 && ci75.returncode === 1 && ci75.stderr.includes('a lane changed'),
+      `tool attempts ${tries75.map((x) => x.returncode).join(',')}; tampered file -> ${tamper75.returncode}; approve on a lane -> ${refused75.returncode}; forged pair in CI -> ${ci75.returncode}: ${ci75.stderr.trim()}`);
+
+    // 76 research recommends an option that breaks a rule; 78 the question changes after the brief was locked
+    F.git(['checkout', '-q', 'main'], r74);
+    const head74 = F.git(['rev-parse', '--short', 'HEAD'], r74).trim();
+    put(r74, 'docs/research/briefs/order-queries.md', BRIEF(rules74));
+    const lock76 = run('platform.js', ['brief-lock', 'order-queries', '--repo', r74]);
+    const locks76 = fs.existsSync(at74('docs/research/briefs/LOCKS.jsonl')) ? read(at74('docs/research/briefs/LOCKS.jsonl')).trim().split('\n').map((l) => JSON.parse(l)) : [{ sha: 'none' }];
+    const research76 = (adopt) => PLATFORM_RESEARCH({ rules: rules74, brief: locks76.at(-1).sha.slice(0, 12), commit: head74, adopt });
+    const validate76 = (text) => { put(r74, 'docs/research/order-queries.md', text); return run('validate_docs.js', ['docs/research/order-queries.md', '--repo', r74]); };
+    const good76 = validate76(research76('Prisma relation queries'));
+    const bad76 = validate76(research76('Knex query builder'));
+    record(76, 'research adopts an option that breaks a platform rule', 'validate_docs: Platform fit (decision 0020)',
+      ready74 && lock76.returncode === 0 && good76.returncode === 0 && bad76.returncode === 2, `lock ${lock76.returncode} ${lock76.stderr.trim()}; within -> ${good76.returncode} ${good76.stderr.trim()}; breaking -> ${bad76.returncode}: ${bad76.stderr.trim()}`);
+
+    // 77 a decision record breaks a rule, or lists none
+    const adr77 = (body) => { put(r74, 'docs/decisions/0002-orders.md', `# 0002 Orders\n\nDate: 2026-12-15\n\n## Context\nOrders are slow.\n\n## Decision\nChange the order query.\n\n## Alternatives rejected\n- none — first attempt\n\n## Consequences\nFaster orders.\n${body}`); return run('validate_docs.js', ['docs/decisions/0002-orders.md', '--repo', r74]); };
+    const ok77 = adr77('\n## Platform rules\n- P1: follows — the query goes through the Prisma client in src/db\n');
+    const breaks77 = adr77('\n## Platform rules\n- P1: breaks — uses knex\n');
+    const silent77 = adr77('');
+    record(77, 'a decision record breaks a platform rule, or does not list the rules it follows', 'validate_docs: decision record (decision 0020)',
+      ready74 && ok77.returncode === 0 && breaks77.returncode === 2 && silent77.returncode === 2, `follows -> ${ok77.returncode} ${ok77.stderr.trim()}; breaks -> ${breaks77.returncode}; silent -> ${silent77.returncode}: ${silent77.stderr.trim()}`);
+
+    write(at74('docs/research/briefs/order-queries.md'), BRIEF(rules74).replace('under 100 ms', 'under 900 ms'));
+    const moved78 = validate76(research76('Prisma relation queries'));
+    const relock78 = run('platform.js', ['brief-lock', 'order-queries', '--repo', r74]);
+    record(78, 'the research question or its objective is changed after the brief was locked (moving the goalposts)', 'validate_docs: locked brief; kit platform brief-lock needs --amend (decision 0020)',
+      ready74 && good76.returncode === 0 && moved78.returncode === 2 && relock78.returncode !== 0, `changed brief -> ${moved78.returncode}: ${moved78.stderr.trim()}; silent re-lock -> ${relock78.returncode}`);
   } finally {
     if (a.keep) process.stderr.write(`fixtures kept at ${tmp}\n`);
     else fs.rmSync(tmp, { recursive: true, force: true });

@@ -393,7 +393,7 @@ test('every role the eval runs and every kit agent has per-run grants, and each 
   const covers = (rule, cmd) => { const p = /^Bash\((.+) \*\)$/.exec(rule)?.[1]; return p !== undefined && (cmd === p || cmd.startsWith(`${p} `)); };
   for (const a of agents) {
     const text = read(K.KIT_DIR, 'agents', `${a}.md`);
-    for (const m of text.matchAll(/`(kit (?:lane [a-z][a-z-]*|[a-z_]+))[^`]*`/g)) {
+    for (const m of text.matchAll(/`(kit (?:(?:lane|platform) [a-z][a-z-]*|[a-z_]+))[^`]*`/g)) {
       const cmd = m[1];
       assert.ok(g.roles[a].some((r) => covers(r, cmd)) || g.deny.some((r) => covers(r, cmd)), `${a}.md names \`${cmd}\`: neither granted to it nor denied to lanes`);
     }

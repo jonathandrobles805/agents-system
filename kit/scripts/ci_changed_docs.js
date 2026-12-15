@@ -13,10 +13,11 @@ export function main(argv) {
   const why = C.ensureBase(root, a.base);
   if (why) return C.fail(`validate-docs: ${why}. The check compares this branch with its base; it cannot pass without one.`);
   const docs = C.changedFiles(root, a.base)
-    .filter((f) => (f.startsWith('docs/') && f.endsWith('.md')) || f === 'LESSONS.md')
+    .filter((f) => (f.startsWith('docs/') && f.endsWith('.md')) || f === 'LESSONS.md' || (f.endsWith('.md') && f.startsWith(`${K.decisionsRoot(root)}/`)))
     .filter((f) => K.isFile(C.joinPath(root, f))); // a doc the branch deleted is not a doc to validate
   if (!docs.length) return C.ok('validate-docs: no docs changed');
-  return V.main([...docs, '--repo', root]) ? 1 : 0;
+  const from = C.pyStrip(C.gitPy(['merge-base', a.base, 'HEAD'], root));
+  return V.main([...docs, '--repo', root, '--base', from]) ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
