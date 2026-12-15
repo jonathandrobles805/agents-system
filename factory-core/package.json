@@ -1,0 +1,17 @@
+{
+  "name": "factory-core",
+  "version": "0.1.0",
+  "description": "Step 0 of the software factory: sections, cards, the system map, and write permissions.",
+  "type": "module",
+  "bin": {
+    "factory": "bin/factory.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

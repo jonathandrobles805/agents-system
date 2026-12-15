@@ -1,0 +1,45 @@
+# Factory checks for the target repository.
+# Copy to .github/workflows/factory.yml.
+# Assumes factory-core is vendored in the repo at tools/factory-core.
+
+name: factory
+
+on:
+  pull_request:
+  schedule:
+    - cron: '17 9 * * 1' # weekly, Monday
+  workflow_dispatch:
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scope-check compares against the base branch
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sections, cards, and map up to date
+        run: node tools/factory-core/bin/factory.js check
+      - name: Changed files are in scope
+        run: node tools/factory-core/bin/factory.js scope-check --base origin/${{ github.base_ref }}
+
+  cochange:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # needs full history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/factory-core/bin/factory.js map build
+      - run: node tools/factory-core/bin/factory.js map cochange
+      # Uploaded for review. Teams may choose to commit factory/map/cochange.json instead.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cochange
+          path: factory/map/cochange.json
