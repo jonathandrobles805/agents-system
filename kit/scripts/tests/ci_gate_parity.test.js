@@ -1,5 +1,5 @@
 // gate-parity compares the WHOLE workflow with what bootstrap generates (independent testers' findings on PR #154 at
-// 64bb204): every way past the step-by-step comparison they found is reproduced here and must fail; the ways a project
+// eedf556): every way past the step-by-step comparison they found is reproduced here and must fail; the ways a project
 // legitimately changes its workflow (a fresh bootstrap, an upgrade PR that regenerates it, mutation_in_ci "pr",
 // lint/lint_all, commands off on purpose, a fix lane, other branches) must pass. Also: a lane.json committed by the
 // branch never names the lane (merge queue), and a bare "none" fails in CI as it does in the gate.

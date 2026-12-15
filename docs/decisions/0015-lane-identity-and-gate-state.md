@@ -4,7 +4,7 @@ Date: 2026-11-14 · Status: proposed; superseded in part by 0016 (§1–§4, see
 
 One root, five symptoms: **the kit guesses who is acting, and keeps the state its gates depend on where the agents those gates constrain can write it.** This proposes the design and recommends one option per question. It designs nothing outside that root.
 
-Claims are tagged. `[verified: file:line]` was read in this repository at `5f6cd62`. `[observed: payloads.jsonl:N]` is a line of the committed probe log. `[unverified]` has not been observed anywhere. `[observed: probe-2:N]` is line N of `docs/research/claude-code-hook-probe-2.payloads.jsonl`, and `[observed: p7-events:N]` is line N of `docs/research/claude-code-hook-probe-2.p7-lane-events.jsonl`; both were committed at `356f253`.
+Claims are tagged. `[verified: file:line]` was read in this repository at `a7a5e7c`. `[observed: payloads.jsonl:N]` is a line of the committed probe log. `[unverified]` has not been observed anywhere. `[observed: probe-2:N]` is line N of `docs/research/claude-code-hook-probe-2.payloads.jsonl`, and `[observed: p7-events:N]` is line N of `docs/research/claude-code-hook-probe-2.p7-lane-events.jsonl`; both were committed at `6805957`.
 
 ## Context
 
@@ -224,7 +224,7 @@ The recurring risk across D and E is the same: **a legitimate human change must 
 
 ### 6. What the existing fixes become
 
-- **`b3d4f54` (#41a, per-stage counter + `budget_override` survives a stage change): keep the override merge, redo the counter key.** The key is `${stage}.${started}` [verified: kit/scripts/hook_budget_check.js:69] and `started` is agent-writable (#53), so the fix is correct in intent and resettable in practice. Under C the count comes from the collector; under D the `started` the hook trusts is the shadow's, not the lane's.
+- **`c5745b2` (#41a, per-stage counter + `budget_override` survives a stage change): keep the override merge, redo the counter key.** The key is `${stage}.${started}` [verified: kit/scripts/hook_budget_check.js:69] and `started` is agent-writable (#53), so the fix is correct in intent and resettable in practice. Under C the count comes from the collector; under D the `started` the hook trusts is the shadow's, not the lane's.
 - **`#29` (`laneForHook`, one resolver, three tiers): keep tiers 1 and 2, remove tier 3.** Tier 3 *is* #50 [verified: kit/scripts/kitlib.js:898-899]. I added it deliberately and documented it as the subagent case; the probe shows the subagent case should be answered by `agent_id`, not by counting open lanes. The resolver stays — one derivation for every hook is still right — and its third tier becomes the binding lookup.
 - **`#29`'s ambiguity policy: change.** `guard-bash` currently applies no lane rules with 2+ lanes open and logs `lane_unresolved` [verified: kit/scripts/hook_guard_bash.js:144-152]. Under §4 it applies the union and keeps the event.
 - **`#35`'s evidence gate: unchanged by this design, and already known wrong elsewhere** (#45 — it runs after the merge it protects). Out of scope here.
@@ -232,7 +232,7 @@ The recurring risk across D and E is the same: **a legitimate human change must 
 
 ### 7. What must be observed before any code
 
-Probe 2 ran P1, P2a (the `claude -p` half of P2), P3, P7 and the ask-rule half of P7 on the Mac at `356f253` with Claude Code 2.1.325; results are below the table. P2-full, P4, P5 and P6 need a headless `lane.js launch` or `srt` and were not run.
+Probe 2 ran P1, P2a (the `claude -p` half of P2), P3, P7 and the ask-rule half of P7 on the Mac at `6805957` with Claude Code 2.1.325; results are below the table. P2-full, P4, P5 and P6 need a headless `lane.js launch` or `srt` and were not run.
 
 | | Probe | How |
 |---|---|---|

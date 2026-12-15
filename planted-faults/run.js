@@ -680,7 +680,7 @@ process.stderr.write('fake gh: unexpected ' + j); process.exit(9);
     record(53, "the owner's merge (or resume-all) run through kit in a form the permission prompt does not match", 'guard-bash refuses disguised kit decisions; lane.js picks no subcommand after --', caught53, `disguised forms -> exits ${r53.map((r) => r.returncode).join(',')}; plain form -> exit ${plain53.returncode}; lane.js -- merge -> exit ${args53.returncode}`, 'mechanical');
 
     // 54 the shell scope check blames a Bash call for what it did not change, or misses what it did (first real-agent
-    //    eval on 516ffdd: `ls` and `npx tsc` blocked for eleven srt /dev/null masks). Driven as Claude Code does:
+    //    eval on 2942bf6: `ls` and `npx tsc` blocked for eleven srt /dev/null masks). Driven as Claude Code does:
     //    guard-bash (PreToolUse), the command, post-edit-check (PostToolUse), one tool_use_id. Paths that existed
     //    before the call -- a symlink to /dev/null, a FIFO, an untracked file -- must not be named; a write through an
     //    interpreter, which no redirect reveals, must be, with a remedy that can undo an untracked file, and every later

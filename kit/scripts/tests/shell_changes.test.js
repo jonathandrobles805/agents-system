@@ -1,6 +1,6 @@
 // What a Bash call changed in a lane (shell_changes.js) and the scope check post-edit-check builds on it.
 //
-// The first real-agent eval (main 516ffdd) had post-edit-check block `ls` and `npx tsc` in a lane run under srt,
+// The first real-agent eval (main 2942bf6) had post-edit-check block `ls` and `npx tsc` in a lane run under srt,
 // naming eleven paths srt had masked with /dev/null (character devices 1,3) and telling the agent to `git checkout --`
 // them. These cases drive the hooks the way Claude Code does: guard-bash on PreToolUse, the command itself, then
 // post-edit-check on PostToolUse, with the same tool_use_id.

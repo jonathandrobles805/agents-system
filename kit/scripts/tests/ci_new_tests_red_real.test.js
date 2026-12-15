@@ -547,7 +547,7 @@ test('setup: pytest runs from a virtualenv in the cache, pinned with its depende
   }
 });
 
-// --- second independent re-test of 8f9f0a4 (N1-N7) --------------------------------------------------------------------
+// --- second independent re-test of 55d3884 (N1-N7) --------------------------------------------------------------------
 
 rtest('N1: vitest: a test file whose tests do not start a line (one-line describe, test.concurrent) is judged, not skipped as "no test file"', (t) => {
   const root = project(t, { files: ESM, cmd: 'npx vitest run', nm: VITEST5() });

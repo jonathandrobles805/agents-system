@@ -215,7 +215,7 @@ export function writeBaseline(reportPath, outPath, kitVersion) {
  * the Unicode line and paragraph separators are written escaped (`\\r`, `\\x1b`, `\\u2028`), so text an agent or the
  * judge wrote (a critique, a reason, what the judge gave, a stderr tail) can neither start a new log line nor colour
  * or rewrite one; a GitHub workflow command (`::error::`) is read only at the start of a line, and every line fmt
- * prints starts with its own text. Tester's finding on 566d001 (Step 4b).
+ * prints starts with its own text. Tester's finding on 0cf4baf (Step 4b).
  */
 export function logSafe(text) {
   const named = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };

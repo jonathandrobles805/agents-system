@@ -2059,7 +2059,7 @@ export const CHECKS = {
     // letters (letterWords), so blank fields or `.` in each are no lesson. `Enforced by` and `Status` are names from
     // the template's own choices (validate_docs parseEnforcedBy)
     // a field's text runs on past its own line until the next field or heading: "Proposed change: Two parts." followed by
-    // indented bullets naming them is one field, counted whole (real run on main bdbfe47)
+    // indented bullets naming them is one field, counted whole (real run on main a2ba60d)
     const thin = [];
     let title = '';
     let field = null;

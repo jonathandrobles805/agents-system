@@ -1,4 +1,4 @@
-Raw output of docs/research/claude-code-skill-probe.sh at aeae0f4, run by Jonathan Robles on his Mac,
+Raw output of docs/research/claude-code-skill-probe.sh at 9ce5d92, run by Jonathan Robles on his Mac,
 2026-11-17 16:26 PST, Claude Code 2.1.327, Darwin 24.6.0. Pasted unedited into the session that wrote
 docs/research/claude-code-skill-probe.md. The script's own header line said: each run is
 claude -p "/<skill>" --permission-mode acceptEdits --allowedTools "Skill,Agent,Read,Write,Edit";

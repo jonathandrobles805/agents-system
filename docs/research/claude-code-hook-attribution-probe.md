@@ -3,7 +3,7 @@
 - Question: Do PreToolUse/PostToolUse hook inputs let a hook tell a subagent's tool call from the main session's, and do they share a session_id?
 - Slug: claude-code-hook-attribution-probe
 - Date: 2026-11-14
-- Commit: b3d4f54
+- Commit: c5745b2
 - Requested by: issue #50 (main session attributed to the single active lane); extends claude-code-features F7
 
 ## Method

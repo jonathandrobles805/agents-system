@@ -1,6 +1,6 @@
 # 0019 The dashboard page is written in React and shipped as one committed, self-contained index.html
 
-Date: 2026-11-23 · Status: accepted (amended 2026-11-23: items 7 and 9, from the build) · Depends on: 0007 (JavaScript with checked types) · Evidence: parity register `dashboard-app/PARITY.md` items #6–#8 and #73–#76, read from `kit/dashboard/index.html`, `kit/dashboard/server.js` and `kit/scripts/tests/dashboard.test.js` at 9b47008
+Date: 2026-11-23 · Status: accepted (amended 2026-11-23: items 7 and 9, from the build) · Depends on: 0007 (JavaScript with checked types) · Evidence: parity register `dashboard-app/PARITY.md` items #6–#8 and #73–#76, read from `kit/dashboard/index.html`, `kit/dashboard/server.js` and `kit/scripts/tests/dashboard.test.js` at e858f25
 
 ## Context
 
@@ -33,4 +33,4 @@ Harder: a page change needs `npm ci` and a build in `dashboard-app/`, and the co
 
 ## Approval
 
-Approved by: Jonathan Robles (via chat) on 2026-11-23 at 9b47008
+Approved by: Jonathan Robles (via chat) on 2026-11-23 at e858f25

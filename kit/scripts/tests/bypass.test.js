@@ -886,12 +886,12 @@ test('permissions: an upgrade can take back a kit grant, and never takes the pro
 // ===========================================================================================================
 
 // The three spec versions come from committed copies, not from git history: CI checks out one commit, so
-// `git show 1f62e28~1:docs/KIT-SPEC.md` failed there (PR #54). Each copy is the exact git blob of docs/KIT-SPEC.md at
+// `git show 59ed9d2~1:docs/KIT-SPEC.md` failed there (PR #54). Each copy is the exact git blob of docs/KIT-SPEC.md at
 // the commit named below, and the test re-hashes it, so an edited copy fails here instead of grading other text.
-// Anyone with the history can confirm an id: git rev-parse 1f62e28~1:docs/KIT-SPEC.md
+// Anyone with the history can confirm an id: git rev-parse 59ed9d2~1:docs/KIT-SPEC.md
 const SPEC_BEFORE = {
-  '1f62e28': { file: 'kit-spec-before-1f62e28.md', commit: '75e85278d083899522af4318f2f8eb9c811a4796', blob: 'c226566c39035c2174bf5bedb81742d027cd3283' },
-  '8aaf190': { file: 'kit-spec-before-8aaf190.md', commit: '6ccc36fd8651e47ce22b2ac02c96f579ba2a3290', blob: 'f5274355b07ef873be9639e65a0bbb04899046e5' },
+  '59ed9d2': { file: 'kit-spec-before-59ed9d2.md', commit: 'bc051016340d6cb51dc66784e4517d51763b4b4f', blob: '127445e0cdad936cd4a5208d400e770f1e7f18af' },
+  '9d54d30': { file: 'kit-spec-before-9d54d30.md', commit: '8b4b257417dce99504d6dad199006b5d7fb23a0e', blob: 'f6c9042c9353227c05280f557df47196062fa970' },
 };
 
 /** Path of the committed copy of docs/KIT-SPEC.md as it was just before `fix`, checked byte for byte against git. */
@@ -909,22 +909,22 @@ test('the claim grader flags the three overstated claims it was never told about
   const C = await import('../../../audit/claims.js');
   const falsified = (fix) => C.grade(C.specText({ spec: specBefore(fix) })).filter((g) => g.verdict === 'FALSIFIED');
 
-  // §10.1 before 1f62e28: a deny bullet naming rules the kit never shipped
-  const pre101 = falsified('1f62e28');
+  // §10.1 before 59ed9d2: a deny bullet naming rules the kit never shipped
+  const pre101 = falsified('59ed9d2');
   const deny101 = pre101.find((g) => /10\.1/.test(g.section) && g.by === 'rule' && /Bash\(curl \*\)/.test(g.evidence));
   assert.ok(deny101, `10.1's deny list must be falsified; got ${JSON.stringify(pre101.map((g) => [g.section, g.by]))}`);
   for (const rule of ['Bash(curl *)', 'Bash(wget *)', 'Bash(rm -rf *)']) {
     assert.ok(deny101.evidence.includes(rule), `the evidence names ${rule}`);
   }
 
-  // §11 before 8aaf190: --upgrade said to run the fault suite against the project, which cannot take one
-  const pre11 = falsified('8aaf190').find((g) => /^11\./.test(g.section) && g.by === 'target');
+  // §11 before 9d54d30: --upgrade said to run the fault suite against the project, which cannot take one
+  const pre11 = falsified('9d54d30').find((g) => /^11\./.test(g.section) && g.by === 'target');
   assert.ok(pre11, 'the upgrade claim must be falsified by the target resolver');
   assert.match(pre11.evidence, /planted-faults\/run\.js cannot be aimed at a project/);
 
   // §5.2.3, still true of the working tree before this step corrected the text: citations were claimed to resolve
   // at the recorded commit, and no hook or CI job passes --commit
-  const pre52 = falsified('1f62e28').find((g) => /^5\.2/.test(g.section) && g.by === 'invocation');
+  const pre52 = falsified('59ed9d2').find((g) => /^5\.2/.test(g.section) && g.by === 'invocation');
   assert.ok(pre52, 'the citation claim must be falsified by the invocation resolver');
   assert.match(pre52.evidence, /--commit/);
 });
@@ -973,7 +973,7 @@ test('the kit CI reports every check even when the unit tests fail [invariant]',
 });
 
 // ===========================================================================================================
-// One WIP limit. cbfaeb5 unified the two the CODE read; a real run then found a third the AGENT reads -- the
+// One WIP limit. e964da0 unified the two the CODE read; a real run then found a third the AGENT reads -- the
 // number frozen into ROADMAP.md at bootstrap, which no upgrade ever refreshes because the file is human-owned.
 // ===========================================================================================================
 
@@ -1156,7 +1156,7 @@ test('#29 a subagent\'s events land in the lane, not as lane:null in the main re
 
 test('#29 lane bash rules and the config gate apply to a subagent too', (t) => {
   const { root } = laneProject(t, {});
-  // the fetch rule shipped in 1f62e28 was gated on `if (lane)`, so it never fired for a subagent
+  // the fetch rule shipped in 59ed9d2 was gated on `if (lane)`, so it never fired for a subagent
   const b = hook('hook_guard_bash.js', { cwd: root, session: 'sub1', tool: 'Bash', input: { command: 'curl https://evil.example/x' } });
   assert.equal(b.code, 2, `the lane's own network declaration must bind a subagent: ${JSON.stringify(b)}`);
   // and the gate that protects .claude/settings.json was blind in the one directory that file lives in
@@ -1360,7 +1360,7 @@ test('#37 Write is routed to the read log everywhere it is registered', () => {
 // ===========================================================================================================
 // #36: lane.js start wrote the `building` status into the WORKTREE's ROADMAP.md, so the main checkout -- the
 // only copy anyone reads to see what is in flight -- stayed at waiting-approval through build and both reviews.
-// cbfaeb5 fixed the WIP count by deriving it from kit.json instead; this fixes the writer it was working around.
+// e964da0 fixed the WIP count by deriving it from kit.json instead; this fixes the writer it was working around.
 // ===========================================================================================================
 
 test('#36 start marks the lane in flight on main, and leaves the worktree clean', (t) => {
@@ -1387,7 +1387,7 @@ test('#36 precheck notices a recorded lane that main does not show in flight', (
 // #35: four prompts told agents to read `docs/specs/<slug>.log`, which nothing writes -- the log is the
 // gitignored `.claude/session/<slug>.log` since field test #44 -- and the lane's events file was never
 // committed, so every `log#N` citation in the merged progress and review files broke when the worktree went.
-// 3e2fe83 fixed the two code copies of the artifact list and never looked at the prompts.
+// 6344c88 fixed the two code copies of the artifact list and never looked at the prompts.
 // ===========================================================================================================
 
 test('#35 no kit prompt names a lane log path other than the real one', () => {

@@ -1,7 +1,7 @@
 # Universal AI Engineering System
 ## Operating Model, Version 4.1
 
-Status: adopted. Repository state at adoption: `fbe9d5b` (JavaScript port, PR #10; fail-closed guards, PR #11; architecture canvas and manifest, PR #12; 183 tests; 19/19 planted faults; `npm run architecture:check` clean). Version history lives in `CHANGELOG.md` and `docs/decisions/`; this document states the current rules only. Sources for the patterns adopted: Anthropic, *Building effective agents* (2024), *Multi-agent research system* (2025), *Effective context engineering* (2025), *Harness design for long-running application development* (2026), Claude Code documentation (sandboxing, skills, subagents).
+Status: adopted. Repository state at adoption: `3a57163` (JavaScript port, PR #10; fail-closed guards, PR #11; architecture canvas and manifest, PR #12; 183 tests; 19/19 planted faults; `npm run architecture:check` clean). Version history lives in `CHANGELOG.md` and `docs/decisions/`; this document states the current rules only. Sources for the patterns adopted: Anthropic, *Building effective agents* (2024), *Multi-agent research system* (2025), *Effective context engineering* (2025), *Harness design for long-running application development* (2026), Claude Code documentation (sandboxing, skills, subagents).
 
 # 1. Principle
 

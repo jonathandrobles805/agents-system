@@ -3,12 +3,12 @@
 - Question: For the kit's skills (decision 0017), does disallowed-tools reach subagents and outlast its skill, does disable-model-invocation still allow a headless start, are symlinked personal skills found, does arguments substitute, and which Bash commands do allowed-tools patterns approve?
 - Slug: claude-code-skill-probe
 - Date: 2026-11-17
-- Commit: aeae0f4
+- Commit: 9ce5d92
 - Requested by: commands → skills plan, Step 0b (PR #62); decision 0017
 
 ## Method
 
-`docs/research/claude-code-skill-probe.sh` (at `aeae0f4`) builds a throwaway project with six probe skills and one probe agent, runs each skill headless with `claude -p`, and records which marker files the run left behind. Jonathan Robles ran it on his Mac on 2026-11-17 (Claude Code 2.1.327, Darwin 24.6.0) and pasted the output unedited; it is kept verbatim in `docs/research/claude-code-skill-probe.output.txt`. Runs 1–5 use `--permission-mode acceptEdits --allowedTools "Skill,Agent,Read,Write,Edit"`; run 6 uses `--permission-mode default` and no `--allowedTools`, so only the skill's own `allowed-tools` can approve a command.
+`docs/research/claude-code-skill-probe.sh` (at `9ce5d92`) builds a throwaway project with six probe skills and one probe agent, runs each skill headless with `claude -p`, and records which marker files the run left behind. Jonathan Robles ran it on his Mac on 2026-11-17 (Claude Code 2.1.327, Darwin 24.6.0) and pasted the output unedited; it is kept verbatim in `docs/research/claude-code-skill-probe.output.txt`. Runs 1–5 use `--permission-mode acceptEdits --allowedTools "Skill,Agent,Read,Write,Edit"`; run 6 uses `--permission-mode default` and no `--allowedTools`, so only the skill's own `allowed-tools` can approve a command.
 
 ## Findings
 

@@ -173,7 +173,7 @@ test('hook mode ignores non doc files', (t) => {
 });
 
 // ---------------------------------------------------------------------------- template placeholders, per document type
-// KIT-SPEC 5.2 rules 12 and 13. Evidence: the first real-agent eval run on 516ffdd failed a retro lesson that quoted
+// KIT-SPEC 5.2 rules 12 and 13. Evidence: the first real-agent eval run on 2942bf6 failed a retro lesson that quoted
 // progress.md's `{{n}}` in backticks, and two lessons enforced by "hook and ci".
 
 const GOOD_GOAL = '# Goal: truncate text\n\n- Slug: truncate-text\n- Date: 2026-11-22\n- Work type: feature\n- Risk: normal\n- Size: S\n\n## What we want\n\nLong titles are cut to fit.\n';
@@ -238,11 +238,11 @@ test('the research template\'s own "`{{snippet}}`" is caught inside its backtick
   assert.deepEqual(V.unfilledPlaceholders('research', ['- F1. claim `{{Snippet}}`']), [{ line: 1, token: '{{Snippet}}' }]);
 });
 
-// The reviewer's first write of its report in the 516ffdd eval run, row R10, verbatim: it quotes progress.md's `{{n}}`
+// The reviewer's first write of its report in the 2942bf6 eval run, row R10, verbatim: it quotes progress.md's `{{n}}`
 // (a token review.md writes in prose) and `{{what fails}}` in backticks. Both are quotes, not unfilled placeholders.
 const REVIEW_R10_516 = "| R10 | progress.md complete and consistent with log | FAIL | docs/specs/truncate-text.progress.md:17 says Current step `reading the spec's files`, but the log shows D1 already green (truncate-text.log#21) and the work committed (caac6fa). progress.md:7 `Last update: 2026-11-23T18:16:52` is the same as Started (line 6) and earlier than the red run at log#1 (18:17:02). progress.md:25-28 still has template placeholders (`{{n}}`, `{{what fails}}`). The Red/Green refs on line 13 (log#1, log#21) do match the log. The committed copy of the lane log, `docs/specs/truncate-text.checks.txt`, is missing from the diff, so those refs point only to the gitignored `.claude/session/truncate-text.log`. [verified: docs/specs/truncate-text.progress.md:6-28] |";
 
-test('the 516ffdd reviewer row quoting progress.md placeholders is no unfilled placeholder', () => {
+test('the 2942bf6 reviewer row quoting progress.md placeholders is no unfilled placeholder', () => {
   assert.deepEqual(V.unfilledPlaceholders('review', [REVIEW_R10_516]), []);
   assert.deepEqual(rules('review', GOOD_REVIEW.replace(/^\| R10 \|.*$/m, REVIEW_R10_516)), []);
   assert.deepEqual(rules('review', GOOD_REVIEW.replace(/^\| R10 \|.*$/m, REVIEW_R10_516.replace('`{{n}}`', '{{n}}'))), msg('{{n}}'), 'unquoted, it is caught');

@@ -5,7 +5,7 @@
 //
 // Why a difference and not `git status`. `git status` answers "what differs from HEAD", which is everything the lane,
 // the setup, a human or the sandbox left in the worktree, not what this command did. The first real-agent eval
-// (main 516ffdd) showed the cost: in a lane run under srt the scope check blocked `ls` and `npx tsc` twice, naming
+// (main 2942bf6) showed the cost: in a lane run under srt the scope check blocked `ls` and `npx tsc` twice, naming
 // `.bashrc`, `.gitconfig`, `.mcp.json` and eight more paths nobody had written, and told the agent to
 // `git checkout --` paths that were not tracked.
 //

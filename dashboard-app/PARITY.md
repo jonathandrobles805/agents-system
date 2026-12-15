@@ -1,6 +1,6 @@
 # Parity register: kit/dashboard/index.html → React
 
-Original: `kit/dashboard/index.html` at 9b47008 (741 lines; since the rebase below, at f9e039c, 744 lines), with `model.js` (191) and `server.js` (592). Approved by Jonathan Robles in chat on 2026-11-23 with decisions #73–#79 and corrections 80a–80c. Decision file: `docs/decisions/0019-dashboard-in-react-single-file-build.md`.
+Original: `kit/dashboard/index.html` at e858f25 (741 lines; since the rebase below, at afa4bbd, 744 lines), with `model.js` (191) and `server.js` (592). Approved by Jonathan Robles in chat on 2026-11-23 with decisions #73–#79 and corrections 80a–80c. Decision file: `docs/decisions/0019-dashboard-in-react-single-file-build.md`.
 
 Verify by: **shot** = Playwright screenshot diff at 375/768/1024/1440/1920 × 900; **DOM** = normalised outerHTML diff (rules in 80b); **style** = computed-style diff; **test** = interaction test whose expected values come from the original.
 Status: PENDING until evidence is pasted in the Evidence section.
@@ -69,7 +69,7 @@ Status: PENDING until evidence is pasted in the Evidence section.
 55. Worktrees clicks: project, back, lane (stopPropagation), Close — :657-661 — test
 56. Open Claude button states — :662-666 — test
 57. selectLane render, fetch, render — :669-676 — test
-58. Each click and key reaches its handler once (Refresh once; worktrees rebound per render) — :707, :574 — test (behaviour; was listener count, replaced at the f9e039c rebase)
+58. Each click and key reaches its handler once (Refresh once; worktrees rebound per render) — :707, :574 — test (behaviour; was listener count, replaced at the afa4bbd rebase)
 59. Text formatting esc/clip/time slices/— — :221-222, :456, :632 — DOM text
 60. aria-selected as "true"/"false"; absent before first render — :304-305 — DOM
 61. ARIA roles/labels/tabindex — throughout — axe both builds
@@ -112,7 +112,7 @@ Status: PENDING until evidence is pasted in the Evidence section.
 
 ### Step 2: baseline (2026-11-23)
 
-**Data (#77).** `parity/build-fixtures.js` at kit 9b47008. It runs `planted-faults/make_fixtures.js`, bootstraps both projects with `bootstrap.js`, starts lanes with `lane.js start`, writes events through `hook_event_log.js` and `hook_guard_edit.js` fed hook JSON, and writes `status.json` with `kit_status.js`. Hand edits are the ones a human makes, done the way the kit's own tests do: ROADMAP rows, approval lines, a progress escalation, a review report, goal files. Positions: refund-route building (7 events, 1 blocked edit), export-csv escalated, audit-log in-review, rate-limits waiting-approval, other queued; python-service: billing-export waiting-approval, health-check queued. Record: `parity/baseline/FIXTURE.json`. Server: `kit/dashboard/server.js` from a detached checkout of 9b47008 (`.data/kit-original`); the React run uses a second checkout of the same commit with only `index.html` replaced.
+**Data (#77).** `parity/build-fixtures.js` at kit e858f25. It runs `planted-faults/make_fixtures.js`, bootstraps both projects with `bootstrap.js`, starts lanes with `lane.js start`, writes events through `hook_event_log.js` and `hook_guard_edit.js` fed hook JSON, and writes `status.json` with `kit_status.js`. Hand edits are the ones a human makes, done the way the kit's own tests do: ROADMAP rows, approval lines, a progress escalation, a review report, goal files. Positions: refund-route building (7 events, 1 blocked edit), export-csv escalated, audit-log in-review, rate-limits waiting-approval, other queued; python-service: billing-export waiting-approval, health-check queued. Record: `parity/baseline/FIXTURE.json`. Server: `kit/dashboard/server.js` from a detached checkout of e858f25 (`.data/kit-original`); the React run uses a second checkout of the same commit with only `index.html` replaced.
 
 **Capture.** `parity/capture.spec.js`. 31 states (21 screens across 5 scenarios; 3 scrolled; 10 hover/focus/disabled at 1440 and 1920; JS disabled; first paint in live and Pages modes). Each state gives a PNG, the normalised DOM, the rendered text, the computed styles of 66 probes, and the request and console log. That's 155 PNGs and 761 files in `parity/baseline/`.
 
@@ -138,8 +138,8 @@ Console on the original is not clean: every load logs Chrome's error for the `/f
 
 **Not covered yet.** `onopen` after a reconnect (the server can't come back on the same port), `file://` mode, Safari and Firefox, and Lighthouse (axe only so far).
 
-### Rebase to 0ae872a (2026-11-23)
-`main` moved to 0ae872a (lane store; `server.js` now also watches it). `index.html` itself is unchanged. The branch was moved onto it, both fixture sets were rebuilt, and the baseline was recaptured: two captures still give 0 differences in 761 files. Interaction expectations were re-observed on the original at 0ae872a, each marked in the test:
+### Rebase to d1adc2e (2026-11-23)
+`main` moved to d1adc2e (lane store; `server.js` now also watches it). `index.html` itself is unchanged. The branch was moved onto it, both fixture sets were rebuilt, and the baseline was recaptured: two captures still give 0 differences in 761 files. Interaction expectations were re-observed on the original at d1adc2e, each marked in the test:
 - 140 components (was 138);
 - "15 of 27 test files" and "2 of 22 core scripts";
 - 20 matches for "lane" (was 19);
@@ -199,10 +199,10 @@ The +2 are React's own listeners on the newly mounted `#q` input and `#kindSel` 
 
 **a11y:** axe #61 passes, so no violation id or count beyond the original's.
 
-### Rebase to f9e039c (2026-11-25)
-`main` moved 16 commits, to f9e039c. One of them changed the original page: d105a59 (#126) adds a rounds pill to each lane row ("round N of M", or "parked · round N of M"), two metrics on the lane page (round, wall time) and a "Parked" table row. `server.js` changed too (#122 Host/Origin checks, #128 live feed `source`). The branch was rebased; `kit/dashboard/index.html` was taken from main as the original and the React build was regenerated from source afterwards.
+### Rebase to afa4bbd (2026-11-25)
+`main` moved 16 commits, to afa4bbd. One of them changed the original page: 3b70e53 (#126) adds a rounds pill to each lane row ("round N of M", or "parked · round N of M"), two metrics on the lane page (round, wall time) and a "Parked" table row. `server.js` changed too (#122 Host/Origin checks, #128 live feed `source`). The branch was rebased; `kit/dashboard/index.html` was taken from main as the original and the React build was regenerated from source afterwards.
 
-**Original.** `build-fixtures.js` used to take the original from the repository's `HEAD`. With the React build committed, `HEAD`'s page is the React build, so it now takes the parent of the commit that added `dashboard-app/` (the rebased base, f9e039c), or `PARITY_KIT_COMMIT`. It refuses to build if `kit/` in the working tree differs from that commit outside `index.html`, so the data and the server always come from the same kit. `fixture.json` records `kit_commit: f9e039c…`.
+**Original.** `build-fixtures.js` used to take the original from the repository's `HEAD`. With the React build committed, `HEAD`'s page is the React build, so it now takes the parent of the commit that added `dashboard-app/` (the rebased base, afa4bbd), or `PARITY_KIT_COMMIT`. It refuses to build if `kit/` in the working tree differs from that commit outside `index.html`, so the data and the server always come from the same kit. `fixture.json` records `kit_commit: afa4bbd…`.
 
 **Harness changes, each the same for both builds.**
 - **Approvals.** Since #117 `lane.js start` needs an approval recorded by `kit lane merge --pr`, which needs GitHub. The fixtures have no remote, so they record it with the kit's own tests' stand-in (`kit/scripts/tests/fixtures.js approveSpec`, which calls `lane.js recordSpecApproval`).
@@ -211,20 +211,20 @@ The +2 are React's own listeners on the newly mounted `#q` input and `#kindSel` 
 - **Server clock.** The server computes wall time from its own clock (`storeClock`), so two builds captured minutes apart would differ in that text. `parity/server-clock.js`, preloaded into `server.js` by `serve.js`, starts the server's clock at the browser's frozen `NOW`; it then runs at the normal rate.
 - **Browser.** `PARITY_CHROME` names the Chrome binary (default `/usr/bin/google-chrome`, unchanged). This rebase ran on macOS with Google Chrome 158, for the original and the React build alike.
 
-**Expected values re-observed on the original at f9e039c.** Each one was read from the original page, never from React; each is marked in the test.
+**Expected values re-observed on the original at afa4bbd.** Each one was read from the original page, never from React; each is marked in the test.
 
 | Test | Old | New | Caused by |
 |---|---|---|---|
-| #48 groups of `script:lane` | 22 of 23 skills (zi-architecture +21) | 23 of 23 (+22) | skill and agent changes in 1d87456..f9e039c; the committed architecture edges do not pin it to one commit |
-| #48 | 15 of 27 test files (app_token.test.js +14) | 19 of 33 (+18) | six new test files: ci_policy (1add785, #120), lane_merged (511b9a0, #119), dashboard_security (f867bd7, #122), dashboard_live_feed (1ab5686, #128), gate (76d5b3c, #130), event_log_agent (f9e039c, #129); four of them test lane.js |
+| #48 groups of `script:lane` | 22 of 23 skills (zi-architecture +21) | 23 of 23 (+22) | skill and agent changes in 0d6921d..afa4bbd; the committed architecture edges do not pin it to one commit |
+| #48 | 15 of 27 test files (app_token.test.js +14) | 19 of 33 (+18) | six new test files: ci_policy (d111b1b, #120), lane_merged (908c8c3, #119), dashboard_security (193b1af, #122), dashboard_live_feed (c24989f, #128), gate (d52551c, #130), event_log_agent (afa4bbd, #129); four of them test lane.js |
 | #48 | 5 of 8 agents (implementer +4) | 6 of 8 (+5) | as the skills row |
 | #48 agent chips in Dependencies | 5 | 6 | the same agent group |
 | #51 components | 140 | 146 | the six test files above; the eval-smoke CI job moved to kit-eval-main.yml (#120), net 0 |
 | #51 matches for "lane" | 20 | 21 | test:lane_merged (#119) |
 
-#61 (axe) needed no change: the original at f9e039c gives the same violations as `a11y-original.json`. (A first fixture put the rounds lanes in node-api; that run showed `scrollable-region-focusable` on the original, which is why the lanes moved to their own project.)
+#61 (axe) needed no change: the original at afa4bbd gives the same violations as `a11y-original.json`. (A first fixture put the rounds lanes in node-api; that run showed `scrollable-region-focusable` on the original, which is why the lanes moved to their own project.)
 
-**#41 was a race, not a regression.** Line 128 read `#vtitle` straight after the click, but the original draws the view in its `hashchange` handler (index.html:295), which runs as a task of its own after the click returns. On the original at f9e039c, unchanged, it failed 1 run in 10. The test now waits with `quiet(page, w)` after the click, as its other steps do; the assertion is unchanged, and the wait is the same for both builds.
+**#41 was a race, not a regression.** Line 128 read `#vtitle` straight after the click, but the original draws the view in its `hashchange` handler (index.html:295), which runs as a task of its own after the click returns. On the original at afa4bbd, unchanged, it failed 1 run in 10. The test now waits with `quiet(page, w)` after the click, as its other steps do; the assertion is unchanged, and the wait is the same for both builds.
 
 **#58 replaced (L1 resolved).** The old test asserted the original's exact listener list. React listens on its root (146 listeners), so no React build can have that list. What the list protected was that each click and key reaches its handler once, after load and after re-renders. The new test does the action behind each of the original's seven listeners (hashchange, the delegated click, keydown, input, change, the data-tab click, Refresh) and asserts its result and the requests it makes. A handler bound twice would fetch twice. It runs after load, then again after visiting every view and pressing Refresh. The EventSource, timer, storage and observer counts (#62, #69) are unchanged. Expected values were observed on the original: 21 "lane" matches, and Refresh makes 7 requests (status, architecture, and the five node-api lanes' events).
 
@@ -233,16 +233,16 @@ The +2 are React's own listeners on the newly mounted `#q` input and `#kindSel` 
 - compare: png 0/170, text 0/170, styles 0/155, log 0/170 differing; dom 150/170.
 - Every DOM difference is the same pair of lines, E2: `<option selected="" value=…>` in the original and `<option value=…>` in React, inside `#projectSel`. Correction to E2 above: the original keeps `#projectSel` in the DOM, hidden, even with one project, so single-project and static captures carry it too. The 20 files without it are `empty-wt`, `nojs` and both first paints.
 - Interactions on React: 25/25 pass, the new #58 included.
-- `check-build.js`: all 5 PASS. A fresh build is byte-identical to `kit/dashboard/index.html` (279,111 bytes), and lines 1-181 are identical to the original at f9e039c.
+- `check-build.js`: all 5 PASS. A fresh build is byte-identical to `kit/dashboard/index.html` (279,111 bytes), and lines 1-181 are identical to the original at afa4bbd.
 
-**Kit, with the React page in place.** Measured on this branch and on main (f9e039c) on the same Mac, at the same time:
+**Kit, with the React page in place.** Measured on this branch and on main (afa4bbd) on the same Mac, at the same time:
 - `npm test`: 559 tests, 556 pass, 2 fail, 1 skipped on both. The same 2 fail on main ("real srt: a lane commits in its linked worktree…", "real shell writes outside the spec are still caught…"; known to fail on this Mac and pass in CI).
 - `node planted-faults/run.js`: 65/65 caught on both.
 - `npm run architecture:check`: 0 errors and 1 warning on both (`permission_probe.js` unreferenced). The manifest did not change.
 - App: `tsc` clean, `eslint --max-warnings 0` clean.
 
 ### Board tab (hardening plan Step 10), 2026-11-28
-The page gains a third tab, **Board**, and its drawer. The reference is now `main`'s React page at dfe4680 (`PARITY_KIT_COMMIT=dfe4680`): since #115 the original is no longer the commit before `dashboard-app/` was added. The baseline was recaptured from it (836 files).
+The page gains a third tab, **Board**, and its drawer. The reference is now `main`'s React page at f0ab5b7 (`PARITY_KIT_COMMIT=f0ab5b7`): since #115 the original is no longer the commit before `dashboard-app/` was added. The baseline was recaptured from it (836 files).
 
 **Harness.**
 - Playwright ignores the `.data*` folders: since #115 the kit checkouts in them contain `dashboard-app/parity`, and their spec files ran too.
@@ -266,7 +266,7 @@ The page gains a third tab, **Board**, and its drawer. The reference is now `mai
   - The drawer shows none.
   - Two violations axe found were fixed: a card's `aria-label` did not contain its visible text (label-content-name-mismatch ×6), and `role="dialog"` was on an `<aside>` (aria-allowed-role).
 
-**Parity of the existing views (`npm run parity:all`, React build against the dfe4680 baseline).**
+**Parity of the existing views (`npm run parity:all`, React build against the f0ab5b7 baseline).**
 - Captures: 40 tests. Interactions: 25/25 pass.
 
 | Kind | Differing | Cause |
@@ -280,7 +280,7 @@ The page gains a third tab, **Board**, and its drawer. The reference is now `mai
 - **`insp-history@375`:** at 375 px the top bar is wider than the window (known limit #81), so the button changes how far the page is scrolled sideways to show the inspector. Its layout, text and DOM are otherwise identical.
 - **`focus-node@1440`, a flake in the baseline, not a change:** the baseline was captured over 19 minutes, and during this state the browser logged `ERR_NETWORK_IO_SUSPENDED` and showed RECONNECTING. The React capture shows LIVE. The same state's `.livepill` width is the 31st style difference above.
 - **A regression the first run caught:** the Board's chip class was named `.chip`, the same as the Agents view's, which changed those chips' height (19 → 15 px) and width. It is now `.bchip`. No other class the Board adds exists in the page.
-- **check-build:** all 5 PASS. Lines 1-181 are identical to the reference at dfe4680: the Board's CSS is a second `<style>` after that block.
+- **check-build:** all 5 PASS. Lines 1-181 are identical to the reference at f0ab5b7: the Board's CSS is a second `<style>` after that block.
 
 ### Still unverified
 - **Lighthouse:** only axe has run.

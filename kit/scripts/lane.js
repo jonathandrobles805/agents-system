@@ -889,7 +889,7 @@ export function start(root, slug, base) {
   );
   // The status goes on MAIN, which is the only copy anyone reads to see what is in flight. Writing it into the
   // worktree left the main checkout at waiting-approval through build and both reviews of the field run, and
-  // waiting-approval is not in IN_FLIGHT, so a WIP check there counted nothing. cbfaeb5 worked around that by
+  // waiting-approval is not in IN_FLIGHT, so a WIP check there counted nothing. e964da0 worked around that by
   // deriving the count from kit.json; this fixes the writer. Uncommitted on main, exactly as the kit.json
   // registration below is: the lane does not own main's history.
   roadmapSet(root, slug, 'building', { lane: relativeTo(path.dirname(root), wt) });

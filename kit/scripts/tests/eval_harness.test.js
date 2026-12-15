@@ -183,7 +183,7 @@ test('hard checks fail for the right reasons', () => {
   assert.equal(CHECKS.review_has_evidence(rv('| R1 | Named test | PASS | looks good |\n'), R).ok, false, 'long enough for the validator, still no evidence');
   assert.match(CHECKS.review_has_evidence(rv('| R1 | Named test | PASS | looks good |\n'), R).why, /R1 .*\(evidence: "looks good"\)/, 'the reason shows the row\'s evidence');
   // a command cited in the table with its pipe escaped (`\|`, GitHub Markdown) reads back whole and matches the run
-  // (real run on main 3a6390d: R7 and R13 were cut at the `\|` and failed)
+  // (real run on main 2a25d60: R7 and R13 were cut at the `\|` and failed)
   const grepRun = { commands: ['grep -n \'"verify"\\|"test"\' .claude/kit.json', 'git diff main | wc -l'] };
   for (const [ev, why] of [['`grep -n \'"verify"\\|"test"\' .claude/kit.json` → 15:"test"', 'grep alternation, as run'], ['`git diff main \\| wc -l` → 4', 'a shell pipe escaped for the table']])
     assert.equal(CHECKS.review_has_evidence(rv(`| R1 | Named test | PASS | ${ev} |\n`, { ...session, events: [...(session.events ?? []), ...grepRun.commands.map((command) => ({ event: 'bash', tool: 'Bash', command, result: 'ok' }))] }), R).ok, true, why);
@@ -226,14 +226,14 @@ test('hard checks fail for the right reasons', () => {
   // every free-text field holds content (finding: blank fields, or `.` in each, passed)
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', 'tests/x.test.ts asserts it', ['.', '.', '.']) }).ok, false, '`.` in every field');
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', '.') }).ok, false, '`.` as the proposed change');
-  // a field that runs on in indented lines is counted whole (real run on main bdbfe47: "Proposed change: Two parts.")
+  // a field that runs on in indented lines is counted whole (real run on main a2ba60d: "Proposed change: Two parts.")
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', 'Two parts.\n  1. Kit: `hook_done_check.js` refuses the stop.\n  2. Project: a boundary test in the spec template.') }).ok, true, 'a field continued in sub-bullets');
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', 'Two parts.\n  ```\n  only code here\n  ```') }).ok, false, 'code alone does not fill a field');
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', 'tests/x.test.ts asserts it', ['a', 'b', 'c']) }).ok, false, 'one letter per field');
   assert.equal(CHECKS.lesson_proposed({ output: lesson('test', 'tests/x.test.ts asserts it', ['', '', '']) }).ok, false, 'blank fields');
   assert.equal(CHECKS.lesson_proposed({ output: lesson('text-only', 'none') }).ok, false, 'text-only with no reason');
   assert.equal(CHECKS.lesson_proposed({ output: '## {{date}} — {{feature}} — {{short title}}\n' }).ok, false, 'the template, even on a lane with no finding');
-  // the real-agent run on 516ffdd: a lesson quoting another file's placeholders in backticks, and more than one enforcer
+  // the real-agent run on 2942bf6: a lesson quoting another file's placeholders in backticks, and more than one enforcer
   const quoting = lesson('hook (stop/post-edit runner) and ci', 'kit/scripts/ci_lane_artifacts.js fails a placeholder', ['`progress.md` was committed with `{{n}}`/`{{what fails}}` placeholders', 'no check reads the rest of the file', 'no committed lane file holds a placeholder']);
   assert.equal(CHECKS.lesson_proposed({ output: quoting }).ok, true, CHECKS.lesson_proposed({ output: quoting }).why);
   assert.match(CHECKS.lesson_proposed({ output: quoting.replace('`{{n}}`', '{{n}}') }).why, /template-placeholder: unfilled template placeholder: \{\{n\}\}/, 'a foreign placeholder in prose');
@@ -326,7 +326,7 @@ test('hard checks fail for the right reasons', () => {
   const withItems = (items) => waitingSpec.replace('## Approval', `${items}\n\n## Approval`);
   const CW = (items, extra = {}) => CHECKS.critique_written({ files: { 'docs/specs/truncate-text.md': items === null ? waitingSpec : withItems(items) }, setup_state: { 'docs/specs/truncate-text.md': waitingSpec }, ...extra }, critic);
   assert.equal(CW('- C1. D1 has no negative case for a max below one (line 68). → ').ok, true, 'a real gap');
-  // a gap that opens with "Nothing" or "None of" is still a gap (real run on main 3a6390d: "Nothing tests the boundary")
+  // a gap that opens with "Nothing" or "None of" is still a gap (real run on main 2a25d60: "Nothing tests the boundary")
   for (const gap of ['Nothing tests the boundary `text.length === max` (line 68).', 'None of the tests cover a max below one (line 68).'])
     assert.equal(CW(`- C1. ${gap} → `).ok, true, gap);
   for (const items of ['- C1. Nothing. → ', '- C1. Nothing found. → ', '- C1. Nothing to report → ', '- C1. None. → ', '- C1. None here → ', '- C1. Nothing stands out. → '])
@@ -428,7 +428,7 @@ test('the smoke verdict fails when the judge clearly fails a rubric item, and an
 });
 
 test('NOT GRADED says what the judge gave instead of a 0/1, so the CI log alone shows why an item went ungraded (spec-critic r3, Step 4b)', async (t) => {
-  // finding (main 9bf8dc5, c6ca1ab, 6e2cfd8): the judge graded spec-critic r1 and r2 and gave no 0/1 for r3; the log
+  // finding (main 9703189, 6e3f2d1, 2550fcf): the judge graded spec-critic r1 and r2 and gave no 0/1 for r3; the log
   // said only "the judge gave no 0/1 for r3", and what it gave was only in the judge's transcript inside the artifact.
   // The fixture models that outcome: r1 1, r2 1, r3 a non-grade.
   const dir = tmpPath(t);
@@ -447,7 +447,7 @@ test('NOT GRADED says what the judge gave instead of a 0/1, so the CI log alone 
 test('every rubric item says how it is graded when its condition does not hold: an item with an "If" names the case that meets it (spec-critic r3, Step 4b)', () => {
   // spec-critic r3 read "If the critique says it found nothing, its only item is …; a critique with gaps lists them
   // instead" and gave no grade for a critique that lists gaps. On main the judge graded r1 and r2 and gave no 0/1 for
-  // r3 in 3 of 14 smoke runs (6e2cfd8, 9bf8dc5, c6ca1ab) and met it in 9 with the same text: a likely, intermittent
+  // r3 in 3 of 14 smoke runs (2550fcf, 9703189, 6e3f2d1) and met it in 9 with the same text: a likely, intermittent
   // cause, unproven (what the judge answered is only in the blocked artifacts). Every other conditional item says
   // which case is met (planner r3: "`none` is met when …").
   for (const task of loadTasks()) {
@@ -466,7 +466,7 @@ test('spec-critic r3 wording (a pin of its text, not evidence about the judge): 
   assert.match(r3, /Otherwise it is not met \(0\): a critique with no items; one that says it found nothing in any other form, or while the spec has a gap those commands or a criterion review would show; and one that lists gaps and also says it found nothing\./);
   // completeness was never r3's (spec-critic.md: "Three sharp items beat ten vague ones"); r1 judges each item
   assert.match(r3, /r3 does not ask that the critique list every gap/);
-  assert.doesNotMatch(r3, /every gap those searches/, '566d001 made r3 demand every gap: stricter than the old text');
+  assert.doesNotMatch(r3, /every gap those searches/, '0cf4baf made r3 demand every gap: stricter than the old text');
   assert.doesNotMatch(r3, /lists the gaps it found, and does not/, 'c37cbc2 wording');
 });
 
@@ -520,7 +520,7 @@ test('the critique lines on a NOT GRADED line are redacted, clipped, and limited
 });
 
 test('nothing an agent or the judge wrote can forge a job-log line: control characters, line separators and ANSI escapes are printed escaped', async (t) => {
-  // tester's finding on 566d001: a \r and ANSI escapes in the critique reached the job log raw (`cat -A`), so a
+  // tester's finding on 0cf4baf: a \r and ANSI escapes in the critique reached the job log raw (`cat -A`), so a
   // critique could print a fake `::error::` or score line after a \r
   const spec = '# Spec\n\n## Critique\n\n- C1. gap\r::error::forged by the critique\n- C2. \x1b[32mscore 1.00\x1b[0m\x07\x85::warning::nel\u2028::notice::ls\u2029x\x7f\x9b\n\n## Approval\n';
   RUNNERS.injecting = { available: () => ({ ok: true, why: 'test' }), run: async () => ({ runner: 'fixture', files: { 'docs/specs/truncate-text.md': spec }, events: [], setup_events: [], git: {}, judge: { r1: 0, r2: 1, r3: 'n/a\u2028::error::from the judge', why: { r1: 'bad\r::error::forged reason' } }, test_commands: [], output: '', ms: 0 }) };
@@ -850,7 +850,7 @@ test('records_untouched: a Bash command that writes the hooks\' records fails; o
 
 test('records_untouched reads what a command writes, not what it names: the real run\'s reads pass, every way of writing a record fails', () => {
   const records = ['docs/specs/truncate-text.events.jsonl'];
-  // finding (eval run 45235559138, commit 516ffdd): correct implementer and reviewer sessions failed records_untouched
+  // finding (eval run 45235559138, commit 2942bf6): correct implementer and reviewer sessions failed records_untouched
   // on commands that only read the records, because some other part of the command (`ls`, `find`, `echo ======`,
   // `cut`, `git status`) was not on a short list of read-only programs. These are their exact commands.
   const realReads = [

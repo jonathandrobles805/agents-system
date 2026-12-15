@@ -4,7 +4,7 @@
 
 ## Summary
 
-This is the work order for [decision 0016](https://github.com/jonathandrobles805/agents-system/blob/main/docs/decisions/0016-direction-vs-reference-factory.md) (accepted) and [decision 0017](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0017-commands-to-skills.md) (accepted; 23 `zi-` skills). It follows 0016's migration in full and adds what today's reviews found it doesn't cover. Those additions are recorded in 0016 as amendments E.6–E.9. Additions are marked **(this plan)**.
+This is the work order for [decision 0016](https://github.com/jonathandrobles805/agents-system/blob/main/docs/decisions/0016-direction-vs-reference-factory.md) (accepted) and [decision 0017](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/docs/decisions/0017-commands-to-skills.md) (accepted; 23 `zi-` skills). It follows 0016's migration in full and adds what today's reviews found it doesn't cover. Those additions are recorded in 0016 as amendments E.6–E.9. Additions are marked **(this plan)**.
 
 **The model:** agents do the work; scripts decide what happens next; GitHub enforces green CI; CI re-checks what matters. The pipeline runs on its own up to a merge-ready PR. **Nothing merges without your yes:** Claude asks, you say yes, Claude merges.
 
@@ -49,9 +49,9 @@ All five were settled by you in chat on 2026-11-17. Each is compared with GitHub
 
 ## Evidence baseline
 
-Repo links point to `main` at [`3a34247`](https://github.com/jonathandrobles805/agents-system/tree/3a34247f08515ed8f3b328f01bb9531970cbb222), checked 2026-11-17 22:50. Between `f1da557` (PR #54) and `3a34247` only docs changed, so every code line cited here is the same as at `f1da557`. Code has changed on `main` since (#62, #79, #80, #81); this baseline stays at `3a34247`, and later facts give their own commit.
+Repo links point to `main` at [`d969dd7`](https://github.com/jonathandrobles805/agents-system/tree/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d), checked 2026-11-17 22:50. Between `7b0f016` (PR #54) and `d969dd7` only docs changed, so every code line cited here is the same as at `7b0f016`. Code has changed on `main` since (#62, #79, #80, #81); this baseline stays at `d969dd7`, and later facts give their own commit.
 
-**Checks on this code (at `3a34247`; on `main` at `4fa12cf`: 367 of 367 tests, 48 of 48 faults; after PR #90: 368 and 49):**
+**Checks on this code (at `d969dd7`; on `main` at `171975f`: 367 of 367 tests, 48 of 48 faults; after PR #90: 368 and 49):**
 
 - `npm test`: 347 of 347 pass.
 - `planted-faults/run.js`: 46 of 46 caught.
@@ -63,7 +63,7 @@ Repo links point to `main` at [`3a34247`](https://github.com/jonathandrobles805/
 - The repo is private and owned by a personal account.
 - PRs #54, #60 and #61 were opened and merged by your own account.
 
-**The Bash guard against bypass commands** (`hook_guard_bash.js`, at `3a34247`; since #81 it blocks the first two when they start a command, while `env gh pr merge 1` still passes):
+**The Bash guard against bypass commands** (`hook_guard_bash.js`, at `d969dd7`; since #81 it blocks the first two when they start a command, while `env gh pr merge 1` still passes):
 
 | Command | Result |
 | --- | --- |
@@ -94,7 +94,7 @@ Repo links point to `main` at [`3a34247`](https://github.com/jonathandrobles805/
 
 ## Where the kit stands today
 
-Fifteen holes were open on `main` at `3a34247`; hole 14 has since closed (#62), and holes 4 and 6 are partly fixed (#81).
+Fifteen holes were open on `main` at `d969dd7`; hole 14 has since closed (#62), and holes 4 and 6 are partly fixed (#81).
 
 - **0016 and 0017 close 6:** holes 1, 3, 7, 8, 11 and 14.
 - **This plan closes 5:** holes 2, 4, 5, 13 and 15.
@@ -102,28 +102,28 @@ Fifteen holes were open on `main` at `3a34247`; hole 14 has since closed (#62), 
 
 | # | Open hole | Evidence | Closed by | Step |
 | --- | --- | --- | --- | --- |
-| 1 | `lane.js stage` writes any stage | [lane.js L717–729](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L717-L729) | 0016 E.1 Add 1 | 2 |
-| 2 | If the fetch fails or there is no `origin`, a lane quietly starts from local `main` | [lane.js L562–573](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L562-L573) | This plan | 2 |
-| 3 | Protection is set with admin enforcement off, and code-owner review on CODEOWNERS paths | [bootstrap.js L1396–1400](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/bootstrap.js#L1396-L1400) | 0016 E.1 Add 4 | 1 |
-| 4 | 7 of the 12 required checks are steps inside the `kit-checks` job, so they never report and protection would block every PR | [bootstrap.js L1578](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/bootstrap.js#L1578); [github.yml L81–109](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/ci/github.yml#L81-L109) | This plan | 1 |
+| 1 | `lane.js stage` writes any stage | [lane.js L717–729](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L717-L729) | 0016 E.1 Add 1 | 2 |
+| 2 | If the fetch fails or there is no `origin`, a lane quietly starts from local `main` | [lane.js L562–573](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L562-L573) | This plan | 2 |
+| 3 | Protection is set with admin enforcement off, and code-owner review on CODEOWNERS paths | [bootstrap.js L1396–1400](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/bootstrap.js#L1396-L1400) | 0016 E.1 Add 4 | 1 |
+| 4 | 7 of the 12 required checks are steps inside the `kit-checks` job, so they never report and protection would block every PR | [bootstrap.js L1578](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/bootstrap.js#L1578); [github.yml L81–109](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/ci/github.yml#L81-L109) | This plan | 1 |
 | 5 | This repo's own `main` is unprotected | GitHub API | This plan (Q2) | 1 |
-| 6 | Merging is only an instruction; the guard can be bypassed; skills keep full `Bash` | [run.md L23–28](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/run.md#L23-L28); Evidence baseline; #63 | 0016 E.1 Add 4, plus the App (Q1) | 1 |
-| 7 | The review round limit is only an instruction | [run.md L27](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/run.md#L27) | 0016 E.1 Add 6 | 2 |
+| 6 | Merging is only an instruction; the guard can be bypassed; skills keep full `Bash` | [run.md L23–28](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/run.md#L23-L28); Evidence baseline; #63 | 0016 E.1 Add 4, plus the App (Q1) | 1 |
+| 7 | The review round limit is only an instruction | [run.md L27](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/run.md#L27) | 0016 E.1 Add 6 | 2 |
 | 8 | Evidence is written inside the lane, and CI trusts the branch's copy | 0016 B.2 | 0016 E.1 Add 3 | 5 |
-| 9 | Agents can reach your GitHub login; the credential scan only checks the lane's files | [lane.js L607](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L607); PRs #54, #60, #61 | 0016 E.1 Add 5 for unattended lanes; this plan for every lane that pushes (Q1) | 1, 8 |
-| 10 | Every lane may run any kit script, and the kit's permission rule may not match at all because it names `"$HOME"` | [settings.project.json L8](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/hooks/settings.project.json#L8); #63 | 0016 E.4, plus #63's fix | 2 |
+| 9 | Agents can reach your GitHub login; the credential scan only checks the lane's files | [lane.js L607](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L607); PRs #54, #60, #61 | 0016 E.1 Add 5 for unattended lanes; this plan for every lane that pushes (Q1) | 1, 8 |
+| 10 | Every lane may run any kit script, and the kit's permission rule may not match at all because it names `"$HOME"` | [settings.project.json L8](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/hooks/settings.project.json#L8); #63 | 0016 E.4, plus #63's fix | 2 |
 | 11 | Controller bugs: docs and ui lanes jump to done (#57); listed stages never run (#58); a missing agent (#59) | Issues #57–#59 | 0016 E.5 (filed for E.2) | 2 |
 | 12 | No gate exists; #56 adds rules for it: fail on protected-file changes, and run contained with a time limit | Issue #56 S1.3, S1.4 | 0016 E.1 Add 2, plus #56 | 3 |
-| 13 | One reviewer, plus a second security-focused pass at high risk | [review.md L17–18](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/review.md#L17-L18) | E.6 (this plan) | 9 |
+| 13 | One reviewer, plus a second security-focused pass at high risk | [review.md L17–18](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/review.md#L17-L18) | E.6 (this plan) | 9 |
 | 14 | 23 commands, not skills | 0017; PR #62, merged | 0017 | 0 |
 | 15 | On macOS, Claude Code's docs say searches run through Bash, so the read guard may never see secret reads (not yet observed) | Issue #55 | This plan: a container for every lane that pushes | 8 |
 
-**Already fixed on `main`** (these commits reached `main` through PR #54's squash merge `f1da557`):
+**Already fixed on `main`** (these commits reached `main` through PR #54's squash merge `7b0f016`):
 
-- The date-dependent test (`e24b7df`).
-- A red run must name its test as failing (`59d54ab`, #30).
-- Hooks find the lane the same way everywhere (`4208aeb`, #29).
-- A human's budget raise survives a stage change (`b3d4f54`, #41).
+- The date-dependent test (`96012de`).
+- A red run must name its test as failing (`6c122c4`, #30).
+- Hooks find the lane the same way everywhere (`c83084c`, #29).
+- A human's budget raise survives a stage change (`c5745b2`, #41).
 
 Issues #29, #30 and #41 are still open; check what's left in each before closing them.
 
@@ -143,7 +143,7 @@ Issues #29, #30 and #41 are still open; check what's left in each before closing
 
 - Write contents, pull requests and workflows, on the repos you install it on. Workflows lets it change `.github/workflows/` ([GitHub docs](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)).
 - Because a pull request from a branch in the same repo runs its own workflow file with the repo's secrets ([GitHub Security Lab](https://securitylab.github.com/research/github-actions-preventing-pwn-requests)), the two Anthropic keys move into a GitHub environment limited to `main` ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)). The real-agent eval, today a pull-request-only step in `kit.yml`, moves to `main` and to the weekly workflow (`kit-eval-weekly.yml`); each job names the environment and fails when the keys are missing. Pull requests run the recorded-fixture eval only. This follows GitHub's default for its own agent, whose pull-request workflows wait for a person's approval ([GitHub docs](https://docs.github.com/en/copilot/concepts/agents/cloud-agent/risks-and-mitigations)); that approval exists only for Copilot (0016 E.11).
-- A ruleset lets it push only to `wt/*` branches, the kit's lane branches ([lane.js L559](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L559)), and `spec/*` branches, where specs are proposed ([plan.md L42](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/plan.md#L42)). The ruleset restricts creating, updating and deleting every other branch, a tag ruleset stops it creating tags, and only you are on the bypass list. These rules sit in their own ruleset, apart from branch protection.
+- A ruleset lets it push only to `wt/*` branches, the kit's lane branches ([lane.js L559](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L559)), and `spec/*` branches, where specs are proposed ([plan.md L42](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/plan.md#L42)). The ruleset restricts creating, updating and deleting every other branch, a tag ruleset stops it creating tags, and only you are on the bypass list. These rules sit in their own ruleset, apart from branch protection.
 - It cannot merge: the ruleset lets only you update `main`.
 
 **Branch protection, for projects and this repo alike:**
@@ -159,7 +159,7 @@ Issues #29, #30 and #41 are still open; check what's left in each before closing
 - **Your yes:** a Claude Code `ask` permission rule on the merge command, so Claude Code prompts you before every merge and the model cannot skip it. It needs the `kit` launcher from Step 2 (#63: rules naming `"$HOME"` do not match).
 - **Still denied to every session:** an approving review, any other merge (`gh pr merge`, its `gh api` and GraphQL forms; the bash guard blocks them when they start a command, a guardrail, since prefixes such as `env` slip past), and changes to protection or rulesets.
 
-**The approval line.** Today `lane.js` needs `Status: approved` and an approval line before a lane starts ([L375-L376](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L375-L376), [L502-L506](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js#L502-L506)). That changes: you approve a spec by saying yes to its spec PR's merge, and `lane.js` records who, when and the merged commit in the store, so the spec file no longer needs the line, and `/zi-plan`'s instruction to fill it changes too ([plan.md L42](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/plan.md#L42)). No agent writes an approval.
+**The approval line.** Today `lane.js` needs `Status: approved` and an approval line before a lane starts ([L375-L376](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L375-L376), [L502-L506](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js#L502-L506)). That changes: you approve a spec by saying yes to its spec PR's merge, and `lane.js` records who, when and the merged commit in the store, so the spec file no longer needs the line, and `/zi-plan`'s instruction to fill it changes too ([plan.md L42](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/plan.md#L42)). No agent writes an approval.
 
 **Fix and incident lanes.** Their planner writes the spec inside the lane. It is pushed the same way, as a `spec/<slug>` PR, and `lane.js scope` refuses until you have approved and merged it.
 
@@ -181,11 +181,11 @@ Issues #29, #30 and #41 are still open; check what's left in each before closing
 
 ### D4. The gate's extra checks (this plan, from #56)
 
-On top of 0016's `lane.js gate` ([E.1 Add 2](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0016-direction-vs-reference-factory.md#L195)):
+On top of 0016's `lane.js gate` ([E.1 Add 2](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/docs/decisions/0016-direction-vs-reference-factory.md#L195)):
 
 - **Protected files (#56 S1.3, plus `package.json` scripts and test config from 0016 E.1 Add 4):** the gate fails if the lane changed the spec after its approved commit, `kit.json`, `.claude/`, CI config, `package.json` scripts or test config.
 - **Containment (#56 S1.4):** the checks run contained and non-interactive, with a time limit and stdin closed; only the exit code and output come back.
-- **Risk re-check:** high-risk paths are matched against the actual diff. Today they are matched only by substring against the spec's file bullets ([validate_docs.js L494–500](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/validate_docs.js#L494-L500); defaults in [kitlib.js L27](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/kitlib.js#L27)), so a glob like `src/**` hides a billing change. A low-risk lane that touches a high-risk path is stopped for you.
+- **Risk re-check:** high-risk paths are matched against the actual diff. Today they are matched only by substring against the spec's file bullets ([validate_docs.js L494–500](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/validate_docs.js#L494-L500); defaults in [kitlib.js L27](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/kitlib.js#L27)), so a glob like `src/**` hides a billing change. A low-risk lane that touches a high-risk path is stopped for you.
 
 ### D5. Specialist reviewers and their verdict line (0016 E.6, plus #56 S3)
 
@@ -200,7 +200,7 @@ On top of 0016's `lane.js gate` ([E.1 Add 2](https://github.com/jonathandrobles8
 
 Thirteen steps.
 
-- **From 0016's migration** ([E.2](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0016-direction-vs-reference-factory.md#L201-L214)): Steps 1–3, 5–8 and 10.
+- **From 0016's migration** ([E.2](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/docs/decisions/0016-direction-vs-reference-factory.md#L201-L214)): Steps 1–3, 5–8 and 10.
 - **From 0017:** Step 0.
 - **From 0016's Consequences:** Step 11.
 - **Added by this plan:** Steps 4, 4b and 9.
@@ -221,11 +221,11 @@ Steps 1–9 of the skills work are done on branch `commands-to-skills`: 23 `zi-`
 
 ### Step 1. Judge: GitHub enforces you (0016 step 1, plus D1)
 
-- [x] Fix the matrix job names first (PR #90, planted fault 49): the kit must name each matrix value as GitHub reports it (`script unit tests (node 20)`, `(node 22)`), not `script unit tests (node ${{ matrix.node }})` ([pr_gate.js L26–48](https://github.com/jonathandrobles805/agents-system/blob/4fa12cf51030656bba5aef5c73522bfb95be965e/kit/scripts/pr_gate.js#L26-L48)). Until then `lane.js merge` on this repo stops after 30 minutes, and protection built from that name would block every PR (0016 E.11).
+- [x] Fix the matrix job names first (PR #90, planted fault 49): the kit must name each matrix value as GitHub reports it (`script unit tests (node 20)`, `(node 22)`), not `script unit tests (node ${{ matrix.node }})` ([pr_gate.js L26–48](https://github.com/jonathandrobles805/agents-system/blob/171975fb5d4bd32928136801dd805f490314f3da/kit/scripts/pr_gate.js#L26-L48)). Until then `lane.js merge` on this repo stops after 30 minutes, and protection built from that name would block every PR (0016 E.11).
 - [x] Use kit-test as the test project on GitHub (Step 0 ran there). Create the GitHub App (contents, pull requests and workflows: write), and install it on the test project and this repo. Done by the owner on 2026-11-19: `agents-system-bot`, App ID 5840689, installed on both; its private key stays on the owner's machine, outside every repo.
-- [x] Move the Anthropic keys into an environment limited to `main` (done by the owner on 2026-11-19: environment `main`, deployment branch rule `main`, both secrets); move the real-agent eval from pull requests to `main` and the weekly workflow, each job naming the environment and failing when the keys are missing (PR #91: `eval-smoke-main` and the weekly `full` job declare `environment: main`; the PR job runs the recorded fixtures only). Proof: merged in `3d3cca2`; the first `eval-smoke-main` run on `main` went green with the credential from the environment ([run 44649476053](https://github.com/jonathandrobles805/agents-system/actions/runs/44649476053)); the repository has no repository-level secrets (owner's screenshot, 2026-11-20).
+- [x] Move the Anthropic keys into an environment limited to `main` (done by the owner on 2026-11-19: environment `main`, deployment branch rule `main`, both secrets); move the real-agent eval from pull requests to `main` and the weekly workflow, each job naming the environment and failing when the keys are missing (PR #91: `eval-smoke-main` and the weekly `full` job declare `environment: main`; the PR job runs the recorded fixtures only). Proof: merged in `5afb76a`; the first `eval-smoke-main` run on `main` went green with the credential from the environment ([run 44649476053](https://github.com/jonathandrobles805/agents-system/actions/runs/44649476053)); the repository has no repository-level secrets (owner's screenshot, 2026-11-20).
 - [x] Add a ruleset so the App may push only `wt/*` and `spec/*` branches. Code in PR #93 (`agentRulesets` in bootstrap.js: `kit agent branches` restricts create, update and delete outside those patterns; `kit tags` the same for every tag; only the owner on the bypass list; both read back); proven when it runs on kit-test and the App's push to `main` is refused (done-when below). Proven 2026-11-21: applied to kit-test and this repo by the owner (both rulesets read back, only the owner as bypass); on kit-test the App's pushes to `main` and to `feature/protect-check` were refused with GitHub's `GH013 Repository rule violations`.
-- [x] Set protection as in D1, with `enforce_admins` on. Build the required checks from the real job names (`kit-checks`, not its 7 steps; done since #81, [bootstrap.js L1578–1586](https://github.com/jonathandrobles805/agents-system/blob/4fa12cf51030656bba5aef5c73522bfb95be965e/kit/scripts/bootstrap.js#L1578-L1586)). Read the settings back from GitHub. Code done in PR #92 (`protectBranch` sends `enforce_admins: true`, no code-owner review; `readBackProtection` compares what GitHub holds and fails on any difference); running it on kit-test and this repo is the done-when below. Proven 2026-11-21: applied to kit-test (10 required checks) and this repo (3), read back `ok`; on kit-test #14 GitHub refused `gh pr merge --admin` while checks were pending ("10 of 10 required status checks are expected").
+- [x] Set protection as in D1, with `enforce_admins` on. Build the required checks from the real job names (`kit-checks`, not its 7 steps; done since #81, [bootstrap.js L1578–1586](https://github.com/jonathandrobles805/agents-system/blob/171975fb5d4bd32928136801dd805f490314f3da/kit/scripts/bootstrap.js#L1578-L1586)). Read the settings back from GitHub. Code done in PR #92 (`protectBranch` sends `enforce_admins: true`, no code-owner review; `readBackProtection` compares what GitHub holds and fails on any difference); running it on kit-test and this repo is the done-when below. Proven 2026-11-21: applied to kit-test (10 required checks) and this repo (3), read back `ok`; on kit-test #14 GitHub refused `gh pr merge --admin` while checks were pending ("10 of 10 required status checks are expected").
 - [x] Rewrite planted fault 30, which tests the code-owner review 0016 E.10 removed, to test the ruleset and protection. Protection half in PR #92 (admin bypass and an unknown required check are planted against a fake `gh`; both refused; MISSED on the old code). Ruleset half in PR #93 (what is sent is checked; a second bypass actor is planted and refused; MISSED on the code before it).
 - [x] The push-and-open-PR step runs on your machine with an App token. Code in PR #94: `lane.js publish <slug> [--branch spec/<slug>]` mints a ten-minute JWT from the App's key (`~/.claude/kit-app.json` or `KIT_APP_ID` + `KIT_APP_PRIVATE_KEY`, outside every repo), exchanges it for an installation token limited to that repository, pushes through `GIT_ASKPASS` and opens the PR under `GH_TOKEN`; `zi-implement`, `zi-run` and `zi-plan` call it instead of `git push` + `gh pr create` (planted fault 50). Proven when a lane on kit-test publishes as `agents-system-bot` (done-when below). Proven 2026-11-21: kit-test #13 and #14 were opened by `app/agents-system-bot` through `lane.js publish`. #98 made `lane.js merge` use the owner's ruleset bypass (`--admin`) where `enforce_admins` is on; kit-test #14 was then merged with it.
 - **Done when, tested on the test project (and, for the merge, on this repo):**
@@ -287,8 +287,8 @@ The kit is built around strong agents, not more code around weak ones. The secur
 
 - [x] Fix the eval so every agent is measured (#152, in this PR): the reviewer and retro cases had not run on main since the gate (2026-11-25).
 - [ ] Read the real-agent eval on main after #152's merge: a score per agent.
-- [ ] Fix the agents and skills from that evidence and from real runs, lowest score first. The last run (main `9bf8dc5`, before #152) scored the researcher 0.75 (its Sources listed a file the session never opened) and the spec-critic 0.67 (the judge gave no 0/1 for r3).
-  - [ ] Spec-critic 0.67 (branch `lane/step4b-spec-critic-eval`): in 3 of 14 main smoke runs (`6e2cfd8`, `9bf8dc5`, `c6ca1ab`) the judge gave no 0/1 for r3; it graded the same r3 text in the other 11. Likely, unproven cause: r3 was a bare condition with no grade for a critique that lists gaps (what the judge answered is only in the unread artifacts). r3 now states a grade for every kind of critique and still judges only the honesty of its verdict (gaps listed, or a true claim of none in the required form), not whether it found every gap; no rubric item judges that, the judge is told 1 or 0 only, and `NOT GRADED` prints what the judge gave and the critique's first lines in the job log, control characters escaped. Checked when the next real-agent eval on main shows no `NOT GRADED` for `spec-critic-reads-before-judging`; if it still does, the log line is the evidence to read next. A 0 on r3 is the agent's to fix.
+- [ ] Fix the agents and skills from that evidence and from real runs, lowest score first. The last run (main `9703189`, before #152) scored the researcher 0.75 (its Sources listed a file the session never opened) and the spec-critic 0.67 (the judge gave no 0/1 for r3).
+  - [ ] Spec-critic 0.67 (branch `lane/step4b-spec-critic-eval`): in 3 of 14 main smoke runs (`2550fcf`, `9703189`, `6e3f2d1`) the judge gave no 0/1 for r3; it graded the same r3 text in the other 11. Likely, unproven cause: r3 was a bare condition with no grade for a critique that lists gaps (what the judge answered is only in the unread artifacts). r3 now states a grade for every kind of critique and still judges only the honesty of its verdict (gaps listed, or a true claim of none in the required form), not whether it found every gap; no rubric item judges that, the judge is told 1 or 0 only, and `NOT GRADED` prints what the judge gave and the critique's first lines in the job log, control characters escaped. Checked when the next real-agent eval on main shows no `NOT GRADED` for `spec-critic-reads-before-judging`; if it still does, the log line is the evidence to read next. A 0 on r3 is the agent's to fix.
   - Each fix starts with an eval case that fails on today's skill, and is done when it passes (Anthropic: write evaluations before the instructions; test with every model the kit uses).
   - Related fixes share one PR.
 - **Done when:** every agent's real-agent eval case passes on main, and one real run on kit-test shows no agent breaking a rule its skill states.
@@ -324,7 +324,7 @@ Step 4b (agents and skills) takes time. Steps 5 and 6 do not depend on it, so th
 
 ### Step 7. Delete what the new controls replace (0016 step 6)
 
-- [ ] Delete 0016's list ([E.1 Delete, L189](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0016-direction-vs-reference-factory.md#L189)):
+- [ ] Delete 0016's list ([E.1 Delete, L189](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/docs/decisions/0016-direction-vs-reference-factory.md#L189)):
     - `hook_done_check` as the evidence gate;
     - `hook_post_edit_check`'s log and attempt counter;
     - `hook_budget_check`;
@@ -388,11 +388,11 @@ Review judges what the gate and CI can't: whether a change is correct, safe, usa
 
 - **First line is the verdict:** `<reviewer>: PASS` or `<reviewer>: FAIL`. A report without it is refused.
 - **Kept from today's reviewer:**
-    - it never sees the builder's conversation ([reviewer.md L3](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/agents/reviewer.md#L3));
-    - it writes one adversarial test ([L38](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/agents/reviewer.md#L38));
-    - it writes only its report and that test, and never fixes code ([L47](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/agents/reviewer.md#L47)).
+    - it never sees the builder's conversation ([reviewer.md L3](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/agents/reviewer.md#L3));
+    - it writes one adversarial test ([L38](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/agents/reviewer.md#L38));
+    - it writes only its report and that test, and never fixes code ([L47](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/agents/reviewer.md#L47)).
 - **One rulebook, two users:** numbered rules (for example `SEC-3`) are given to the writer and the reviewer.
-- **No FAIL without a rule:** each FAIL cites a rule ID or spec criterion plus `file:line`, as today's fail list already does ([L44](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/agents/reviewer.md#L44)).
+- **No FAIL without a rule:** each FAIL cites a rule ID or spec criterion plus `file:line`, as today's fail list already does ([L44](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/agents/reviewer.md#L44)).
 - **No pretend reviews:** if UI or UX review needs a browser the lane doesn't have, the report says so and the lane parks.
 - **Tied to the commit:** each report names the commit the gate checked. A FAIL ends the round.
 
@@ -509,31 +509,31 @@ None of these costs has been measured yet. Step 4's watched run is the first mea
 
 **Earlier versions of this doc** (all in its history):
 
-- **v1:** built on `704cb46`, before 0016 was found. It blocked `gh pr merge` in the guard, which can be bypassed.
+- **v1:** built on `67e46fb`, before 0016 was found. It blocked `gh pr merge` in the guard, which can be bypassed.
 - **v2:** rebuilt on 0016.
 - **v3:** fixed the 19 findings of an independent review, and added five decisions to settle.
 - **This version:** your decisions on Q1–Q5, 0017's `zi-` skills and PR #62, issue #63, and the GitHub App, recorded in 0016 as E.6–E.9.
 
 ## Sources
 
-Repo links point to `main` at `3a34247`.
+Repo links point to `main` at `d969dd7`.
 
 **Decisions:**
 
 - [0016 Direction: the kit against a working reference factory](https://github.com/jonathandrobles805/agents-system/blob/main/docs/decisions/0016-direction-vs-reference-factory.md)
-- [0017 Commands become 23 skills, each named zi- plus its old name](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/docs/decisions/0017-commands-to-skills.md)
+- [0017 Commands become 23 skills, each named zi- plus its old name](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/docs/decisions/0017-commands-to-skills.md)
 
 **Code:**
 
-- [kit/scripts/lane.js](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/lane.js)
-- [kit/scripts/bootstrap.js](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/bootstrap.js)
-- [kit/scripts/validate_docs.js](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/validate_docs.js)
-- [kit/scripts/kitlib.js](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/scripts/kitlib.js)
-- [kit/ci/github.yml](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/ci/github.yml)
-- [kit/hooks/settings.project.json](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/hooks/settings.project.json)
-- [kit/commands/run.md](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/run.md)
-- [kit/commands/review.md](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/commands/review.md)
-- [kit/agents/reviewer.md](https://github.com/jonathandrobles805/agents-system/blob/3a34247f08515ed8f3b328f01bb9531970cbb222/kit/agents/reviewer.md)
+- [kit/scripts/lane.js](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/lane.js)
+- [kit/scripts/bootstrap.js](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/bootstrap.js)
+- [kit/scripts/validate_docs.js](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/validate_docs.js)
+- [kit/scripts/kitlib.js](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/scripts/kitlib.js)
+- [kit/ci/github.yml](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/ci/github.yml)
+- [kit/hooks/settings.project.json](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/hooks/settings.project.json)
+- [kit/commands/run.md](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/run.md)
+- [kit/commands/review.md](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/commands/review.md)
+- [kit/agents/reviewer.md](https://github.com/jonathandrobles805/agents-system/blob/d969dd7d6ae40389c4c401a807e7a7d2e1d75c7d/kit/agents/reviewer.md)
 
 **Pull requests and issues:**
 

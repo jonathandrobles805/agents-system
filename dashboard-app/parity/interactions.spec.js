@@ -1,5 +1,5 @@
 // Interaction tests (register D, #40–#64, plus #69, #78, #80c, #61). Every expected value below was read from the
-// ORIGINAL page (kit/dashboard/index.html at 9b47008) running on the fixture data in PARITY_DATA, and is hard-coded
+// ORIGINAL page (kit/dashboard/index.html at e858f25) running on the fixture data in PARITY_DATA, and is hard-coded
 // with a note on where it came from. The same file runs against the React build (PARITY_TARGET=react) unchanged.
 //
 //   PARITY_DATA=parity/.data-int PARITY_TARGET=original npx playwright test --config parity/playwright.config.js parity/interactions.spec.js
@@ -126,7 +126,7 @@ test('#41 back and forward; an unknown component id is dropped', async ({ page }
   const w = await open(page, url, '#/arch/system');
   // the click sets location.hash; the view is drawn by the hashchange handler (index.html:295), which runs as a task of
   // its own after the click returns. Without this wait the title was read before it: 1 of 10 runs failed on the
-  // original at f9e039c, unchanged. Same wait as the goBack/goForward steps below.
+  // original at afa4bbd, unchanged. Same wait as the goBack/goForward steps below.
   await page.click('.vi[data-view=agents]'); await quiet(page, w);
   expect(await text(page, '#vtitle')).toBe('Agent organization');
   await page.goBack(); await quiet(page, w);
@@ -273,7 +273,7 @@ test('#48 node, inspector tab, group and blast-radius clicks', async ({ page }) 
   expect(await page.getAttribute('[data-itab=impact]', 'aria-selected')).toBe('true');
   // observed groups of script:lane, in order
   expect(await page.locator('.insp .li[data-group]').allInnerTexts()).toEqual([
-    // re-observed on the original at f9e039c (PARITY.md, "Rebase to f9e039c"): skills, test files and agents changed
+    // re-observed on the original at afa4bbd (PARITY.md, "Rebase to afa4bbd"): skills, test files and agents changed
     '23 of 23 skills\nzi-architecture +22', '19 of 33 test files\napp_token.test.js +18', '6 of 8 agents\nimplementer +5', '4 of 16 CI jobs\neval-smoke +3',
     '2 of 22 core scripts\ndashboard/server.js +1', '2 of 2 tools\naudit/boards.js +1', '1 of 14 CI checks\nmutation-gate', '1 of 2 shell scripts\nrelease.sh',
   ]);
@@ -292,7 +292,7 @@ test('#48 node, inspector tab, group and blast-radius clicks', async ({ page }) 
   await page.click('.insp .li[data-group=agent]'); await quiet(page, w);
   expect(await hash(page)).toBe('#/arch/deps/script%3Alane');
   await expect(page.locator('#view .cap').last()).toHaveText('agents that need lane.js');
-  expect(await page.locator('#view button.chip').allInnerTexts()).toHaveLength(6); // re-observed on the original at f9e039c (5 before)
+  expect(await page.locator('#view button.chip').allInnerTexts()).toHaveLength(6); // re-observed on the original at afa4bbd (5 before)
   // same group again inside Dependencies closes it
   await page.click('.depwrap [data-group=agent]');
   await expect(page.getByText('Click a group to list its members.')).toHaveCount(1);
@@ -329,10 +329,10 @@ test('#50 Enter and Space activate [data-node] only', async ({ page }) => {
 test('#51 #52 search keeps focus and caret; kind filter', async ({ page }) => {
   const url = await shared('live2');
   await open(page, url, '#/arch/deps');
-  expect(await page.locator('.li').count()).toBe(146); // re-observed on the original at f9e039c (140 at 0ae872a, 138 at 9b47008)
+  expect(await page.locator('.li').count()).toBe(146); // re-observed on the original at afa4bbd (140 at d1adc2e, 138 at e858f25)
   await page.click('#q');
   await page.keyboard.type('lane');
-  expect(await page.locator('.li').count()).toBe(21); // re-observed on the original at f9e039c (20 at 0ae872a, 19 at 9b47008): id, label or purpose contains "lane"
+  expect(await page.locator('.li').count()).toBe(21); // re-observed on the original at afa4bbd (20 at d1adc2e, 19 at e858f25): id, label or purpose contains "lane"
   await page.evaluate(() => document.querySelector('#q').setSelectionRange(2, 2));
   await page.keyboard.type('x');
   expect(await page.inputValue('#q')).toBe('laxne');
@@ -392,7 +392,7 @@ test('#56 Open Claude button', async ({ page }) => {
 // click and key reaches its handler exactly once, after load and after re-renders. This test does the same clicks and
 // keys that reach each of the original's seven listeners, and asserts their result and the requests each makes
 // (a handler bound twice would fetch twice), after load and again after visiting every view and pressing Refresh.
-// Expected values observed on the original at f9e039c. PARITY.md, "Rebase to f9e039c", records why #58 was replaced.
+// Expected values observed on the original at afa4bbd. PARITY.md, "Rebase to afa4bbd", records why #58 was replaced.
 test('#58 #62 #69 each click and key reaches its handler once; one EventSource, no timers, storage or observers', async ({ page }) => {
   const url = await shared('live2');
   const w = await open(page, url, '#/arch/system');
@@ -439,8 +439,8 @@ test('#58 #62 #69 each click and key reaches its handler once; one EventSource, 
   expect(p.es).toBe(1);
   expect([p.timers, p.storage, p.observers]).toEqual([0, 0, 0]);
 });
-const LANE_MATCHES = 21; // observed on the original at f9e039c
-const REFRESH = [ // observed on the original at f9e039c
+const LANE_MATCHES = 21; // observed on the original at afa4bbd
+const REFRESH = [ // observed on the original at afa4bbd
   'GET /api/status', 'GET /api/architecture',
   'GET /api/events/refund-route', 'GET /api/events/export-csv', 'GET /api/events/audit-log', 'GET /api/events/rate-limits', 'GET /api/events/other',
 ];

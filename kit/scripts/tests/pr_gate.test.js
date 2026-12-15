@@ -41,7 +41,7 @@ test('workflowChecks: a matrix job is required once per value, named as GitHub r
   assert.ok(kit.required.includes('script unit tests (node 22)'));
   assert.ok(!kit.required.includes('script unit tests (node 20)'), 'Node 20 is no longer supported (decision 0018)');
   assert.ok(!kit.required.some((n) => n.includes('${{')), 'no unexpanded matrix expression may be required');
-  // PR #88's real check runs (head 2d18a29) were green; before the fix this evaluated as pending.
+  // PR #88's real check runs (head e4416f8) were green; before the fix this evaluated as pending.
   const runs = [run(2, 'script unit tests (node 22)'), run(3, 'kit docs validate themselves'), run(4, 'eval smoke set (agents, skills, templates, workflows, eval)')];
   assert.equal(G.evaluate(runs, kit).state, 'green');
   // Values keep their quoting rules and the job's if:/continue-on-error flags.

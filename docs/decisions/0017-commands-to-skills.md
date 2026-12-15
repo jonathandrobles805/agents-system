@@ -10,7 +10,7 @@ Facts this rests on, checked on Claude Code 2.1.326 and its docs on 2026-11-17:
 - `/plan`, `/review` (alias of the bundled `/code-review`) and `/status` are built-in commands, and `/run` is a bundled skill [docs: code.claude.com/docs/en/commands]. A local skill replaces a bundled skill of the same name [docs: skills, "Resolve skills that share a name"]; reports disagree on built-ins, and a plugin skill named `status` was reported to intercept `/status` [anthropics/claude-code#43754].
 - Personal skills (`~/.claude/skills`) override project skills (`.claude/skills`) of the same name [docs: skills].
 - Plugin-shipped agents ignore `hooks` and `permissionMode` [docs: code.claude.com/docs/en/plugins-reference]. All 8 kit agents use them, and every hook and command calls `$HOME/.claude/kit/scripts`.
-- `kit/skills/` is already watched by kit CI's eval trigger [verified: .github/workflows/kit.yml:78 at e8f1115], and `kit/skills/workflows/<kind>` is read by the eval harness [verified: kit/eval/harness.js:58].
+- `kit/skills/` is already watched by kit CI's eval trigger [verified: .github/workflows/kit.yml:78 at a48377d], and `kit/skills/workflows/<kind>` is read by the eval harness [verified: kit/eval/harness.js:58].
 
 ## Decision
 
@@ -39,4 +39,4 @@ Settled by the probe (`docs/research/claude-code-skill-probe.md`, Claude Code 2.
 
 ## Approval
 
-Approved by: Jonathan Robles (via chat) on 2026-11-17 at b7ed48a; amended by him in chat on 2026-11-17 (names `zi-` plus the old name, one skill per job)
+Approved by: Jonathan Robles (via chat) on 2026-11-17 at 7abd293; amended by him in chat on 2026-11-17 (names `zi-` plus the old name, one skill per job)
