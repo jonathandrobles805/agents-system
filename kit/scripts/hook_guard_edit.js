@@ -5,11 +5,13 @@
 //   - editing an existing file that this session has not read
 //   - in a lane: editing a file outside the spec's 'Files to change' + 'Files to create' lists
 //   - always: .claude/settings*, .claude/lane.json, .claude/kit.json, .claude/hooks/*, .github/workflows/*
+//   - always: the approved platform rules, their lock and the briefs' locks (platform.js PROTECTED), which only kit platform writes
 //   - in a lane: editing the spec itself (changes need re-approval) or any other spec
 // Outside a lane only the read-before-edit and always-blocked rules apply.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as K from './kitlib.js';
+import { PROTECTED } from './platform.js';
 
 const text = (v) => (typeof v === 'string' ? v : '');
 
@@ -47,6 +49,11 @@ export function main() {
 
   if (K.globMatch(rel, K.ALWAYS_BLOCKED_EDIT)) {
     return deny(`guard-edit: '${rel}' is kit configuration. Agents never edit it; change it through /zi-bootstrap or by hand.`);
+  }
+
+  // case ignored: on a case-insensitive disk docs/platform/platform.md is the same file
+  if (PROTECTED.some((f) => f.toLowerCase() === rel.toLowerCase())) {
+    return deny(`guard-edit: '${rel}' is written only by kit platform. To change a platform rule, run /zi-platform: it edits docs/platform/PLATFORM.draft.md, and the owner approves it. A brief is locked with kit platform brief-lock.`);
   }
 
   const exists = fs.existsSync(absPath);

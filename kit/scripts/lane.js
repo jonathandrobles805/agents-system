@@ -32,7 +32,7 @@
 //   lane.js merge [<slug>] --repo R [--pr N] --by NAME  wait for every required check, then squash-merge pinned to that head
 //   lane.js signoff <slug> --repo R --by NAME   a named human's security sign-off of the lane's HEAD (high risk; the ask rule prompts)
 //   lane.js merged <slug> --repo R [--pr URL] at merge time: verify in git, mark ROADMAP merged (idempotent)
-//   lane.js template <goal|spec|research|review|lesson> [--slug S] --repo R   print a kit template with slug, date and commit filled in
+//   lane.js template <goal|spec|research|review|lesson|platform|brief> [--slug S] --repo R   print a kit template with slug, date and commit filled in
 //   lane.js finish <slug> --repo R            after retro: remove worktree and local branch, mark roadmap merged
 // Exit 0 ok, 2 refused (reasons on stderr), 1 usage/git error.
 import fs from 'node:fs';
@@ -44,6 +44,7 @@ import { ArgumentParser } from './args.js';
 import * as K from './kitlib.js';
 import * as G from './pr_gate.js';
 import * as V from './validate_docs.js';
+import * as P from './platform.js';
 import * as SB from './sandbox.js';
 import * as APP from './app_token.js';
 import { CI_COMMANDS, isConfigured, offOnPurpose } from './bootstrap.js';
@@ -68,7 +69,7 @@ const DOC = `lane: the mechanical half of the pipeline commands. Agents do the t
   lane.js publish <slug> --repo R [--branch spec/<slug>] [--title T] [--body-file F | --body T] [--base B]  host side: push the lane or spec branch and open its PR as the kit's GitHub App
   lane.js merge [<slug>] --repo R [--pr N] --by NAME  wait for every required check, then squash-merge pinned to that head
   lane.js merged <slug> --repo R [--pr URL] at merge time: verify in git, mark ROADMAP merged (idempotent)
-  lane.js template <goal|spec|research|review|lesson> [--slug S] --repo R   print a kit template with slug, date and commit filled in
+  lane.js template <goal|spec|research|review|lesson|platform|brief> [--slug S] --repo R   print a kit template with slug, date and commit filled in
   lane.js finish <slug> --repo R            after retro: remove worktree and local branch, mark roadmap merged
 Exit 0 ok, 2 refused (reasons on stderr), 1 usage/git error.`;
 
@@ -1431,6 +1432,9 @@ const CI_CONFIG = /^(\.github\/(workflows|actions)\/|\.gitlab-ci\.yml$|\.circlec
 /** Test configuration (the runner's own config files; a test's helpers and fixtures are test code, not config). */
 const TEST_CONFIG = /(^|\/)((vitest|vite|jest|playwright|cypress|karma|ava|wdio)\.(config|workspace|conf)\.[cm]?[jt]s|\.mocharc(\.[a-z]+)?|pytest\.ini|tox\.ini|noxfile\.py|phpunit\.xml(\.dist)?|\.rspec)$/;
 
+/** The approved platform rules and their lock; a brief's lock is not one of them, since a lane may lock its own brief. */
+const PLATFORM_FILES = P.PROTECTED.filter((f) => f.startsWith('docs/platform/'));
+
 const gitShow = (cwd, rev, file) => {
   const r = gitRaw(cwd, ['show', `${rev}:${file}`]);
   return r.status === 0 ? r.stdout : null;
@@ -1451,7 +1455,7 @@ function packageScripts(cwd, rev, file) {
 /**
  * The protected files the lane changed since it left the base (D4; #56 S1.3; 0016 E.1 Add 4), so a lane cannot change
  * what the base's commands run or what was approved: its spec after the approved commit, anything under `.claude/`
- * (kit.json, settings, hooks), CI configuration, the `scripts` of any package.json, and test configuration. Each is a
+ * (kit.json, settings, hooks), the approved platform rules and their lock, CI configuration, the `scripts` of any package.json, and test configuration. Each is a
  * human's change, outside the lane. [] when none.
  */
 export function protectedChanges(root, wt, slug, mergeBase, head) {
@@ -1459,6 +1463,7 @@ export function protectedChanges(root, wt, slug, mergeBase, head) {
   const out = [];
   for (const f of changed) {
     if (f.startsWith('.claude/')) out.push(`${f}: the kit's configuration (.claude/) is the owner's`);
+    else if (PLATFORM_FILES.includes(f)) out.push(`${f}: the approved platform rules; only the owner changes them, outside a lane (/zi-platform)`);
     else if (CI_CONFIG.test(f)) out.push(`${f}: CI configuration`);
     else if (TEST_CONFIG.test(f)) out.push(`${f}: test configuration`);
     else if (f === 'package.json' || f.endsWith('/package.json')) {
@@ -1472,6 +1477,14 @@ export function protectedChanges(root, wt, slug, mergeBase, head) {
   const was = gitShow(wt, approvedAt, spec);
   if (was !== null && gitShow(wt, head, spec) !== was) out.push(`${spec}: the spec changed after its approved commit ${String(approvedAt).slice(0, 7)}`);
   return out;
+}
+
+/** What breaks the approved platform rules in a checkout, as printable lines; null when the project has no approved rules. */
+export function platformProblems(root) {
+  const broken = P.integrityProblems(root);
+  if (broken.length) return broken;
+  if (!P.approved(root)) return null;
+  return P.checkCode(root).violations.map(P.showHit);
 }
 
 /** A high-risk path matched as whole path parts: `src/auth/x.ts`, `payment.ts`, `billing-api/` yes; `author.ts` no. */
@@ -1648,6 +1661,9 @@ export async function gate(root, slug, { sync = false } = {}) {
   const risk = mergeBase ? riskChanges(root, wt, slug, src.kit, mergeBase, head) : [];
   checks.push({ name: 'protected-files', status: 'kit', result: prot.length ? 'FAIL' : 'pass', problems: prot });
   checks.push({ name: 'risk', status: 'kit', result: risk.length ? 'FAIL' : 'pass', problems: risk });
+  // the platform rules, when the project has approved some: the same check CI runs (ci_platform.js)
+  const platform = platformProblems(wt);
+  if (platform) checks.push({ name: 'platform', status: 'kit', result: platform.length ? 'FAIL' : 'pass', problems: platform });
   try {
     for (const c of gateChecks(src.kit)) {
       // with a protected file changed, the checks would run what the lane changed: they are not run at all
@@ -2239,7 +2255,7 @@ export function nextInQueue(root) {
  * Agents run it as `kit lane template <name>`, which the project's `Bash(kit lane template *)` rule approves (#63). The progress
  * file is not here: `lane.js start` writes it with the spec's done-criteria rows.
  */
-export const TEMPLATE_NAMES = ['goal', 'spec', 'research', 'review', 'lesson'];
+export const TEMPLATE_NAMES = ['goal', 'spec', 'research', 'review', 'lesson', 'platform', 'brief'];
 export function templateText(name, { slug = null, date = todayIso(), commit = null } = {}) {
   if (!TEMPLATE_NAMES.includes(name)) throw new Error(`unknown template '${name}' (one of ${TEMPLATE_NAMES.join(', ')})`);
   if (slug !== null && !(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 40)) throw new Error(`slug '${slug}' is not kebab-case of at most 40 characters`);
@@ -2686,7 +2702,9 @@ export async function main(argv = process.argv.slice(2)) {
     // the commit of the checkout the agent works in (a lane worktree or the main checkout), not always main's
     const head = spawnSync('git', ['-C', K.realResolve(a.repo), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' });
     try {
-      process.stdout.write(templateText(a.name, { slug: a.slug ?? null, commit: head.status === 0 ? head.stdout.trim() : null }));
+      const text = templateText(a.name, { slug: a.slug ?? null, commit: head.status === 0 ? head.stdout.trim() : null });
+      // with approved platform rules a research file also names its brief and the rules it was checked against
+      process.stdout.write(a.name === 'research' ? P.researchTemplate(K.realResolve(a.repo), text) : text);
       return 0;
     } catch (e) {
       return refuse([e.message]);

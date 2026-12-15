@@ -87,6 +87,9 @@ export const CASES = [
   bash('resume-asks', 'ask', 'Bash(kit lane resume-all *)', 'kit lane resume-all --by probe', { broad: ['Bash(kit *)'] }),
   bash('signoff-asks', 'ask', 'Bash(kit lane signoff *)', 'kit lane signoff probe --by probe', { broad: ['Bash(kit *)'] }),
   bash('resolve-asks', 'ask', 'Bash(kit lane resolve *)', 'kit lane resolve probe --by probe --note probe', { broad: ['Bash(kit *)'] }),
+  bash('platform-approve-asks', 'ask', 'Bash(kit platform approve *)', 'kit platform approve --by probe', { broad: ['Bash(kit *)'] }),
+  bash('platform-amend-asks', 'ask', 'Bash(kit platform brief-lock * --amend*)', 'kit platform brief-lock probe --repo . --amend probe', { broad: ['Bash(kit *)'] }),
+  bash('platform-install-hook-asks', 'ask', 'Bash(kit platform install-hook *)', 'kit platform install-hook --repo .', { broad: ['Bash(kit *)'] }),
   bash('bootstrap-asks', 'ask', 'Bash(kit bootstrap *)', 'kit bootstrap --repo .', { broad: ['Bash(kit *)'] }),
   // xargs is stripped before matching, so `xargs kit lane` is checked as `kit lane`: the bash guard must refuse it;
   // refused here with the guard's own message proves the guard runs in a real session
