@@ -18,7 +18,7 @@ The result is `docs/platform/PLATFORM.md`: what the platform is for, what it is 
 ```
 kit platform rules --repo .
 ```
-- It says no platform rules exist: this is a first run. Go to Step 2. If a `PLATFORM.draft.md` is already there, read it and continue it.
+- It says no platform rules exist (its advice to run `/zi-platform` is what you are doing): this is a first run. Go to Step 2. If a `PLATFORM.draft.md` is already there, read it and continue it.
 - It prints rules: this is a re-run. Go to Step 8.
 
 Run this in the main checkout, never in a lane's worktree.
@@ -27,11 +27,13 @@ Run this in the main checkout, never in a lane's worktree.
 ```
 kit platform scan --repo . --json
 ```
-The scan lists what it detects and where. It is a starting point, not the answer. Then read:
+The scan lists what it detects and where. It is a starting point, not the answer: it shows the version a manifest asks for, so take the installed one from the lockfile, and it does not see hosting, or settings the code reads without an example file. Then read:
 - the code's entry points, and how they reach the database, queue, cache, auth, storage and outside services;
 - the schema and its migrations: the main tables, keys, transactions, anything that grows without limit;
 - infrastructure and deployment files, and CI;
 - `ARCHITECTURE.md`, `ROADMAP.md`, `docs/goals/` and every decision record. A past decision is a rule somebody already made: carry it over, or ask the owner why it no longer holds.
+
+Then read `references/data-systems.md` next to this file and go through its topics with the code in front of you. It holds questions, not answers: it tells you where systems like this usually go wrong. Keep the questions the code cannot answer for Step 3.
 
 Write down each contradiction you find, for example a decision that says one thing and code that does another. Contradictions are the best interview questions.
 
@@ -45,7 +47,30 @@ Ask only what the repository cannot tell you, one question at a time (AskUserQue
 - limits that are not in the code: budget, hosting region, law or contract, skills on the team;
 - which current choices are final, and which are open.
 
+### What the real data looks like
+The files show the shape of the data, never the data. For size, growth and mess (blanks, repeats), print the counting queries:
+```
+kit platform profile --repo .
+```
+Save them to a file outside the repository and give it to the owner to run on the real database, best on a replica or at a quiet hour. Every statement only counts, inside a read-only transaction; no name, email or other value is shown. Say that in one plain sentence, and ask them to paste the result. You never run it against production and never ask for a connection string. You may run it yourself on a local or test database, whose counts say nothing about production.
+
+Read the result for what it changes: a table far larger than the rest, growth per month, a column that is mostly blank, values repeated where there should be one. Record a number as `[human: Name YYYY-MM-DD]`. If the owner does not run it now, size and growth stay `[unknown]`. Before a migration, ask again: unexpected data is what breaks them.
+
+### When the owner does not know a number
+Do not leave them alone with a blank, and do not fill it in for them. Start one fresh `general-purpose` agent that has not seen your draft's opinions. Give it the needs that are unknown and the project's path, and ask it for:
+- small, medium and large values for each, with a unit, the reason, and a source it opened (comparable products, vendor guidance) or the words "my assumption";
+- one plain question per need that somebody who is not a developer can answer, such as "If the server dies, is losing the last day of data acceptable, or only the last hour?";
+- where the stack can run here, a measurement: the project's own schema and real queries on made-up data at those sizes, in a throwaway database, with the hardware stated and measured kept apart from estimated. It writes its proposed values to a file before it measures anything, and does not change them afterwards: a goal chosen after the result proves nothing.
+
+Put the value that suits the project best in the draft as `[proposed: where the number comes from]`, and show the owner the other two. When they accept or change it, the source becomes `[human: Name YYYY-MM-DD]`. Approval is refused while a proposal is left. Use the measurement for the fit verdict of the database: it says at which size the current choice stops being comfortable.
+
+If the owner is not there, do not answer for them. Record `[unknown]`, keep the questions in the draft, most important first, finish the draft, and stop before approval.
+
 "I don't know" is a good answer. Record `[unknown]` with how to find out; do not offer a number for the owner to agree to.
+
+Read the project's own documents before asking: a product spec or an operations guide often holds the answer. Cite the line and ask the owner only whether it still holds, because a document proves what was planned, not what is true today. Say which plans have no code behind them.
+
+When the product has no users yet, there is no data to profile: skip the counting queries, record size as 0 today, and ask for the first year's expectation instead.
 
 ## Step 4: write the purpose, inventory and needs
 Get the template with `kit lane template platform --repo .`, and write `docs/platform/PLATFORM.draft.md`.
@@ -60,12 +85,18 @@ Get the template with `kit lane template platform --repo .`, and write `docs/pla
 | `[human: Name YYYY-MM-DD]` | the owner's answer, also for a production number they looked up |
 | `[unknown]` | nobody knows yet; the Value is `unknown` and Open questions says how to find out |
 
-- **Priority**: number the needs 1, 2, 3 with no ties. The number decides which need wins when two conflict, and research will choose by it. The owner sets this order. Make it concrete: "If an import can be fast or never lose a row, but not both, which?"
+Code shows what the system does, not what it needs. When a need rests only on `[verified: …]` lines, say so and ask the owner to confirm it.
+
+- **Priority**: number the needs 1, 2, 3 with no ties. The number decides which need wins when two conflict, and research will choose by it. The owner sets this order. You may propose one; leave `- Priorities: proposed` in the header until they agree, then write `confirmed by <name>`. Approval is refused while it is a proposal. Make it concrete: "If an import can be fast or never lose a row, but not both, which?"
 
 ## Step 5: check that the architecture fits the needs
-For every need, ask whether the current architecture serves it. Turn each check into one question a researcher can answer with evidence, such as "Does PostgreSQL 16 on one node sustain 2,000 writes per second with this schema?", and spawn one `researcher` agent per question, all in one turn, each with its question, a slug, the current commit and the path `docs/research/<slug>.md`. Tell each one what counts:
+For every need, ask whether the current architecture serves it, using the matching topic in `references/data-systems.md` to find the weak point. Turn each check into one question a researcher can answer with evidence, such as "Does PostgreSQL 16 on one node sustain 2,000 writes per second with this schema?", and spawn one `researcher` agent per question, all in one turn, each with its question, a slug, the current commit and the path `docs/research/<slug>.md`. Tell each one what counts:
 - **a strong source**: official documentation for the installed version, a standard, a peer-reviewed paper, or an engineering report from the people who ran the system. Not a listicle, a vendor's comparison page or a forum answer;
 - **a real comparable system**: a named one, in production, with a similar load, data shape and cost of failure, and a link that says so. A famous system a thousand times larger is not comparable.
+
+If you cannot start researcher agents, answer the questions yourself under the same standard and in the same file (`kit lane template research --slug <slug>`), and open every page you cite. Leave a verdict `unknown` rather than stretch a source that covers half the question.
+
+`strained` and `does-not-fit` may rest on the project's own evidence, such as a missing backup or a limit set in the code. Only `fits` always needs the outside source and system. While the load is unknown nothing can be called comparable, so `unknown` is the right verdict for a need that depends on it.
 
 On a re-run, when rules are already approved, use `/zi-research` for these questions instead, because research is then held to the approved rules.
 

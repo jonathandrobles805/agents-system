@@ -703,6 +703,8 @@ test('scan: a script named like its package is not its version; a build stage is
   const s = P.scan(root);
   assert.deepEqual(s.inventory.find((i) => i.choice === 'vitest'), { area: 'tests', choice: 'vitest', version: '^3.0.0', evidence: '[verified: package.json:7]' });
   assert.deepEqual(s.infrastructure.Dockerfile, ['node:22', 'nginx:1.27']);
+  put(root, 'docker-compose.yml', 'services:\n  a:\n    image: ${IMG:-shop-test:local}\n');
+  assert.deepEqual(P.scan(root).infrastructure['docker-compose.yml'], ['shop-test:local']);
 });
 
 test('brief-new brings an older brief up to the current rules and leaves the question alone', (t) => {
@@ -719,4 +721,88 @@ test('brief-new brings an older brief up to the current rules and leaves the que
   assert.ok(text.includes('only in src/data') && text.includes('Which option changes the schema') && text.includes(stamp(root)));
   assert.equal(cli(root, 'brief-lock', 'migration').returncode, 1, 'a locked brief still needs the reason');
   assert.equal(cli(root, 'brief-lock', 'migration', '--amend', 'rules moved to r2').returncode, 0, cli(root, 'brief-check', 'migration').stderr);
+});
+
+// ---------------------------------------------------------------- tables that live only in SQL migrations
+
+/** A project whose tables live only in SQL migrations, as drizzle-kit writes them. */
+function drizzle(t) {
+  const root = at(tmpPath(t), 'shop');
+  put(root, 'package.json', JSON.stringify({ name: 'shop', dependencies: { 'drizzle-orm': '0.45.4', pg: '8.23.1' } }, null, 2));
+  put(root, 'drizzle.config.ts', 'export default { dialect: "postgresql", out: "./db/migrations" };\n');
+  put(root, '.github/workflows/ci.yml', 'jobs:\n  t:\n    services:\n      db:\n        image: postgres:16\n');
+  put(root, 'docs/DECISIONS/ADR-001-x.md', '# x\n');
+  put(root, 'docs/DECISIONS/README.md', '# index\n');
+  put(root, 'db/migrations/0000_a.sql', 'CREATE TABLE "users" (\n\t"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t"email" text NOT NULL,\n\t"role" "user_role",\n\t"seq" bigint GENERATED ALWAYS AS IDENTITY,\n\t"fee" numeric(10, 2) DEFAULT 0,\n\t"created_at" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT "users_email_unique" UNIQUE("email"),\n\tCONSTRAINT "ok" CHECK ("role" in (\'a\', \'b\'))\n);\n--> statement-breakpoint\nCREATE TABLE "gone" ("id" int);\nCREATE FUNCTION f() RETURNS trigger AS $$ BEGIN CREATE TABLE "fake" ("id" int); END; $$ LANGUAGE plpgsql;\n');
+  put(root, 'db/migrations/0001_b.sql', 'ALTER TABLE "users" ADD COLUMN "phone" text, ALTER COLUMN "role" SET NOT NULL;\nALTER TABLE ONLY "public"."users" RENAME COLUMN "fee" TO "price";\nDROP TABLE "gone";\n-- CREATE TABLE "commented" ("id" int);\n');
+  put(root, 'db/migrations/0002_c.down.sql', 'DROP TABLE "users";\n');
+  git(['init', '-q', '-b', 'main'], root);
+  commitAll(root, 'init');
+  return root;
+}
+
+test('scan: tables from SQL migrations, the database from drizzle.config, CI images, decisions in capitals', (t) => {
+  const root = drizzle(t);
+  const [users, ...rest] = P.tablesOf(root, P.projectFiles(root));
+  assert.deepEqual([users.name, rest.length], ['users', 0]);
+  assert.deepEqual(users.columns.map((c) => `${c.name}${c.nullable ? '?' : ''}${c.unique ? '!' : ''}`), ['id!', 'email!', 'role', 'seq', 'price?', 'created_at', 'phone?']);
+  const s = P.scan(root);
+  assert.deepEqual(Object.keys(s.models), ['users']);
+  assert.deepEqual(s.decisions, ['docs/DECISIONS/ADR-001-x.md']);
+  assert.ok(s.inventory.some((i) => i.area === 'database' && i.choice === 'postgresql' && i.evidence === '[verified: drizzle.config.ts:1]'));
+  assert.ok(s.inventory.some((i) => i.area === 'CI service' && i.choice === 'postgres' && i.version === '16'));
+  const det = JSON.parse(runScript('bootstrap.js', ['--repo', root, '--detect-only', '--json']).stdout);
+  assert.equal((det.detected ?? det.detection ?? det).decisions_dir, 'docs/DECISIONS');
+});
+
+test('profile prints SQL that only counts, in a read-only transaction; a project without tables is told so', (t) => {
+  const root = drizzle(t);
+  const r = cli(root, 'profile');
+  assert.equal(r.returncode, 0, r.stderr);
+  const statements = r.stdout.replace(/^--.*$/gm, '').split(';').map((x) => x.trim()).filter(Boolean);
+  assert.equal(statements[0], 'BEGIN TRANSACTION READ ONLY');
+  assert.equal(statements.at(-1), 'ROLLBACK');
+  const users = statements.find((x) => x.includes("'users'"));
+  for (const part of ['"phone: empty"', '"phone: repeated"', '"email: repeated"', '"new in 30 days"']) assert.ok(users.includes(part), part);
+  assert.doesNotMatch(r.stdout, /\b(?:insert|update|delete|drop|alter|create|grant)\s/i);
+  for (const line of users.split('\n').slice(1, -1)) assert.match(line.trim(), /^count\(/, 'no column is selected for its value');
+  assert.doesNotMatch(r.stdout, /NOT COVERED/);
+  put(root, 'package.json', JSON.stringify({ name: 'shop', dependencies: { 'drizzle-orm': '0.45.4', pg: '8.23.1', '@clickhouse/client': '1.0.0' } }, null, 2));
+  assert.match(cli(root, 'profile').stdout, /NOT COVERED: this project also uses @clickhouse\/client/);
+  const prisma = cli(project(t), 'profile');
+  assert.match(prisma.stdout, /FROM "Order"/);
+  const none = at(tmpPath(t), 'empty');
+  put(none, 'a.txt', 'x');
+  git(['init', '-q', '-b', 'main'], none);
+  assert.equal(cli(none, 'profile').returncode, 1);
+});
+
+test('validate lists what the code already breaks; bad news needs no outside source; a proposed order is not approved', (t) => {
+  const root = project(t);
+  put(root, 'src/old.ts', "import { PrismaClient } from '@prisma/client';\n");
+  put(root, P.DRAFT, platformDoc());
+  const v = cli(root, 'validate');
+  assert.equal(v.returncode, 0);
+  assert.match(v.stdout, /already broken: P1: src\/old\.ts:1/);
+  const own = (row) => P.platformDocProblems(root, platformDoc().replace(/\| N2 \| strained.*\n/, `${row}\n`).split('\n')).map((x) => x.rule);
+  assert.deepEqual(own('| N2 | does-not-fit | no backup exists | [verified: src/db/client.ts:1-2] |'), []);
+  assert.deepEqual(own('| N2 | does-not-fit | no backup exists | [verified: src/none.ts:1] |'), ['citation-missing-file']);
+  assert.deepEqual(own('| N2 | fits | it does | [verified: src/db/client.ts:1-2] |'), ['platform-fit-source', 'platform-fit-source']);
+  put(root, P.DRAFT, platformDoc().replace('- Commit: abc1234', '- Commit: abc1234\n- Priorities: proposed'));
+  const r = cli(root, 'approve', '--by', 'Ana Ruiz', '--accept-debt');
+  assert.ok(r.returncode === 1 && /still a proposal/.test(r.stderr));
+});
+
+test('a proposed need is valid in a draft, is never approved, and is not evidence for anything else', (t) => {
+  const root = project(t);
+  const proposed = platformDoc().replace('| N3 | Peak load | unknown | 3 | [unknown] |', '| N3 | Peak load | 50 requests per second | 3 | [proposed: comparable shops, https://example.com/load] |');
+  assert.deepEqual(P.platformDocProblems(root, proposed.split('\n')), []);
+  put(root, P.DRAFT, proposed);
+  const r = cli(root, 'approve', '--by', 'Ana Ruiz');
+  assert.ok(r.returncode === 1 && /N3: the value is still an agent's proposal/.test(r.stderr), r.stderr);
+  put(root, P.DRAFT, proposed.replace('[proposed: comparable shops, https://example.com/load]', '[human: Ana Ruiz 2026-12-15]'));
+  assert.equal(cli(root, 'approve', '--by', 'Ana Ruiz').returncode, 0);
+  const bad = (from, to) => P.platformDocProblems(root, platformDoc().replace(from, to).split('\n')).map((x) => x.rule);
+  assert.deepEqual(bad('[human: Ana Ruiz 2026-12-15]', '[proposed: ]'), ['platform-evidence']);
+  assert.deepEqual(bad(/\[verified: prisma.*\` \|/, '[proposed: I think so] |'), ['platform-evidence']);
 });

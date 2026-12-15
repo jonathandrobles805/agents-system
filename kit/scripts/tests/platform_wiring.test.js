@@ -222,7 +222,7 @@ test('permissions: the owner approves; a session reads, drafts and locks briefs;
   const g = JSON.parse(read(path.dirname(SCRIPTS), 'hooks', 'settings.lane.json'));
   assert.ok(p.ask.includes('Bash(kit platform approve *)'));
   assert.ok(!p.allow.some((r) => /kit platform( approve)? \*/.test(r)));
-  for (const s of ['scan', 'validate', 'check', 'drift', 'rules', 'brief-new', 'brief-check', 'brief-lock']) assert.ok(p.allow.includes(`Bash(kit platform ${s} *)`), s);
+  for (const s of ['scan', 'profile', 'validate', 'check', 'drift', 'rules', 'brief-new', 'brief-check', 'brief-lock']) assert.ok(p.allow.includes(`Bash(kit platform ${s} *)`), s);
   assert.ok(g.deny.includes('Bash(kit platform approve *)'));
   for (const s of ['rules', 'brief-check']) assert.ok(g.roles.researcher.includes(`Bash(kit platform ${s} *)`), s);
 });

@@ -3,6 +3,7 @@
 - Project: {{project}}
 - Date: {{date}}
 - Commit: {{commit}}
+- Priorities: proposed
 
 <!-- Filled by /zi-platform as docs/platform/PLATFORM.draft.md. The owner approves it with `kit platform approve`; nobody
      edits the approved PLATFORM.md. Every fact carries its evidence: [verified: path:START-END], [measured: command => result],
@@ -23,7 +24,8 @@
 ## Needs
 
 <!-- Consistency, read/write balance, data size and growth, speed, cost of a failure, and whatever else this system needs.
-     Priority 1 wins when two needs conflict; each number once. No answer yet: Value `unknown`, Source [unknown]. -->
+     Priority 1 wins when two needs conflict; each number once. The order is the owner's: `Priorities: proposed` until they agree it, then `confirmed by <name>`. No answer yet: Value `unknown`, Source [unknown],
+     or a researched suggestion with [proposed: where the number comes from], which the owner must accept or change. -->
 
 | Id | Need | Value | Priority | Source |
 |---|---|---|---|---|
@@ -31,8 +33,9 @@
 
 ## Fit
 
-<!-- One row per need. Verdict: fits | strained | does-not-fit | unknown. Any other verdict than unknown rests on a strong
-     source and on a real system like this one. -->
+<!-- One row per need. Verdict: fits | strained | does-not-fit | unknown. `fits` rests on a strong source and on a real
+     system like this one. `strained` and `does-not-fit` may rest on this project's own evidence instead ([verified: …],
+     [measured: …], [human: …]): a missing backup needs no outside source. -->
 
 | Need | Verdict | Why | Sources |
 |---|---|---|---|

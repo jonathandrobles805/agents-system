@@ -7,6 +7,7 @@
 // docs/research/briefs/<slug>.md   a research brief; LOCKS.jsonl holds the hash each brief was locked at
 //
 //   platform.js scan [--json]                     what the repository shows: dependencies, schema, infrastructure
+//   platform.js profile                           read-only SQL that counts rows, growth, blanks and duplicates; the owner runs it
 //   platform.js validate [path]                   check a draft (or the approved file)
 //   platform.js approve --by NAME [--accept-debt] the owner's yes: draft -> PLATFORM.md + lock
 //   platform.js check                             the approved file is untouched and the code follows its rules
@@ -234,14 +235,17 @@ function parsePlatform(lines) {
 }
 
 /** Why an Evidence or Source cell is not evidence; [] when it is. Allowed: [verified], [measured], [human], [unknown]. */
-function evidenceProblems(root, line, cell) {
+function evidenceProblems(root, line, cell, { proposals = false } = {}) {
   const out = [];
-  const tags = [...cell.matchAll(/\[(verified|measured|human|unknown|inferred|docs)\b([^\]]*)\]/g)];
+  const tags = [...cell.matchAll(/\[(verified|measured|human|unknown|inferred|docs|proposed)\b([^\]]*)\]/g)];
   if (!tags.length) return [problem(line, 'platform-untagged', 'needs [verified: path:START-END], [measured: command => result], [human: Name YYYY-MM-DD] or [unknown]')];
   for (const m of tags) {
     const [tag, kind] = m;
     if (kind === 'inferred' || kind === 'docs') out.push(problem(line, 'platform-evidence', `${tag}: a fact about this system comes from its code, a measurement or a person, never an inference or a document about others`));
-    else if (kind === 'measured' && !/^\[measured:\s*\S.*=>\s*\S.*\]$/.test(tag)) out.push(problem(line, 'platform-evidence', `${tag} must read [measured: command => result]`));
+    else if (kind === 'proposed') {
+      if (!proposals) out.push(problem(line, 'platform-evidence', `${tag}: only a need may carry a proposal, until the owner decides it`));
+      else if (!/^\[proposed:\s*\S.*\]$/.test(tag)) out.push(problem(line, 'platform-evidence', `${tag} must read [proposed: where the number comes from]`));
+    } else if (kind === 'measured' && !/^\[measured:\s*\S.*=>\s*\S.*\]$/.test(tag)) out.push(problem(line, 'platform-evidence', `${tag} must read [measured: command => result]`));
     else if (kind === 'human') {
       const h = /^\[human:\s*(.+?)\s+(\d{4}-\d{2}-\d{2})\]$/.exec(tag);
       if (!h || Number.isNaN(Date.parse(h[2]))) out.push(problem(line, 'platform-evidence', `${tag} must read [human: Name YYYY-MM-DD]`));
@@ -335,7 +339,7 @@ export function platformDocProblems(root, lines) {
   out.push(...idProblems(needs, 'N', 'platform-need'));
   for (const n of needs) {
     if (n.cells !== 5 || !n.need || !n.value) { add(n.line, 'platform-need', 'a row needs Id, Need, Value, Priority and Source'); continue; }
-    out.push(...evidenceProblems(root, n.line, n.source));
+    out.push(...evidenceProblems(root, n.line, n.source, { proposals: true }));
     if (n.unknown !== (n.value.toLowerCase() === 'unknown')) add(n.line, 'platform-need', `${n.id}: the Value 'unknown' and the tag [unknown] go together; a value without evidence is a guess`);
   }
   const order = needs.map((n) => n.priority).sort((a, b) => a - b);
@@ -351,7 +355,10 @@ export function platformDocProblems(root, lines) {
     if (!need) { add(line, 'platform-fit', `'${c[0]}' is not a need`); continue; }
     if (c.length !== 4 || !VERDICTS.includes(c[1]) || !c[2]) { add(line, 'platform-fit', `a row needs Need, Verdict (${VERDICTS.join(' | ')}), Why and Sources`); continue; }
     if (c[1] === 'unknown') continue;
-    if (need.unknown) add(line, 'platform-fit', `${need.id} is unknown, so nothing can be said to fit it`);
+    const bad = c[1] === 'strained' || c[1] === 'does-not-fit';
+    // bad news stands on the project's own evidence (no backup, a limit in the code); good news needs the outside view
+    if (bad && /\[(?:verified|measured|human)\b/.test(c[3])) { out.push(...evidenceProblems(root, line, c[3].replace(/\[docs:[^\]]*\]/g, ''))); continue; }
+    if (need.unknown && !bad) add(line, 'platform-fit', `${need.id} is unknown, so nothing can be said to fit it`);
     const docs = K.TAG_DOCS.exec(c[3]);
     if (!docs || !/^https?:\/\/[^\s/]+\.[^\s]+/.test(docs[1]) || ['latest', 'current', '?'].includes(docs[2].trim().toLowerCase())) add(line, 'platform-fit-source', `${need.id}: a verdict needs a source, [docs: URL @ version-or-date]`);
     else if (WEAK_HOST.test(docs[1])) add(line, 'platform-fit-source', `${need.id}: ${docs[1]} can be edited by anyone; cite the official documentation, a standard, a paper or the vendor's engineering report`);
@@ -778,7 +785,7 @@ export function researchTemplate(root, text) {
   const before = lines.findIndex((l) => l === '## Confidence');
   lines.splice(before < 0 ? lines.length : before, 0,
     '## Platform fit', '',
-    '<!-- Every option found, checked against every approved rule (kit platform rules). `breaks` names the rule and is only',
+    '<!-- Every option found, checked against every approved rule (kit platform rules). The verdict is one word; for `breaks`, Why names the rule. It is only',
     '     reported. Adopt names an option that is `within`, or none. No options? Replace the table with `- none: <why>`. -->', '',
     '| Option | Rules checked | Verdict | Why |', '|---|---|---|---|',
     `| {{option}} | ${p.rules.map((r) => r.id).join(', ')} | {{within or breaks}} | {{why, with finding ids}} |`, '',
@@ -806,6 +813,138 @@ const AREAS = [
 ];
 const areaOf = (name) => AREAS.find(([, re]) => re.test(name))?.[0] ?? null;
 
+// ---------------------------------------------------------------------------
+// Tables, from a Prisma schema or from SQL migrations (Drizzle, Kysely, golang-migrate, Flyway, hand-written)
+// ---------------------------------------------------------------------------
+
+const unquote = (s) => s.split('.').at(-1).replace(/["`[\]]/g, '');
+const NAME = '(?:["`[]?[\\w$]+["`\\]]?\\.)?["`[]?[\\w$]+["`\\]]?';
+
+/** Split on commas outside parentheses and quotes. */
+function topLevel(s) {
+  const out = [''];
+  let depth = 0;
+  let q = null;
+  for (const c of s) {
+    if (q) { if (c === q) q = null; } else if (c === "'" || c === '"' || c === '`') q = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth--;
+    if (c === ',' && !depth && !q) out.push('');
+    else out[out.length - 1] += c;
+  }
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+function sqlColumn(def) {
+  const m = new RegExp(`^(${NAME})\\s+(.+)$`, 's').exec(def);
+  if (!m || /^(?:constraint|primary|unique|foreign|check|key|index|exclude|fulltext|like)$/i.test(m[1])) return null;
+  return { name: unquote(m[1]), type: (/^[\w ."]+/.exec(m[2])?.[0] ?? '').replaceAll('"', '').toLowerCase().split(/\s+(?:primary|not|null|default|unique|references|check|constraint|generated|collate)\b/)[0].trim(), nullable: !/\bnot\s+null\b|\bprimary\s+key\b|\bas\s+identity\b|^\w*serial\b/i.test(m[2]), unique: /\bunique\b|\bprimary\s+key\b/i.test(m[2]) };
+}
+
+/** Replays CREATE, ALTER and DROP TABLE over the migrations in file order. Functions and other statements are skipped. */
+function sqlTables(root, files) {
+  const tables = new Map();
+  const ups = files.filter((f) => /\.sql$/.test(f) && /(?:^|\/)(?:migrations?|migrate|drizzle)\//.test(f) && !/(?:\.down\.sql|\/down\.sql|\.undo\.sql)$/i.test(f) && !/^U\d/.test(path.posix.basename(f)));
+  for (const f of ups) {
+    const raw = read(path.join(root, f)).split(/^--\s*(?:\+goose Down|migrate:down)\b.*$/im)[0];
+    const sql = raw.replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, (x) => x.replace(/[^\n]/g, ' ')).replace(/--.*$/gm, (x) => ' '.repeat(x.length)).replace(/\/\*[\s\S]*?\*\//g, (x) => x.replace(/[^\n]/g, ' '));
+    for (const m of sql.matchAll(/[^;]+/g)) {
+      const text = m[0];
+      const at = lineAt(sql, m.index + text.search(/\S|$/));
+      let x = new RegExp(`^\\s*create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?(${NAME})\\s*\\(([\\s\\S]*)\\)`, 'i').exec(text);
+      if (x) {
+        const t = { name: unquote(x[1]), file: f, line: at, columns: [] };
+        const defs = topLevel(x[2]);
+        t.columns = defs.map(sqlColumn).filter(Boolean);
+        for (const d of defs) { const u = /(?:unique|primary\s+key)\s*(?:nulls\s+not\s+distinct\s*)?\(\s*(["`\w]+)\s*\)/i.exec(d); const c = u && t.columns.find((y) => y.name === unquote(u[1])); if (c) c.unique = true; }
+        if (!tables.has(t.name)) tables.set(t.name, t);
+        continue;
+      }
+      x = new RegExp(`^\\s*drop\\s+table\\s+(?:if\\s+exists\\s+)?(${NAME})`, 'i').exec(text);
+      if (x) { tables.delete(unquote(x[1])); continue; }
+      x = new RegExp(`^\\s*create\\s+unique\\s+index\\s[\\s\\S]*?\\son\\s+(${NAME})[^(]*\\(\\s*(["\`\\w]+)\\s*\\)\\s*$`, 'i').exec(text);
+      if (x) { const c = tables.get(unquote(x[1]))?.columns.find((y) => y.name === unquote(x[2])); if (c) c.unique = true; continue; }
+      x = new RegExp(`^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(${NAME})\\s+([\\s\\S]*)$`, 'i').exec(text);
+      const t = x && tables.get(unquote(x[1]));
+      if (!t) continue;
+      for (const a of topLevel(x[2])) {
+        const col = (re) => { const y = new RegExp(re, 'i').exec(a); return y && t.columns.find((c) => c.name === unquote(y[1])); };
+        const add = /^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?([\s\S]+)$/i.exec(a);
+        const renamed = new RegExp(`^rename\\s+to\\s+(${NAME})`, 'i').exec(a);
+        const renamedColumn = new RegExp(`^rename\\s+(?:column\\s+)?(${NAME})\\s+to\\s+(${NAME})`, 'i').exec(a);
+        if (renamed) { tables.delete(t.name); t.name = unquote(renamed[1]); tables.set(t.name, t); }
+        else if (renamedColumn) { const c = t.columns.find((y) => y.name === unquote(renamedColumn[1])); if (c) c.name = unquote(renamedColumn[2]); }
+        else if (add) {
+          const c = sqlColumn(add[1]);
+          const u = /\bunique\s*\(\s*(["`\w]+)\s*\)/i.exec(add[1]);
+          if (c) t.columns.push(c);
+          else if (u) { const k = t.columns.find((y) => y.name === unquote(u[1])); if (k) k.unique = true; }
+        } else if (/^drop\s+(?!constraint)/i.test(a)) { const c = col(`^drop\\s+(?:column\\s+)?(?:if\\s+exists\\s+)?(${NAME})`); if (c) t.columns.splice(t.columns.indexOf(c), 1); }
+        else if (/set\s+not\s+null/i.test(a)) { const c = col(`^alter\\s+(?:column\\s+)?(${NAME})`); if (c) c.nullable = false; }
+        else if (/drop\s+not\s+null/i.test(a)) { const c = col(`^alter\\s+(?:column\\s+)?(${NAME})`); if (c) c.nullable = true; }
+      }
+    }
+  }
+  return [...tables.values()];
+}
+
+function prismaTables(root, files) {
+  const texts = files.filter((f) => f.endsWith('.prisma')).map((f) => [f, read(path.join(root, f))]);
+  const models = texts.flatMap(([f, t]) => [...t.matchAll(/^model\s+(\w+)\s*\{([^}]*)\}/gm)].map((m) => [f, t, m]));
+  const names = new Set(models.map(([, , m]) => m[1]));
+  return models.map(([file, t, m]) => ({
+    name: /@@map\(\s*(?:name:\s*)?"([^"]+)"/.exec(m[2])?.[1] ?? m[1], file, line: lineAt(t, m.index),
+    columns: [...m[2].matchAll(/^[ \t]*(\w+)[ \t]+(\w+)(\[\])?(\?)?(.*)$/gm)].filter((c) => !names.has(c[2]) && !c[3])
+      .map((c) => ({ name: /@map\(\s*(?:name:\s*)?"([^"]+)"/.exec(c[5])?.[1] ?? c[1], type: c[2].toLowerCase(), nullable: Boolean(c[4]), unique: /@(?:id|unique)\b/.test(c[5]) })),
+  }));
+}
+/** A Prisma schema says it all; its SQL migrations are generated from it. */
+export const tablesOf = (root, files) => (files.some((f) => f.endsWith('.prisma')) ? prismaTables(root, files) : sqlTables(root, files));
+
+const ENGINES = [[/^(?:postgres(?:ql)?|pg|cockroachdb|@neondatabase\/serverless|@vercel\/postgres|psycopg2?(?:-binary)?|asyncpg|.*\/(?:pq|pgx.*))$/, 'postgresql'], [/^(?:mysql2?|mariadb|planetscale|pymysql|@planetscale\/database|singlestore)$/, 'mysql'], [/^(?:sqlite3?|better-sqlite3|turso|libsql|@libsql\/client)$/, 'sqlite']];
+const engineOf = (name) => ENGINES.find(([re]) => re.test(name))?.[1] ?? null;
+
+/** Columns where two equal values usually mean one thing recorded twice; unique ones too, since `A@x.com` and `a@x.com` differ to the database. */
+const MAYBE_SAME = /(?:^|_)(?:e?mail|phone|slug|sku|code|username|handle|domain|hostname|vat|iban|external_?id|reference|number)(?:_|$)|[a-z](?:Email|Phone|Slug|Sku|Code|ExternalId|Number)$/;
+
+/** SQL that reads nothing but counts. It is printed, never run here: the owner decides where it runs. */
+export function profileSql(root, engine, tables) {
+  const q = (n) => (engine === 'mysql' ? `\`${n}\`` : `"${n}"`);
+  const since = (days) => (engine === 'mysql' ? `now() - interval ${days} day` : `now() - interval '${days} days'`);
+  const out = [
+    '-- Data profile for /zi-platform. Every statement only counts; no value from a row is shown.',
+    '-- Run it yourself, best on a replica or at a quiet hour: each query reads a whole table once.',
+    '-- If the database uses row level security, use a role that may read every row, or the counts are too low.',
+  ];
+  if (engine === 'postgresql') {
+    out.push('BEGIN TRANSACTION READ ONLY;', "SET LOCAL statement_timeout = '60s';", '', '-- Size of each table, from the catalog (an estimate, instant)',
+      "SELECT relname AS \"table\", reltuples::bigint AS \"rows (estimate)\", pg_size_pretty(pg_total_relation_size(c.oid)) AS size FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY pg_total_relation_size(c.oid) DESC;", '');
+  } else if (engine === 'mysql') out.push('START TRANSACTION READ ONLY;', 'SET SESSION MAX_EXECUTION_TIME = 60000;', '');
+  for (const t of tables) {
+    const has = (re) => t.columns.find((c) => re.test(c.name) && /date|time/.test(c.type))?.name;
+    const created = engine === 'sqlite' ? null : has(/^(?:created|inserted|occurred|received|submitted)(?:_?at|_?on)?$/i);
+    const same = t.columns.filter((c) => MAYBE_SAME.test(c.name) && /char|text|string|citext/.test(c.type));
+    const cols = ['count(*) AS "rows"'];
+    if (created) for (const d of [30, 365]) cols.push(`count(CASE WHEN ${q(created)} > ${since(d)} THEN 1 END) AS ${q(`new in ${d} days`)}`);
+    for (const c of t.columns.filter((x) => x.nullable)) cols.push(`count(*) - count(${q(c.name)}) AS ${q(`${c.name}: empty`)}`);
+    for (const c of same) cols.push(`count(${q(c.name)}) - count(DISTINCT lower(trim(${q(c.name)}))) AS ${q(`${c.name}: repeated`)}`);
+    out.push(`-- ${t.name} (${t.file}:${t.line})`, `SELECT '${t.name}' AS ${q('table')}, ${cols.join(',\n  ')}\nFROM ${q(t.name)};`, '');
+  }
+  if (engine !== 'sqlite') out.push('ROLLBACK;');
+  return out.join('\n');
+}
+
+function profile(root) {
+  const files = projectFiles(root);
+  const tables = tablesOf(root, files);
+  if (!tables.length) return refuse('no tables found in a .prisma file or in SQL migrations; write the counts by hand from the schema');
+  const engine = engineOf(scan(root).inventory.find((i) => i.area === 'database')?.choice ?? '');
+  if (!engine) return refuse('the database is not PostgreSQL, MySQL or SQLite, or the repository does not say which; write the counts by hand from the schema');
+  // rows kept in another store are not in these tables, so the counts would mislead without a word about it
+  const other = [...new Set(dependencies(root, files).map((d) => /^(?:@clickhouse\/client|clickhouse|mongodb|mongoose|@elastic\/elasticsearch|cassandra-driver|@aws-sdk\/client-dynamodb)$/.exec(d.name)?.[0]).filter(Boolean))];
+  return say(`${other.length ? `-- NOT COVERED: this project also uses ${other.join(', ')}. Data kept there needs its own counts.\n` : ''}${profileSql(root, engine, tables)}`);
+}
+
 /** What the repository itself shows. Facts with their file and line; nothing inferred, no credential file opened. */
 export function scan(root) {
   const files = projectFiles(root);
@@ -831,8 +970,19 @@ export function scan(root) {
       models[m[2]] = { kind: m[1], file: f, line: lineAt(t, m.index), fields: m[3].split('\n').map((l) => K.normalize(l.replace(/\/\/.*/, ''))).filter((l) => l && !l.startsWith('@@')).length, sha: shaOf(K.normalize(m[3])).slice(0, 12) };
     }
   }
+  if (!Object.keys(models).length) for (const t of sqlTables(root, files)) models[t.name] = { kind: 'table', file: t.file, line: t.line, fields: t.columns.length, sha: shaOf(JSON.stringify(t.columns)).slice(0, 12) };
+  if (!inventory.some((i) => i.area === 'database')) {
+    for (const f of files.filter((x) => /(?:^|\/)drizzle\.config\.[cm]?[jt]s$/.test(x))) {
+      const t = text(f);
+      const m = /\bdialect:\s*["'](\w+)["']/.exec(t);
+      if (m) inventory.push({ area: 'database', choice: m[1], version: 'unstated', evidence: `[verified: ${f}:${lineAt(t, m.index)}]` });
+    }
+    const driver = inventory.find((i) => i.area === 'database driver' && engineOf(i.choice));
+    if (driver && !inventory.some((i) => i.area === 'database')) inventory.push({ area: 'database', choice: engineOf(driver.choice), version: 'unstated', evidence: driver.evidence });
+  }
   const infrastructure = {};
-  const infra = (f, t, name, index, area) => {
+  const infra = (f, t, raw, index, area) => {
+    const name = raw.replace(/\$\{\w+:?-([^}]*)\}/g, '$1'); // `${IMAGE:-app:1}` runs app:1 unless told otherwise
     (infrastructure[f] ??= []).push(name);
     if (area) {
       const [, choice, version] = /^(.*?)(?::([^:/]+))?$/.exec(name);
@@ -848,10 +998,11 @@ export function scan(root) {
       for (const m of t.matchAll(/^FROM[ \t]+(?:--\S+[ \t]+)?(\S+)/gim)) if (!stages.has(m[1].toLowerCase())) infra(f, t, m[1], m.index, 'base image');
     }
     else if (f.endsWith('.tf')) { const t = text(f); for (const m of t.matchAll(/^resource\s+"([^"]+)"\s+"([^"]+)"/gm)) infra(f, t, `${m[1]}.${m[2]}`, m.index); }
-    else if (/^\.github\/workflows\/.*\.ya?ml$/.test(f) || /^(?:vercel\.json|netlify\.toml|fly\.toml|render\.yaml|railway\.(?:json|toml)|serverless\.ya?ml|wrangler\.(?:toml|jsonc?)|firebase\.json|Procfile)$/.test(base) || f === 'supabase/config.toml') infrastructure[f] ??= [];
+    else if (/^\.github\/workflows\/.*\.ya?ml$/.test(f)) { infrastructure[f] ??= []; const t = text(f); for (const m of t.matchAll(/^[ \t]*image:[ \t]*["']?([^\s"'#]+)/gm)) if (!infrastructure[f].includes(m[1])) infra(f, t, m[1], m.index, 'CI service'); }
+    else if ( /^(?:vercel\.json|netlify\.toml|fly\.toml|render\.yaml|railway\.(?:json|toml)|serverless\.ya?ml|wrangler\.(?:toml|jsonc?)|firebase\.json|Procfile)$/.test(base) || f === 'supabase/config.toml') infrastructure[f] ??= [];
   }
   const env = files.filter((f) => ENV_EXAMPLE.test(f)).flatMap((f) => [...text(f).matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=/gm)].map((m) => m[1]));
-  const decisions = files.filter((f) => isDecisionRecord(root, f) || /(?:^|\/)adrs?\/[^/]+\.md$/i.test(f));
+  const decisions = files.filter((f) => isDecisionRecord(root, f) || /(?:^|\/)(?:adrs?|decisions)\/(?!(?:readme|index|template)\.md$)[^/]+\.md$/i.test(f));
   const source = {};
   for (const f of files) { const ext = path.posix.extname(f); if (IMPORTS.some(([re]) => re.test(f))) source[ext] = (source[ext] ?? 0) + 1; }
   return { inventory, dependencies: deps, models, infrastructure, env_names: [...new Set(env)].sort(), decisions, migrations: files.filter((f) => /(?:^|\/)migrations?\/.*\.(?:sql|py|[jt]s)$/.test(f)).length, source_files: source };
@@ -926,7 +1077,10 @@ function approve(root, by, acceptDebt) {
   const text = read(path.join(root, DRAFT));
   const problems = platformDocProblems(root, K.splitlines(text));
   if (problems.length) return refuse([...show(DRAFT, problems), `${problems.length} problem(s); nothing approved`], 2);
-  const { checks, rules } = parsePlatform(K.splitlines(text));
+  if (/^proposed/i.test(K.headerFields(K.splitlines(text)).get('priorities')?.[1] ?? '')) return refuse(`the order of the needs is still a proposal; agree it with the owner, then set '- Priorities: confirmed by <name>' in ${DRAFT}`);
+  const { checks, rules, needs } = parsePlatform(K.splitlines(text));
+  const open = needs.filter((n) => /\[proposed\b/.test(n.source)).map((n) => n.id);
+  if (open.length) return refuse(`${open.join(', ')}: the value is still an agent's proposal; the owner accepts or changes it, and the source becomes [human: Name YYYY-MM-DD]`);
   const found = hits(root, checks);
   const { violations } = against(found, readLock(root)?.baseline ?? {});
   if (violations.length && !acceptDebt) return refuse([...violations.map(showHit), `the code already breaks these rules in ${violations.length} place(s); fix them, or record them as known debt with --accept-debt`]);
@@ -1059,6 +1213,7 @@ export function main(argv = process.argv.slice(2)) {
   const ap = new ArgumentParser({ prog: 'platform.js', description: 'The approved platform rules: scan, validate, approve, check, drift, rules, research briefs.' });
   const sub = ap.addSubparsers({ dest: 'cmd', required: true });
   const cmd = (name) => sub.addParser(name).addArgument('--repo', { default: '.' });
+  cmd('profile');
   for (const name of ['scan', 'drift', 'rules']) cmd(name).addArgument('--json', { action: 'store_true' });
   cmd('validate').addArgument('path', { nargs: '?' });
   cmd('approve').addArgument('--by').addArgument('--accept-debt', { action: 'store_true' });
@@ -1074,6 +1229,7 @@ export function main(argv = process.argv.slice(2)) {
     for (const i of s.inventory) say(`| ${i.area} | ${i.choice} | ${i.version} | ${i.evidence} |`);
     return say(`platform: ${Object.values(s.dependencies).reduce((n, d) => n + Object.keys(d).length, 0)} dependencies in ${Object.keys(s.dependencies).length} manifest(s), ${Object.keys(s.models).length} schema model(s), ${s.migrations} migration file(s), ${Object.keys(s.infrastructure).length} infrastructure file(s), ${s.decisions.length} decision record(s), ${s.env_names.length} documented environment variable(s)`);
   }
+  if (a.cmd === 'profile') return profile(root);
   if (a.cmd === 'validate') {
     const rel = a.path ?? (exists(root, DRAFT) ? DRAFT : PLATFORM);
     const file = path.resolve(root, rel);
@@ -1082,7 +1238,10 @@ export function main(argv = process.argv.slice(2)) {
     const problems = platformDocProblems(root, lines);
     if (problems.length) return refuse([...show(rel, problems), `${problems.length} problem(s)`], 2);
     for (const w of idleChecks(root, parsePlatform(lines).checks)) say(`warning: ${w}`);
-    return say(`platform: ${rel} is valid`);
+    // what the code breaks already: the owner sees it before approving, and decides to fix it or accept it
+    const broken = against(hits(root, parsePlatform(lines).checks), readLock(root)?.baseline ?? {}).violations;
+    for (const h of broken) say(`already broken: ${showHit(h)}`);
+    return say(`platform: ${rel} is valid${broken.length ? `; the code breaks its rules in ${broken.length} place(s)` : ''}`);
   }
   if (a.cmd === 'approve') return approve(root, a.by, a.accept_debt);
   if (a.cmd === 'check') return check(root);
@@ -1094,3 +1253,4 @@ export function main(argv = process.argv.slice(2)) {
 }
 
 if (K.isMain(import.meta.url)) process.exitCode = main();
+export { hits, parsePlatform };

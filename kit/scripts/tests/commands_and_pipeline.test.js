@@ -17,8 +17,8 @@ const NAMES = ['bootstrap', 'dashboard', 'implement', 'plan', 'research', 'retro
   // step 7: one skill per kind of work plus the router (KIT-SPEC 10.12)
   'work', 'new-feature', 'fix', 'ui', 'refactor', 'docs', 'investigate', 'security', 'architecture', 'migrate', 'incident', 'new-skill',
   'platform']; // decision 0020: the rules of the whole system
-// decision 0017: each old command is the skill zi-<name>, one SKILL.md in its own folder
-const COMMANDS = fs.readdirSync(SKILLS, { recursive: true }).filter((f) => f.endsWith('.md')).sort().map((f) => path.join(SKILLS, f));
+// decision 0017: each old command is the skill zi-<name>, one SKILL.md in its own folder; files a skill reads sit in references/
+const COMMANDS = fs.readdirSync(SKILLS, { recursive: true }).filter((f) => f.endsWith('.md') && !/[\\/]references[\\/]/.test(f)).sort().map((f) => path.join(SKILLS, f));
 const EXPECTED = new Set(NAMES.map((n) => `zi-${n}/SKILL.md`));
 const read = (p) => fs.readFileSync(p, 'utf8');
 const rel = (p) => path.relative(SKILLS, p).split(path.sep).join('/');

@@ -16,6 +16,7 @@
     "skill:zi-incident": { "purpose": "Starts incident response: triage, contain, diagnose, recover, verify, retrospective.", "writes": "the goal file header fields; everything else is /zi-start and /zi-run" },
     "skill:zi-new-skill": { "purpose": "Starts kit-level skill development: gap, research, skill-smith draft, review, eval, approval, release.", "writes": "the goal file header fields; everything else is /zi-start and /zi-run" },
     "skill:zi-platform": { "purpose": "Learns the project's system and needs, checks the architecture fits them, and drafts the platform rules every agent works under; only the owner approves them.", "writes": "docs/platform/PLATFORM.draft.md" },
+    "skill:zi-platform/references/data-systems": { "purpose": "The questions /zi-platform asks of a data system, by topic, in the kit's own words; questions only, never evidence." },
     "skill:zi-start": { "purpose": "Agrees the end goal with the human, then writes the goal file and roadmap row and hands off to /zi-run." },
     "skill:zi-research": { "purpose": "Runs one researcher per question, reusing indexed research when it is still current." },
     "skill:zi-plan": { "purpose": "Turns research into a validated spec through planner, spec-critic and the unknown-question budget." },

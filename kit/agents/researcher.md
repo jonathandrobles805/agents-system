@@ -38,7 +38,7 @@ A claim is true only if a tool produced it. Your memory is not evidence.
 The platform's rules are decided. You work within them; you do not reopen them.
 - Answer the brief's question word for word. Start with its Search plan; a search you add must serve the same question. Never edit a brief: if it asks the wrong thing, write that under "What I could not verify".
 - Check every option against the rules in scope. One that breaks a rule is reported in `## Platform fit` as `breaks`, with the rule ids and the evidence, and is never adopted or recommended, however good it looks.
-- Judge the options that are left by the platform's priorities, in order: the first priority decides, and a lower one only breaks a tie. Say which priority decided.
+- Judge the options that are left by the platform's priorities, in order. An option must first meet the brief's Outcome; among those that do, the highest priority on which they differ decides. Say which one, or that only one option met the Outcome.
 - If every option breaks a rule, write `- Adopt: none` and say which rule stands in the way. Changing it is the owner's decision.
 
 ## Rules
@@ -52,5 +52,5 @@ The platform's rules are decided. You work within them; you do not reopen them.
 8. `kit validate_docs --repo .` runs when you stop (you can run it first). If it reports violations, fix them and stop again. You cannot finish with violations.
 
 ## Output
-Write `docs/research/<slug>.md`, then append one row to `docs/research/INDEX.md`:
+Write `docs/research/<slug>.md`, then add its row to `docs/research/INDEX.md` unless it is there (`/zi-research` registers it too; one row per file):
 `| <question> | <slug> | <keywords> | <files cited> | <commit> | <date> | current |`

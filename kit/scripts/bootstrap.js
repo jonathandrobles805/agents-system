@@ -457,6 +457,19 @@ export const DB_SIGNALS = [
   ['sqlite', 'local', (r, deps, files, text) => deps.has('better-sqlite3') || deps.has('sqlite3') || /provider\s*=\s*"sqlite"/.test(text)],
 ];
 
+/** A folder by its name on disk, whatever its case (`docs/DECISIONS` for docs/decisions), or null. */
+function dirAsWritten(root, rel) {
+  let at = '';
+  for (const part of rel.split('/')) {
+    let names = [];
+    try { names = fs.readdirSync(path.join(root, at), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return null; }
+    const name = names.includes(part) ? part : names.find((n) => n.toLowerCase() === part);
+    if (!name) return null;
+    at = at ? `${at}/${name}` : name;
+  }
+  return at;
+}
+
 export function detectDatabase(root) {
   const deps = new Set([...nodeDeps(root), ...pythonDeps(root)]);
   const files = new Set(['supabase/config.toml', 'firebase.json', 'prisma/schema.prisma', 'docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'].filter((f) => K.isFile(path.join(root, f))));
@@ -686,8 +699,9 @@ export function detect(root) {
   }
   // An existing decisions/ADR convention is adopted, never duplicated (KIT-SPEC 10.11)
   for (const cand of ['docs/decisions', 'docs/adr', 'adr', 'doc/adr', 'docs/architecture/decisions', 'docs/architecture-decisions']) {
-    if (fs.existsSync(path.join(root, cand)) && fs.statSync(path.join(root, cand)).isDirectory()) {
-      result.decisions_dir = cand;
+    const dir = dirAsWritten(root, cand);
+    if (dir) {
+      result.decisions_dir = dir;
       break;
     }
   }
