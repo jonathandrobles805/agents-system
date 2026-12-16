@@ -61,9 +61,11 @@ export function findImports(code, lineOf) {
       if ((quoted ||= stringSpans(code))(m.index)) continue;
       const kind = own.includes(re) ? 'require' : m[1];
       const names = usedNames(code, kind, m[2].trim(), m.index, m.index + m[0].length);
-      const key = `${m[4]}\0${!names}`;
+      // A URL is relative to the file even without "./".
+      const spec = kind === 'URL' && !/^(?:\.|\/|[a-z][\w+.-]*:)/i.test(m[4]) ? `./${m[4]}` : m[4];
+      const key = `${spec}\0${!names}`;
       const prev = seen.get(key);
-      if (!prev) seen.set(key, { spec: m[4], line: lineOf(m.index), offset: m.index, names });
+      if (!prev) seen.set(key, { spec, line: lineOf(m.index), offset: m.index, names });
       else if (names) prev.names.push(...names);
     }
   }

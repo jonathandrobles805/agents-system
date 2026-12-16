@@ -236,3 +236,18 @@ test('python: a renamed import_module or importlib module is still an import', {
   assert.deepEqual(map.edges.filter((e) => e.from === 'py/app/alias.py' && e.to === 'py/lib/core.py').map((e) => e.at), ['py/app/alias.py:3', 'py/app/alias.py:4']);
   assert.deepEqual(map.unresolved.filter((u) => u.from === 'py/app/alias.py').map((u) => `${u.kind} ${u.at}`), ['dynamic-import py/app/alias.py:5']);
 });
+
+test('impact: a Python string that names a module by its dotted name, with no link, makes the answer partial', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'py/lib/__init__.py': '',
+      'py/lib/core.py': 'def core():\n    return 1\n',
+      'py/app/settings.py': 'HANDLERS = ["lib.core:core"]\nOTHER = "lib.corex"\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['py/lib/core.py']);
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(r.unknown.mentions.map((m) => m.at), ['py/app/settings.py:1']);
+});
