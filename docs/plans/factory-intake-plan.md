@@ -1,6 +1,6 @@
 # Factory Step 1, Intake: plan
 
-Date: 2026-12-16 · Status: approved by the owner, 2026-12-16 · Builds on: `kit/templates/goal.md`, `kit/skills/zi-start/SKILL.md`, `docs/KIT-SPEC.md` §5.2 spec rules, factory-core (Step 0) · Research: four reports (spec-driven AI tools, requirements standards, industry practice, LLM clarification studies), to be kept as `docs/research/factory-intake-*.md`
+Date: 2026-12-16 · Status: approved by the owner, 2026-12-16 · Builds on: `kit/templates/goal.md`, `kit/skills/zi-start/SKILL.md`, `docs/KIT-SPEC.md` §5.2 spec rules, factory-core (Step 0) · Research: `docs/research/factory-intake-spec-driven-tools.md`, `docs/research/factory-intake-requirements-standards.md`, `docs/research/factory-intake-industry-practices.md`, `docs/research/factory-intake-llm-clarification.md`
 
 ## The goal of this step (fixed)
 
