@@ -1,6 +1,6 @@
 # 0020 factory-core: one impact graph, coverage reported, measured before trusted
 
-Date: 2026-12-15 · Status: proposed (needs the owner's approval)
+Date: 2026-12-15 · Amended: 2026-12-15 (item 2, see the amendment at the end) · Status: proposed (needs the owner's approval)
 
 ## Context
 
@@ -37,3 +37,9 @@ The map is only useful if an agent can trust both what it says and what it leave
   - Builds get heavier when compiler indexes (SCIP) are added.
   - Impact output is longer, because it reports coverage.
 - **Private projects:** their measurements and inventories stay in their own repositories, never in this public one.
+
+## Amendment, 2026-12-15: read states and optional parsers (owner's decisions)
+
+The owner decided on 2026-12-15 that tree-sitter is an optional add-on, that the core stays zero-dependency, that `factory impact` exits 0 (complete), 3 (partial) or 4 (unknown) with `--allow-partial`, and that the research stays in this repository (`docs/research/factory-core-gap-1-measure-misses.md` to `factory-core-gap-9-init-from-manifests.md`). The plan is `docs/plans/factory-core-plan.md`.
+
+Item 2 above names three read levels. It is replaced in that part by the states in `docs/research/factory-core-gap-2-unread-fail-safe.md`: `precise`, `syntactic` (with `partial`), `text-only`, `unread` with a closed reason, and `not_code`. A file in a language the core cannot read is `unread` with reason `no_extractor:<lang>` unless the optional tree-sitter add-on is installed, and impact reports it as unknown. The rest of item 2, and the other items, stand as written.
