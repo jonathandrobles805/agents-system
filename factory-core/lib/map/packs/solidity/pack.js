@@ -18,6 +18,7 @@ import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 export const g = await grammar('tree-sitter-solidity', import.meta.url);
 const query = g?.query(`
 (import_directive source: (string) @import)
+(import_directive alias: (identifier) @alias)
 (source_file [(contract_declaration name: (identifier) @def) (interface_declaration name: (identifier) @def) (library_declaration name: (identifier) @def)])
 (inheritance_specifier ancestor: (user_defined_type) @base)
 `);
@@ -35,11 +36,12 @@ const ancestors = (f) => {
 const PROJECT_FILE = /(^|\/)(foundry\.toml|remappings\.txt|package\.json|hardhat\.config\.[cm]?[jt]s)$/;
 
 export function extract(root) {
-  const out = { imports: [], defs: new Set(), bases: [] };
+  const out = { imports: [], defs: new Set(), aliases: new Set(), bases: [] };
   for (const { name, node } of query.captures(root)) {
     if (name === 'import') out.imports.push({ spec: node.text.slice(1, -1), line: lineOf(node) });
     else if (name === 'def') out.defs.add(node.text);
-    else out.bases.push({ name: node.text.split('.').pop(), line: lineOf(node) });
+    else if (name === 'alias') out.aliases.add(node.text);
+    else out.bases.push({ name: node.text.split('.')[0], line: lineOf(node) });
   }
   return out;
 }
@@ -108,9 +110,9 @@ export default {
       const dep = { files: [], outside: false };
       for (const imp of d.imports) {
         const r = resolve(f, imp.spec);
-        if (!r) dep.outside = true;
-        else if (r.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.spec });
-        else if (r.file !== f) {
+        if (!r || r.missing) dep.outside = true; // a base may come through it
+        if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.spec });
+        else if (r && r.file !== f) {
           dep.files.push(r.file);
           edges.push({ from: f, to: r.file, type: 'imports', at: `${f}:${imp.line}`, confidence: 1 });
         }
@@ -120,7 +122,7 @@ export default {
     // `is B`: the nearest file, through the imports, that defines B.
     for (const [f, d] of data) {
       for (const base of d.bases) {
-        if (d.defs.has(base.name)) continue;
+        if (d.defs.has(base.name) || d.aliases.has(base.name)) continue; // an alias names a direct import
         const seen = new Set([f]);
         const queue = [...deps.get(f).files];
         let outside = deps.get(f).outside;

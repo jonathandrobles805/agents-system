@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { buildMap, serialize } from '../lib/map/build.js';
 import { impact } from '../lib/impact.js';
+import { parseAll, parseTexts } from '../lib/map/packs/tree-sitter.js';
+import * as go from '../lib/map/packs/go/pack.js';
 import { CLI, cleanup, makeFixture, runCli } from './helpers.js';
 
 const skip = await import('web-tree-sitter').then(() => false, () => 'web-tree-sitter (optional add-on) is not installed');
@@ -18,6 +20,9 @@ test('go: an import links the files defining the names used; siblings link by pa
       'go.work': 'go 1.22\n\nuse (\n\t.\n\t./tools\n)\n',
       'pkg/api/api.go': 'package api\n\nimport (\n\t"example.com/app/pkg/store"\n\tlib "example.com/lib/util"\n\t"example.com/tools/gen"\n\t"fmt"\n\t_ "example.com/app/pkg/plugins"\n)\n\nvar tracer = store.Open()\n\nfunc Register() { fmt.Println(lib.X, gen.Run) }\n',
       'pkg/api/server.go': 'package api\n\nfunc Serve() { _ = tracer; Register() }\n',
+      'pkg/api/check.go': 'package api\n\nvar _ = 1 // the blank identifier is never a name\n',
+      'cmd/a.go': 'package main\n',
+      'cmd/main.go': 'package main\n\nfunc main() {}\n',
       'pkg/api/server_test.go': 'package api\n\nfunc TestServe() { Serve() }\n',
       'pkg/store/open.go': 'package store\n\nfunc Open() int { return 1 }\n',
       'pkg/store/close.go': 'package store\n\nfunc Close() {}\n',
@@ -42,6 +47,7 @@ test('go: an import links the files defining the names used; siblings link by pa
   assert.deepEqual(links(map, 'pkg/api/api.go'), ['pkg/plugins/a.go', 'pkg/plugins/b.go', 'pkg/store/open.go', 'third/lib/util/u.go', 'tools/gen/gen.go']);
   assert.deepEqual(links(map, 'pkg/api/server.go'), ['pkg/api/api.go']);
   assert.deepEqual(links(map, 'pkg/api/server_test.go'), ['pkg/api/server.go']);
+  assert.deepEqual(links(map, 'cmd/a.go'), [], 'the package clause is not a use of func main');
   assert.equal(map.edges.find((e) => e.from === 'pkg/api/server.go').basis, 'same-package');
   // A directory inside a nested module is not part of the outer module.
   assert.deepEqual(links(map, 'pkg/use/use.go'), []);
@@ -117,7 +123,8 @@ test('solidity: relative paths, the closest remappings, foundry lib, inheritance
       'contracts/Base.sol': 'pragma solidity ^0.8.0;\ncontract Base {}\n',
       'contracts/Token.sol': 'import "./Mid.sol";\nimport "@oz/Base.sol";\nimport "forge-std/Test.sol";\ncontract Token is Mid, Root {}\n',
       'contracts/Mid.sol': 'import {Root} from "../shared/Root.sol";\ncontract Mid {}\n',
-      'contracts/Bad.sol': 'import "./Nope.sol";\ncontract Bad is Ghost {}\n',
+      'contracts/Bad.sol': 'import "./Nope.sol";\ncontract Bad is Lost {}\n',
+      'contracts/Odd.sol': 'import {Base as B} from "./Base.sol";\ncontract Odd is B, Ghost {}\n',
       'shared/Root.sol': 'contract Root {}\n',
       'lib/forge-std/src/Test.sol': 'contract Test {}\n',
       'pkg/remappings.txt': '@lib/=local/\n',
@@ -132,7 +139,19 @@ test('solidity: relative paths, the closest remappings, foundry lib, inheritance
   // pkg/remappings.txt is closer than the root one; a package outside git is not "unresolved".
   assert.deepEqual(links(map, 'pkg/A.sol'), ['pkg/local/X.sol']);
   assert.ok(!map.unresolved.some((u) => u.from === 'pkg/A.sol'));
-  assert.deepEqual(map.unresolved.filter((u) => u.from === 'contracts/Bad.sol').map((u) => [u.kind, u.detail]), [['unresolved-import', './Nope.sol'], ['unknown-name', 'Ghost']]);
+  // A base behind an unresolved import is not reported twice; an alias names a direct import.
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'contracts/Bad.sol').map((u) => [u.kind, u.detail]), [['unresolved-import', './Nope.sol']]);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'contracts/Odd.sol').map((u) => [u.kind, u.detail]), [['unknown-name', 'Ghost']]);
+});
+
+test('worker threads parse exactly what one thread parses', { skip }, () => {
+  const texts = Array.from({ length: 300 }, (_, i) => [`p${i}/a.go`, i === 7 ? 'package p\nfunc (' : `package p${i}\nimport "x/y"\nvar V${i} = y.Z\n`]);
+  const ctx = { read: (f) => texts.find(([n]) => n === f)[1] };
+  const { coverage, data } = parseAll(ctx, go.g, texts.map(([f]) => f), go.extract);
+  const one = parseTexts(go.g, texts, go.extract);
+  assert.deepEqual(Object.entries(coverage), one.map(([f, c]) => [f, c]));
+  assert.deepEqual([...data], one.filter(([, , d]) => d).map(([f, , d]) => [f, d]));
+  assert.equal(coverage['p7/a.go'].reason, 'extractor-error');
 });
 
 test('without the add-on, the packs do not detect and Go files stay text-only', (t) => {

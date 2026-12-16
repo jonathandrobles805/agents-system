@@ -16,8 +16,9 @@ import { lineIndex } from '../../source.js';
 import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
 export const g = await grammar('tree-sitter-go', import.meta.url);
-// The tree gives imports, declarations, and the comments and strings to blank
-// out; names used are then read from the remaining text (capturing every
+// The tree gives imports, declarations, and what to blank out (comments,
+// strings, the package clause and import block: no name in them is a use);
+// names used are then read from the remaining text (capturing every
 // identifier through the query costs more than parsing).
 const query = g?.query(`
 (package_clause (package_identifier) @package)
@@ -26,7 +27,7 @@ const query = g?.query(`
 (source_file (type_declaration [(type_spec name: (type_identifier) @def) (type_alias name: (type_identifier) @def)]))
 (source_file (var_declaration [(var_spec name: (identifier) @def) (var_spec_list (var_spec name: (identifier) @def))]))
 (source_file (const_declaration (const_spec name: (identifier) @def)))
-[(comment) (interpreted_string_literal) (raw_string_literal) (rune_literal)] @blank
+[(comment) (interpreted_string_literal) (raw_string_literal) (rune_literal) (package_clause) (import_declaration)] @blank
 `);
 // A name not after a dot, and not a struct key, label or new variable (`x:`, `x :=`).
 const NAME = /(?<![.\w])[A-Za-z_]\w*(?!\w|\s*:)/g;
@@ -61,7 +62,7 @@ export function extract(root, text) {
     else if (name === 'import') {
       const path = node.childForFieldName('path');
       out.imports.push({ path: path.text.slice(1, -1), alias: node.childForFieldName('name')?.text, line: lineOf(path) });
-    } else out.defs.add(node.text);
+    } else if (node.text !== '_') out.defs.add(node.text); // `var _ = x` names nothing
   }
   blanked += text.slice(done);
   const lines = lineIndex(blanked);

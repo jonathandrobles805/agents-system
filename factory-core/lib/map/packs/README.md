@@ -4,8 +4,10 @@ A pack teaches the map one framework, protocol or language: file-based routes,
 an RPC client, extension messaging, a Go or Python scanner. Its output goes into
 the ONE map (`factory/map/map.json`), next to what the core scanners found.
 
-factory-core ships no packs. The only pack in this repository is the example in
-`test/packs.test.js`.
+factory-core ships three language packs, `go/`, `python/` and `solidity/`. They
+parse with tree-sitter through `tree-sitter.js` (the optional add-on: without
+web-tree-sitter they never detect) and are tested in `test/lang-packs.test.js`.
+`test/packs.test.js` holds an example framework pack.
 
 ## Where a pack lives
 
@@ -76,7 +78,10 @@ order packs run in (always sorted by id) can't change the map.
 - **coverage**: file -> `{ read, reason }`. `read` is `precise`, `syntactic`,
   `text-only` or `unread`; below `syntactic` needs a `reason` from the fixed list
   in `../coverage.js`. The strongest state wins (a Go pack that reads `.go` files
-  sets them to `syntactic`); the node's `extractor` becomes your producer.
+  sets them to `syntactic`); the node's `extractor` becomes your producer. One
+  exception: a below-syntactic state with a reason replaces
+  `no-extractor-for-language`, so a language pack can mark a file it could not
+  parse `unread` with `extractor-error`.
 - **unresolved**: `{ from, kind, at, detail? }` for every site the pack saw but
   could not link. `kind` is one of `dynamic-import`, `unresolved-import`,
   `unresolved-call`, `ambiguous-call`, `unknown-name`. Each one marks its file
