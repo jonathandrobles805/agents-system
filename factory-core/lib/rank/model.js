@@ -37,6 +37,7 @@ const MAX_K = 50; // ...but never more than this
 const UNCALIBRATED_K = 20;
 const DEPTH = 2;
 const NEVER = 3650; // days since the last change of a file not in the window
+const KS = [1, 2, 3, 5, 10, 20, 30, 50]; // recall_at's k values
 
 const dir = (f) => posix.dirname(f);
 const segs = (f) => (dir(f) === '.' ? [] : dir(f).split('/'));
@@ -82,7 +83,10 @@ const FEATURES = [
   ['not_code', () => 'not code (docs, data, config)'],
   ['unread_code', () => 'code the map does not read'],
 ];
-const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH, 'platt']));
+const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH, 'platt', 'integrity']));
+// Over every other field, so a hand edit shows. A check, not a signature:
+// anyone can recompute it.
+const digest = (m) => 'sha256:' + sha256(JSON.stringify(sortKeys({ ...m, integrity: undefined })));
 
 // History counts only the window, so a feature never sees the commit it scores.
 function features(c, seed, h, nodes, now) {
@@ -273,7 +277,7 @@ export function calibrate(model, g, commits, start, end) {
   });
   return {
     holdout: { commits: perCommit.size, queries, truth },
-    recall_at: Object.fromEntries([1, 2, 3, 5, 10, 20, 30, 50].map((k) => [k, round(hits[k - 1] / truth)])),
+    recall_at: Object.fromEntries(KS.map((k) => [k, round(hits[k - 1] / truth)])),
     recall_ci: Object.fromEntries([10, 20].map((k, d) => [k, bootstrap([...perCommit.values()], (v) => v[d] / v[2], `ranker:${k}`).ci])),
     baseline_same_folder: { pooled: round(folderHits / truth), avg_size: round(folderSize / queries, 1) },
     budget: { k: hits.findIndex((v) => v / truth >= TARGET_RECALL) + 1 || MAX_K, target_recall: TARGET_RECALL },
@@ -287,7 +291,8 @@ export async function train(root) {
   const path = configPath(root, 'map', 'ranker.json');
   const write = (m) => {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(sortKeys({ version: 1, feature_schema: SCHEMA, ...m }), null, 2) + '\n');
+    const body = { version: 1, feature_schema: SCHEMA, ...m };
+    writeFileSync(path, JSON.stringify(sortKeys({ ...body, integrity: digest(body) }), null, 2) + '\n');
   };
   const refuse = (reason) => {
     write({ uncalibrated: reason });
@@ -334,6 +339,26 @@ export async function train(root) {
   };
 }
 
+// The fields rank() and impact read, so a file that parses is refused
+// rather than crashed on.
+function malformed(m) {
+  const num = (x) => typeof x === 'number' && Number.isFinite(x);
+  const checks = {
+    model: m.model === 'lr',
+    trained_at_commit: typeof m.trained_at_commit === 'string',
+    bias: num(m.bias),
+    features: Array.isArray(m.features) && m.features.length === FEATURES.length &&
+      m.features.every((f, j) => f?.name === FEATURES[j][0] && num(f.mean) && num(f.std) && f.std > 0 && num(f.weight)),
+    platt: num(m.platt?.a) && m.platt.a > 0 && num(m.platt.b),
+    budget: Number.isInteger(m.budget?.k) && m.budget.k >= 1 && m.budget.k <= MAX_K,
+    holdout: Number.isInteger(m.holdout?.commits),
+    recall_at: KS.every((k) => num(m.recall_at?.[k])),
+    recall_ci: [10, 20].every((k) => Array.isArray(m.recall_ci?.[k]) && m.recall_ci[k].length === 2 && m.recall_ci[k].every(num)),
+    baseline_same_folder: num(m.baseline_same_folder?.pooled) && num(m.baseline_same_folder.avg_size),
+  };
+  return Object.keys(checks).filter((k) => !checks[k]);
+}
+
 function loadRanker(root, map) {
   let m;
   try {
@@ -344,6 +369,9 @@ function loadRanker(root, map) {
   if (!m) return { reason: 'no factory/map/ranker.json (run "factory rank train")' };
   if (m.uncalibrated) return { reason: m.uncalibrated };
   if (m.feature_schema !== SCHEMA) return { reason: 'factory/map/ranker.json was trained with another feature schema (run "factory rank train")' };
+  if (m.integrity !== digest(m)) return { reason: 'factory/map/ranker.json was edited after training (run "factory rank train")' };
+  const bad = malformed(m);
+  if (bad.length) return { reason: `factory/map/ranker.json is missing or has a malformed ${bad.join(', ')} (run "factory rank train")` };
   if (m.map_version !== map.version) return { reason: `factory/map/ranker.json was trained on map version ${m.map_version}, this map is version ${map.version}` };
   // A model trained after HEAD has seen the commits that follow it: its
   // claim and its order would leak the answers.

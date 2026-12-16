@@ -348,3 +348,14 @@ test('eval replay: truth holds every changed file, lock files labelled generated
   for (const i of s.instances) assert.deepEqual(i.truth.find((t) => t.file === 'package-lock.json')?.label, 'generated');
   assert.equal(s.summary.by_label.generated.truth, 2);
 });
+
+test('eval replay that measures 0 queries exits 1, and the gate fails its results', () => {
+  const f = join(out, 'empty-scores.json');
+  const r = runCli(locks.r, ['eval', 'replay', '--corpus', join(out, 'locks.json'), '--split', 'tune', '--out', f]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /0 queries/);
+  assert.doesNotMatch(r.out, /Ranking: \./);
+  const g = runCli(locks.r, ['eval', 'gate', f]);
+  assert.equal(g.code, 1, g.out);
+  assert.match(g.out, /FAIL: .*0 queries/);
+});

@@ -9,7 +9,7 @@ import { formatReplay, loadCorpus, replay, selectCommits } from './replay.js';
 import { plant } from './plant.js';
 import { sample, score } from './audit.js';
 import { scipCheck } from './scip.js';
-import { gate } from './gate.js';
+import { gate, measured } from './gate.js';
 import { sortKeys } from './stats.js';
 
 export const EVAL_FLAGS = {
@@ -94,7 +94,9 @@ export async function runEval(args, opts, root) {
       if (opts['--out']) write(opts['--out'], results);
       if (opts['--run-log']) write(opts['--run-log'], run);
       console.log('\n' + formatReplay(results));
-      return true;
+      if (measured(results)) return true;
+      console.log(`Nothing measured: 0 queries on split "${split}". Use --split all, or a corpus whose ${split} split has commits.`);
+      return false;
     }
     case 'plant': {
       const r = await plant(root, { config: path('--config'), factory: path('--factory'), seed: str('--seed', '42'), perKind: num('--per-kind', 20, 1), at: str('--at', 'HEAD') });
