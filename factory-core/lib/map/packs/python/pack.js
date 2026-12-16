@@ -11,7 +11,8 @@
 // `a.b` when there is one, otherwise `a` itself (b is a name defined in it).
 // `__import__('a.b')` and `importlib.import_module('a.b')` (also renamed:
 // `import importlib as il`, `import_module as im`) are imports of a.b; with a
-// computed name they are dynamic-import sites.
+// computed name they are dynamic-import sites, with the package folders a
+// static prefix names (f"a.b.{x}" -> a/b/*).
 // Importing `a.b.c` also runs `a/__init__.py` and `a/b/__init__.py`: those are
 // linked too, marked weak (the importer uses no name from them).
 // A name whose first part exists in the repository but does not resolve is
@@ -49,7 +50,11 @@ export function extract(root) {
       const arg = node.parent.childForFieldName('arguments').namedChildren[0];
       const parts = arg?.type === 'string' ? arg.namedChildren.filter((c) => !/^string_(start|end)$/.test(c.type)) : [];
       const literal = parts.length === 1 && parts[0].type === 'string_content' && !parts[0].text.startsWith('.') && parts[0].text;
-      out.push(literal ? { module: literal, names: null, line: lineOf(node) } : { dynamic: true, line: lineOf(node) });
+      // f"pkg.mod.{x}" or "pkg.mod." + x: the package it loads from.
+      const head = arg?.type === 'binary_operator' ? arg.childForFieldName('left') : arg;
+      const lead = head?.type === 'string' ? head.namedChildren.find((c) => c.type !== 'string_start') : null;
+      const prefix = !literal && lead?.type === 'string_content' && /^\w+(?:\.\w+)*\.$/.exec(lead.text)?.[0].slice(0, -1);
+      out.push(literal ? { module: literal, names: null, line: lineOf(node) } : { dynamic: true, ...(prefix ? { module: prefix } : {}), line: lineOf(node) });
     } else if (name === 'lib' || name === 'fn' || name === 'rename') {
       continue;
     } else if (node.parent.type === 'import_from_statement') {
@@ -107,6 +112,7 @@ function project(ctx) {
     return { out, weak: [...parents].filter((f) => !out.has(f)), found: found || out.size > 0 };
   };
   return function resolve(from, imp) {
+    if (imp.dynamic) return { folders: [...roots].map((r) => join(r, ...imp.module.split('.'))).filter((d) => dirs.has(d)).sort() };
     const dots = /^\.*/.exec(imp.module)[0].length;
     const parts = imp.module.slice(dots).split('.').filter(Boolean);
     let bases = roots;
@@ -134,7 +140,8 @@ export default {
     for (const [f, imports] of data) {
       for (const imp of imports) {
         if (imp.dynamic) {
-          unresolved.push({ from: f, kind: 'dynamic-import', at: `${f}:${imp.line}` });
+          const folders = imp.module ? resolve(f, imp).folders : [];
+          for (const d of folders.length ? folders : [null]) unresolved.push({ from: f, kind: 'dynamic-import', at: `${f}:${imp.line}`, ...(d ? { detail: `${d}/*` } : {}) });
           continue;
         }
         const r = resolve(f, imp);

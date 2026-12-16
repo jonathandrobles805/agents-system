@@ -156,20 +156,20 @@ test('python: importing a submodule also links every parent package __init__.py,
   assert.ok(impact(root, ['shop/core/types/__init__.py']).candidates.some((c) => c.file === 'shop/pay/mutations/capture.py'));
 });
 
-test('python: __import__ and import_module of a literal link; a computed name is a dynamic-import', { skip }, (t) => {
+test('python: __import__ and import_module of a literal link; a computed name is a dynamic-import, with the package its static prefix names', { skip }, (t) => {
   const root = makeFixture({
     files: {
       'py/lib/__init__.py': '',
       'py/lib/core.py': 'def core():\n    return 1\n',
       'py/app/__init__.py': '',
-      'py/app/dyn.py': "import importlib\nfrom importlib import import_module\nname = 'core'\nmod = importlib.import_module('lib.' + name)\nm2 = __import__('lib.core')\nm3 = import_module('lib.core')\nm4 = __import__(name)\n",
+      'py/app/dyn.py': "import importlib\nfrom importlib import import_module\nname = 'core'\nmod = importlib.import_module('lib.' + name)\nm2 = __import__('lib.core')\nm3 = import_module('lib.core')\nm4 = __import__(name)\nm5 = import_module(f\"lib.{name}\")\n",
     },
   });
   t.after(() => cleanup(root));
   const map = buildMap(root);
   const at = map.edges.filter((e) => e.from === 'py/app/dyn.py' && e.to === 'py/lib/core.py').map((e) => e.at);
   assert.deepEqual(at, ['py/app/dyn.py:5', 'py/app/dyn.py:6']);
-  assert.deepEqual(map.unresolved.filter((u) => u.from === 'py/app/dyn.py').map((u) => `${u.kind} ${u.at}`), ['dynamic-import py/app/dyn.py:4', 'dynamic-import py/app/dyn.py:7']);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'py/app/dyn.py').map((u) => `${u.kind} ${u.at} ${u.detail || ''}`), ['dynamic-import py/app/dyn.py:4 py/lib/*', 'dynamic-import py/app/dyn.py:7 ', 'dynamic-import py/app/dyn.py:8 py/lib/*']);
 });
 
 test('solidity: relative paths, the closest remappings, foundry lib, inheritance through imports', { skip }, (t) => {
