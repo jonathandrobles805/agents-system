@@ -128,8 +128,26 @@ function dependencies(root, files) {
       out.push({ name: name.toLowerCase(), file, line: entry || lineWith(text, quoted), version });
     }
   }
+  for (const f of files) for (const [re, entry] of OTHER_MANIFESTS) {
+    if (!re.test(f)) continue;
+    const text = read(path.join(root, f));
+    const seen = new Set();
+    for (const m of text.matchAll(entry)) {
+      const { name, version } = m.groups.group ? { name: `${m.groups.group}:${m.groups.name}`, version: m.groups.version } : m.groups;
+      if (seen.has(name) || name.includes('${')) continue;
+      seen.add(name);
+      out.push({ name: name.toLowerCase(), file: f, line: lineAt(text, m.index), version: version && !version.includes('$') ? version : 'unstated' });
+    }
+  }
   return out;
 }
+
+/** Maven, Gradle and .NET manifests, read entry by entry; a Maven or Gradle package is `group:name`. */
+const OTHER_MANIFESTS = [
+  [/(?:^|\/)pom\.xml$/, /<dependency>\s*<groupId>(?<group>[^<]+)<\/groupId>\s*<artifactId>(?<name>[^<]+)<\/artifactId>(?:\s*<version>(?<version>[^<]+)<\/version>)?/g],
+  [/(?:^|\/)build\.gradle(?:\.kts)?$/, /\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|annotationProcessor|kapt|ksp)\s*\(?\s*["'](?<group>[\w.-]+):(?<name>[\w.-]+)(?::(?<version>[^"'@]+))?/g],
+  [/\.(?:cs|fs|vb)proj$/, /<PackageReference\s+Include="(?<name>[^"]+)"(?:\s+Version="(?<version>[^"]+)")?/g],
+];
 
 // ---------------------------------------------------------------------------
 // Imports
@@ -141,6 +159,8 @@ const IMPORTS = [
   [JS, /\b(?:from\s*|import\s*\(?\s*(?:\/\*[^\n]*?\*\/\s*)*|require(?:\.resolve)?\s*\(\s*)(['"`])([^'"`\n]+)\1/g, (m) => [m[2]]],
   [/\.pyi?$/, /^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^\n#;]+))/gm, (m) => (m[1] ? [m[1]] : m[2].split(',').map((x) => x.trim().split(/\s+/)[0]))],
   [/\.go$/, /^[ \t]*(?:import[ \t]+)?(?:[\w.]+[ \t]+)?"([^"\n]+)"/gm, (m) => [m[1]]],
+  [/\.(?:java|kt|kts|scala|groovy)$/, /^[ \t]*import[ \t]+(?:static[ \t]+)?([\w.]+)/gm, (m) => [m[1]]],
+  [/\.cs$/, /^[ \t]*(?:global[ \t]+)?using[ \t]+(?:static[ \t]+)?([A-Za-z_][\w.]*)[ \t]*;/gm, (m) => [m[1]]],
   [/\.rs$/, /^[ \t]*(?:pub[ \t]+)?(?:use[ \t]+(?:::)?|extern[ \t]+crate[ \t]+)(\w+)/gm, (m) => [m[1]]],
 ];
 
@@ -392,13 +412,17 @@ export function platformDocProblems(root, lines) {
 
 const TRAITS = ['Money', 'Sides', 'Source of truth', 'Undo', 'Secrets', 'Trust', 'Shape of load', 'Being offline or late'];
 const TOUCHES = ['Users and permissions', 'Screens', 'API', 'Data and migrations', 'Background work', 'Outside services', 'Money', 'Security and privacy', 'Failure and recovery', 'Growth'];
+/** Every part of a system, not only its data (references/system-parts.md). */
+const PARTS = ['What only this product has', 'Screens and apps', 'Language and runtime', 'Structure of the code', 'API and contracts', 'Sign-in and permissions', 'Main database', 'Specialised storage', 'Cache', 'Background work and messages', 'Files and media', 'Outside services', 'Security and compliance', 'Hosting and releases', 'Monitoring and support', 'Testing', 'Backup and recovery', 'Cost and team'];
+const PART_VERDICTS = ['right', 'good for now', 'wrong', 'missing', 'not needed', 'unknown'];
+const STAGES = ['prototype', 'live', 'business-critical'];
 const CHECKLIST = [
   'The type follows from the traits, not from the name', 'Keeping things as they are was weighed for every decision', 'The simplest option that meets the needs was chosen',
   'Every lasting fact has one source of truth', 'Every action that cannot be undone is checked before it happens', 'Doing the same thing twice does no harm',
   "One user cannot reach another's data", 'A database change can run while people use the system', 'When an outside service fails, the user is told the truth', 'The data can be restored, and somebody has tried it',
 ];
 /** What the owner is shown, and nothing else: one question, one short answer. */
-const SHORT = ['What is this project?', 'Is it built well?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'];
+const SHORT = ['What is this project?', 'Is it built well?', 'Is it ready for real customers?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'];
 const ANSWERED_BY = ['code', 'measurement', 'owner', 'research', 'nobody yet'];
 const DECISION_FIELDS = ['In plain words', 'Serves', 'Options', 'Chosen', 'Why', 'Then', 'Gets worse', 'At 10 times the size', 'To undo it', 'Would change my mind', 'Evidence'];
 
@@ -428,8 +452,8 @@ export function reasoningProblems(root, lines, platformLines) {
   const doc = K.stripHtmlComments(lines);
   const sections = K.parseSections(doc);
   const { needs, rules } = parsePlatform(platformLines);
-  const out = [...unfilled(doc), ...missingHeader(doc, ['Project', 'Date', 'Commit', 'Product type']),
-    ...missingSections(sections, ['Short answers', 'What kind of product this is', 'The system today', 'The system recommended', 'Decisions', 'Interactions', 'Questions answered', 'Checklist', 'Least sure of'].map((x) => x.toLowerCase()))];
+  const out = [...unfilled(doc), ...missingHeader(doc, ['Project', 'Date', 'Commit', 'Product type', 'Stage']),
+    ...missingSections(sections, ['Short answers', 'What kind of product this is', 'The system today', 'The system recommended', 'Parts of the system', 'Decisions', 'Challenge', 'Interactions', 'Questions answered', 'Checklist', 'Least sure of'].map((x) => x.toLowerCase()))];
   const add = (line, msg) => out.push(problem(line, 'reasoning', msg));
   const start = (n) => sections.get(n.toLowerCase())?.start ?? 1;
   const rows = (n) => sections.get(n.toLowerCase())?.tableRows() ?? [];
@@ -484,11 +508,29 @@ export function reasoningProblems(root, lines, platformLines) {
     for (const n of f('Serves').match(/\bN\d+\b/g) ?? ['?']) if (!needs.some((x) => x.id === n)) add(d.line, `${id}: Serves names ${n === '?' ? 'no need' : n}, which is not in the platform file`);
     if (f('Evidence') && !/\[(?:verified|measured|human|docs)\b/.test(f('Evidence'))) add(d.line, `${id}: Evidence needs something seen: [verified: …], [measured: …], [human: …] or [docs: …]`);
     cited(d.line, f('Evidence'));
+    const keeps = /\b(?:as (?:it|they) (?:is|are)|as today|no change|do nothing)\b/.test(clean(f('Chosen')));
+    if (f('Chosen') && !keeps && f('Evidence') && !/\[(?:docs|measured|system)\b/.test(f('Evidence'))) add(d.line, `${id}: a change needs proof from outside your own opinion: [docs: …] or [system: …] you opened, or [measured: …]`);
   }
   // a need that is in trouble has a decision about it
   for (const [, c] of K.parseSections(K.stripHtmlComments(platformLines)).get('fit')?.tableRows() ?? []) {
     if (['strained', 'does-not-fit'].includes(c[1]) && ![...decided.values()].some((d) => new RegExp(`\\b${c[0]}\\b`).test(d.fields.get('Serves') ?? ''))) add(start('Decisions'), `${c[0]} is ${c[1]} in the platform file, but no decision serves it`);
   }
+  const stage = /^(.+?)\s*(?:->|→)\s*(.+)$/.exec(K.headerFields(doc).get('stage')?.[1] ?? '');
+  if (K.headerFields(doc).has('stage') && !(stage && STAGES.includes(clean(stage[1])) && STAGES.includes(clean(stage[2])))) add(K.headerFields(doc).get('stage')[0], `Stage reads '<today> -> <what it must reach>', each one of: ${STAGES.join(', ')}`);
+  for (const [line, c] of complete('Parts of the system', PARTS, 6)) {
+    if (!PARTS.includes(c[0])) continue;
+    const v = c[3].toLowerCase();
+    if (!PART_VERDICTS.includes(v)) { add(line, `${c[0]}: Verdict is ${PART_VERDICTS.join(' | ')}`); continue; }
+    const ids = c[4].match(/\bD\d+\b/g) ?? [];
+    for (const id of ids) if (!decided.has(id)) add(line, `${c[0]}: ${id} is not a decision here`);
+    if ((v === 'wrong' || v === 'missing') && !ids.length) add(line, `${c[0]} is ${v}: name the decision that answers it (D1) under Best fit`);
+    if (v === 'right' && !/\[(?:verified|measured|human|docs)\b/.test(c[5])) add(line, `${c[0]}: 'right' needs something seen, not an opinion`);
+    if (!tagged(c[5])) add(line, `${c[0]}: Evidence needs a tag, or [unknown]`);
+    cited(line, c[5]);
+  }
+  const objections = rows('Challenge');
+  if (sections.has('challenge') && objections.length < 3) add(start('Challenge'), 'Challenge needs at least three objections from somebody who did not write the design');
+  for (const [line, c] of objections) if (c.length !== 4 || c.some((x) => !x) || !['another agent', 'owner', 'same agent'].includes(c[1].toLowerCase()) || !['changed', 'kept', 'open'].includes(c[3].toLowerCase())) add(line, 'a row needs Objection, Raised by (another agent | owner | same agent), Answer and Result (changed | kept | open)');
   for (const [line, c] of complete('Interactions', TOUCHES, 4)) for (const id of c[3].match(/\b[DP]\d+\b/g) ?? []) if (!decided.has(id) && !rules.some((r) => r.id === id)) add(line, `${c[0]}: ${id} is neither a decision here nor a platform rule`);
 
   const asked = rows('Questions answered');
@@ -926,6 +968,10 @@ export function researchTemplate(root, text) {
 const AREAS = [
   ['orm', /^(?:prisma|@prisma\/client|drizzle-orm|typeorm|sequelize|mikro-orm|@mikro-orm\/core|knex|kysely|mongoose|sqlalchemy|django-orm|diesel|sea-orm|gorm\.io\/gorm)$/],
   ['database driver', /^(?:pg|postgres|mysql2?|mongodb|better-sqlite3|sqlite3|psycopg2?(?:-binary)?|asyncpg|pymongo|pymysql|sqlx|@neondatabase\/serverless|@planetscale\/database|@supabase\/supabase-js|github\.com\/(?:lib\/pq|jackc\/pgx.*))$/],
+  ['framework', /^org\.springframework(?:\.boot)?:spring-(?:boot|webmvc|webflux).*$|^io\.quarkus:.*$|^io\.micronaut:.*$|^microsoft\.aspnetcore.*$/],
+  ['orm', /^org\.hibernate.*$|^org\.springframework\.boot:spring-boot-starter-data-jpa$|^microsoft\.entityframeworkcore.*$/],
+  ['queue', /^org\.apache\.kafka:.*$|^org\.springframework\.kafka:.*$|^com\.rabbitmq:.*$/],
+  ['database driver', /^org\.postgresql:postgresql$|^com\.mysql:.*$|^com\.datastax.*$|^org\.mongodb:.*$|^npgsql.*$/],
   ['cache', /^(?:redis|ioredis|@upstash\/redis|memcached|keyv)$/],
   ['queue', /^(?:bullmq|bull|bee-queue|pg-boss|amqplib|kafkajs|inngest|@trigger\.dev\/sdk|@temporalio\/client|celery|rq|dramatiq|@aws-sdk\/client-sqs)$/],
   ['auth', /^(?:next-auth|@auth\/core|better-auth|lucia|passport|@clerk\/.*|@auth0\/.*|jsonwebtoken|jose|firebase-admin|@supabase\/ssr|authlib)$/],
@@ -970,7 +1016,9 @@ function sqlColumn(def) {
 /** Replays CREATE, ALTER and DROP TABLE over the migrations in file order. Functions and other statements are skipped. */
 function sqlTables(root, files) {
   const tables = new Map();
-  const ups = files.filter((f) => /\.sql$/.test(f) && /(?:^|\/)(?:migrations?|migrate|drizzle)\//.test(f) && !/(?:\.down\.sql|\/down\.sql|\.undo\.sql)$/i.test(f) && !/^U\d/.test(path.posix.basename(f)));
+  let ups = files.filter((f) => /\.sql$/.test(f) && /(?:^|\/)(?:migrations?|migrate|drizzle)\//.test(f) && !/(?:\.down\.sql|\/down\.sql|\.undo\.sql)$/i.test(f) && !/^U\d/.test(path.posix.basename(f)));
+  // no migrations folder: a project may keep its whole schema in plain .sql files
+  if (!ups.length) ups = files.filter((f) => /\.sql$/.test(f) && !/(?:^|\/)(?:tests?|fixtures?|seeds?|demo|upgrade)\//.test(f));
   for (const f of ups) {
     const raw = read(path.join(root, f)).split(/^--\s*(?:\+goose Down|migrate:down)\b.*$/im)[0];
     const sql = raw.replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, (x) => x.replace(/[^\n]/g, ' ')).replace(/--.*$/gm, (x) => ' '.repeat(x.length)).replace(/\/\*[\s\S]*?\*\//g, (x) => x.replace(/[^\n]/g, ' '));
@@ -1027,7 +1075,7 @@ function prismaTables(root, files) {
 /** A Prisma schema says it all; its SQL migrations are generated from it. */
 export const tablesOf = (root, files) => (files.some((f) => f.endsWith('.prisma')) ? prismaTables(root, files) : sqlTables(root, files));
 
-const ENGINES = [[/^(?:postgres(?:ql)?|pg|cockroachdb|@neondatabase\/serverless|@vercel\/postgres|psycopg2?(?:-binary)?|asyncpg|.*\/(?:pq|pgx.*))$/, 'postgresql'], [/^(?:mysql2?|mariadb|planetscale|pymysql|@planetscale\/database|singlestore)$/, 'mysql'], [/^(?:sqlite3?|better-sqlite3|turso|libsql|@libsql\/client)$/, 'sqlite']];
+const ENGINES = [[/^(?:postgres(?:ql)?|pg|cockroachdb|@neondatabase\/serverless|@vercel\/postgres|psycopg2?(?:-binary)?|asyncpg|npgsql.*|org\.postgresql:.*|.*\/(?:pq|pgx.*))$/, 'postgresql'], [/^(?:mysql2?|mariadb|planetscale|pymysql|@planetscale\/database|singlestore)$/, 'mysql'], [/^(?:sqlite3?|better-sqlite3|turso|libsql|@libsql\/client)$/, 'sqlite']];
 const engineOf = (name) => ENGINES.find(([re]) => re.test(name))?.[1] ?? null;
 
 /** Columns where two equal values usually mean one thing recorded twice; unique ones too, since `A@x.com` and `a@x.com` differ to the database. */
@@ -1135,6 +1183,12 @@ export function scan(root) {
 }
 
 /** The part of a scan the lock keeps, to compare with later. */
+const LANGUAGES = { TypeScript: /\.(?:[cm]?ts|tsx)$/, JavaScript: /\.(?:[cm]?js|jsx)$/, Java: /\.java$/, Kotlin: /\.kts?$/, Python: /\.py$/, Go: /\.go$/, Rust: /\.rs$/, 'C#': /\.cs$/, 'C or C++': /\.(?:c|cc|cpp|h|hpp)$/, Ruby: /\.rb$/, PHP: /\.php$/, Swift: /\.swift$/, Solidity: /\.sol$/, Scala: /\.scala$/, Elixir: /\.exs?$/, Dart: /\.dart$/ };
+const languages = (root) => {
+  const files = projectFiles(root);
+  return Object.entries(LANGUAGES).map(([n, re]) => [n, files.filter((f) => re.test(f)).length]).filter(([, c]) => c).sort((a, b) => b[1] - a[1]);
+};
+
 /** Packages the scan has no name for, by how many files import them: often the part that matters most. */
 function widelyUsed(root, files) {
   const known = new Set(dependencies(root, files).filter((d) => !areaOf(d.name)).map((d) => d.name));
@@ -1218,6 +1272,8 @@ function approve(root, by, acceptDebt) {
   if (!exists(root, REASONING)) return refuse(`${REASONING} does not exist: nobody approves rules without seeing the thinking behind them. Write it with /zi-platform, then check it with: kit platform reasoning --repo .`);
   const gaps = reasoningProblems(root, K.readLines(path.join(root, REASONING)), K.splitlines(text));
   if (gaps.length) return refuse([...show(REASONING, gaps), `${gaps.length} problem(s) in the reasoning; nothing approved`], 2);
+  const outside = (K.parseSections(K.stripHtmlComments(K.readLines(path.join(root, REASONING)))).get('challenge')?.tableRows() ?? []).filter(([, c]) => c[1]?.toLowerCase() !== 'same agent').length;
+  if (outside < 3) return refuse('only the author has questioned this design; an agent that did not write it (or you) must raise at least three objections first');
   const { checks, rules, needs } = parsePlatform(K.splitlines(text));
   const open = needs.filter((n) => /\[proposed\b/.test(n.source)).map((n) => n.id);
   if (open.length) return refuse(`${open.join(', ')}: the value is still an agent's proposal; the owner accepts or changes it, and the source becomes [human: Name YYYY-MM-DD]`);
@@ -1368,6 +1424,8 @@ export function main(argv = process.argv.slice(2)) {
     const s = { ...scan(root), widely_used: Object.fromEntries(widelyUsed(root, projectFiles(root))) };
     if (a.json) return say(JSON.stringify(s, null, 2));
     for (const i of s.inventory) say(`| ${i.area} | ${i.choice} | ${i.version} | ${i.evidence} |`);
+    const langs = languages(root);
+    if (langs.length) say(`languages, by files: ${langs.map(([n, c]) => `${n} ${c}`).join(', ')}`);
     if (Object.keys(s.widely_used).length) say(`widely used, and not recognised: ${Object.entries(s.widely_used).map(([n, c]) => `${n} (${c} files)`).join(', ')}`);
     return say(`platform: ${Object.values(s.dependencies).reduce((n, d) => n + Object.keys(d).length, 0)} dependencies in ${Object.keys(s.dependencies).length} manifest(s), ${Object.keys(s.models).length} schema model(s), ${s.migrations} migration file(s), ${Object.keys(s.infrastructure).length} infrastructure file(s), ${s.decisions.length} decision record(s), ${s.env_names.length} documented environment variable(s)`);
   }

@@ -845,7 +845,7 @@ test('reasoning: each way of being shallow is named', (t) => {
     ['no wrong type', /- Not: .*\n/, '', /nearest wrong type/],
     ['no diagram', /```mermaid[\s\S]*?```/, 'an app and a database', /draw it in a mermaid block/],
     ['a diagram without connections', 'App --> Database', 'App', /draw it in a mermaid block/],
-    ['an area left out', /\| Screens .*\n/, '', /no row for 'Screens'/],
+    ['an area left out', /\| Screens \| .*\n/, '', /no row for 'Screens'/],
     ['a yes without proof', 'was chosen | yes | D1 |', 'was chosen | yes | obviously |', /a yes needs proof/],
     ['an answer put in the owner\'s mouth', 'yes | code |', 'yes | owner |', /\[human: Name/],
     ['an unknown decision', 'nothing yet | D1 |', 'nothing yet | D9 |', /D9 is neither/],
@@ -882,4 +882,51 @@ test('the owner sees one table of short answers, in everyday words', (t) => {
   assert.match(msgs(`| What is bad? | ${'word '.repeat(19)}|`), /has 19 words; 18 at most/);
   assert.match(msgs('| What is bad? | D1 is not done |'), /everyday words only/);
   assert.match(msgs(''), /no row for 'What is bad\?'/);
+});
+
+test('the whole system is judged, against a stage, with outside proof and an objector', (t) => {
+  const root = project(t);
+  const draft = platformDoc();
+  const good = reasoningFor(draft);
+  const msgs = (from, to) => { const x = good.replace(from, () => to); assert.notEqual(x, good, String(from)); return P.reasoningProblems(root, x.split('\n'), draft.split('\n')).map((y) => y.message).join('\n'); };
+  assert.match(msgs(/\| Language and runtime .*\n/, ''), /no row for 'Language and runtime'/);
+  assert.match(msgs('| Cache | simple | little | good for now |', '| Cache | none | fast pages | missing |'), /Cache is missing: name the decision/);
+  assert.match(msgs('| Testing | simple | little | good for now | what is there, at this size | [verified: package.json:1] |', '| Testing | simple | little | right | it is modern | [inferred] |'), /'right' needs something seen/);
+  assert.match(msgs('prototype -> live', 'good'), /Stage reads/);
+  assert.match(msgs('- Chosen: keep one database as it is', '- Chosen: split orders into a service'), /proof from outside your own opinion/);
+  assert.match(msgs(/\| One machine can fail .*\n/, ''), /at least three objections/);
+  assert.match(msgs('| another agent | true at ten times the size | kept |', '| me | fine | kept |'), /Raised by/);
+});
+
+test('a Java or .NET project is read like any other: packages, languages, schema files, imports', (t) => {
+  const root = at(tmpPath(t), 'iot');
+  put(root, 'pom.xml', '<project>\n<dependencies>\n<dependency>\n<groupId>org.postgresql</groupId>\n<artifactId>postgresql</artifactId>\n<version>42.7.1</version>\n</dependency>\n<dependency>\n<groupId>org.apache.kafka</groupId>\n<artifactId>kafka-clients</artifactId>\n<version>${kafka.version}</version>\n</dependency>\n</dependencies>\n</project>\n');
+  put(root, 'svc/build.gradle.kts', 'dependencies {\n  implementation("io.grpc:grpc-core:1.60.0")\n}\n');
+  put(root, 'win/App.csproj', '<Project><ItemGroup><PackageReference Include="Npgsql" Version="8.0.1" /></ItemGroup></Project>\n');
+  put(root, 'src/A.java', 'package a;\nimport org.apache.kafka.clients.Producer;\nclass A {}\n');
+  put(root, 'dao/sql/schema.sql', 'CREATE TABLE device (id uuid PRIMARY KEY, name varchar(20));\n');
+  put(root, 'dao/test/sql/drop.sql', 'CREATE TABLE only_in_tests (id int);\n');
+  git(['init', '-q', '-b', 'main'], root);
+  commitAll(root, 'init');
+  const s = P.scan(root);
+  const has = (area, choice) => s.inventory.some((i) => i.area === area && i.choice === choice);
+  assert.ok(has('database driver', 'org.postgresql:postgresql') && has('database', 'postgresql') && has('queue', 'org.apache.kafka:kafka-clients') && has('database driver', 'npgsql'), JSON.stringify(s.inventory));
+  assert.equal(s.dependencies['svc/build.gradle.kts']['io.grpc:grpc-core'], '1.60.0');
+  assert.deepEqual(Object.keys(s.models), ['device']);
+  assert.match(cli(root, 'scan').stdout, /languages, by files: .*Java 1/);
+  const rule = platformDoc().replace(/```json[\s\S]*?```/, '```json\n[{"rule": "P1", "kind": "forbid-import", "packages": ["org.apache.kafka"]}, {"rule": "P1", "kind": "forbid-dependency", "packages": ["org.apache.kafka:kafka-clients"]}]\n```');
+  put(root, P.DRAFT, rule);
+  put(root, 'package.json', '{}');
+  const broken = P.hits(root, JSON.parse(/```json([\s\S]*?)```/.exec(rule)[1])).map((h) => h.file).sort();
+  assert.deepEqual(broken, ['pom.xml', 'src/A.java'], 'a rule blocks in Java as it does in JavaScript');
+  assert.deepEqual(P.importsOf('src/A.java', read(root, 'src/A.java')), [{ name: 'org.apache.kafka.clients.Producer', line: 2 }]);
+});
+
+test('a design that only its author questioned is not approved', (t) => {
+  const root = project(t);
+  put(root, P.DRAFT, platformDoc());
+  put(root, P.REASONING, reasoningFor(platformDoc()).replaceAll('| another agent |', '| same agent |'));
+  assert.equal(cli(root, 'reasoning').returncode, 0, 'the draft itself is complete');
+  const r = cli(root, 'approve', '--by', 'Ana Ruiz');
+  assert.ok(r.returncode === 1 && /only the author has questioned this design/.test(r.stderr), r.stderr);
 });

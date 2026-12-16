@@ -127,12 +127,13 @@ export function reasoningFor(draft, { evidence = '[verified: package.json:1]' } 
 - Date: 2026-12-15
 - Commit: abc1234
 - Product type: ticket shop
+- Stage: prototype -> live
 
 ## Short answers
 
 | Question | Answer |
 |---|---|
-${['What is this project?', 'Is it built well?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'].map((q) => row(q, 'One short answer')).join('\n')}
+${['What is this project?', 'Is it built well?', 'Is it ready for real customers?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'].map((q) => row(q, 'One short answer')).join('\n')}
 
 ## What kind of product this is
 
@@ -153,6 +154,12 @@ flowchart TD
 
 - Same as today: it meets the known needs
 
+## Parts of the system
+
+| Part | Today | What this product needs | Verdict | Best fit, and why | Evidence |
+|---|---|---|---|---|---|
+${['What only this product has', 'Screens and apps', 'Language and runtime', 'Structure of the code', 'API and contracts', 'Sign-in and permissions', 'Main database', 'Specialised storage', 'Cache', 'Background work and messages', 'Files and media', 'Outside services', 'Security and compliance', 'Hosting and releases', 'Monitoring and support', 'Testing', 'Backup and recovery', 'Cost and team'].map((x) => row(x, 'simple', 'little', 'good for now', 'what is there, at this size', evidence)).join('\n')}
+
 ## Decisions
 
 ### D1. Where do orders live?
@@ -169,6 +176,12 @@ flowchart TD
 - To undo it: copy the tables out; a week of work
 - Would change my mind: more than 2,000 orders a second
 - Evidence: ${evidence}
+
+## Challenge
+
+| Objection | Raised by | Answer | Result |
+|---|---|---|---|
+${['Reports will block sales', 'Nobody restored a backup', 'One machine can fail'].map((o) => row(o, 'another agent', 'true at ten times the size', 'kept')).join('\n')}
 
 ## Interactions
 

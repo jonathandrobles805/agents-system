@@ -47,7 +47,8 @@ Ask only what the repository cannot tell you, one question at a time (AskUserQue
 - how fast it must answer, and for which actions;
 - the longest outage that is acceptable, and how much data may be lost in one;
 - limits that are not in the code: budget, hosting region, law or contract, skills on the team;
-- which current choices are final, and which are open.
+- which current choices are final, and which are open;
+- which stage it must reach, and by when: an idea to show, something people rely on, or something that hurts when it stops.
 
 ### What the real data looks like
 The files show the shape of the data, never the data. For size, growth and mess (blanks, repeats), print the counting queries:
@@ -109,12 +110,18 @@ Get the template with `kit lane template reasoning --repo .` and write `docs/pla
 
 **Draw the system** twice, as a mermaid diagram: as it is today, with the real names from the code, and as you would have it, each change marked with its decision. If nothing should change, say so instead of drawing a difference.
 
+**Judge every part, not only the data.** Read `references/system-parts.md` and fill Parts of the system: eighteen parts, from screens and language to backup and cost. Say which stage the product is at and which it must reach (ask the owner; a product that takes money or keeps personal data must reach at least `live`). Judge each part against that stage. For each part ask what this product needs, then which kind of technology is made for that need, then whether what is there is it. Say `not needed` when a small product does not need a part: adding it would be the same mistake the other way round. Afterwards check that the parts fit each other.
+
+You will be tempted by the first answer that works. An owner who asks an AI usually gets the quickest answer, and finds out later what it left out. Read "Signs of an answer that came too easily" against your own draft before you go on.
+
 **Decide one thing at a time.** Write a decision for every need that is `strained` or `does-not-fit`, and for each choice that shapes the system, the good ones included: where truth lives, how the parts are divided, how users are kept apart, what happens to money, what runs later. For each:
 1. Start from the need and its priority, not from a technology.
 2. List the options. Keeping it as it is always counts as one. Add the simplest change, and what a comparable system does.
 3. Drop every option that breaks a higher need, then take the simplest one left. A new part must earn its place: somebody has to run it at three in the morning.
 4. **Think past the first effect.** For the choice, ask "and then what?" at least twice, and write it with arrows: hourly totals -> dashboards are fast -> people open them more and trust them, so a wrong total now does more harm, and late events must correct it. Ask it for each of these, because the second effect often lands somewhere else: users, screens, data and migrations, background work, outside services, money, security, the people who run it.
 5. Say what gets worse, what breaks first at ten times the size, how to undo it, and which fact would change your mind. If the second effects are worse than the problem, choose again. Keep the rejected choice among the options.
+
+**Have the design attacked.** Start one fresh `general-purpose` agent. Give it the project, the needs and your draft, and ask it to prove the design wrong: which part fails first with real customers, what was chosen because it was easy, which simpler or better-suited option was never considered, what a specialist in this kind of product would laugh at, and which claim has no proof. It must open the code and at least one real system of this kind. It must open the cited lines behind each recommended change and say which do not prove what is claimed. It asks above all whether the fix really removes the problem: follow one failure from start to end in the code. It writes objections only, no praise. Answer each in Challenge and change the design where it is right. If you cannot start an agent, do it yourself after a break from the text, and write `same agent`: that keeps the draft valid, but approval is refused until somebody else has raised three. When an objection changes a decision, send the new version to a fresh agent once more; a repaired design is a new design.
 
 **Fill every row of Interactions and of the Checklist.** `no`, `unknown` and `n/a` with its reason are honest answers and often the most useful lines on the page. Do not write a sentence only to fill a cell. A `yes` needs proof.
 
@@ -127,7 +134,7 @@ kit platform reasoning --repo .
 ```
 When it passes, it prints the Short answers table, which is what the owner sees. Write that table last, from the finished decisions.
 
-It checks that this is complete and matches the draft: at least two options, a second step, a cost, real citations, a decision for every need in trouble. It cannot tell whether the thinking is good, so read it once more as the owner would. Approval is refused without it.
+It checks that this is complete and matches the draft: at least two options, a second step, a cost, real citations, a verdict on all eighteen parts, proof from outside for every change, three objections answered, a decision for every need in trouble. It cannot tell whether the thinking is good, so read it once more as the owner would. Approval is refused without it.
 
 A recommendation changes nothing. The rules describe the system as it is; a bigger change goes through `/zi-architecture` after the owner says yes.
 

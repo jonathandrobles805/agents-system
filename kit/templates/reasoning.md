@@ -4,6 +4,7 @@
 - Date: {{date}}
 - Commit: {{commit}}
 - Product type: {{the short name of the mix of traits}}
+- Stage: {{prototype | live | business-critical}} -> {{the stage it must reach}}
 
 <!-- Written by /zi-platform for a person who is not a developer, next to the draft. It shows the thinking behind it, so that
      nobody has to guess why. Evidence tags as in PLATFORM.md; what you expect but did not see is [inferred]. -->
@@ -17,6 +18,7 @@
 |---|---|
 | What is this project? | {{what it is, in everyday words}} |
 | Is it built well? | {{yes, mostly, or no}} |
+| Is it ready for real customers? | {{yes, or what is missing}} |
 | What is good? | {{what to keep}} |
 | What is bad? | {{the worst problem}} |
 | Is that serious? | {{yes or no, and why}} |
@@ -60,6 +62,32 @@ flowchart TD
   {{the parts}}
 ```
 
+## Parts of the system
+
+<!-- Every part, from references/system-parts.md, judged against the stage it must reach. Verdict: right | good for now | wrong |
+     missing | not needed | unknown. `wrong` and `missing` name their decision. `right` needs something seen. -->
+
+| Part | Today | What this product needs | Verdict | Best fit, and why | Evidence |
+|---|---|---|---|---|---|
+| What only this product has | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Screens and apps | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Language and runtime | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Structure of the code | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| API and contracts | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Sign-in and permissions | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Main database | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Specialised storage | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Cache | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Background work and messages | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Files and media | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Outside services | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Security and compliance | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Hosting and releases | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Monitoring and support | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Testing | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Backup and recovery | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+| Cost and team | {{today}} | {{need}} | {{verdict}} | {{best fit}} | {{evidence}} |
+
 ## Decisions
 
 <!-- One block per choice that shapes the system, the good ones already made included. Keeping things as they are is always one
@@ -79,6 +107,17 @@ flowchart TD
 - To undo it: {{how, and how hard}}
 - Would change my mind: {{the fact or number that would reverse this}}
 - Evidence: [verified: {{path}}:{{line}}]
+
+## Challenge
+
+<!-- The strongest objections to this design, from an agent that did not write it. Raised by: another agent | owner | same agent.
+     Result: changed | kept | open. -->
+
+| Objection | Raised by | Answer | Result |
+|---|---|---|---|
+| {{objection}} | {{who}} | {{answer}} | {{result}} |
+| {{objection}} | {{who}} | {{answer}} | {{result}} |
+| {{objection}} | {{who}} | {{answer}} | {{result}} |
 
 ## Interactions
 

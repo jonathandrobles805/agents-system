@@ -34,6 +34,18 @@ Each row says what usually dominates, what the structure tends to need, and the 
 | Analytics | Huge writes, wide reads, little updating | Data only added, stored by column or summed up ahead; losing one event is often acceptable | Running totals over raw rows in the main database for ever |
 | App on a phone or computer | Lives on somebody else's device; updated late; often offline | Local storage that survives a failed read and an old version; changes that work without the server; no secret inside the app | Treating the device's store as a server database that is always there |
 | Software others install and run | You do not run it: many operators, sizes and versions | Safe defaults; a clear failure at start when something is missing; upgrades that run unattended and can skip versions; goals for the smallest and the largest operator | Assuming one operator, one size and somebody watching |
+| Factory, devices, sensors | Readings that never stop; machines that cannot wait for the internet; a wrong command can hurt somebody | Collection close to the machine that keeps working offline; storage made for readings over time beside a relational database for orders, products and shifts; alarms separate from charts; commands checked and recorded | One ordinary table for everything, and a dashboard that controls machines over the public internet |
+| Exchange or trading | Order of events decides who gets what; speed must be predictable; every step provable | One writer per market in strict order; a record that is only added to; positions rebuilt from it; limits checked before acceptance | A web app that updates a price row |
+| Payments or bank-like | The law, audit, and money that must balance every day | A ledger with two sides to every movement; safe repeats; daily comparison with partners; two people for large changes | A balance column |
+| Health or other sensitive records | Harm to a person; consent; who looked at what | Access recorded per view; strict roles; deletion and keeping rules; exchange in the standard of the field | Ordinary roles and no record of reading |
+| Delivery, fleets, maps | Position now, plan for later, people on the road without network | Positions as a stream; plans in a relational database; an app that works offline and settles differences | Asking the server for every movement |
+| Video, music, large files | Bytes, not rows: processing and delivery cost most | Object storage, processing in the background, delivery near the viewer; rights checked on short links | Serving files through the app |
+| Games and live rooms | One shared state many times a second; cheating | The server decides; state in memory per room; saving apart from playing | Trusting the player's device |
+| AI product | Answers that can be wrong, slow and costly; private text | Cost and time limits per user; sources shown; tests made of real questions; a person before actions that cannot be undone; a way to change the model | Treating the model's answer as checked data |
+| Tool or API for developers | Other people's code depends on you | Versions, limits and keys per customer; clear errors; nothing changes without notice | Changing the API with the screens |
+| Internal tool or back office | Few users with great power | Simple parts; strong roles; a record of who did what; undo | Building it for a million users |
+
+This list is not complete, and does not need to be: the traits come first. When no row fits, write your own from the traits, and look for a real system with the same traits.
 
 ## Before you use the type
 - Name the nearest **wrong** type and say which trait rules it out. If you cannot, you have not understood the product yet.

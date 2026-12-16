@@ -15,6 +15,7 @@ All notable changes to the kit. Each entry names the decision or lesson that cau
 - **A data-systems checklist** (`kit/skills/zi-platform/references/data-systems.md`) tells `/zi-platform` what to ask.
 - **An independent agent proposes the needs the owner cannot put a number on**, marked `[proposed: …]`, which approval refuses until the owner accepts or changes them.
 - **The skill now designs and explains** (`docs/platform/REASONING.md`). The owner sees one table of short answers; behind it are the kind of product by eight traits, diagrams of today and of the recommendation, decisions with second effects and costs, all the areas a change touches, questions answered, and a checklist. Approval is refused without it.
+- **The design covers the whole platform:** eighteen parts judged against the stage the product must reach, 21 kinds of product, outside proof for every change, and an independent agent that attacks the design before the owner sees it.
 - **The scan reads more kinds of project:** tables from SQL migrations, the database from `drizzle.config` or the driver, and images in CI workflows; `/zi-bootstrap` adopts an existing decisions folder whatever its case (`docs/DECISIONS`), where decision checks would look in the wrong place and pass.
 
 ### Added (hardening plan Steps 5 and 6, run alongside Step 4b)
