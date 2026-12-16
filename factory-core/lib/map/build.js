@@ -26,7 +26,7 @@ import { CODE_EXT, lineIndex, stringSpans, stripComments } from './source.js';
 import { createResolver, mockTargets } from './packages.js';
 import { findKeys } from './keys.js';
 import { CLASSIFIER_VERSION, createClassifier, readAttributes, workspaceDirs } from './classify.js';
-import { HEAD_BYTES, MAX_SCAN_BYTES, buildCoverage, decodeUtf8, isBinary, languageOf, stronger } from './coverage.js';
+import { HEAD_BYTES, MAX_SCAN_BYTES, buildCoverage, coverageFile, readCoverage, decodeUtf8, isBinary, languageOf, stronger } from './coverage.js';
 import { PACKS, runPacks } from './packs/index.js';
 import {
   DEFAULT_IGNORED_EVENTS,
@@ -574,16 +574,10 @@ export function mapFile(root) {
   return configPath(root, 'map', 'map.json');
 }
 
-export function coverageFile(root) {
-  return configPath(root, 'map', 'coverage.json');
-}
-
 export function readMap(root) {
   const m = readJson(mapFile(root));
   if (!m) throw new Error('No factory/map/map.json yet. Run "factory map build".');
   return m;
 }
 
-export function readCoverage(root) {
-  return readJson(coverageFile(root)) || null;
-}
+export { coverageFile, readCoverage };

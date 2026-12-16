@@ -13,6 +13,8 @@
 // fails when code is left unread without a written reason.
 
 import { matchesAny } from '../glob.js';
+import { configPath, readJson } from '../repo.js';
+import { suggestionFor } from './classify.js';
 
 export const READ_STATES = ['precise', 'syntactic', 'text-only', 'unread'];
 const RANK = Object.fromEntries(READ_STATES.map((s, i) => [s, READ_STATES.length - i]));
@@ -244,4 +246,60 @@ export function coverageProblems(map, coverage, baseline, settings) {
     if (p.status === 'error') problems.push(`pack ${p.id}@${p.version} failed: ${p.error}. Its links are unknown.`);
   }
   return problems;
+}
+
+export function coverageFile(root) {
+  return configPath(root, 'map', 'coverage.json');
+}
+
+export function readCoverage(root) {
+  return readJson(coverageFile(root)) || null;
+}
+
+// `factory map skips`: every file the map did not scan, with the reason and
+// the evidence behind it, plus files scanned under suspicion (a folder name
+// alone) with a paste-ready .gitattributes line.
+
+
+const ev = (n) => (n.evidence || []).map((e) => `${e.rule}: ${e.detail}`).join('; ');
+
+export function listSkips(root, map, { reason = null } = {}) {
+  const skipped = [];
+  const suspect = [];
+  for (const [file, n] of Object.entries(map.nodes)) {
+    if (n.kind !== 'file') continue;
+    if (n.read === 'unread') skipped.push({ file, section: n.section, reason: n.reason, evidence: n.evidence || [] });
+    if (n.tags?.includes('suspect-vendored')) suspect.push({ file, section: n.section, evidence: n.evidence || [], suggest: suggestionFor(file) });
+  }
+  for (const g of readCoverage(root)?.ignored || []) {
+    for (const file of g.files) skipped.push({ file, section: null, reason: 'ignored-by-pattern', evidence: [{ rule: 'sections-ignore', detail: g.pattern }] });
+  }
+  const keep = (s) => !reason || s.reason === reason;
+  const out = skipped.filter(keep).sort((a, b) => (a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : a.file < b.file ? -1 : 1));
+  const counts = {};
+  for (const s of out) counts[s.reason] = (counts[s.reason] || 0) + 1;
+  return { counts, skipped: out, suspect: reason ? [] : suspect };
+}
+
+export function formatSkips({ skipped, suspect }) {
+  const lines = [];
+  if (!skipped.length) lines.push('No file was skipped.');
+  let current = null;
+  for (const s of skipped) {
+    if (s.reason !== current) {
+      current = s.reason;
+      if (lines.length) lines.push('');
+      lines.push(`${current} (${skipped.filter((x) => x.reason === current).length})`);
+    }
+    const e = s.evidence.map((x) => `${x.rule}: ${x.detail}`).join('; ');
+    lines.push(`  ${s.file}${e ? '  ' + e : ''}`);
+  }
+  if (suspect.length) {
+    lines.push('');
+    lines.push(`Scanned but suspect: a folder name alone, no proof it is third-party (${suspect.length})`);
+    for (const s of suspect) lines.push(`  ${s.file}  ${ev(s)}`);
+    lines.push('  If a folder really is third-party code, add its line to .gitattributes:');
+    for (const line of [...new Set(suspect.map((s) => s.suggest))].sort()) lines.push(`    ${line}`);
+  }
+  return lines.join('\n');
 }

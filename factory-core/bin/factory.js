@@ -22,7 +22,7 @@ import { checkSections } from '../lib/sections.js';
 import { checkCards } from '../lib/cards.js';
 import { buildAll, coverageFile, mapFile, mapProblems, readMap, serialize } from '../lib/map/build.js';
 import { coverageProblems } from '../lib/map/coverage.js';
-import { formatSkips, listSkips } from '../lib/map/skips.js';
+import { formatSkips, listSkips } from '../lib/map/coverage.js';
 import { formatPacks, listPacks } from '../lib/map/packs/index.js';
 import { buildCochange } from '../lib/map/cochange.js';
 import { STATUS_EXIT, formatImpact, impact } from '../lib/impact.js';
