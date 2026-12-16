@@ -10,8 +10,8 @@ import { matchesAny } from './glob.js';
 import { configPath, listFiles, readJson } from './repo.js';
 import { readCochange } from './map/cochange.js';
 import { readMap } from './map/build.js';
-import { EXPLAINED_REASONS, allowRules, allowedBy, belowSyntactic, countsRow, isCode, reasonText, sortKeys } from './map/coverage.js';
-import { findMentions, mentionTerms } from './mentions.js';
+import { allowRules, allowedBy, belowSyntactic, countsRow, isCode, reasonText, sortKeys } from './map/coverage.js';
+import { findMentions, mentionTerms, pathTerms } from './mentions.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
 import { rank } from './rank/model.js';
@@ -20,6 +20,13 @@ const CORE_KINDS = new Set(['file', 'route', 'env', 'table', 'event', 'key', 'co
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 export const isTest = (f) => TEST_FILE.test(f);
 const MUST_REVIEW = 50;
+// Skips with evidence that cannot hide one of our dependents: third-party
+// code, build output, secrets. Any other unread code (e.g. -factory-scan)
+// could, so it makes the answer partial unless coverage.allow says why.
+const HIDES_NOTHING = new Set(['vendored-proven', 'minified', 'compiled', 'secret-never-read']);
+// Files the text search may open: read ones, and unread ones that are not
+// secrets, binaries or a person's -factory-scan.
+const searchable = (n) => n.read !== 'unread' || ['too-large', 'extractor-error'].includes(n.reason);
 
 // Edges indexed both ways, once per map: training reuses it for every seed.
 export function indexMap(map) {
@@ -313,8 +320,10 @@ export function graphCandidates(g, targets, depth) {
 }
 
 // ----- coverage: can this answer be trusted to be complete? -----
-// complete: every target was read (precise or syntactic) and no code file in
-//           scope is unread, text-only or partial without a written reason.
+// complete: every target was read (precise or syntactic), no code file in
+//           scope is unread, text-only or partial without a written reason or
+//           proof it hides nothing, and no file the map could not follow
+//           anywhere names a target's path.
 // unknown:  a target itself was not read.
 // partial:  anything in between. The lists are then a lower bound.
 // Scope: the sections involved, the sections that consume them (cards), and
@@ -359,7 +368,7 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
     if (n.partial) read.partial++;
     const allowed = allowedBy(rules, f);
     if (belowSyntactic(n.read)) {
-      if (allowed || EXPLAINED_REASONS.has(n.reason)) {
+      if (allowed || HIDES_NOTHING.has(n.reason)) {
         const k = allowed ? 'allowed' : n.reason;
         explained[k] = (explained[k] || 0) + 1;
         continue;
@@ -377,17 +386,28 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
     .map((u) => ({ file: u.from, at: u.at, kind: u.kind, ...(u.detail ? { detail: u.detail } : {}) }));
 
   // Text mentions in files the map could not follow. Never secrets or binaries.
-  const searchable = unknownFiles.filter((u) => u.read !== 'unread' || ['too-large', 'extractor-error'].includes(u.reason)).map((u) => u.file);
+  // The unknown files in scope by name. Every other such file in the repo
+  // (other sections, allow-listed ones) by path: a script that runs or loads a
+  // target by its path is a dependent the map cannot see, whatever the scope
+  // or a written reason says, so a hit makes the answer partial.
   const terms = [...new Set(targets.flatMap(mentionTerms))].sort();
-  const readOf = new Map(unknownFiles.map((u) => [u.file, u.read]));
-  const mentions = findMentions(root, terms, searchable).map((m) => ({ file: m.file, read: readOf.get(m.file), hit: m.hit, at: `${m.file}:${m.line}` }));
+  const near = new Set(unknownFiles.filter(searchable).map((u) => u.file));
+  const pathWords = [...new Set(targets.filter((t) => map.nodes[t]?.kind === 'file').flatMap(pathTerms))].sort();
+  const blind = (n) => (belowSyntactic(n.read) || n.partial) && searchable(n);
+  const elsewhere = files.filter((f) => !targets.includes(f) && !near.has(f) && isCode(f) && blind(map.nodes[f]));
+  const mention = (m, extra) => ({ file: m.file, read: map.nodes[m.file].read, hit: m.hit, at: `${m.file}:${m.line}`, ...extra });
+  const mentions = [
+    ...findMentions(root, terms, [...near]).map((m) => mention(m)),
+    ...findMentions(root, pathWords, elsewhere).map((m) => mention(m, { by_path: true })),
+  ];
+  const namedByPath = new Set(mentions.filter((m) => m.by_path).map((m) => m.file)).size;
 
   const packErrors = (map.packs || []).filter((p) => p.status === 'error').map((p) => ({ id: p.id, version: p.version, error: p.error }));
   const disabled = (map.packs || []).filter((p) => p.status === 'disabled').map((p) => p.id);
   const targetPartial = targets.some((t) => map.nodes[t]?.partial);
 
   return {
-    status: unknownTargets.length ? 'unknown' : unknownFiles.length || packErrors.length || disabled.length || targetPartial ? 'partial' : 'complete',
+    status: unknownTargets.length ? 'unknown' : unknownFiles.length || namedByPath || packErrors.length || disabled.length || targetPartial ? 'partial' : 'complete',
     coverage: { scope: [...scope].sort(), packages: [...packages].sort(), read, explained: sortKeys(explained) },
     unknown: {
       targets: unknownTargets,
@@ -395,6 +415,7 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
       by_reason: sortKeys(byReason),
       unresolved_callers: unresolvedCallers,
       mentions,
+      named_by_path: namedByPath,
       pack_errors: packErrors,
       packs_disabled: disabled,
     },
@@ -413,19 +434,23 @@ export function formatImpact(r) {
     lines.push('', title, ...items.slice(0, cap).map(fmt));
     if (items.length > cap) lines.push(`  ... ${items.length - cap} more (use --json for all)`);
   };
-  const none = r.status === 'complete' ? 'nothing found (every code file in scope was read)' : `nothing found among read files (${u.files.length + u.targets.length} unknown, see below)`;
+  const skipped = Object.values(r.coverage.explained).reduce((a, b) => a + b, 0);
+  const none = r.status !== 'complete' ? `nothing found among read files (${u.files.length + u.targets.length} unknown, see below)`
+    : skipped ? `nothing found among read files (${skipped} skipped with a reason)` : 'nothing found (every code file in scope was read)';
   lines.push(`Impact of: ${r.targets.join(', ')}  (depth ${r.depth})`);
   for (const t of u.targets) lines.push(`UNKNOWN: ${t.target} was not read (${reasonText(t)}). The map cannot say what depends on it.`);
   if (r.status === 'partial') {
     const reasons = Object.entries(u.by_reason).map(([k, n]) => `${k} ${n}`).join(', ');
     const why = [
       u.files.length ? `${u.files.length} code file(s) in scope not fully read${reasons ? ` (${reasons})` : ''}` : '',
+      u.named_by_path ? `${u.named_by_path} other file(s) the map could not read name a target's path` : '',
       u.pack_errors.length ? `pack(s) failed: ${u.pack_errors.map((p) => p.id).join(', ')}` : '',
       u.packs_disabled.length ? `pack(s) disabled: ${u.packs_disabled.join(', ')}` : '',
     ].filter(Boolean).join('; ');
     lines.push(`COVERAGE: PARTIAL. ${why || 'a target could not be followed fully'}. Lists below are a lower bound.`);
   } else if (r.status === 'complete') {
-    lines.push('Coverage: complete (every code file in scope was read).');
+    const why = Object.entries(r.coverage.explained).map(([k, n]) => `${k} ${n}`).join(', ');
+    lines.push(skipped ? `Coverage: complete for the code that was read; ${skipped} code file(s) in scope skipped with a reason (${why}).` : 'Coverage: complete (every code file in scope was read).');
   }
   lines.push(`Sections involved: ${r.sections.join(', ') || 'none'}`);
   const tags = Object.keys(r.risk_tags);
@@ -475,7 +500,7 @@ export function formatImpact(r) {
     }
   }
   block('Unresolved callers (could reach the target; the map cannot tell):', u.unresolved_callers, (c) => `  ${c.at}  ${c.kind}${c.detail ? ' ' + c.detail : ''}`, 30);
-  block('Text mentions (search-based, not links):', u.mentions, (m) => `  ${m.at}  "${m.hit}"  (${m.read})`, 30);
+  block('Text mentions (search-based, not links):', u.mentions, (m) => `  ${m.at}  "${m.hit}"  (${m.read}${m.by_path ? ', by path' : ''})`, 30);
   block('Packs that failed (their links are unknown):', u.pack_errors, (p) => `  ${p.id}@${p.version}: ${p.error}`);
   return lines.join('\n');
 }

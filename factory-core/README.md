@@ -25,8 +25,8 @@ factory packs                      # the framework packs detected, with their ev
 
 ### Command-line rules
 
-- `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` works after any command too.
-- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json --allow-partial`, `rank train`, `map check --base <ref>`, `map skips --reason R --json`, `packs --json`, `scope-check --base <ref>`, `check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
+- `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` after a command prints that command's usage and flags (`factory impact --help`, `factory eval replay --help`).
+- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json --allow-partial`, `rank train`, `map check --base <ref>`, `map skips --reason R --json` (R must be one of the reasons below), `packs --json`, `scope-check --base <ref>`, `check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
 - `--depth` must be a whole number of 1 or more.
 - `impact` takes paths as you'd type them: `src/a.js`, `./src/a.js`, or an absolute path inside the repository.
 - Exit codes: 0 = passed, 1 = a check failed, an error, or the command was used wrongly. `factory impact` also uses 3 = the answer is **partial** and 4 = the answer is **unknown** (see "How complete an answer is"); `--allow-partial` turns 3 and 4 into 0. Output is never cut short, even when piped (`factory impact x --json | jq`).
@@ -254,9 +254,9 @@ Every file the map covers gets one **read state** on its node, so a file the map
 | `text-only` | No scanner reads it, but it is valid text, so it can be searched. Shell, Ruby, Java... files today, and Go, Python and Solidity without the add-on. |
 | `unread` | Nothing read it. |
 
-Below `syntactic`, the node has a `reason` from a fixed list: `no-extractor-for-language` (with `lang`), `too-large` (over 1 MB), `binary` (a NUL byte in the first 8 KB), `unreadable`, `invalid-utf8`, `extractor-error` (a scanner threw on it), `ignored-by-pattern`, `vendored-proven`, `minified`, `compiled`, `disabled-by-attribute`, `secret-never-read` (real `.env` files and keys are never opened), `not-a-regular-file`.
+Below `syntactic`, the node has a `reason` from a fixed list: `no-extractor-for-language` (with `lang`), `too-large` (over 1 MB), `binary` (a NUL byte in the first 8 KB), `unreadable`, `invalid-utf8`, `extractor-error` (a scanner threw on it), `ignored-by-pattern`, `vendored-proven`, `minified`, `compiled`, `disabled-by-attribute`, `secret-never-read` (real `.env` files and keys are never opened), `not-a-regular-file` (a submodule, socket, or symlink: links are never followed, so a link to `.env` or outside the repo is never read; `"link"` names the target when it is inside the repo).
 
-A `syntactic` file can also be **partial**: `"partial": [...]` names what could not be followed, and each site is listed in map.json's `unresolved` with its line: `dynamic-import` (`import(x)`, `require(x)` with a computed path), `unresolved-import` (a relative import that names no file), and for packs `unresolved-call`, `ambiguous-call`, `unknown-name`.
+A `syntactic` file can also be **partial**: `"partial": [...]` names what could not be followed, and each site is listed in map.json's `unresolved` with its line: `dynamic-import` (`import(x)`, `require(x)` with anything but one whole quoted string: a computed path, `'../api/' + name`, a template), `unresolved-import` (a relative import that names no file), and for packs `unresolved-call`, `ambiguous-call`, `unknown-name`.
 
 Only code counts toward completeness. Docs, data, styles and assets (`.md`, `.json`, `.yaml`, `.css`, `.html`, images, ...) are a closed list; a file with an unknown extension counts as code, so a new language shows up as unread instead of looking safe.
 
@@ -270,7 +270,7 @@ Skipping is decided from evidence, never from a folder name alone (`lib/map/clas
 2. **First-party proof.** A file inside a declared workspace member (`package.json` workspaces, `pnpm-workspace.yaml`, `lerna.json`, `go.work`, Cargo `[workspace]`) is never treated as vendored.
 3. **Proven vendoring: skipped.** `vendor/modules.txt` beside `go.mod`, composer's `vendor/autoload.php` or `vendor/composer/installed.json`, `vendor/<domain>.<tld>/...`, `bower_components/`, `.yarn/releases|plugins|sdks/`.
 4. **Generated code: scanned and tagged** `"tags": ["generated"]`, not skipped, because generated code holds real links. Found by a `Code generated ... DO NOT EDIT.` line or `@generated` in the first 40 lines. `testdata/`, `__fixtures__/` and `fixtures/` are scanned and tagged `fixture`.
-5. **Compiled output: skipped.** `*.min.*`, `*.bundle.*`, one very long line, an average line over 110 characters (JS/CSS over 4 KB), or a trailing `sourceMappingURL` comment.
+5. **Compiled output: skipped.** `*.min.*`, `*.bundle.*`, one very long line, a median line over 110 characters with under 8% spaces (JS/CSS over 4 KB; long hand-written strings are read), or a trailing `sourceMappingURL` comment.
 6. **A folder name alone** (`vendor`, `third_party`, `dist`, `build`, `out`) with no proof: **scanned** and tagged `suspect-vendored`.
 
 Every decision is stored on the node as `evidence: [{ rule, detail }]`. `factory map skips` lists every unread or ignored file grouped by reason, with its evidence, then every suspect file with a paste-ready `.gitattributes` line (`src/vendor/** linguist-vendored`). `--reason minified` shows one reason; `--json` gives everything.
@@ -382,7 +382,7 @@ The output has no timestamp and is sorted, so the same code always gives exactly
 - the committed `map.json` or `coverage.json` differs, so the map can't go stale;
 - a declared link points at something that no longer exists;
 - **a code file in a section is unread or text-only with no reason**: no evidence (`vendored-proven`, `minified`, `compiled`, `ignored-by-pattern`, `disabled-by-attribute`, `secret-never-read`) and no `coverage.allow` entry. The message names the section, the reasons and languages with counts, and the files. `extractor-error` always needs a written reason;
-- **unread code rose**: a section has more unread code (not covered by `coverage.allow`) than the baseline. The baseline is the committed `coverage.json`, or with `--base <ref>` the one on that branch, so rebuilding and committing in the same pull request does not hide a rise. CI runs `factory check --base origin/<base branch>`;
+- **unread code rose**: a section has more unread code (not covered by `coverage.allow`) than the baseline. The baseline is the committed `coverage.json`, or with `--base <ref>` the one on that branch, so rebuilding and committing in the same pull request does not hide a rise. A `--base` ref that does not resolve (a shallow checkout) fails with exit 1 instead of turning the ratchet off. CI runs `factory check --base origin/<base branch>`;
 - a pack failed, or a `coverage.allow` entry has no paths or no reason.
 
 ### History: files that change together
@@ -459,19 +459,21 @@ A blind spot must never look like "no dependents". Every answer carries a `statu
 | Status | When | `factory impact` exits |
 |---|---|---|
 | `complete` | Every target was read (`precise` or `syntactic`), and no code file in scope is unread, text-only or partial without a reason. | 0 |
-| `partial` | A target is partial, or code in scope wasn't fully read, or a pack failed or is disabled. The lists are a lower bound. | 3 |
+| `partial` | A target is partial, or code in scope wasn't fully read, or a file the map could not follow names a target's path, or a pack failed or is disabled. The lists are a lower bound. | 3 |
 | `unknown` | A target itself was not read (a Go file, an ignored file, a minified file). | 4 |
 
 An error (a target that does not exist, a missing map) exits 1. `--allow-partial` turns 3 and 4 into 0 for interactive use. A caller such as Step 3 should treat anything but `"status": "complete"`, including a missing status, as "widen the plan or send the unknown list to review".
 
-The **scope** is the sections involved, the sections whose cards consume them, and each target's own package folder (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`). Code with a reason (evidence or `coverage.allow`) does not lower the status; it is only counted in `coverage.explained`.
+The **scope** is the sections involved, the sections whose cards consume them, and each target's own package folder (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`). Skipped code that cannot hide one of our dependents (`vendored-proven`, `minified`, `compiled`, `secret-never-read`) or has a `coverage.allow` entry does not lower the status; it is counted in `coverage.explained`, and the banner says so (`Coverage: complete for the code that was read; 2 code file(s) in scope skipped with a reason (vendored-proven 2).`). Any other skip in scope, such as `-factory-scan`, makes the answer partial.
+
+A file outside the scope can still run or load a target (`node src/api/index.js` in a Ruby worker). So every file in the repo the map could not follow (text-only, partial, too large, extractor error; allow-listed ones too) is also searched for the target's path (`api/index`, `api.index`; an index file also by its folder); any hit makes the answer partial.
 
 In `--json`, `coverage` gives the scope and counts per read state, and `unknown` gives:
 - `targets`: targets that were not read, with the reason;
 - `files`: every code file in scope that the map can't see into, with section, state and reason (or partial flags);
 - `by_reason`: counts;
 - `unresolved_callers`: dynamic imports and other unresolved sites in scope, with their line;
-- `mentions`: a text search (`git grep`, word match) of those files for the target's name, route path, env var or table. **Search hits, not links**: they are never merged into `candidates`;
+- `mentions`: a text search (`git grep`, word match) of those files for the target's name, route path, env var or table, plus the path search above (`"by_path": true`, counted in `named_by_path`). **Search hits, not links**: they are never merged into `candidates`;
 - `pack_errors`, `packs_disabled`.
 
 The text output adds a banner under the first line (`UNKNOWN: pkg/api/api.go was not read (no-extractor-for-language: go). ...` or `COVERAGE: PARTIAL. 12 code file(s) in scope not fully read (...). Lists below are a lower bound.`), never prints a bare "nothing found" (it says `nothing found among read files (N unknown, see below)`), and ends with the unknown files grouped by section, reason and folder, the unresolved callers and the text mentions.

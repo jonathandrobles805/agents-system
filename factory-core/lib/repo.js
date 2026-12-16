@@ -1,7 +1,7 @@
 // Reading the target repository: its root, its files, and its config.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { matchesAny, normalizePath } from './glob.js';
 
@@ -41,14 +41,15 @@ export function listFiles(root, ignore = []) {
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
     });
-    files = out.split('\0').filter(Boolean).filter((f) => existsSync(join(root, f)));
+    // lstat: a dangling symlink is still a file of the repo (the map gives it a node).
+    files = out.split('\0').filter(Boolean).filter((f) => lstatSync(join(root, f), { throwIfNoEntry: false }));
   } else {
     files = [];
     const walk = (dir) => {
       for (const name of readdirSync(join(root, dir))) {
         if (ALWAYS_SKIP.includes(name)) continue;
         const rel = dir ? `${dir}/${name}` : name;
-        if (statSync(join(root, rel)).isDirectory()) walk(rel);
+        if (lstatSync(join(root, rel)).isDirectory()) walk(rel); // never into a linked folder
         else files.push(rel);
       }
     };

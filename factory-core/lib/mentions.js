@@ -40,6 +40,19 @@ export function mentionTerms(target) {
   return [...terms].filter((t) => t.length >= 3).sort();
 }
 
+// Stricter words for a file target, used on files outside the scope and
+// allow-listed ones, where a bare "history" or "api" would match everywhere:
+// the last two parts of its path (src/api/history.js -> api/history,
+// api.history; an index file also by its folder). A top-level file is
+// searched by its whole name.
+export function pathTerms(file) {
+  const segs = file.replace(/\.[^./]*$/, '').split('/');
+  if (segs.length === 1) return [file];
+  const pairs = [segs.slice(-2)];
+  if (INDEX_NAMES.has(segs.at(-1).toLowerCase()) && segs.length > 2) pairs.push(segs.slice(-3, -1));
+  return [...new Set(pairs.flatMap((p) => [p.join('/'), p.join('.')]))].sort();
+}
+
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Returns [{ file, hit, line }] sorted, one entry per file line. Byte limits only.

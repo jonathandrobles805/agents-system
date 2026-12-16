@@ -23,7 +23,7 @@ import { findRoot, readJson } from '../lib/repo.js';
 import { checkSections } from '../lib/sections.js';
 import { checkCards } from '../lib/cards.js';
 import { buildAll, mapFile, mapProblems, readMap, serialize } from '../lib/map/build.js';
-import { coverageFile, coverageProblems, formatSkips, listSkips } from '../lib/map/coverage.js';
+import { READ_REASONS, coverageFile, coverageProblems, formatSkips, listSkips } from '../lib/map/coverage.js';
 import { formatPacks, listPacks } from '../lib/map/packs/index.js';
 import { buildCochange } from '../lib/map/cochange.js';
 import { STATUS_EXIT, formatImpact, impact } from '../lib/impact.js';
@@ -35,26 +35,52 @@ import { EVAL_FLAGS, runEval } from '../lib/eval/cli.js';
 import { train } from '../lib/rank/model.js';
 
 // ---- arguments: every command lists the flags it accepts ----
+// A flag that takes a value names it (shown in help); false: a switch.
 const FLAGS = {
   init: { '--force': false, '--check': false },
   sections: {},
   cards: {},
-  map: { '--base': true, '--reason': true, '--json': false },
+  map: { '--base': 'REF', '--reason': 'R', '--json': false },
   packs: { '--json': false },
-  impact: { '--depth': true, '--json': false, '--allow-partial': false },
+  impact: { '--depth': 'N', '--json': false, '--allow-partial': false },
   rank: {},
-  'scope-check': { '--base': true },
-  check: { '--base': true },
+  'scope-check': { '--base': 'REF' },
+  check: { '--base': 'REF' },
   eval: EVAL_FLAGS,
 };
-const COMMON = { '--repo': true };
+const COMMON = { '--repo': 'PATH' };
 
-const HELP = readFileSync(new URL(import.meta.url), 'utf8')
-  .split('\n')
-  .slice(1)
-  .filter((l) => l.startsWith('//'))
+// The usage block at the top of this file (the comment lines after #!).
+const SOURCE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1);
+const HELP = SOURCE.slice(0, SOURCE.findIndex((l) => !l.startsWith('//')))
   .map((l) => l.replace(/^\/\/ ?/, ''))
   .join('\n');
+
+// The usage lines of one entry (`factory map`, `select` under eval) and the
+// lines that continue it, which are indented further.
+function entryHelp(text, name) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l.trimStart().startsWith(name + ' '));
+  if (start === -1) return '';
+  const indent = (l) => l.length - l.trimStart().length;
+  const out = [lines[start]];
+  for (let i = start + 1; i < lines.length && indent(lines[i]) > indent(lines[start]); i++) out.push(lines[i]);
+  // `factory map build` and `factory map check` are separate entries of one command.
+  return [out.join('\n'), entryHelp(lines.slice(start + out.length).join('\n'), name)].filter(Boolean).join('\n');
+}
+
+async function printHelp(raw) {
+  const [command, sub] = raw.filter((a) => !a.startsWith('-'));
+  if (!Object.hasOwn(FLAGS, command)) return console.log(HELP);
+  if (command === 'eval') {
+    // lib/eval/cli.js's usage text: what `factory eval` with no subcommand prints.
+    const usage = await runEval([], {}, null).catch((e) => e.message);
+    const one = sub && entryHelp(usage, sub);
+    return console.log(one ? `usage: factory eval ${one.trim()}` : usage);
+  }
+  const flags = Object.entries({ ...FLAGS[command], ...COMMON }).map(([f, v]) => (v ? `${f} ${v}` : f));
+  console.log(`${entryHelp(HELP, `factory ${command}`)}\n\nFlags: ${flags.join(', ')}`);
+}
 
 // Output is never followed by process.exit(): stdout to a pipe is written
 // asynchronously, and exiting early cuts long output (e.g. impact --json).
@@ -70,7 +96,7 @@ let root = null;
 const flag = (name) => options[name] === true;
 const opt = (name) => (typeof options[name] === 'string' ? options[name] : null);
 
-// Returns the command to run, or null when there is nothing to run (help).
+// Returns the command to run, or { help } when help was asked for.
 function parseArgs() {
   let raw = process.argv.slice(2);
   // --repo <path> may come before the command too: factory --repo X sections
@@ -79,10 +105,7 @@ function parseArgs() {
     options['--repo'] = raw[1];
     raw = raw.slice(2);
   }
-  if (!raw.length || raw.includes('--help') || raw.includes('-h')) {
-    console.log(HELP);
-    return null;
-  }
+  if (!raw.length || raw.includes('--help') || raw.includes('-h')) return { help: raw };
   const command = raw[0];
   if (!Object.hasOwn(FLAGS, command)) {
     console.log(HELP);
@@ -179,6 +202,14 @@ const commands = {
       // The ratchet's baseline: the base branch's coverage.json in CI (--base),
       // otherwise the committed one.
       let baseline = null;
+      // A ref that does not resolve (a shallow CI checkout) must not turn the ratchet off.
+      if (opt('--base')) {
+        try {
+          execFileSync('git', ['rev-parse', '--verify', '--quiet', `${opt('--base')}^{commit}`], { cwd: root, stdio: 'ignore' });
+        } catch {
+          throw new Error(`git ref "${opt('--base')}" was not found (or this is not a git repository). Fetch it first, e.g. git fetch origin <branch>.`);
+        }
+      }
       try {
         baseline = JSON.parse(opt('--base') ? execFileSync('git', ['show', `${opt('--base')}:factory/map/coverage.json`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : committed(coverageFile(root)));
       } catch {
@@ -189,6 +220,7 @@ const commands = {
       return report({ errors }, 'factory/map/map.json and coverage.json are up to date; no code is unread without a reason.');
     }
     if (sub === 'skips') {
+      if (opt('--reason') && !READ_REASONS.includes(opt('--reason'))) usageError(`unknown reason "${opt('--reason')}". Valid reasons: ${READ_REASONS.join(', ')}`);
       const r = listSkips(root, readMap(root), opt('--reason'));
       console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatSkips(r));
       return true;
@@ -277,11 +309,12 @@ const commands = {
 
 try {
   const command = parseArgs();
-  if (command) {
+  if (command.help) {
+    await printHelp(command.help);
+    process.exitCode = 0;
+  } else {
     const ok = await commands[command]();
     process.exitCode = typeof ok === 'number' ? ok : ok ? 0 : 1;
-  } else {
-    process.exitCode = 0;
   }
 } catch (err) {
   const lines = String(err?.message ?? err).split('\n');
