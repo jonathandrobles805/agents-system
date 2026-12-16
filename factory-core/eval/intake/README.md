@@ -52,7 +52,8 @@ factory eval intake freeze --in items.json --clones clones --out dataset.json
 
 ```
 factory eval intake run --dataset dataset.json --agent ask-nothing|ask-everything|<module.js>
-                        [--owner keyword|claude] [--check CMD] [--plants DIR] [--out results.json]
+                        [--owner keyword|claude] [--check "CMD" --clones DIR] [--plants DIR] [--out results.json]
+factory eval intake criteria --labels criteria-labels.json --clones DIR
 ```
 
 - **The agent** is a baseline or a module whose default export is `async ({ request, domain, repo, base, ask }) => goal`. `ask(questions)` takes up to any number of strings (the plan's limit of 3 per round is reported as `max_per_round`) and returns the owner's answers. The goal is a JSON form of the plan's goal file: `change_type`, `compatibility`, `contract[{name, change, tag}]`, `consumers[{path, tag}]`, `security[{risk, decision, tag}]`, `acceptance[{text, tag}]`, `decisions[...]`.
@@ -66,7 +67,7 @@ factory eval intake run --dataset dataset.json --agent ask-nothing|ask-everythin
 | `consumer_recall` | `expected.consumers` the goal's consumers name | = 1 |
 | `over_asking` | questions per run on the clear runs | ≤ 1 |
 | `fields` | change type and compatibility exact; contract names, acceptance literals and security labels found in the goal | reported |
-| planted faults (`--check CMD`) | the clean goal and 4 faulty copies per item (`invented-field`: a contract row `verified` at a line that does not hold it; `missing-consumer`; `unhandled-breaking`: an existing name removed while compatibility stays additive and the compatibility decision is gone; `untestable-criterion`: "The change is fast and user-friendly.") are written to files and `CMD <file>` is run: exit 1 = caught, 0 = passed, other = error | every fault caught, every clean goal passed |
+| planted faults (`--check "CMD" --clones DIR`) | the clean goal and 4 faulty copies per item (`invented-field`: a contract row `verified` at a line that does not hold it; `missing-consumer`; `unhandled-breaking`: an existing name removed while compatibility stays additive and the compatibility decision is gone; `untestable-criterion`: "The change is fast and user-friendly.") are written as goal.md (below) in a worktree at the item's base, after `factory map build`, and `CMD <file>` runs there: exit 1 = caught, 0 = passed, other = error. Then one smell per rule is planted into each clean goal and checked in-process; a smell counts as caught only when its own rule reports it | every fault caught, every clean goal passed |
 
 Two runs give the same bytes. `consumers_unknown` counts runs whose item has no known reach; they are not in `consumer_recall`.
 
@@ -80,9 +81,56 @@ Two runs give the same bytes. `consumers_unknown` counts runs whose item has no 
 | consumer recall | 0 / 50 | 0 / 50 |
 | over-asking (clear runs) | 0 | 22 |
 | change type / compatibility / contract / acceptance / security | 0.349 / 0.791 / 0 / 0.016 / 0 | same |
-| planted faults with a check that passes everything (`/bin/true`) | 0 of 160 caught (clean 43 of 43 passed; missing-consumer 33 and unhandled-breaking 41, the rest skipped with the reason) | |
+| planted faults with a check that passes everything (`/bin/true`, before goals were rendered to goal.md) | 0 of 160 caught (clean 43 of 43 passed; missing-consumer 33 and unhandled-breaking 41, the rest skipped with the reason) | |
 
 Gates: ask-nothing passes code-answerable share and over-asking by asking nothing, and fails decision and consumer recall; ask-everything fails all four. So the gates have to be read together: a real intake must ask (decision recall ≥ 0.9) and still ask little (over-asking ≤ 1, code-answerable ≤ 5%).
+
+## The check on this set (build step 2: `factory intake check`)
+
+```
+factory eval intake run --dataset dataset.json --agent ask-nothing \
+  --check "bin/factory.js intake check" --clones <dir holding talisman, medusa, saleor, unleash> --out results.json
+factory eval intake criteria --labels criteria-labels.json --clones <dir holding kiro-rag>
+```
+
+**Rendering.** A planted goal is JSON; `renderGoal` writes it as the goal file the check reads (factory-core/README.md, "The goal file"). The gold goal holds only the PR's consumers, so the rest of the files `factory impact` links (on the seeds and on the contract's files) are added, except a consumer the plant dropped. Each criterion gets `Expect: <the item's literal>` and `Covers: <the contract's names>`; a partial impact answer gets an `Impact is partial` row decided by the owner (the PR is their answer); dates are the merge commit's. 43 items, 9.7 minutes.
+
+| Planted | n | Caught or passed |
+|---|---|---|
+| invented-field | 43 | 43 caught |
+| missing-consumer | 33 | 33 caught |
+| unhandled-breaking | 41 | 41 caught |
+| untestable-criterion | 43 | 43 caught |
+| **all faults** | **160** | **160 (100%)** |
+| clean | 43 | 42 passed, 1 flagged |
+
+The flagged clean goal is `wallet-talisman-b73183f261`. Its contract removes `Best Rate`, verified at `.claude/skills/verify/features/swap.md:31`, and its own decision renames the badge to "Best", yet its compatibility is `additive`. That is the `unhandled-breaking` fault's own shape, so the check cannot pass it and still catch that fault. The item's compatibility (or its contract row) needs fixing and the set re-freezing; that is step 1's dataset, not changed here.
+
+**Smells per rule**, planted into the 43 clean goals (a smell the goal cannot hold is skipped with the reason):
+
+| Rule | Smells | Caught |
+|---|---|---|
+| C1 | untagged field; field left `[open]` | 86/86 |
+| C2 | verified line moved to one that does not hold the name (3 skipped); a cited `factory map build` | 83/83 |
+| C3 | last consumer dropped (1 skipped: none); the `Impact is partial` row removed (1 skipped: complete) | 84/84 |
+| C4 | a type change with Class additive; Class breaking with no decided Breaking row | 86/86 |
+| C5 | a contract row on a risk-tagged file the change reaches, no security row (35 skipped: no reached file has a risk tag; init's cards tag only `security`, migrations and env files) | 8/8 |
+| C6 | no "shall"; two; `If` without `then` (27 skipped); no literal (8 skipped: the response has one); untraced (10 skipped: names a contract row); 1.5 ETH without decimals (2 skipped); 8 criteria; a route criterion with no failure case | 297/297 |
+| C7 | a glossary term mapped to a table the map lacks | 43/43 |
+| C8 | One PR: no | 43/43 |
+| warnings | "where possible"; "stays fast" with no fit criterion | 86/86 |
+
+Warnings on the 43 clean goals: 53 (never blocking). 26 are added contract rows with no Nullable (the dataset records none). The other 27 are on the 63 criteria: 8 pronoun subjects, 7 outside-input conditions with no failure criterion, 3 passive responses, 3 amounts with no asset, 2 conditions after the response, 2 absolutes, 2 vague words.
+
+**Hand-labelled real criteria** (`criteria-labels.json`): the first 30 EARS criteria of a public Kiro spec (HanJeongho/kiro-rag at `86b9b37`, requirements 1 to 4), labelled before the check ran, one labeller. The repository has no licence file, so only line numbers and labels are stored. The trace rule needs a goal around the criterion, so it is not measured here.
+
+| Sentence rule | Flagged | Labelled | False flags | Missed |
+|---|---|---|---|---|
+| EARS (pattern, one "shall", `If … then`) | 9 | 12 | **0** | 3 (one "shall" joining two responses with "and": a Paska non-atomic smell this check has no parser for) |
+| literal expected value | 3 | 5 | **0** | 2 (a digit or backticked name that is not the expected value) |
+| amount with asset and decimals | 0 | 0 | 0 | 0 |
+
+Warnings: 4 on 4 of 30 criteria, 2 on criteria labelled clean (rate 0.5, as Smella found for word lists): "perform" in "perform exactly N calls", and a condition after the response in line 70 ("when re-chunking"), which the labeller arguably missed.
 
 ## Why not `kit/eval/`
 

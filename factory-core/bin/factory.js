@@ -12,6 +12,7 @@
 //   factory packs                    the framework packs detected, their evidence and counts  [--json]
 //   factory impact <target...>       ask the map what a change touches  [--depth N] [--json] [--allow-partial]
 //                                    exit 0 complete, 3 partial, 4 unknown, 1 error
+//   factory intake check <goal.md>   Step 1: is the goal clear enough? rules C1-C8, exit 0 clear, 1 not
 //   factory intake facts <names...>  the facts intake needs for the names a request mentions: map ids,
 //                                    consumers, risk tags, contract rows, compatibility  [--change C] [--json]
 //                                    C: add:<name> | remove:<name> | rename:<a>:<b> | type:<name>:<type>
@@ -275,8 +276,16 @@ const commands = {
   },
 
   async intake() {
+    if (argv[1] === 'check') {
+      if (argv.length !== 3) usageError('usage: factory intake check <goal.md>');
+      const { checkGoal } = await import('../lib/intake/check.js');
+      const path = resolve(process.cwd(), argv[2]);
+      if (!existsSync(path)) usageError(`${argv[2]} does not exist`);
+      return report(checkGoal(root, readFileSync(path, 'utf8')), 'The goal is clear: C1 to C8 hold.');
+    }
+    if (argv[1] !== 'facts') usageError('usage: factory intake check <goal.md> | factory intake facts <names...>');
     const names = argv.slice(2);
-    if (argv[1] !== 'facts' || (!names.length && !opt('--change'))) usageError('usage: factory intake facts <names...> [--change C] [--json]');
+    if (!names.length && !opt('--change')) usageError('usage: factory intake facts <names...> [--change C] [--json]');
     const { facts, formatFacts } = await import('../lib/intake/facts.js');
     const r = facts(root, names, { change: opt('--change') });
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatFacts(r));

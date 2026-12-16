@@ -1,0 +1,189 @@
+{
+  "source": "https://github.com/HanJeongho/kiro-rag",
+  "commit": "86b9b37973252aca42dd87b0c86057470bf47207",
+  "path": ".kiro/specs/rag-pipeline-reference/requirements.md",
+  "made": "The first 30 acceptance criteria (requirements 1 to 4) of a public Kiro spec written in EARS, labelled by hand before the check ran on them, by one labeller (the builder of the check). violates: ears = not one EARS clause (no pattern, If without then, more than one shall, or more than one response joined by and); literal = the response names no literal expected value (a number, code, quoted text, null/true/false/empty); amount = an amount without its asset and decimals. warn_real = a reviewer would want a vague word, escape clause, alternative, condition after the response, pronoun subject or passive response fixed. The repository has no licence file, so no text is copied: the lines are read from a clone at the commit.",
+  "criteria": [
+    {
+      "line": 39,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 40,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 41,
+      "violates": [
+        "ears",
+        "literal"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 42,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 43,
+      "violates": [
+        "literal"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 44,
+      "violates": [
+        "ears",
+        "literal"
+      ],
+      "warn_real": true
+    },
+    {
+      "line": 52,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 53,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 54,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 55,
+      "violates": [
+        "ears",
+        "literal"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 56,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 57,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 58,
+      "violates": [],
+      "warn_real": true
+    },
+    {
+      "line": 66,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 67,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 68,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 69,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 70,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 71,
+      "violates": [],
+      "warn_real": true
+    },
+    {
+      "line": 72,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 73,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 74,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 75,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 83,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 84,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 85,
+      "violates": [],
+      "warn_real": true
+    },
+    {
+      "line": 86,
+      "violates": [
+        "literal"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 87,
+      "violates": [
+        "ears"
+      ],
+      "warn_real": false
+    },
+    {
+      "line": 88,
+      "violates": [],
+      "warn_real": false
+    },
+    {
+      "line": 89,
+      "violates": [],
+      "warn_real": false
+    }
+  ]
+}

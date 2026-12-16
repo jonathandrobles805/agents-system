@@ -45,6 +45,8 @@ New sections, after the existing ones:
 8. **Glossary.** Each domain term mapped to a code map id (`route:/api/history`, `table:transactions`, a file) or marked `new`.
 9. **Facts looked up** and **Decisions**: the two lists the tags point to, so a reviewer sees what was read and what was chosen.
 
+Grammar the check parses (full spec: `factory-core/README.md`, "The goal file"): each new section is a `##` heading with these names; a field is a `- ` line or a table row and carries exactly one of the three tags (`[accepted: reason]` may be added to accept a line's warnings). Contract rows are `Name | Type | Nullable | Example | Change | Tag`, a rename or type change written `old → new`, Nullable `required` for an input the caller must send. Consumers are `- <path> [verified: factory impact <targets>]`, plus `- Impact is partial: …` when impact's answer is not complete. Compatibility is `- Class: additive|breaking` and, for a break, `- Breaking: …`. Criteria are `- AC<n>. <EARS sentence>`, optionally followed by `Expect: <literal>.` and `Covers: <contract names or section:<id>>.`. Change type and size holds `- Change type:`, `- Size:` and `- One PR:`.
+
 Always a decision, never a default (per domain):
 
 - Crypto wallets: key custody and where keys live, what is signed and what the user sees before signing, amount precision (every amount names its asset and decimals), chain and network, replay and nonce handling.

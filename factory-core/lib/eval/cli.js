@@ -13,7 +13,7 @@ import { scipCheck } from './scip.js';
 import { gate, measured } from './gate.js';
 import { sortKeys } from './stats.js';
 import { git } from './replay.js';
-import { BASELINES, DOMAINS, candidates, claudeOwner, draft, freeze, keywordOwner, loadDataset, plant as plantGoals, runCheck, runIntake, scoreRuns } from './intake.js';
+import { BASELINES, DOMAINS, candidates, checkPlants, claudeOwner, criteriaPrecision, draft, freeze, keywordOwner, loadDataset, runIntake, scoreRuns } from './intake.js';
 
 export const EVAL_FLAGS = {
   '--out': true,
@@ -59,7 +59,9 @@ const USAGE = `usage: factory eval <subcommand>
   intake draft   --domain wallet|marketplace|api --out drafts.json [--count 40]     (run in a clone)
   intake freeze  --in items.json --clones DIR --out dataset.json
   intake run     --dataset dataset.json --agent ask-nothing|ask-everything|<module.js> [--owner keyword|claude]
-                 [--check CMD] [--plants DIR] [--out results.json]`;
+                 [--check "CMD" --clones DIR] [--plants DIR] [--out results.json]
+                 --check: each planted goal, as goal.md in a worktree at its base, goes to CMD <file> there
+  intake criteria --labels labels.json --clones DIR   sentence rules of the check against hand-labelled real criteria`;
 
 function write(path, data) {
   mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -169,9 +171,7 @@ async function intake(sub, opts, root, { str, need, num }) {
     }
     case 'freeze': {
       const items = readResults(need('--in'));
-      const dir = resolve(need('--clones'));
-      const clones = Object.fromEntries(items.map((i) => [i.repo, join(dir, basename(i.repo))]).filter(([, p]) => existsSync(p)));
-      const ds = await freeze(items, clones);
+      const ds = await freeze(items, clonesIn(items, need('--clones')));
       write(need('--out'), ds);
       for (const [d, c] of Object.entries(ds.counts)) console.log(`${d}: ${c.items} item(s), ${c.clear} clear`);
       for (const i of ds.items) {
@@ -195,7 +195,7 @@ async function intake(sub, opts, root, { str, need, num }) {
       if (str('--check')) {
         const dir = str('--plants') ? resolve(str('--plants')) : mkdtempSync(join(tmpdir(), 'factory-intake-'));
         mkdirSync(dir, { recursive: true });
-        planted = runCheck(resolve(str('--check')), ds.items.flatMap((it) => plantGoals(it).map((p) => ({ ...p, id: it.id }))), dir);
+        planted = await checkPlants(str('--check'), ds.items, clonesIn(ds.items, need('--clones')), dir);
         if (!str('--plants')) rmSync(dir, { recursive: true, force: true });
       }
       const scores = scoreRuns(ds, runs, planted);
@@ -203,13 +203,30 @@ async function intake(sub, opts, root, { str, need, num }) {
       for (const [k, m] of [['all', scores.all], ...Object.entries(scores.by_domain)]) {
         console.log(`${k}: ${m.questions} questions over ${m.runs} run(s), code-answerable ${m.code_answerable_share}, decision recall ${m.decision_recall}, consumer recall ${m.consumer_recall} (${m.consumers_unknown} unknown), over-asking ${m.over_asking}, fields ${JSON.stringify(m.fields)}`);
       }
+      if (planted) {
+        for (const [f, b] of Object.entries(planted.by_fault)) console.log(`planted ${f}: ${JSON.stringify(b)}`);
+        for (const [rule, b] of Object.entries(planted.smells.by_rule)) console.log(`smells ${rule}: ${b.caught}/${b.n} caught`);
+      }
       console.log(`gates: ${Object.entries(scores.gates).map(([g, v]) => `${g} ${v === null ? 'not measured' : v ? 'pass' : 'FAIL'}`).join(', ')}`);
       return true;
     }
+    case 'criteria': {
+      const labels = readResults(need('--labels'));
+      const clone = join(resolve(need('--clones')), basename(labels.source));
+      const lines = (await git(clone, 'show', `${labels.commit}:${labels.path}`)).split('\n');
+      const r = criteriaPrecision(labels, (n) => lines[n - 1]);
+      if (opts['--out']) write(opts['--out'], r);
+      for (const [k, v] of Object.entries(r.by_rule)) console.log(`${k}: ${v.flagged} flagged, ${v.labelled} labelled, ${v.false_flags} false flag(s), ${v.missed} missed`);
+      console.log(`warnings: ${r.warnings.warnings} on ${r.warnings.warned} of ${r.warnings.criteria} criteria, ${r.warnings.false_warnings} false (rate ${r.warnings.rate})`);
+      return true;
+    }
     default:
-      fail(`"eval intake" needs draft, freeze or run\n${USAGE}`);
+      fail(`"eval intake" needs draft, freeze, run or criteria\n${USAGE}`);
   }
 }
+
+// A repo URL -> its clone in DIR (named as the URL's last part), for the clones that exist.
+const clonesIn = (items, dir) => Object.fromEntries(items.map((i) => [i.repo, join(resolve(dir), basename(i.repo))]).filter(([, p]) => existsSync(p)));
 
 function fail(message) {
   throw new Error(message);
