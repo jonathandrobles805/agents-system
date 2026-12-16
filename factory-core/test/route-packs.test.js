@@ -232,7 +232,7 @@ test('nextjs: each app has its own routes; a relative URL links only to routes o
       'examples/base/src/pages/settings.tsx': 'export default function S() {}\n',
       'apps/web/lib/nav.ts': "export const a = '/booking';\nexport const b = '/settings';\nexport const c = `${WEBAPP_URL}/apps/installed`;\n",
       'examples/base/src/nav.ts': "export const a = '/booking';\n",
-      'packages/ui/hooks.ts': "export const a = http.get('/booking');\n",
+      'packages/ui/hooks.ts': "export const a = http.get('/booking');\nexport const b = http.get('/settings');\n",
     },
   });
   t.after(() => cleanup(root));
@@ -240,6 +240,37 @@ test('nextjs: each app has its own routes; a relative URL links only to routes o
   assert.deepEqual(calls(m, 'apps/web/lib/nav.ts'), ['route:/settings'], 'not the other app\'s /booking, never into /api/trpc');
   assert.deepEqual(calls(m, 'examples/base/src/nav.ts'), ['route:/booking']);
   assert.deepEqual(calls(m, 'packages/ui/hooks.ts'), ['route:/booking'], 'a shared package may call any app');
+  // Tester B D8: a path two apps serve is not linked to either one.
+  assert.deepEqual(unres(m, 'packages/ui/hooks.ts').map((u) => [u.kind, u.at, u.candidates]), [['ambiguous-call', 'packages/ui/hooks.ts:2', 2]]);
+});
+
+// Tester B N10: `api.get(`/items/${id}`)` on `axios.create({ baseURL: '/api' })` went unlinked and unreported.
+test('core callers: an HTTP client\'s base URL is put before its calls; a computed base is reported, never dropped', (t) => {
+  const root = makeFixture({
+    sections: sections('web/**'),
+    files: {
+      ...nextApp('web'),
+      'web/app/api/items/[id]/route.ts': "export async function GET() { return new Response('x'); }\n",
+      'web/app/api/tags/route.ts': "export async function GET() { return new Response('x'); }\n",
+      'web/src/client.ts': [
+        "import axios from 'axios';",
+        "const API = '/api';",
+        "const api = axios.create({ baseURL: '/api' });",
+        'const k = ky.create({ prefixUrl: API });',
+        'const far = axios.create({ baseURL: process.env.API_URL });',
+        'export const get = (id) => api.get(`/items/${id}`);',
+        "export const tags = () => k('tags');",
+        "export const other = () => far.post('/tags');",
+      ].join('\n'),
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root, { packs: [pack('nextjs')] });
+  assert.deepEqual(m.edges.filter((e) => e.type === 'calls' && e.from === 'web/src/client.ts').map((e) => `${e.at} ${e.to}`).sort(), ['web/src/client.ts:6 route:/api/items/:param', 'web/src/client.ts:7 route:/api/tags']);
+  const u = unres(m, 'web/src/client.ts');
+  assert.deepEqual(u.map((x) => [x.kind, x.at]), [['ambiguous-call', 'web/src/client.ts:8']]);
+  assert.match(u[0].detail, /base URL process\.env\.API_URL is computed/);
+  assert.equal(impact(root, ['web/app/api/tags/route.ts'], { map: m }).status, 'partial');
 });
 
 test('nextjs: [...x] and [[...x]] catch every deeper path', (t) => {

@@ -9,7 +9,7 @@
 
 import { matchParen } from '../../extract.js';
 import { stringSpans } from '../../source.js';
-import { callArgs, enclosingFunction, esc, listenerOf, nameOf, objectFields } from './names.js';
+import { callArgs, enclosingFunction, esc, listenerOf, nameOf, spreadFields } from './names.js';
 
 // The object a postMessage / message listener is called on decides the
 // transport: window-like, worker-like, or else a port (runtime.Port, MessagePort).
@@ -209,15 +209,17 @@ function sitesFor(S, file, site, how, text, port) {
   if (how === 'set' || how === 'keys') {
     const t = (text || '').trim();
     if (!t || /^(?:null|undefined)$/.test(t)) return [{ ...site, dynamic: true }]; // reads or clears every key
-    const fields = objectFields(t);
-    if (fields) return [merge(site, fields.map((f) => (f.computed ? nameOf(S, file, f.computed) : { names: [{ name: f.key, basis: 'literal' }] })))];
+    const fields = spreadFields(S, file, t);
+    if (fields) return [merge(site, fields.map((f) => (f.spread ? { dynamic: true } : f.computed ? nameOf(S, f.file, f.computed) : { names: [{ name: f.key, basis: 'literal' }] })))];
     if (t.startsWith('[')) return [merge(site, t.slice(1, matchParen(t, 0)).split(',').filter((x) => x.trim()).map((x) => nameOf(S, file, x)))];
     return [named(S, file, site, t)];
   }
-  const fields = text && objectFields(text);
-  if (fields && site.transport !== 'ipc') {
-    const parts = fields.filter((f) => NAME_FIELDS.includes(f.key) && f.value).map((f) => prefixed(f.key, nameOf(S, file, f.value), f.value));
-    const c = combos([...parts, ...extra]);
+  const fields = text && site.transport !== 'ipc' && spreadFields(S, file, text);
+  if (fields) {
+    const parts = fields.filter((f) => NAME_FIELDS.includes(f.key) && f.value).map((f) => prefixed(f.key, nameOf(S, f.file, f.value), f.value));
+    // A spread of what is not a constant object may hold any field: the name is unknown.
+    const spread = fields.some((f) => f.spread) ? [{ dynamic: true }] : [];
+    const c = combos([...parts, ...extra, ...spread]);
     return [finish(site, c.names, c.dyn)];
   }
   if (!port) return [named(S, file, site, text)];
@@ -316,10 +318,14 @@ function checks(S, l, fields, site, extra = []) {
     return kept.length ? merge(site, kept) : { ...site, dynamic: true };
   }
   hits.sort((a, b) => a.at - b.at);
+  // Checks joined by && hold together; `a === x || a === y` (or `a !== x &&
+  // a !== y`) on one field is one check with either value.
+  const fieldOf = (h) => h.r.names?.[0]?.name.split('=')[0];
   const groups = [];
   for (const h of hits) {
     const last = groups.at(-1);
-    if (last && !h.sw && !last.sw && /^[\s()]*&&[\s(]*$/.test(body.slice(last.end, h.at))) {
+    const op = last && !h.sw && !last.sw && /^[\s()]*(&&|\|\|)[\s(]*$/.exec(body.slice(last.end, h.at))?.[1];
+    if (op === '&&' || (op === '||' && fieldOf(last.items.at(-1)) === fieldOf(h))) {
       last.items.push(h);
       last.end = h.end;
     } else groups.push({ items: [h], end: h.end, sw: h.sw });
@@ -327,8 +333,19 @@ function checks(S, l, fields, site, extra = []) {
   const isGuard = (g) => g.items.length === 1 && g.items[0].guard;
   const guards = groups.filter(isGuard).map((g) => g.items[0]);
   const rest = groups.filter((g) => !isGuard(g));
-  const all = (rest.length ? rest.map((g) => [...g.items, ...guards]) : guards.length ? [guards] : [[]]).map((items) => combos([...items.map((i) => i.r), ...extra]));
+  const all = (rest.length ? rest.map((g) => [...g.items, ...guards]) : guards.length ? [guards] : [[]]).map((items) => combos([...oneOf(items.map((i) => i.r)), ...extra]));
   return finish(site, all.flatMap((c) => c.names), all.find((c) => c.dyn)?.dyn);
+}
+
+// Checks of the same field are alternatives: their names are one check.
+function oneOf(results) {
+  const by = new Map();
+  for (const r of results) {
+    const f = r.names?.[0]?.name.split('=')[0] ?? Symbol('unnamed');
+    const prev = by.get(f);
+    by.set(f, prev ? { ...prev, names: [...prev.names, ...r.names] } : r);
+  }
+  return [...by.values()];
 }
 
 // `case X:` values at the top level of a switch body (starting at "{").
