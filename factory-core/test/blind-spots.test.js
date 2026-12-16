@@ -249,3 +249,10 @@ test('map: a symlink to a regular file in the repo is an alias of it; importers 
   const check = runCli(root, ['map', 'check']);
   assert.equal(check.code, 0, check.out);
 });
+
+test('map build prints how many files are aliases (in-repo symlinks)', (t) => {
+  const root = makeFixture({ files: { 'src/a.js': 'export const a = 1;\n' } });
+  t.after(() => cleanup(root));
+  symlinkSync('a.js', join(root, 'src/b.js'));
+  assert.match(runCli(root, ['map', 'build']).out, /1 alias \(symlinks\)/);
+});

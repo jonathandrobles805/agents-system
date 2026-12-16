@@ -186,7 +186,7 @@ const commands = {
       console.log(`Wrote factory/map/map.json: ${m.edges.length} links, ${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}.`);
       const t = coverage.totals;
       const ignoredCount = coverage.ignored.reduce((n, g) => n + g.count, 0);
-      console.log(`Wrote factory/map/coverage.json: ${t.precise} precise, ${t.syntactic} syntactic (${t.partial} partial), ${t['text-only']} text-only, ${t.unread} unread, ${ignoredCount} ignored.`);
+      console.log(`Wrote factory/map/coverage.json: ${t.precise} precise, ${t.syntactic} syntactic (${t.partial} partial), ${t['text-only']} text-only, ${t.unread} unread, ${t.alias || 0} alias (symlinks), ${ignoredCount} ignored.`);
       for (const p of m.packs) if (p.status !== 'ran') console.log(`warning: pack ${p.id} ${p.status}${p.error ? ': ' + p.error : ''}`);
       const problems = mapProblems(m);
       for (const p of problems) console.log(`warning: ${p}`);
