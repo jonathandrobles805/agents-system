@@ -153,3 +153,19 @@ test('impact: candidates are sorted on full-precision scores', () => {
   const r = impact(root, ['src/t.ts'], { map: buildMap(root) });
   assert.deepEqual(r.candidates.map((c) => c.file), ['src/z.ts', 'src/a.ts']);
 });
+
+test('barrels: a named import stays followed when the same file also uses the barrel as a whole', () => {
+  const m = buildMap(repo({ ...CHAIN, 'src/use.ts': "import { z } from './index';\nimport * as all from './index';\nsend(all);\n" }));
+  assert.deepEqual([edge(m, 'src/use.ts', 'src/other.ts')?.names, edge(m, 'src/use.ts', 'src/other.ts')?.at], [['z'], 'src/use.ts:1']);
+});
+
+test('barrels: a name not found stays visible when another name of the same import resolves', () => {
+  const m = buildMap(repo({ 'src/x.ts': "export * from './y';\nexport const own = 1;\n", 'src/y.ts': "export * from './x';\n", 'src/use.ts': "import { own, missing } from './x';\n" }));
+  const e = edge(m, 'src/use.ts', 'src/x.ts');
+  assert.deepEqual([e.res, e.unfollowed, e.reason], ['exact', ['missing'], 'name-not-found']);
+});
+
+test('barrels: import text inside a string is not an import', () => {
+  const m = buildMap(repo({ ...CHAIN, 'src/rule.test.ts': "const code = `\n  import { ${fn} } from './index'\n`;\nconst s = \"import { z } from './index'\";\n" }));
+  assert.deepEqual(imports(m, 'src/rule.test.ts'), []);
+});

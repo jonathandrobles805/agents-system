@@ -46,6 +46,8 @@ import {
   joinPath,
   localPrefixes,
   matchRoutes,
+  MAX_TARGETS,
+  REST,
 } from './extract.js';
 
 const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
@@ -245,10 +247,15 @@ export function buildAll(root, { packs = PACKS } = {}) {
             const r = resolveExport(t, name);
             for (const [file, d] of r.defs || [[t, { res: 'syntactic-fallback', via: [], reason: r.fallback }]]) {
               const l = links.get(file);
-              if (!l) links.set(file, { names: [name], ...d });
+              if (!l) links.set(file, { names: [name], ...d, unfollowed: d.reason ? [name] : [] });
               else {
                 l.names.push(name);
-                if (RES_ORDER.indexOf(d.res) < RES_ORDER.indexOf(l.res)) Object.assign(l, { res: d.res, via: d.via, reason: d.reason });
+                // A name not followed stays visible on the link a followed name made.
+                if (d.reason) {
+                  l.unfollowed.push(name);
+                  l.reason ||= d.reason;
+                }
+                if (RES_ORDER.indexOf(d.res) < RES_ORDER.indexOf(l.res)) Object.assign(l, { res: d.res, via: d.via });
               }
             }
           }
@@ -257,8 +264,9 @@ export function buildAll(root, { packs = PACKS } = {}) {
         for (const [file, l] of links) {
           if (file === p.file) continue;
           // A plain import of the file that defines the names needs no detail.
-          const plain = l.res === 'exact' && !l.via.length;
-          add(p.file, file, 'imports', at, plain ? { res: l.res } : { names: [...new Set(l.names)].sort(), res: l.res, ...(l.via.length ? { via: l.via } : {}), ...(l.reason ? { reason: l.reason } : {}) });
+          const plain = l.res === 'exact' && !l.via.length && !l.reason;
+          const mixed = l.reason && l.res !== 'syntactic-fallback';
+          add(p.file, file, 'imports', at, plain ? { res: l.res } : { names: [...new Set(l.names)].sort(), res: l.res, ...(l.via.length ? { via: l.via } : {}), ...(l.reason ? { reason: l.reason } : {}), ...(mixed ? { unfollowed: [...new Set(l.unfollowed)].sort() } : {}) });
         }
       }
       for (const m of p.code.matchAll(DYNAMIC_IMPORT)) {
@@ -511,10 +519,29 @@ export function buildAll(root, { packs = PACKS } = {}) {
     // An exact URL only fits a route with as many segments whose first one is
     // the same or a parameter, so it is tested against those alone.
     const exact = Map.groupBy(routeList, (r) => `${r.segs.length}/${r.segs[0]}`);
+    const rests = routeList.filter((r) => r.segs.at(-1) === REST); // catch-alls fit longer URLs
     const candidates = (u) => {
       if (u.mode !== 'exact') return routeList;
       const same = exact.get(`${u.segs.length}/${u.segs[0]}`) || [];
-      return u.segs[0] === ':param' ? same : [...same, ...(exact.get(`${u.segs.length}/:param`) || [])];
+      return [...same, ...(u.segs[0] === ':param' ? [] : exact.get(`${u.segs.length}/:param`) || []), ...rests];
+    };
+    // Next.js pages and handlers answer inside their own app: a relative URL in
+    // a file of one app never links to another app's routes. A shared package
+    // outside every app, or a URL on an unknown base (`${WEBAPP_URL}/x`), may
+    // reach any app.
+    const appsOf = new Map(); // route id -> its definers' Next.js apps; null when one is no app
+    for (const e of edges) {
+      if (e.type !== 'defines' || !e.to.startsWith('route:')) continue;
+      const s = appsOf.get(e.to);
+      appsOf.set(e.to, s === null || !e.app ? null : new Set([...(s || []), e.app]));
+    }
+    const apps = new Set([...appsOf.values()].flatMap((s) => (s ? [...s] : [])));
+    const appOf = (file) => [...apps].filter((a) => a === '.' || file.startsWith(`${a}/`)).sort((a, b) => b.length - a.length)[0];
+    const inScope = (r, file, u) => {
+      const s = appsOf.get(r.id);
+      if (u.mode === 'suffix' || !s) return true;
+      const own = appOf(file);
+      return !own || s.has(own);
     };
     const constOf = (file, name, depth = 0) => {
       const p = byFile.get(file);
@@ -542,10 +569,11 @@ export function buildAll(root, { packs = PACKS } = {}) {
           ...findConstantUses(p.code, p.lineOf, imported),
         ];
         for (const u of urls) {
-          for (const r of matchRoutes(candidates(u), u)) {
-            if (r.files.has(p.file)) continue;
-            add(p.file, r.id, 'calls', `${p.file}:${u.line}`, undefined, u.mode === 'suffix' ? 0.7 : 0.9);
-          }
+          const at = `${p.file}:${u.line}`;
+          const hits = matchRoutes(candidates(u), u).filter((r) => !r.files.has(p.file) && inScope(r, p.file, u));
+          if (hits.length > MAX_TARGETS) {
+            unresolved.push({ from: p.file, kind: 'ambiguous-call', at, candidates: hits.length, detail: `could reach ${hits.length} routes (${u.path}): unknown, check`, producer: 'core' });
+          } else for (const r of hits) add(p.file, r.id, 'calls', at, undefined, u.mode === 'suffix' ? 0.7 : 0.9);
         }
       });
     }

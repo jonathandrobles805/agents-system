@@ -1,9 +1,10 @@
 // Next.js file routes: the app router (page and route files) and the pages
 // router, in every package that depends on next.
+import { REST } from '../extract.js';
 import { exportedVerbs, packageRoots, routeOutput, routesOf } from './routes-engine.js';
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|mdx)$/;
-const dynamic = (seg) => (/^\[\[\.\.\.[^\]]+\]\]$/.test(seg) ? [':param', ''] : /^\[(?:\.\.\.)?[^\]]+\]$/.test(seg) ? ':param' : seg);
+const dynamic = (seg) => (/^\[\[\.\.\.[^\]]+\]\]$/.test(seg) ? [REST, ''] : /^\[\.\.\.[^\]]+\]$/.test(seg) ? REST : /^\[[^\]]+\]$/.test(seg) ? ':param' : seg);
 // Intercepting routes `(.)x` and private `_x` folders serve no URL of their
 // own; route groups `(x)` and parallel slots `@x` are left out of the URL.
 const appSegment = (seg) => (/^\(\.{1,3}\)/.test(seg) || seg.startsWith('_') ? null : /^\(.*\)$/.test(seg) || seg.startsWith('@') ? '' : dynamic(seg));
@@ -41,7 +42,8 @@ export default {
       }
       if (!patterns.length) continue;
       if (!verbs.length) r.out.unresolved.push({ from: f, kind: 'unknown-name', at: `${f}:1`, detail: 'route file exports no HTTP verb' });
-      for (const p of patterns) for (const v of verbs) r.define(f, p, v.method, v.line);
+      // `app`: the app that serves the route (the core links callers per app).
+      for (const p of patterns) for (const v of verbs) r.define(f, p, v.method, v.line, 0.9, { app: dir });
     }
     return r.out;
   },

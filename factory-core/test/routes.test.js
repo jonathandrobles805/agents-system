@@ -188,3 +188,24 @@ test('quoted SQL values and table functions are not tables', () => {
   const code = `run("INSERT INTO t (v) VALUES ('from elsewhere')");\nq("SELECT a FROM json_each(x) JOIN accounts a ON 1");\nq("SELECT name FROM sqlite_master WHERE type='table'");\n`;
   assert.deepEqual(findTableUses(code, lineIndex(code)).map((t) => t.table), ['t', 'accounts']);
 });
+
+test('test HTTP clients define no routes and decorator routes call nothing: supertest, Playwright, NestJS', () => {
+  const m = repo({
+    'src/server.js': "const app = express();\napp.get('/v2/me', h);\n",
+    'src/me.controller.ts': "@Controller('/v2/me')\nclass C { @Get('/v2/me') me() {} }\n",
+    'src/app.e2e-spec.ts': "request(app.getHttpServer()).get('/v2/me').expect(200);\n",
+    'src/fixtures/users.ts': "await page.context().request.post('/api/users', {});\nawait supertest(app).post('/login');\nawait request(server).delete('/v2/me');\n",
+  });
+  assert.deepEqual(routes(m), ['route:/v2/me']);
+  assert.deepEqual(defs(m), ['GET route:/v2/me']);
+  // The test clients do call the route; the decorators do not.
+  assert.deepEqual(calls(m), ['src/app.e2e-spec.ts:1 -> route:/v2/me', 'src/fixtures/users.ts:3 -> route:/v2/me']);
+});
+
+test('an ending on a base named as an origin prefers the route the whole URL fits', () => {
+  const m = repo({
+    'src/server.js': "const app = express();\napp.get('/apps/:slug', a);\napp.get('/settings/admin/apps/:category', b);\n",
+    'src/mail.js': 'export const a = `${WEBAPP_URL}/apps/installed`;\nexport const b = `${iframeUrl.pathname}/apps/installed`;\n',
+  });
+  assert.deepEqual(calls(m), ['src/mail.js:1 -> route:/apps/:param', 'src/mail.js:2 -> route:/apps/:param', 'src/mail.js:2 -> route:/settings/admin/apps/:param']);
+});
