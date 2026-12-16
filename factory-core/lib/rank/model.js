@@ -1,0 +1,328 @@
+// The per-repo ranker: logistic regression trained on this repo's history.
+// Each changed file of a past commit is a seed in turn; the commit's other
+// files are what the ranker should have put first. Candidates are the graph's
+// candidates plus same-folder files plus co-change neighbours, so the model
+// can always do at least as well as "look in the same folder".
+//
+// Determinism: rows come in history order, seeds and negatives are picked by
+// hash, training is full-batch gradient descent with a fixed number of
+// iterations over that fixed row order (every sum is taken in the same
+// order), and nothing is random. Math.exp and Math.log are V8's own fdlibm
+// port, the same bits on every OS for one Node version; means, spreads and
+// weights are rounded to 1e-6, and training uses the rounded means and
+// spreads, so a last-bit difference never reaches ranker.json.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, posix } from 'node:path';
+import { buildAll } from '../map/build.js';
+import { belowSyntactic, isCode } from '../map/coverage.js';
+import { configPath, readJson } from '../repo.js';
+import { addWorktree, installConfig, removeWorktree } from '../eval/replay.js';
+import { bootstrap, hashOrder, round, sha256, sortKeys } from '../eval/stats.js';
+import { graphCandidates, indexMap, isTest } from '../impact.js';
+import { MAX_FILES, WINDOW, commitsSince, headCommit, historyWindow, isShallow, readHistory } from './history.js';
+
+const EXAMPLES = 1000; // the newest commits to learn from
+const HOLDOUT = 0.2; // the newest share of them is only scored: the recall claim
+const MIN_COMMITS = 150;
+const SEEDS = 5; // per commit, as `eval replay`
+const NEGATIVES = 100; // per seed, picked by path hash; every positive is kept
+const STALE = 2000; // commits past training
+const ITERS = 300;
+const RATE = 1;
+const L2 = 1e-3;
+const TARGET_RECALL = 0.5; // must_review's k: the smallest list reaching it...
+const MAX_K = 50; // ...but never more than this
+const UNCALIBRATED_K = 20;
+const DEPTH = 2;
+const NEVER = 3650; // days since the last change of a file not in the window
+
+const dir = (f) => posix.dirname(f);
+const segs = (f) => (dir(f) === '.' ? [] : dir(f).split('/'));
+const words = (f) => f.replace(/\.[^./]+$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
+const jaccard = (a, b) => {
+  const A = new Set(a);
+  const B = new Set(b);
+  let n = 0;
+  for (const x of A) if (B.has(x)) n++;
+  return n ? n / (A.size + B.size - n) : 0;
+};
+
+// [name, the reason shown when it pushes a file up]
+const link = (k) => k.c.link;
+const together = (k) => `changed together ${k.n} of ${k.ns} times`;
+const near = (k) => (k.same ? 'same folder' : 'near in the folder tree');
+const FEATURES = [
+  ['graph_score', link],
+  ['direct', link],
+  ['indirect', link],
+  ['imports', link],
+  ['imported', link],
+  ['named_link', link],
+  ['sibling', link],
+  ['declared_or_tested', link],
+  ['link_confidence', link],
+  ['pack', link],
+  ['links', link],
+  ['weak', () => 'only through a barrel'],
+  ['co_count', together],
+  ['co_conf_seed', together],
+  ['co_conf_candidate', together],
+  ['churn', (k) => `changed ${k.nc} times in the last ${WINDOW} commits`],
+  ['days_since_change', (k) => `last changed ${Math.round(k.days)} days ago`],
+  ['shared_authors', () => 'same authors'],
+  ['same_folder', near],
+  ['folder_distance', near],
+  ['common_prefix', near],
+  ['path_words', () => 'shares words in its path'],
+  ['candidate_test', () => 'a test file'],
+  ['seed_test', () => 'the changed file is a test'],
+  ['same_extension', () => 'same file type'],
+  ['not_code', () => 'not code (docs, data, config)'],
+  ['unread_code', () => 'code the map does not read'],
+];
+const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH]));
+
+// History counts only the window, so a feature never sees the commit it scores.
+function features(c, seed, h, nodes, now) {
+  const f = c.file;
+  const n = h.pairs(seed).get(f) || 0;
+  const ns = h.count(seed);
+  const nc = h.count(f);
+  const days = h.last(f) === undefined ? NEVER : Math.max(0, (now - h.last(f)) / 86400);
+  const a = segs(seed);
+  const b = segs(f);
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  const same = p === a.length && p === b.length;
+  const has = (k) => (c.kinds.has(k) ? 1 : 0);
+  const x = [
+    c.graph, c.hop === 1 ? 1 : 0, c.hop > 1 ? 1 : 0, has('imports'), has('imported'), has('named'), has('sibling'), has('declared') || has('tested'),
+    c.conf, c.pack, Math.log1p(c.links), c.weak ? 1 : 0,
+    Math.log1p(n), ns ? n / ns : 0, nc ? n / nc : 0, Math.log1p(nc), Math.log1p(days), jaccard(h.authors(seed).keys(), h.authors(f).keys()),
+    same ? 1 : 0, Math.log1p(a.length + b.length - 2 * p), p, jaccard(words(seed), words(f)),
+    isTest(f) ? 1 : 0, isTest(seed) ? 1 : 0, posix.extname(f) === posix.extname(seed) ? 1 : 0,
+    isCode(f) ? 0 : 1, isCode(f) && belowSyntactic(nodes[f]?.read) ? 1 : 0,
+  ];
+  return { x, k: { c, n, ns, nc, days, same } };
+}
+
+const predict = (m, x) => 1 / (1 + Math.exp(-m.features.reduce((z, f, j) => z + (f.weight * (x[j] - f.mean)) / f.std, m.bias)));
+
+// The top 3 reasons: contributions w·x of the features the file has, summed
+// per reason.
+function explain(m, { x, k }) {
+  const by = new Map();
+  m.features.forEach((f, j) => {
+    const v = (f.weight * (x[j] - f.mean)) / f.std;
+    if (!x[j] || v <= 0) return;
+    const text = FEATURES[j][1](k);
+    by.set(text, (by.get(text) || 0) + v);
+  });
+  return [...by].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 3).map(([t, v]) => `${t} (+${v.toFixed(2)})`);
+}
+
+function folderFiles(g, d) {
+  g.folders ||= Object.keys(g.map.nodes).reduce((m, f) => (g.map.nodes[f].kind === 'file' ? m.set(dir(f), [...(m.get(dir(f)) || []), f]) : m), new Map());
+  return g.folders.get(d) || [];
+}
+
+function extendPool(g, seed, h, offer) {
+  for (const f of folderFiles(g, dir(seed))) offer(f, 0, `same folder as ${seed}`, 'folder');
+  for (const [f, n] of h.pairs(seed)) if (n >= 2) offer(f, 0, `changed together ${n} times in the last ${WINDOW} commits`, 'cochange');
+}
+
+// Walks commits[start, end) in time order and calls onQuery for every seed
+// of every commit of 2 to MAX_FILES mapped files, with one row per candidate.
+export function collect(g, commits, start, end, onQuery) {
+  const h = historyWindow();
+  const nodes = g.map.nodes;
+  const from = Math.max(0, start - WINDOW);
+  for (let i = from; i < end; i++) {
+    const c = commits[i];
+    const changed = c.files.length <= MAX_FILES ? c.files.filter((f) => nodes[f]?.kind === 'file') : [];
+    if (i >= start && changed.length >= 2) {
+      for (const seed of hashOrder(changed, c.h).slice(0, SEEDS).sort()) {
+        const truth = new Set(changed.filter((f) => f !== seed));
+        const { candidates, offer } = graphCandidates(g, [seed], DEPTH);
+        extendPool(g, seed, h, offer);
+        const folder = folderFiles(g, dir(seed)).filter((f) => f !== seed);
+        onQuery({
+          commit: c.h,
+          seed,
+          truth: truth.size,
+          folder: { size: folder.length, hits: folder.filter((f) => truth.has(f)).length },
+          rows: [...candidates.values()].map((cand) => ({ file: cand.file, x: features(cand, seed, h, nodes, c.t).x, y: truth.has(cand.file) ? 1 : 0 })),
+        });
+      }
+    }
+    h.add(c);
+    if (i - WINDOW >= from) h.remove(commits[i - WINDOW]);
+  }
+}
+
+// L2-regularised logistic regression on standardised features.
+export function fit(rows) {
+  const d = FEATURES.length;
+  const n = rows.length;
+  const mean = new Array(d).fill(0);
+  const sq = new Array(d).fill(0);
+  for (const r of rows) for (let j = 0; j < d; j++) mean[j] += r.x[j];
+  for (let j = 0; j < d; j++) mean[j] = round(mean[j] / n, 6);
+  for (const r of rows) for (let j = 0; j < d; j++) sq[j] += (r.x[j] - mean[j]) ** 2;
+  const std = sq.map((v) => round(Math.sqrt(v / n), 6) || 1);
+  const z = new Float64Array(n * d);
+  rows.forEach((r, i) => r.x.forEach((v, j) => (z[i * d + j] = (v - mean[j]) / std[j])));
+  const w = new Float64Array(d);
+  const gw = new Float64Array(d);
+  let b = 0;
+  for (let it = 0; it < ITERS; it++) {
+    gw.fill(0);
+    let gb = 0;
+    for (let i = 0; i < n; i++) {
+      let s = b;
+      for (let j = 0; j < d; j++) s += w[j] * z[i * d + j];
+      const e = 1 / (1 + Math.exp(-s)) - rows[i].y;
+      gb += e;
+      for (let j = 0; j < d; j++) gw[j] += e * z[i * d + j];
+    }
+    b -= (RATE * gb) / n;
+    for (let j = 0; j < d; j++) w[j] -= RATE * (gw[j] / n + L2 * w[j]);
+  }
+  return { bias: round(b, 6), features: FEATURES.map(([name], j) => ({ name, mean: mean[j], std: std[j], weight: round(w[j], 6) })) };
+}
+
+// Held-out recall of the model's order at k = 1..MAX_K, pooled over every
+// changed file (files the pool never held count as misses), its 95% interval
+// at 10 and 20 (bootstrap over commits: a few bulk commits, such as
+// translation syncs, can carry a large share of the files), and the
+// same-folder yardstick on the same seeds.
+export function calibrate(model, g, commits, start, end) {
+  const hits = new Array(MAX_K).fill(0);
+  const perCommit = new Map(); // commit -> [hits@10, hits@20, truth]
+  let truth = 0;
+  let queries = 0;
+  let folderSize = 0;
+  let folderHits = 0;
+  collect(g, commits, start, end, (q) => {
+    const order = q.rows.map((r) => [predict(model, r.x), r]).sort((a, b) => b[0] - a[0] || (a[1].file < b[1].file ? -1 : 1));
+    const sums = perCommit.get(q.commit) || perCommit.set(q.commit, [0, 0, 0]).get(q.commit);
+    order.slice(0, MAX_K).forEach(([, r], i) => {
+      if (!r.y) return;
+      for (let k = i; k < MAX_K; k++) hits[k]++;
+      if (i < 10) sums[0]++;
+      if (i < 20) sums[1]++;
+    });
+    sums[2] += q.truth;
+    truth += q.truth;
+    queries++;
+    folderSize += q.folder.size;
+    folderHits += q.folder.hits;
+  });
+  return {
+    holdout: { commits: perCommit.size, queries, truth },
+    recall_at: Object.fromEntries([1, 2, 3, 5, 10, 20, 30, 50].map((k) => [k, round(hits[k - 1] / truth)])),
+    recall_ci: Object.fromEntries([10, 20].map((k, d) => [k, bootstrap([...perCommit.values()], (v) => v[d] / v[2], `ranker:${k}`).ci])),
+    baseline_same_folder: { pooled: round(folderHits / truth), avg_size: round(folderSize / queries, 1) },
+    budget: { k: hits.findIndex((v) => v / truth >= TARGET_RECALL) + 1 || MAX_K, target_recall: TARGET_RECALL },
+  };
+}
+
+// `factory rank train`: writes factory/map/ranker.json, calibrated or saying
+// why not.
+export async function train(root) {
+  const path = configPath(root, 'map', 'ranker.json');
+  const write = (m) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(sortKeys({ version: 1, feature_schema: SCHEMA, ...m }), null, 2) + '\n');
+  };
+  const refuse = (reason) => {
+    write({ uncalibrated: reason });
+    return { ok: false, text: `Wrote factory/map/ranker.json, uncalibrated: ${reason}. "factory impact" keeps today's order and makes no recall claim.` };
+  };
+  if (isShallow(root)) return refuse('shallow clone: the history features need the full history (git fetch --unshallow)');
+  const commits = readHistory(root, WINDOW + EXAMPLES);
+  const usable = [];
+  for (let i = Math.max(0, commits.length - EXAMPLES); i < commits.length; i++) if (commits[i].files.length >= 2 && commits[i].files.length <= MAX_FILES) usable.push(i);
+  if (usable.length < MIN_COMMITS) return refuse(`only ${usable.length} usable commit(s) (2 to ${MAX_FILES} files) among the last ${EXAMPLES}, need ${MIN_COMMITS}`);
+  const split = usable[Math.floor(usable.length * (1 - HOLDOUT))];
+  // The map just before the first held-out commit: none of their links in it.
+  const at = `${commits[split].h}^`;
+  const wt = await addWorktree(root, at);
+  let map;
+  try {
+    installConfig(wt, configPath(root));
+    map = buildAll(wt).map;
+  } finally {
+    await removeWorktree(root, wt);
+  }
+  const g = indexMap(map);
+  const rows = [];
+  collect(g, commits, usable[0], split, (q) => {
+    rows.push(...q.rows.filter((r) => r.y), ...hashOrder(q.rows.filter((r) => !r.y), q.seed, (r) => r.file).slice(0, NEGATIVES));
+  });
+  const model = fit(rows);
+  const cal = calibrate(model, g, commits, split, commits.length);
+  write({
+    model: 'lr',
+    map_version: map.version,
+    trained_at_commit: headCommit(root),
+    map_built_at: at,
+    train: { commits: usable.filter((i) => i < split).length, rows: rows.length, positives: rows.filter((r) => r.y).length },
+    ...model,
+    ...cal,
+  });
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  return {
+    ok: true,
+    text: `Wrote factory/map/ranker.json. In this repo, on ${cal.holdout.commits} held-out commits the top 20 contained ${pct(cal.recall_at[20])} of the files that changed (95% CI ${cal.recall_ci[20].map(pct).join('-')}) ` +
+      `(top 10: ${pct(cal.recall_at[10])}; same folder: ${pct(cal.baseline_same_folder.pooled)} with ${cal.baseline_same_folder.avg_size} files). must_review takes the top ${cal.budget.k}.`,
+  };
+}
+
+function loadRanker(root, map) {
+  let m;
+  try {
+    m = readJson(configPath(root, 'map', 'ranker.json'));
+  } catch {
+    return { reason: 'factory/map/ranker.json is not valid JSON (run "factory rank train")' };
+  }
+  if (!m) return { reason: 'no factory/map/ranker.json (run "factory rank train")' };
+  if (m.uncalibrated) return { reason: m.uncalibrated };
+  if (m.feature_schema !== SCHEMA) return { reason: 'factory/map/ranker.json was trained with another feature schema (run "factory rank train")' };
+  if (m.map_version !== map.version) return { reason: `factory/map/ranker.json was trained on map version ${m.map_version}, this map is version ${map.version}` };
+  try {
+    if (isShallow(root)) return { reason: 'shallow clone: the history features cannot be computed' };
+    const behind = commitsSince(root, m.trained_at_commit);
+    if (behind > STALE) return { reason: `HEAD is ${behind} commits past the model (more than ${STALE}): run "factory rank train"` };
+  } catch {
+    return { reason: `the model was trained at ${m.trained_at_commit}, which is not in this history` };
+  }
+  return { model: m };
+}
+
+// Scores every candidate of an impact answer (c.p, c.explain) after adding
+// the same-folder and co-change pool. Returns the ranking's status; k is how
+// many ranked files must_review takes.
+export function rank(root, g, targets, candidates, offer) {
+  const seeds = targets.filter((t) => g.map.nodes[t]?.kind === 'file');
+  const { model, reason } = seeds.length ? loadRanker(root, g.map) : { reason: 'the ranker ranks file targets only' };
+  if (!model) return { status: 'uncalibrated', reason, k: UNCALIBRATED_K };
+  const commits = readHistory(root, WINDOW);
+  const h = historyWindow();
+  for (const c of commits) h.add(c);
+  const now = commits.at(-1)?.t ?? 0;
+  for (const s of seeds) extendPool(g, s, h, offer);
+  for (const c of candidates.values()) {
+    let best = null;
+    for (const s of seeds) {
+      const f = features(c, s, h, g.map.nodes, now);
+      const p = predict(model, f.x);
+      if (!best || p > best.p) best = { p, f };
+    }
+    const why = explain(model, best.f);
+    Object.assign(c, { p: round(best.p, 6), explain: why.length ? why : c.why.slice(0, 3) });
+  }
+  const { holdout, recall_at, recall_ci, baseline_same_folder } = model;
+  return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder, k: model.budget.k };
+}

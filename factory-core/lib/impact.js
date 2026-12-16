@@ -14,14 +14,15 @@ import { EXPLAINED_REASONS, allowRules, allowedBy, belowSyntactic, countsRow, is
 import { findMentions, mentionTerms } from './mentions.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
+import { rank } from './rank/model.js';
 
 const CORE_KINDS = new Set(['file', 'route', 'env', 'table', 'event', 'key', 'consumer']);
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 export const isTest = (f) => TEST_FILE.test(f);
+const MUST_REVIEW = 50;
 
-export function impact(root, targets, { depth = 2, map = null } = {}) {
-  map ||= readMap(root);
-  const tree = loadSections(root);
+// Edges indexed both ways, once per map: training reuses it for every seed.
+export function indexMap(map) {
   const out = new Map();
   const inn = new Map();
   for (const e of map.edges) {
@@ -30,8 +31,24 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
     out.get(e.from).push(e);
     inn.get(e.to).push(e);
   }
-  const outOf = (n, type) => (out.get(n) || []).filter((e) => !type || e.type === type);
-  const into = (n, type) => (inn.get(n) || []).filter((e) => !type || e.type === type);
+  return {
+    map,
+    outOf: (n, type) => (out.get(n) || []).filter((e) => !type || e.type === type),
+    into: (n, type) => (inn.get(n) || []).filter((e) => !type || e.type === type),
+  };
+}
+
+// Kinds of evidence a candidate can have. The ranker reads them as features;
+// only the graph kinds count toward the link features.
+const NOT_GRAPH = new Set(['card', 'history', 'folder', 'cochange']);
+const kindOf = (e) => (e?.type === 'imports' || e?.type === 'mocks' ? 'imports' : e?.type === 'declared' ? 'declared' : 'named');
+const stem = (f) => posix.basename(f).split('.')[0];
+
+export function impact(root, targets, { depth = 2, map = null } = {}) {
+  map ||= readMap(root);
+  const tree = loadSections(root);
+  const g = indexMap(map);
+  const { outOf, into } = g;
 
   // An ignored file is not in the map, but it is real: the answer is
   // "unknown", not an error.
@@ -55,107 +72,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
       }
     }
   }
-
-  // ----- who depends on the targets (breadth-first, limited depth) -----
-  // Every reached file gets a score: the score of the file it was reached
-  // from, times how strong that link is, times 0.6 for each extra step.
-  // A link shared by many files (a module imported by 300 files, a handler
-  // called from 200 places) is weak evidence for any one of them.
-  // A barrel edge (the importer's names are defined in another file) is
-  // followed one step from the start and never further: past the first step
-  // its importers only make the weak tail of the list.
-  const fan = (n) => 1 + Math.log10(Math.max(1, n));
-  const reached = new Map(); // node -> { hop, reason, at, via, score, weak }
-  const queue = [];
-  const scoreOf = (n) => (targets.includes(n) ? 1 : reached.get(n)?.score ?? 0);
-  const visit = (node, hop, reason, at, via, weight, barrel = false) => {
-    if (targets.includes(node)) return;
-    const score = scoreOf(via) * weight * (hop > 1 ? 0.6 : 1);
-    const weak = barrel && hop > 1;
-    const prev = reached.get(node);
-    if (prev && !(prev.weak && !weak)) {
-      if (prev.weak === weak && score > prev.score) Object.assign(prev, { reason, at, via, score });
-      if (prev.held && !barrel && hop < depth) {
-        prev.held = false;
-        queue.push(node);
-      }
-      return;
-    }
-    reached.set(node, { hop, reason, at, via, score, weak, held: barrel });
-    if (hop < depth && !barrel) queue.push(node);
-  };
-  const importReason = (e) =>
-    e.weak ? 'imports names it re-exports from other files'
-      : e.res === 'syntactic-fallback' ? `imports ${e.names.join(', ')}, not followed past this barrel (${e.reason})`
-        : e.via ? `imports ${e.names.join(', ')} through ${e.via.join(' > ')}` : 'imports';
-  const expand = (node, hop) => {
-    const kind = map.nodes[node]?.kind;
-    if (kind === 'file') {
-      const importers = into(node, 'imports');
-      const strong = importers.filter((e) => !e.weak).length;
-      for (const e of importers) {
-        const weight = (e.res === 'syntactic-fallback' ? 0.5 : 1) / fan(e.weak ? importers.length : strong);
-        visit(e.from, hop, importReason(e), e.at, node, weight, !!e.weak);
-      }
-      for (const e of into(node, 'mocks')) visit(e.from, hop, 'mocks', e.at, node, 0.9);
-      for (const e of into(node, 'declared')) visit(e.from, hop, `declared link${e.why ? ': ' + e.why : ''}`, e.at, node, 0.9);
-      const hub = (type, back, label) => {
-        for (const d of outOf(node, type)) {
-          const others = into(d.to, back).filter((c) => c.from !== node);
-          for (const c of others) visit(c.from, hop, `${label} ${d.to}`, c.at, node, 0.9 / fan(others.length) / fan(others.length));
-        }
-      };
-      hub('defines', 'calls', 'calls');
-      // A node a pack adds (channel, member, contract, entry) joins every file
-      // linked to it, in both directions: a receiver depends on its senders and
-      // a sender on its receivers.
-      for (const d of outOf(node)) {
-        if (CORE_KINDS.has(map.nodes[d.to]?.kind)) continue;
-        const others = into(d.to).filter((c) => c.from !== node);
-        for (const c of others) visit(c.from, hop, `${c.type} ${d.to}`, c.at, node, 0.9 / fan(others.length) / fan(others.length));
-      }
-      hub('emits', 'listens', 'listens to');
-      for (const d of outOf(node, 'declares')) {
-        if (!d.to.startsWith('table:')) continue;
-        const users = into(d.to, 'uses-table');
-        for (const u of users) visit(u.from, hop, `uses ${d.to}`, u.at, node, 0.9 / fan(users.length));
-      }
-    } else if (kind === 'route' || kind === 'key') {
-      reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
-      const ends = [...into(node, 'defines'), ...into(node, 'calls')];
-      for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e.at, node, 1 / fan(ends.length));
-    } else if (kind !== 'consumer') {
-      reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
-      const ends = into(node);
-      for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e.at, node, 1 / fan(ends.length));
-    }
-  };
-  for (const t of targets) expand(t, 1);
-  // A test file as the starting point: what matters is the code it tests.
-  for (const t of targets) {
-    if (!isTest(t)) continue;
-    for (const e of outOf(t, 'imports')) {
-      if (isTest(e.to) || targets.includes(e.to)) continue;
-      visit(e.to, 1, 'tested by the starting file', e.at, t, 0.85);
-    }
-  }
-  while (queue.length) {
-    const n = queue.shift();
-    expand(n, reached.get(n).hop + 1);
-  }
-  // Remove non-file hubs that were only placed to carry a score.
-  for (const [n, r] of reached) if (r.reason === 'target') reached.delete(n);
-
-  // Siblings: other files that use a module the changed file uses. They often
-  // change together; the rarer the shared module, the stronger the hint.
-  const siblings = [];
-  for (const t of targets) {
-    if (isTest(t)) continue;
-    for (const dep of outOf(t, 'imports')) {
-      const users = into(dep.to, 'imports').filter((e) => e.from !== t);
-      for (const u of users) siblings.push({ file: u.from, via: dep.to, at: u.at, score: 0.5 / (fan(users.length) * fan(users.length)), weak: !!(dep.weak || u.weak) });
-    }
-  }
+  const { reached, candidates, offer } = graphCandidates(g, targets, depth);
 
   // ----- card rules: "if this changes, also update" -----
   const allFiles = listFiles(root, tree.ignore);
@@ -190,7 +107,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
 
   // ----- summary -----
   const impactedFiles = [...reached].filter(([n]) => map.nodes[n]?.kind === 'file');
-  const consumers = [...reached].filter(([n]) => map.nodes[n]?.kind === 'consumer').map(([n, r]) => ({ consumer: n, ...r }));
+  const consumers = [...reached].filter(([n]) => map.nodes[n]?.kind === 'consumer').map(([n, { edge, kind, ...r }]) => ({ consumer: n, ...r }));
   const involved = new Set([
     ...targets.filter((t) => map.nodes[t]?.kind === 'file'),
     ...impactedFiles.map(([f]) => f),
@@ -214,39 +131,31 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   }
   for (const list of Object.values(bySection)) list.sort((a, b) => Number(b.direct) - Number(a.direct) || (a.file < b.file ? -1 : 1));
 
-  // ----- one ranked list of candidate files -----
-  const candidates = new Map();
-  // Weak: only reached through a barrel edge. Kept, so the full list still
-  // holds every file a barrel ties in, but after every other candidate.
-  const offer = (file, score, why, weak = false) => {
-    if (targets.includes(file) || map.nodes[file]?.kind !== 'file') return;
-    const c = candidates.get(file) || { file, score: 0, why: [], weak: true };
-    if (c.weak && !weak) Object.assign(c, { score: 0, why: [], weak: false });
-    if (weak && !c.weak) return;
-    c.score = Math.max(c.score, score);
-    c.why.push(why);
-    candidates.set(file, c);
-  };
-  for (const [f, r] of reached) {
-    if (map.nodes[f]?.kind !== 'file') continue;
-    offer(f, r.score, `${r.reason} (${r.at})`, r.weak);
-  }
-  for (const sb of siblings) offer(sb.file, sb.score, `also uses ${sb.via} (${sb.at})`, sb.weak);
-  for (const t of targets) {
-    for (const e of outOf(t, 'imports')) offer(e.to, (isTest(t) ? 0.85 : 0.6) * (e.weak ? 0.1 : 1), `imported by ${t} (${e.at})`, !!e.weak);
-  }
-  for (const c of cardRules) offer(c.file, 0.9, `card rule: ${c.because}${c.why ? ' - ' + c.why : ''}`);
-  for (const h of history) offer(h.file, 0.7 * h.ratio, `changed together ${h.together} times`);
-  // Sorted on full-precision scores; only the text output rounds.
-  const ranked = [...candidates.values()]
-    .sort((a, b) => a.weak - b.weak || b.score - a.score || (a.file < b.file ? -1 : 1))
-    .map(({ weak, ...c }) => (weak ? { ...c, weak } : c));
+  // ----- one ranked list, then the two tiers -----
+  for (const c of cardRules) offer(c.file, 0.9, `card rule: ${c.because}${c.why ? ' - ' + c.why : ''}`, 'card', { pin: 'card rule' });
+  for (const h of history) offer(h.file, 0.7 * h.ratio, `changed together ${h.together} times`, 'history');
+  const ranking = rank(root, g, targets, candidates, offer);
+  // Uncalibrated: today's scores (sorted at full precision; only the text
+  // output rounds), weak candidates last. Calibrated: the model's score.
+  const ranked = [...candidates.values()].sort((a, b) =>
+    (ranking.status === 'calibrated' ? b.p - a.p : a.weak - b.weak || b.score - a.score) || (a.file < b.file ? -1 : 1));
+  // must_review: the pins (rules people wrote, tests of the change) and the
+  // top k, at most MUST_REVIEW files unless the pins alone are more.
+  let room = Math.min(ranking.k, MUST_REVIEW - ranked.filter((c) => c.pin).length);
+  const mustReview = ranked
+    .filter((c) => c.pin || room-- > 0)
+    .map((c) => ({ file: c.file, ...(c.p === undefined ? { score: c.score } : { p: c.p }), explain: c.explain || c.why.slice(0, 3), ...(c.pin ? { pinned: c.pin } : {}) }));
+  const full = {};
+  ranked.forEach((c, i) => (full[map.nodes[c.file].section || '(no section)'] ||= []).push({ file: c.file, rank: i + 1 }));
 
   return {
     targets,
     depth,
     ...coverageStatus(root, map, tree, targets, ignoredTargets, sections),
-    candidates: ranked,
+    ranking: Object.fromEntries(Object.entries(ranking).filter(([k]) => k !== 'k')),
+    must_review: mustReview,
+    full: sortKeys(full),
+    candidates: ranked.map(({ file, score, p, why, weak }) => ({ file, score, ...(p === undefined ? {} : { p }), why, ...(weak ? { weak } : {}) })),
     sections: [...sections].sort(),
     risk_tags: Object.fromEntries([...risk].sort()),
     depends_on: dependsOn,
@@ -256,6 +165,151 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
     contracts,
     history,
   };
+}
+
+// The graph's candidates for the targets: every file reached through links
+// (breadth-first, limited depth), siblings and the files the targets import,
+// each with its evidence. `offer` adds more candidates to the same list.
+export function graphCandidates(g, targets, depth) {
+  const { map, outOf, into } = g;
+  // ----- who depends on the targets (breadth-first, limited depth) -----
+  // Every reached file gets a score: the score of the file it was reached
+  // from, times how strong that link is, times 0.6 for each extra step.
+  // A link shared by many files (a module imported by 300 files, a handler
+  // called from 200 places) is weak evidence for any one of them.
+  // A barrel edge (the importer's names are defined in another file) is
+  // followed one step from the start and never further: past the first step
+  // its importers only make the weak tail of the list.
+  const fan = (n) => 1 + Math.log10(Math.max(1, n));
+  const reached = new Map(); // node -> { hop, reason, at, via, score, weak, edge, kind }
+  const queue = [];
+  const scoreOf = (n) => (targets.includes(n) ? 1 : reached.get(n)?.score ?? 0);
+  const visit = (node, hop, reason, edge, via, weight, barrel = false, kind = kindOf(edge)) => {
+    if (targets.includes(node)) return;
+    const at = edge.at;
+    const score = scoreOf(via) * weight * (hop > 1 ? 0.6 : 1);
+    const weak = barrel && hop > 1;
+    const prev = reached.get(node);
+    if (prev && !(prev.weak && !weak)) {
+      if (prev.weak === weak && score > prev.score) Object.assign(prev, { reason, at, via, score, edge, kind });
+      if (prev.held && !barrel && hop < depth) {
+        prev.held = false;
+        queue.push(node);
+      }
+      return;
+    }
+    reached.set(node, { hop, reason, at, via, score, weak, held: barrel, edge, kind });
+    if (hop < depth && !barrel) queue.push(node);
+  };
+  const importReason = (e) =>
+    e.weak ? 'imports names it re-exports from other files'
+      : e.res === 'syntactic-fallback' ? `imports ${e.names.join(', ')}, not followed past this barrel (${e.reason})`
+        : e.via ? `imports ${e.names.join(', ')} through ${e.via.join(' > ')}` : 'imports';
+  const expand = (node, hop) => {
+    const kind = map.nodes[node]?.kind;
+    if (kind === 'file') {
+      const importers = into(node, 'imports');
+      const strong = importers.filter((e) => !e.weak).length;
+      for (const e of importers) {
+        const weight = (e.res === 'syntactic-fallback' ? 0.5 : 1) / fan(e.weak ? importers.length : strong);
+        visit(e.from, hop, importReason(e), e, node, weight, !!e.weak);
+      }
+      for (const e of into(node, 'mocks')) visit(e.from, hop, 'mocks', e, node, 0.9);
+      for (const e of into(node, 'declared')) visit(e.from, hop, `declared link${e.why ? ': ' + e.why : ''}`, e, node, 0.9);
+      const hub = (type, back, label) => {
+        for (const d of outOf(node, type)) {
+          const others = into(d.to, back).filter((c) => c.from !== node);
+          for (const c of others) visit(c.from, hop, `${label} ${d.to}`, c, node, 0.9 / fan(others.length) / fan(others.length));
+        }
+      };
+      hub('defines', 'calls', 'calls');
+      // A node a pack adds (channel, member, contract, entry) joins every file
+      // linked to it, in both directions: a receiver depends on its senders and
+      // a sender on its receivers.
+      for (const d of outOf(node)) {
+        if (CORE_KINDS.has(map.nodes[d.to]?.kind)) continue;
+        const others = into(d.to).filter((c) => c.from !== node);
+        for (const c of others) visit(c.from, hop, `${c.type} ${d.to}`, c, node, 0.9 / fan(others.length) / fan(others.length));
+      }
+      hub('emits', 'listens', 'listens to');
+      for (const d of outOf(node, 'declares')) {
+        if (!d.to.startsWith('table:')) continue;
+        const users = into(d.to, 'uses-table');
+        for (const u of users) visit(u.from, hop, `uses ${d.to}`, u, node, 0.9 / fan(users.length));
+      }
+    } else if (kind === 'route' || kind === 'key') {
+      reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
+      const ends = [...into(node, 'defines'), ...into(node, 'calls')];
+      for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e, node, 1 / fan(ends.length));
+    } else if (kind !== 'consumer') {
+      reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
+      const ends = into(node);
+      for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e, node, 1 / fan(ends.length));
+    }
+  };
+  for (const t of targets) expand(t, 1);
+  // A test file as the starting point: what matters is the code it tests.
+  for (const t of targets) {
+    if (!isTest(t)) continue;
+    for (const e of outOf(t, 'imports')) {
+      if (isTest(e.to) || targets.includes(e.to)) continue;
+      visit(e.to, 1, 'tested by the starting file', e, t, 0.85, false, 'tested');
+    }
+  }
+  while (queue.length) {
+    const n = queue.shift();
+    expand(n, reached.get(n).hop + 1);
+  }
+  // Remove non-file hubs that were only placed to carry a score.
+  for (const [n, r] of reached) if (r.reason === 'target') reached.delete(n);
+
+  // Siblings: other files that use a module the changed file uses. They often
+  // change together; the rarer the shared module, the stronger the hint.
+  const siblings = [];
+  for (const t of targets) {
+    if (isTest(t)) continue;
+    for (const dep of outOf(t, 'imports')) {
+      const users = into(dep.to, 'imports').filter((e) => e.from !== t);
+      for (const u of users) siblings.push({ file: u.from, via: dep.to, at: u.at, score: 0.5 / (fan(users.length) * fan(users.length)), weak: !!(dep.weak || u.weak) });
+    }
+  }
+
+  const candidates = new Map();
+  // Weak: only reached through a barrel edge. Kept, so the full list still
+  // holds every file a barrel ties in, but after every other candidate.
+  const offer = (file, score, why, kind, o = {}) => {
+    if (targets.includes(file) || map.nodes[file]?.kind !== 'file') return;
+    const c = candidates.get(file) || { file, score: 0, why: [], weak: true, kinds: new Set(), hop: 0, conf: 0, pack: 0, graph: 0, links: 0 };
+    candidates.set(file, c);
+    c.kinds.add(kind);
+    c.pin ||= o.pin;
+    if (o.hop) c.hop = c.hop ? Math.min(c.hop, o.hop) : o.hop;
+    if (o.edge) {
+      c.conf = Math.max(c.conf, o.edge.confidence ?? 1);
+      if (o.edge.producer?.startsWith('pack:')) c.pack = 1;
+    }
+    if (!NOT_GRAPH.has(kind)) {
+      c.links++;
+      if (score >= c.graph) Object.assign(c, { graph: score, link: why });
+    }
+    if (c.weak && !o.weak) Object.assign(c, { score: 0, why: [], weak: false });
+    if (o.weak && !c.weak) return;
+    c.score = Math.max(c.score, score);
+    c.why.push(why);
+  };
+  for (const [f, r] of reached) {
+    if (map.nodes[f]?.kind !== 'file') continue;
+    const pin = r.kind === 'tested' ? 'tested by the starting file'
+      : r.hop !== 1 ? null
+        : r.kind === 'declared' ? 'declared link'
+          : r.kind === 'imports' && isTest(f) && stem(f) === stem(r.via) ? 'tested-by: the test of the changed file' : null;
+    offer(f, r.score, `${r.reason} (${r.at})`, r.kind, { weak: r.weak, edge: r.edge, hop: r.hop, pin });
+  }
+  for (const sb of siblings) offer(sb.file, sb.score, `also uses ${sb.via} (${sb.at})`, 'sibling', { weak: sb.weak });
+  for (const t of targets) {
+    for (const e of outOf(t, 'imports')) offer(e.to, (isTest(t) ? 0.85 : 0.6) * (e.weak ? 0.1 : 1), `imported by ${t} (${e.at})`, 'imported', { weak: !!e.weak, edge: e });
+  }
+  return { reached, candidates, offer };
 }
 
 // ----- coverage: can this answer be trusted to be complete? -----
@@ -392,10 +446,17 @@ export function formatImpact(r) {
     }
   }
   lines.push('');
-  lines.push('Ranked candidates (score 0-1, highest first):');
-  if (!r.candidates.length) lines.push(`  ${none}`);
-  for (const c of r.candidates.slice(0, r.top || 30)) lines.push(`  ${c.score.toFixed(2)}  ${c.file}  (${c.why[0]})${c.weak ? '  [weak: only through a barrel]' : ''}`);
-  if (r.candidates.length > (r.top || 30)) lines.push(`  ... ${r.candidates.length - (r.top || 30)} more (use --json for all)`);
+  const g = r.ranking;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  lines.push(g.status === 'calibrated'
+    ? `Ranking: learned from this repo's history (trained at ${g.trained_at_commit.slice(0, 9)}). On ${g.holdout.commits} held-out commits the top 20 contained ${pct(g.recall_at[20])} of the files that changed (95% CI ${g.recall_ci[20].map(pct).join('-')}; same folder: ${pct(g.baseline_same_folder.pooled)} with ${g.baseline_same_folder.avg_size} files).`
+    : `Ranking: UNCALIBRATED (${g.reason}). Today's link scores, no recall claim.`);
+  lines.push(`Must review (${r.must_review.length} of ${r.candidates.length}, highest first):`);
+  if (!r.must_review.length) lines.push(`  ${none}`);
+  for (const m of r.must_review) lines.push(`  ${(m.p ?? m.score).toFixed(2)}  ${m.file}${m.pinned ? `  [always: ${m.pinned}]` : ''}  (${m.explain.join('; ')})`);
+  const full = Object.entries(r.full);
+  if (full.length) lines.push('', `Full list by section (all ${r.candidates.length}, rank in the list):`);
+  for (const [s, list] of full) lines.push(`  ${s}`, ...list.map((f) => `    ${String(f.rank).padStart(5)}  ${f.file}`));
   block('Outside consumers (cannot be changed in this repo):', r.outside_consumers, (c) => `  ${c.consumer}  (${c.reason})`);
   block('Card rules ("if this changes, also update"):', r.card_rules, (c) => `  ${c.file}  (because ${c.because} changed${c.why ? ': ' + c.why : ''})`);
   block('Usually changed together (git history):', r.history, (h) => `  ${h.file}  (${h.together} times, ${Math.round(h.ratio * 100)}%)`);
