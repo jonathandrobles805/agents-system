@@ -179,7 +179,9 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
   const bareWords = [...new Set([...words, ...wanted.filter((w) => w.py).flatMap((w) => w.stems.map((s) => `.${s}`))])];
   const lines = [...grepLines(root, words, files.filter((f) => !bare.has(f))), ...grepLines(root, bareWords, files.filter((f) => bare.has(f)))];
   for (const { file, line, text } of lines) {
-    const lits = lineLiterals(text).filter((l) => !TEST_NAME.test(text.slice(0, l.start)));
+    // A test call sits right before its name: only the last few characters
+    // matter, which keeps a line with thousands of strings linear.
+    const lits = lineLiterals(text).filter((l) => !TEST_NAME.test(text.slice(Math.max(0, l.start - 80), l.start)));
     // Consecutive quoted pieces joined: File.join(ROOT, 'src', 'api', 'x.js').
     const values = lits.map((l) => l.value);
     if (bare.has(file)) values.push(...text.replace(/(^|\s)#.*$/, '').split(/[\s=]+/).map((w) => w.replace(/^[[('"`]+|[\]),;:'"`]+$/g, '')));

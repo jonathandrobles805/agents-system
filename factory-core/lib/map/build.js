@@ -38,6 +38,7 @@ import {
   findImports,
   findLoaders,
   findPrismaModels,
+  findMockCalls,
   findReferencePaths,
   findSqlTables,
   findTableUses,
@@ -251,7 +252,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     guard(p.file, () => {
       let inString = null; // built only when needed
       const quoted = (offset) => (inString ||= stringSpans(p.code))(offset);
-      for (const imp of [...findImports(p.code, p.lineOf), ...findReferencePaths(texts.get(p.file), p.lineOf, /\.(?:vue|svelte)$/.test(p.file))]) {
+      for (const imp of [...findImports(p.code, p.lineOf), ...findMockCalls(p.code, p.lineOf), ...findReferencePaths(texts.get(p.file), p.lineOf, /\.(?:vue|svelte)$/.test(p.file))]) {
         const found = resolveAll(p.file, imp.spec);
         // A reason means the resolver knows the path is ours (a relative path,
         // a workspace package, a generated file) and still found no file.
@@ -261,7 +262,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
         const targets = found.filter((t) => t !== p.file).sort();
         const at = `${p.file}:${imp.line}`;
         if (!imp.names) {
-          for (const t of targets) add(p.file, t, 'imports', at);
+          for (const t of targets) add(p.file, t, imp.type || 'imports', at);
           continue;
         }
         const links = new Map(); // defining file -> { names, res, via, reason }

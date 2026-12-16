@@ -81,7 +81,7 @@ const EXT = {
   hcl: 'hcl', cue: 'cue', astro: 'astro', mdx: 'mdx', ipynb: 'jupyter',
 };
 const NOT_CODE_EXT = new Set([
-  'md', 'markdown', 'txt', 'jsonl', 'ndjson', 'geojson', 'rst', 'adoc', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'toml', 'ini',
+  'md', 'markdown', 'txt', 'jsonl', 'ndjson', 'geojson', 'rst', 'adoc', 'json', 'jsonc', 'json5', 'tsbuildinfo', 'yaml', 'yml', 'toml', 'ini',
   'cfg', 'conf', 'xml', 'csv', 'tsv', 'lock', 'log', 'snap', 'html', 'htm', 'css', 'scss', 'sass',
   'less', 'styl', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif', 'tif', 'tiff',
   'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'mp4', 'wav', 'webm', 'ogg', 'mov', 'zip', 'gz',

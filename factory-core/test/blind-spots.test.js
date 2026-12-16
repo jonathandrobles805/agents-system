@@ -400,3 +400,35 @@ test('impact: package.json scripts, main and bin link what they run; a Procfile,
   assert.deepEqual(other('src/events/listeners.js'), ['.github/workflows/ci.yml:4']);
   assert.deepEqual(other('src/events/index.js'), [], '"jest src/events" names a folder, not the file');
 });
+
+// Found on cal.com: a committed 4 MB one-line tsconfig.build.tsbuildinfo made one answer take ~100 s.
+test('impact: a build cache named like a config, and any line with thousands of strings, is not a slow or false mention', (t) => {
+  const many = Array.from({ length: 4000 }, (_, i) => `"some words ${i} src/api/target.ts"`).join(', ');
+  const root = makeFixture({ files: {
+    'src/api/target.ts': 'export const x = 1;\n',
+    'tsconfig.build.tsbuildinfo': `{"program":{"fileNames":[${Array.from({ length: 60000 }, () => '"./src/api/target.ts"').join(',')}]}}\n`,
+    'tsconfig.json': `{ "files": [${many}] }\n`,
+  } });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const start = Date.now();
+  const r = runCli(root, ['impact', 'src/api/target.ts', '--json']);
+  assert.ok(Date.now() - start < 10000, `took ${Date.now() - start} ms`);
+  const files = JSON.parse(r.out).unknown.mentions.map((m) => m.at.split(':')[0]);
+  assert.ok(!files.includes('tsconfig.build.tsbuildinfo'), 'a build cache is not a mention');
+  assert.ok(files.includes('tsconfig.json'), 'the real config still is');
+});
+
+// Found on cal.com: vi.mock("@calcom/prisma") in 50 tests had no link.
+test('map: jest.mock / vi.mock / requireActual / importActual link the test to the module it mocks', (t) => {
+  const root = makeFixture({ files: {
+    'src/api/db.js': 'export const db = 1;\n',
+    'src/api/db.test.js': "vi.mock('./db.js', () => ({ db: 2 }));\nconst real = await vi.importActual('./db.js');\n",
+    'src/ui/x.test.js': "jest.mock('../api/db');\nconst r = jest.requireActual('../api/db');\njest.doMock('../api/nope');\n",
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  const mocks = m.edges.filter((e) => e.type === 'mocks' && e.to === 'src/api/db.js').map((e) => e.at).sort();
+  assert.deepEqual(mocks, ['src/api/db.test.js:1', 'src/api/db.test.js:2', 'src/ui/x.test.js:1', 'src/ui/x.test.js:2']);
+  assert.ok(m.unresolved.some((u) => u.at === 'src/ui/x.test.js:3' && u.kind === 'unresolved-import'), 'a mock of a missing file is reported');
+});

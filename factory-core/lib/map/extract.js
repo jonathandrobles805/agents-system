@@ -99,6 +99,13 @@ export function findGlobImports(code, lineOf) {
 // `/// <reference path="x.d.ts" />` (TypeScript; relative to the file even
 // without "./") and, in a Vue or Svelte file, `<script src="x">`, read from the
 // text before comments are stripped.
+// jest.mock('./db') / vi.mock / requireActual / importActual: the test depends
+// on that module's shape, so it links like an import, as type 'mocks'.
+export function findMockCalls(code, lineOf) {
+  return [...code.matchAll(/\b(?:jest|vi)\.(?:mock|doMock|unmock|setMock|requireActual|requireMock|importActual|importMock)\(\s*(['"`])([^'"`\n]+)\1/g)]
+    .map((m) => ({ spec: m[2], line: lineOf(m.index), offset: m.index, names: null, type: 'mocks' }));
+}
+
 export function findReferencePaths(raw, lineOf, sfc) {
   const ref = (m, spec) => ({ spec, line: lineOf(m.index), offset: m.index, names: null });
   return [
