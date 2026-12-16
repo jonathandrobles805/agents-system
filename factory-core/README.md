@@ -275,7 +275,18 @@ Every decision is stored on the node as `evidence: [{ rule, detail }]`. `factory
 
 ### Packs: frameworks and languages
 
-A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. factory-core ships no packs; the contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
+A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. The contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
+
+**Route packs** (shipped). Each finds its framework through the nearest `package.json` that depends on it:
+
+| Pack | Routes | Callers |
+|---|---|---|
+| `nextjs` (`next`) | `app/**/page.*` (GET) and `app/**/route.*` (its exported `GET`/`POST`/...), `pages/**` (`pages/api/**` as ALL), also under `src/`. `(group)` and `@slot` folders leave the URL; `_private` and `(.)intercepted` folders are no route; `[x]` and `[...x]` become `:param`; `[[...x]]` gives both `/x` and `/x/:param`. A `basePath` in `next.config` is reported, not applied. | core URL matcher |
+| `medusa` (`@medusajs/framework`, `@medusajs/medusa`) | `src/api/**/route.ts` (or `src/<block>/api/**` registry blocks) with its exported verbs; `[id]` becomes `:param`. | `sdk.client.fetch("/admin/...")`, with or without the leading `/` |
+| `rpc-dotted` (a `router.post("documents.list")` or `router.register("a.b", [...])` in the code) | the dotted name under the prefix of the `mount("/api", x)` / `.use("/api", x)` that covers its folder | `client.post("/documents.list")`, matched by the RPC name |
+| `openapi` (an `openapi.json`/`.yaml` or swagger file) | each operation is a `contract:openapi:<file>#<METHOD> <path>` node; the spec `calls` the route at `servers[0]` + path, so changing the handler lists the spec | `client.GET("/orders/{id}")` when `openapi-fetch` is a dependency (confidence 1) |
+
+A call that fits more than 3 routes gets no link, only an `ambiguous-call` with the candidate count ("could reach 21 routes (/*.create): unknown, check"). A call that fits none is an `unresolved-call` "dangling: no route for ...". A computed path on a known client, a route file with no exported verb, an RPC name built at runtime, a router no mount covers and a spec outside the YAML subset are reported too. All of these make the file `partial` and show under "Unresolved callers" in `factory impact`.
 
 `factory packs` lists each detected pack, its status (`ran`, `disabled`, `error`), its evidence and how many nodes, links, read states and unresolved sites it added. `"packs": { "disable": ["id"] }` or `"enable": [...]` in settings.json overrides detection. A pack that throws or returns invalid output adds nothing, fails `factory map check`, and makes every impact answer `partial`.
 
@@ -498,7 +509,7 @@ Step 3 can take the top of the list first and stop when candidates stop holding 
 - **URL paths with non-ASCII or percent-encoded segments** are not linked to routes.
 - **The write guard only watches file-writing tools.** A shell command can still write a file. Enforce section limits at the operating-system level too: run each agent in its own worktree or sandbox with write access only to its section.
 - **The scanners use patterns, not a full parser.** They miss imports whose path is built from a variable, routes whose path is built at runtime, and URLs assembled from many pieces. Add these to `declared.json`.
-- **Framework file-based routing isn't detected yet** (e.g. Next.js `pages/api/` or `app/` routes). Add those links to `declared.json` until a scanner exists.
+- **File-based routing covers Next.js, Medusa, dotted RPC names and OpenAPI only.** SvelteKit, Nuxt, Remix, tRPC, Medusa's typed `sdk.admin.product.list()` methods and routers mounted at runtime (plugin hooks) are not followed yet.
 - **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files. Other languages are `text-only`: answers that touch them are `partial` or `unknown`, and `factory check` fails until a pack reads them or a `coverage.allow` entry says why they may stay unread.
 - **Import-looking text inside a string** (a test fixture) can still create an import link when it resolves; it is never reported as an unresolved import.
 - **Generated code is tagged, not yet down-ranked** in the candidate list.
