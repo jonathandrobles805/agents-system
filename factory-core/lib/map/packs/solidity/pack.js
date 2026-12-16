@@ -15,7 +15,7 @@
 import { posix } from 'node:path';
 import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
-const g = await grammar('tree-sitter-solidity');
+export const g = await grammar('tree-sitter-solidity', import.meta.url);
 const query = g?.query(`
 (import_directive source: (string) @import)
 (source_file [(contract_declaration name: (identifier) @def) (interface_declaration name: (identifier) @def) (library_declaration name: (identifier) @def)])
@@ -34,7 +34,7 @@ const ancestors = (f) => {
 };
 const PROJECT_FILE = /(^|\/)(foundry\.toml|remappings\.txt|package\.json|hardhat\.config\.[cm]?[jt]s)$/;
 
-function extract(root) {
+export function extract(root) {
   const out = { imports: [], defs: new Set(), bases: [] };
   for (const { name, node } of query.captures(root)) {
     if (name === 'import') out.imports.push({ spec: node.text.slice(1, -1), line: lineOf(node) });

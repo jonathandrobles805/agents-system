@@ -12,22 +12,25 @@
 // else is outside the repository (standard library, third-party).
 
 import { posix } from 'node:path';
+import { lineIndex } from '../../source.js';
 import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
-const g = await grammar('tree-sitter-go');
+export const g = await grammar('tree-sitter-go', import.meta.url);
+// The tree gives imports, declarations, and the comments and strings to blank
+// out; names used are then read from the remaining text (capturing every
+// identifier through the query costs more than parsing).
 const query = g?.query(`
 (package_clause (package_identifier) @package)
-(import_spec name: (_)? @alias path: (_) @import)
+(import_spec) @import
 (source_file (function_declaration name: (identifier) @def))
 (source_file (type_declaration [(type_spec name: (type_identifier) @def) (type_alias name: (type_identifier) @def)]))
 (source_file (var_declaration [(var_spec name: (identifier) @def) (var_spec_list (var_spec name: (identifier) @def))]))
 (source_file (const_declaration (const_spec name: (identifier) @def)))
-(selector_expression operand: (identifier) @qual field: (field_identifier) @sel)
-(qualified_type package: (package_identifier) @qual name: (type_identifier) @sel)
-(keyed_element key: (literal_element (identifier) @key))
-(identifier) @ref
-(type_identifier) @ref
+[(comment) (interpreted_string_literal) (raw_string_literal) (rune_literal)] @blank
 `);
+// A name not after a dot, and not a struct key, label or new variable (`x:`, `x :=`).
+const NAME = /(?<![.\w])[A-Za-z_]\w*(?!\w|\s*:)/g;
+const SELECTOR = /(?<![.\w])([A-Za-z_]\w*)\.([A-Za-z_]\w*)/g;
 
 const goFiles = (ctx) => ctx.files.filter((f) => f.endsWith('.go'));
 const isTestFile = (f) => f.endsWith('_test.go');
@@ -37,21 +40,41 @@ const inRepo = (dir, rel) => {
   const p = posix.join(dir || '.', rel);
   return p === '.' ? '' : p.startsWith('../') ? null : p;
 };
+// The names an import is likely used under: its alias, or the last path element (`/v2` skipped).
+const aliasesOf = (imp) => {
+  if (imp.alias) return [imp.alias];
+  const parts = imp.path.split('/');
+  const last = /^v\d+$/.test(parts.at(-1)) && parts.length > 1 ? parts.at(-2) : parts.at(-1);
+  return [...new Set([last, last.replace(/^go-|[.-]go$/g, '').replace(/\W/g, '')])];
+};
 
-function extract(root) {
-  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), refs: new Map() };
-  const keys = new Set();
-  for (const m of query.matches(root)) {
-    const c = Object.fromEntries(m.captures.map((x) => [x.name, x.node]));
-    if (c.package) out.package = c.package.text;
-    else if (c.import) out.imports.push({ path: c.import.text.slice(1, -1), alias: c.alias?.text, line: lineOf(c.import) });
-    else if (c.def) out.defs.add(c.def.text);
-    else if (c.qual) {
-      if (!out.quals.has(c.qual.text)) out.quals.set(c.qual.text, new Set());
-      out.quals.get(c.qual.text).add(c.sel.text);
-    } else if (c.key) keys.add(c.key.startIndex);
-    else if (!keys.has(c.ref.startIndex) && !out.refs.has(c.ref.text)) out.refs.set(c.ref.text, lineOf(c.ref));
+export function extract(root, text) {
+  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), words: '' };
+  let blanked = '';
+  let done = 0;
+  for (const { name, node } of query.captures(root)) {
+    if (name === 'blank') {
+      if (node.startIndex < done) continue; // inside one already blanked
+      blanked += text.slice(done, node.startIndex) + text.slice(node.startIndex, node.endIndex).replace(/[^\n]/g, ' ');
+      done = node.endIndex;
+    } else if (name === 'package') out.package = node.text;
+    else if (name === 'import') {
+      const path = node.childForFieldName('path');
+      out.imports.push({ path: path.text.slice(1, -1), alias: node.childForFieldName('name')?.text, line: lineOf(path) });
+    } else out.defs.add(node.text);
   }
+  blanked += text.slice(done);
+  const lines = lineIndex(blanked);
+  const aliases = new Set(out.imports.flatMap(aliasesOf));
+  for (const m of blanked.matchAll(SELECTOR)) {
+    if (!aliases.has(m[1])) continue;
+    if (!out.quals.has(m[1])) out.quals.set(m[1], new Set());
+    out.quals.get(m[1]).add(m[2]);
+  }
+  const words = new Map();
+  for (const m of blanked.matchAll(NAME)) if (!out.defs.has(m[0]) && !words.has(m[0])) words.set(m[0], lines(m.index));
+  // One string, not a Map: millions of small entries cost hundreds of MB on a large repository.
+  out.words = [...words].map(([w, line]) => `${w} ${line}`).join('\n');
   return out;
 }
 
@@ -137,8 +160,6 @@ export default {
   version: 1,
   detect: (ctx) => detectFiles(g, goFiles(ctx), '.go'),
   produce(ctx) {
-    const files = goFiles(ctx);
-    const { coverage, data } = parseAll(ctx, g, files, extract);
     const resolve = project(ctx);
     const edges = [];
     const unresolved = [];
@@ -150,15 +171,23 @@ export default {
       edges.push({ from, to, type: 'imports', at: `${from}:${line}`, confidence: extra ? 0.8 : 1, ...extra });
     };
 
-    // Package-level names per package (directory + package clause).
-    const groups = new Map();
-    for (const [f, d] of data) {
-      const key = `${dirOf(f)}\0${d.package}`;
-      if (!groups.has(key)) groups.set(key, new Map());
-      for (const name of d.defs) {
-        const by = groups.get(key);
-        if (!by.has(name)) by.set(name, []);
-        by.get(name).push(f);
+    // Files of one package (folder + package clause) see each other's
+    // package-level names; a test file sees the others, never the other way round.
+    const { coverage, data } = parseAll(ctx, g, goFiles(ctx), extract);
+    for (const list of Map.groupBy(data.keys(), dirOf).values()) {
+      const definedBy = new Map(); // package clause + name -> files
+      for (const t of list) {
+        for (const name of data.get(t).defs) {
+          const key = `${data.get(t).package}\0${name}`;
+          definedBy.set(key, [...(definedBy.get(key) || []), t]);
+        }
+      }
+      for (const f of list) {
+        const d = data.get(f);
+        for (const [name, line] of d.words.split('\n').map((w) => w.split(' '))) {
+          for (const t of definedBy.get(`${d.package}\0${name}`) || []) if (isTestFile(f) || !isTestFile(t)) link(f, t, line, { basis: 'same-package' });
+        }
+        d.words = null; // no longer needed: free it
       }
     }
 
@@ -170,7 +199,7 @@ export default {
           unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.path });
           continue;
         }
-        const name = imp.alias || data.get(r.files.find((t) => data.has(t)))?.package || posix.basename(imp.path);
+        const name = imp.alias || data.get(r.files.find((t) => data.has(t)))?.package;
         const used = [...(d.quals.get(name) || [])];
         const definers = r.files.filter((t) => used.some((n) => data.get(t)?.defs.has(n)));
         // A name no read file defines may live in a file that could not be read;
@@ -178,12 +207,6 @@ export default {
         const allFound = used.length && used.every((n) => definers.some((t) => data.get(t).defs.has(n)));
         const targets = allFound ? definers : [...definers, ...r.files.filter((t) => !data.has(t))];
         for (const t of targets.length ? targets : r.files) link(f, t, imp.line);
-      }
-      // Same package: a test file sees the package's other files, never the other way round.
-      const defs = groups.get(`${dirOf(f)}\0${d.package}`);
-      for (const [name, line] of d.refs) {
-        if (d.defs.has(name)) continue;
-        for (const t of defs.get(name) || []) if (isTestFile(f) || !isTestFile(t)) link(f, t, line, { basis: 'same-package' });
       }
     }
     return { edges, coverage, unresolved };

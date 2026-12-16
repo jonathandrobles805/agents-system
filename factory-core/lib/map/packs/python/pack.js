@@ -15,7 +15,7 @@
 import { posix } from 'node:path';
 import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
-const g = await grammar('tree-sitter-python');
+export const g = await grammar('tree-sitter-python', import.meta.url);
 const query = g?.query(`
 (import_statement name: [(dotted_name) @module (aliased_import name: (dotted_name) @module)])
 (import_from_statement module_name: (_) @from)
@@ -25,7 +25,7 @@ const pyFiles = (ctx) => ctx.files.filter((f) => /\.pyi?$/.test(f));
 const dirOf = (f) => (f.includes('/') ? posix.dirname(f) : '');
 const join = (...parts) => parts.filter(Boolean).join('/');
 
-function extract(root) {
+export function extract(root) {
   const out = [];
   for (const { node } of query.captures(root)) {
     if (node.parent.type === 'import_from_statement') {

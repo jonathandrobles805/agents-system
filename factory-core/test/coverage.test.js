@@ -20,6 +20,9 @@ test('coverage: fixed lists of states, reasons and partial flags', () => {
   assert.deepEqual(languageOf('src/a.tsx'), { lang: 'typescript', code: true, extractor: 'core' });
   assert.equal(languageOf('README.md').code, false);
   assert.equal(languageOf('weird.xyz').code, true, 'an unknown extension counts as code (fail safe)');
+  // Names that are also Object.prototype keys (Grafana has icons/constructor.svg).
+  assert.deepEqual(languageOf('icons/constructor.svg'), { lang: 'svg', code: false, extractor: null });
+  assert.deepEqual(languageOf('a.constructor'), { lang: 'unknown', code: true, extractor: null });
 });
 
 test('coverage: every tracked file gets exactly one state and a reason when below syntactic', (t) => {
