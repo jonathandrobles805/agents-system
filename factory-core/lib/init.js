@@ -50,9 +50,9 @@ const PROVENANCE_FILE = 'factory/init-provenance.json';
 // pkg/build. In a git repository, untracked build output is already left out
 // by .gitignore, and the map's classifier skips only on evidence. So these
 // are ignored only when there is no git to tell tracked from generated.
-export const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
+const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
 
-export function defaultIgnore(root) {
+function defaultIgnore(root) {
   return isGitRepo(root) ? DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)) : DEFAULT_IGNORE;
 }
 

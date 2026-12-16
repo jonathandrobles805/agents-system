@@ -19,25 +19,18 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PACK_ID = /^[a-z][a-z0-9-]*$/;
 
 async function loadPacks() {
-  const paths = [];
+  const packs = [];
   for (const name of readdirSync(HERE).sort()) {
     const full = join(HERE, name);
-    if (name.endsWith('.pack.js')) paths.push(full);
-    else if (statSync(full).isDirectory() && existsSync(join(full, 'pack.js'))) paths.push(join(full, 'pack.js'));
-  }
-  const packs = [];
-  for (const p of paths) {
-    const mod = await import(pathToFileURL(p).href);
-    const pack = mod.default;
+    let p = join(full, 'pack.js');
+    if (name.endsWith('.pack.js')) p = full;
+    else if (!statSync(full).isDirectory() || !existsSync(p)) continue;
+    const pack = (await import(pathToFileURL(p).href)).default;
     const errors = validatePack(pack);
     if (errors.length) throw new Error(`pack ${p}: ${errors.join('; ')}`);
     packs.push(pack);
   }
-  return sortPacks(packs);
-}
-
-export function sortPacks(packs) {
-  return [...packs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return packs;
 }
 
 // Every pack found in this folder. factory-core itself ships none.
@@ -53,18 +46,15 @@ export function validatePack(pack) {
   return errors;
 }
 
-export const producerOf = (pack) => `pack:${pack.id}@${pack.version || 1}`;
-
 function normalizeEvidence(ev) {
-  if (ev === null || ev === undefined || ev === false) return null;
+  if (ev == null || ev === false) return null;
   const list = (Array.isArray(ev) ? ev : [ev]).map((e) => (typeof e === 'string' ? e : JSON.stringify(e)));
-  if (!list.length) return null;
-  return [...new Set(list)].sort();
+  return list.length ? [...new Set(list)].sort() : null;
 }
 
 // Checks one pack's output against the contract. Returns { errors, out }.
 // `isNode(id)` says whether an id already exists in the core map.
-export function checkOutput(raw, isNode, producer) {
+function checkOutput(raw, isNode, producer) {
   const errors = [];
   if (!raw || typeof raw !== 'object') return { errors: ['produce() must return { nodes, edges, coverage, unresolved }'], out: null };
   const nodes = raw.nodes || {};
@@ -104,28 +94,21 @@ export function checkOutput(raw, isNode, producer) {
     if (typeof u?.at !== 'string' || !u.at) errors.push(`unresolved ${i}: needs "at"`);
   });
   if (errors.length) return { errors, out: null };
-  return {
-    errors,
-    out: {
-      nodes,
-      edges: edges.map((e) => ({ ...e, producer })),
-      coverage,
-      unresolved: unresolved.map((u) => ({ ...u, producer })),
-    },
-  };
+  return { errors, out: { nodes, coverage, edges: edges.map((e) => ({ ...e, producer })), unresolved: unresolved.map((u) => ({ ...u, producer })) } };
 }
 
 // Runs every pack against one context. `settings.packs.enable|disable` lists
 // ids: a detected pack that is disabled is reported, never silently dropped.
 // Returns { report, outputs } where report rows go into map.json "packs".
-export function runPacks(packs, ctx, settings = {}) {
-  const enable = settings?.packs?.enable || null;
-  const disable = new Set(settings?.packs?.disable || []);
+export function runPacks(packs, ctx, settings) {
+  const enable = settings.packs?.enable || null;
+  const disable = new Set(settings.packs?.disable || []);
   const report = [];
   const outputs = [];
-  for (const pack of sortPacks(packs)) {
+  for (const pack of [...packs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const version = pack.version || 1;
-    const producer = producerOf(pack);
+    const producer = `pack:${pack.id}@${version}`;
+    const enabled = enable?.includes(pack.id);
     let evidence;
     try {
       evidence = normalizeEvidence(pack.detect(ctx));
@@ -133,9 +116,9 @@ export function runPacks(packs, ctx, settings = {}) {
       report.push({ id: pack.id, version, status: 'error', evidence: [], error: `detect: ${err?.message ?? err}` });
       continue;
     }
-    if (!evidence && !(enable && enable.includes(pack.id))) continue;
+    if (!evidence && !enabled) continue;
     evidence ||= ['settings.json:packs.enable'];
-    if (disable.has(pack.id) || (enable && !enable.includes(pack.id))) {
+    if (disable.has(pack.id) || (enable && !enabled)) {
       report.push({ id: pack.id, version, status: 'disabled', evidence });
       continue;
     }

@@ -3,10 +3,9 @@
 // their own list and never merged into the ranked candidates.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { isGitRepo } from './repo.js';
-import { MAX_SCAN_BYTES, decodeUtf8, isBinary } from './map/coverage.js';
+import { readText } from './map/coverage.js';
 
 const INDEX_NAMES = new Set(['index', 'main', 'mod', 'init', '__init__', 'lib', 'app', 'route', 'routes', 'page']);
 
@@ -47,10 +46,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function findMentions(root, terms, files) {
   if (!terms.length || !files.length) return [];
   const re = new RegExp(`(?<![A-Za-z0-9_])(?:${terms.map(escape).join('|')})(?![A-Za-z0-9_])`);
-  const hitOf = (text) => {
-    const m = re.exec(text);
-    return m ? m[0] : null;
-  };
+  const hitOf = (text) => re.exec(text)?.[0];
   const out = [];
   if (isGitRepo(root)) {
     for (let i = 0; i < files.length; i += 200) {
@@ -61,7 +57,7 @@ export function findMentions(root, terms, files) {
         { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
       );
       if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${(r.stderr || '').trim()}`);
-      for (const line of (r.stdout || '').split('\n')) {
+      for (const line of r.stdout.split('\n')) {
         if (!line) continue;
         const [file, n, ...rest] = line.split('\0');
         const hit = hitOf(rest.join('\0'));
@@ -70,16 +66,7 @@ export function findMentions(root, terms, files) {
     }
   } else {
     for (const f of files) {
-      let buf;
-      try {
-        buf = readFileSync(join(root, f));
-      } catch {
-        continue;
-      }
-      if (buf.length > MAX_SCAN_BYTES || isBinary(buf)) continue;
-      const text = decodeUtf8(buf);
-      if (text === null) continue;
-      text.split('\n').forEach((l, i) => {
+      readText(join(root, f))?.split('\n').forEach((l, i) => {
         const hit = hitOf(l);
         if (hit) out.push({ file: f, hit, line: i + 1 });
       });

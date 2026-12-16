@@ -12,13 +12,14 @@
 // dependents". So answers carry a status built from these states, and CI
 // fails when code is left unread without a written reason.
 
+import { readFileSync } from 'node:fs';
 import { matchesAny } from '../glob.js';
 import { configPath, readJson } from '../repo.js';
 import { suggestionFor } from './classify.js';
+import { CODE_EXT } from './source.js';
 
 export const READ_STATES = ['precise', 'syntactic', 'text-only', 'unread'];
-const RANK = Object.fromEntries(READ_STATES.map((s, i) => [s, READ_STATES.length - i]));
-export const stronger = (a, b) => (RANK[a] || 0) > (RANK[b] || 0);
+export const stronger = (a, b) => READ_STATES.indexOf(a) < READ_STATES.indexOf(b);
 export const belowSyntactic = (state) => state === 'text-only' || state === 'unread';
 
 export const READ_REASONS = [
@@ -60,7 +61,6 @@ export const PARTIAL_FLAGS = [
 // A closed table. `code: false` only for formats that cannot hold links the map
 // follows (docs, data, styles, assets). An unknown extension counts as code,
 // so a new language shows up as unread instead of looking safe.
-const CORE = /\.(?:[cm]?jsx?|[cm]?tsx?|vue|svelte)$/;
 const EXT = {
   // core extractor
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
@@ -86,12 +86,7 @@ const NOT_CODE_EXT = new Set([
   'example', 'sample', 'template', 'editorconfig', 'gitignore', 'gitattributes', 'npmrc', 'nvmrc',
   'dockerignore', 'prettierignore', 'eslintignore', 'browserslistrc', 'gitkeep', 'keep', 'pem', 'key',
 ]);
-const NAMES = {
-  dockerfile: { lang: 'docker', code: true }, makefile: { lang: 'make', code: true },
-  gemfile: { lang: 'ruby', code: true }, rakefile: { lang: 'ruby', code: true },
-  jenkinsfile: { lang: 'groovy', code: true }, vagrantfile: { lang: 'ruby', code: true },
-  justfile: { lang: 'just', code: true },
-};
+const NAMES = { dockerfile: 'docker', makefile: 'make', gemfile: 'ruby', rakefile: 'ruby', jenkinsfile: 'groovy', vagrantfile: 'ruby', justfile: 'just' };
 const DOC_NAMES = /^(license|licence|copying|notice|authors|contributors|changelog|readme|codeowners|owners|procfile|version|go\.mod|go\.sum|go\.work|go\.work\.sum|cargo\.lock)(\..*)?$/;
 
 export function languageOf(file) {
@@ -99,17 +94,13 @@ export function languageOf(file) {
   const lower = name.toLowerCase();
   if (/^\.env\.(example|sample|template)$/.test(lower)) return { lang: 'env', code: true, extractor: 'core' };
   if (DOC_NAMES.test(lower)) return { lang: 'text', code: false, extractor: null };
-  const base = lower.replace(/\..*$/, '');
-  if (NAMES[lower]) return { ...NAMES[lower], extractor: null };
-  if (/(^|\.)dockerfile$/.test(lower) || NAMES[base]) return { ...(NAMES[base] || NAMES.dockerfile), extractor: null };
+  const named = NAMES[lower.replace(/\..*$/, '')] || (lower.endsWith('.dockerfile') && 'docker');
+  if (named) return { lang: named, code: true, extractor: null };
   const dot = lower.lastIndexOf('.');
   if (dot === -1) return { lang: 'unknown', code: true, extractor: null };
   const ext = lower.slice(dot + 1);
   if (dot === 0 && !EXT[ext]) return { lang: 'config', code: false, extractor: null }; // .prettierrc, .yarnrc ...
-  if (EXT[ext]) {
-    const core = CORE.test(lower) || ext === 'prisma' || ext === 'sql';
-    return { lang: EXT[ext], code: true, extractor: core ? 'core' : null };
-  }
+  if (EXT[ext]) return { lang: EXT[ext], code: true, extractor: CODE_EXT.test(lower) || ext === 'prisma' || ext === 'sql' ? 'core' : null };
   if (NOT_CODE_EXT.has(ext) || /^(eslintrc|prettierrc|babelrc|stylelintrc|swcrc)/.test(ext)) return { lang: ext, code: false, extractor: null };
   return { lang: 'unknown', code: true, extractor: null };
 }
@@ -118,11 +109,7 @@ export function languageOf(file) {
 export const MAX_SCAN_BYTES = 1024 * 1024;
 export const HEAD_BYTES = 8 * 1024;
 
-export function isBinary(buf) {
-  const n = Math.min(buf.length, HEAD_BYTES);
-  for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
-  return false;
-}
+export const isBinary = (buf) => buf.subarray(0, HEAD_BYTES).includes(0);
 
 // Decodes UTF-8 or returns null. `partial` allows a cut multi-byte sequence at
 // the end (a head read).
@@ -134,12 +121,22 @@ export function decodeUtf8(buf, partial = false) {
   }
 }
 
+// A file's text under the same limits as the core scanners, or null.
+export function readText(abs) {
+  try {
+    const buf = readFileSync(abs);
+    return buf.length > MAX_SCAN_BYTES || isBinary(buf) ? null : decodeUtf8(buf);
+  } catch {
+    return null;
+  }
+}
+
 // ---------- settings: written reasons for unread code ----------
 // factory/map/settings.json:
 //   "coverage": { "allow": [{ "paths": ["pkg/**/*.go"], "reason": "checked by go vet" }] }
 export function allowRules(settings) {
   const errors = [];
-  const raw = settings?.coverage?.allow;
+  const raw = settings.coverage?.allow;
   if (raw === undefined) return { rules: [], errors };
   if (!Array.isArray(raw)) return { rules: [], errors: ['settings.json: coverage.allow must be a list of { "paths": [...], "reason": "..." }'] };
   const rules = [];
@@ -158,21 +155,16 @@ export function allowRules(settings) {
   return { rules, errors };
 }
 
-export function allowedBy(rules, file) {
-  return rules.find((r) => matchesAny(file, r.paths)) || null;
-}
-
-// A code file the map cannot see into: below syntactic.
+export const allowedBy = (rules, file) => rules.find((r) => matchesAny(file, r.paths));
 export const isCode = (file) => languageOf(file).code;
-export const isUnreadCode = (node, file) => node?.kind === 'file' && belowSyntactic(node.read) && isCode(file);
-// ...and with no evidence or written reason behind it.
-export const isUnexplained = (node, rules, file) =>
-  isUnreadCode(node, file) && !EXPLAINED_REASONS.has(node.reason) && !allowedBy(rules, file);
+export const reasonText = (n) => (n.reason === 'no-extractor-for-language' ? `${n.reason}: ${n.lang}` : n.reason);
+export const sortKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+export const countsRow = () => Object.fromEntries([...READ_STATES, 'partial'].map((s) => [s, 0]));
 
 // ---------- the coverage report (factory/map/coverage.json) ----------
 export function buildCoverage(map, ignored, settings) {
   const { rules } = allowRules(settings);
-  const totals = Object.fromEntries([...READ_STATES, 'partial'].map((s) => [s, 0]));
+  const totals = countsRow();
   const bySection = {};
   const byLanguage = {};
   const byReason = {};
@@ -180,23 +172,19 @@ export function buildCoverage(map, ignored, settings) {
   for (const [id, n] of Object.entries(map.nodes)) {
     if (n.kind !== 'file') continue;
     const sec = n.section || '(no section)';
-    const row = (bySection[sec] ||= Object.fromEntries([...READ_STATES, 'partial'].map((s) => [s, 0])));
-    totals[n.read]++;
-    row[n.read]++;
-    if (n.partial) {
-      totals.partial++;
-      row.partial++;
+    for (const row of [totals, (bySection[sec] ||= countsRow())]) {
+      row[n.read]++;
+      if (n.partial) row.partial++;
     }
     if (isCode(id)) {
       const lang = (byLanguage[n.lang] ||= {});
       lang[n.read] = (lang[n.read] || 0) + 1;
+      // The ratchet: unread code per section that no written allow entry covers.
+      if (belowSyntactic(n.read) && !allowedBy(rules, id)) baseline[sec] = (baseline[sec] || 0) + 1;
     }
     if (n.reason) byReason[n.reason] = (byReason[n.reason] || 0) + 1;
-    // The ratchet: unread code per section that no written allow entry covers.
-    if (isUnreadCode(n, id) && !allowedBy(rules, id)) baseline[sec] = (baseline[sec] || 0) + 1;
   }
   if (ignored.length) byReason['ignored-by-pattern'] = ignored.reduce((s, g) => s + g.count, 0);
-  const sortKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
   return {
     version: 1,
     totals,
@@ -213,21 +201,17 @@ export function buildCoverage(map, ignored, settings) {
 export function coverageProblems(map, coverage, baseline, settings) {
   const { rules, errors } = allowRules(settings);
   const problems = [...errors];
-  const unexplained = new Map(); // section -> [{file, reason, lang}]
+  // Code below syntactic with no evidence or written reason behind it, by section.
+  const unexplained = {};
   for (const [id, n] of Object.entries(map.nodes)) {
-    if (!isUnexplained(n, rules, id)) continue;
-    const sec = n.section || '(no section)';
-    if (!unexplained.has(sec)) unexplained.set(sec, []);
-    unexplained.get(sec).push({ file: id, reason: n.reason, lang: n.lang });
+    if (n.kind !== 'file' || !belowSyntactic(n.read) || !isCode(id) || EXPLAINED_REASONS.has(n.reason) || allowedBy(rules, id)) continue;
+    (unexplained[n.section || '(no section)'] ||= []).push({ file: id, why: reasonText(n) });
   }
-  for (const [sec, list] of [...unexplained].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  for (const [sec, list] of Object.entries(sortKeys(unexplained))) {
     const counts = {};
-    for (const u of list) {
-      const k = u.reason === 'no-extractor-for-language' ? `${u.reason}: ${u.lang}` : u.reason;
-      counts[k] = (counts[k] || 0) + 1;
-    }
+    for (const u of list) counts[u.why] = (counts[u.why] || 0) + 1;
     const summary = Object.entries(counts).sort().map(([k, n]) => `${k} ${n}`).join(', ');
-    const shown = list.slice(0, 20).map((u) => `\n           ${u.file}  (${u.reason}${u.reason === 'no-extractor-for-language' ? ': ' + u.lang : ''})`).join('');
+    const shown = list.slice(0, 20).map((u) => `\n           ${u.file}  (${u.why})`).join('');
     const more = list.length > 20 ? `\n           ... ${list.length - 20} more (factory map skips --json lists all)` : '';
     problems.push(
       `${sec}: ${list.length} code file(s) not read and no reason written (${summary}).${shown}${more}\n         Add a written reason to factory/map/settings.json: "coverage": { "allow": [{ "paths": ["..."], "reason": "..." }] }`,
@@ -235,14 +219,14 @@ export function coverageProblems(map, coverage, baseline, settings) {
   }
   if (baseline) {
     const was = baseline.unread_code_by_section || {};
-    const now = coverage.unread_code_by_section || {};
-    for (const sec of Object.keys(now).sort()) {
-      if ((now[sec] || 0) > (was[sec] || 0)) {
+    const now = coverage.unread_code_by_section;
+    for (const sec of Object.keys(now)) {
+      if (now[sec] > (was[sec] || 0)) {
         problems.push(`${sec}: unread code rose from ${was[sec] || 0} to ${now[sec]} file(s) since the baseline. Add a written coverage.allow reason, or read the code.`);
       }
     }
   }
-  for (const p of map.packs || []) {
+  for (const p of map.packs) {
     if (p.status === 'error') problems.push(`pack ${p.id}@${p.version} failed: ${p.error}. Its links are unknown.`);
   }
   return problems;
@@ -252,18 +236,12 @@ export function coverageFile(root) {
   return configPath(root, 'map', 'coverage.json');
 }
 
-export function readCoverage(root) {
-  return readJson(coverageFile(root)) || null;
-}
-
 // `factory map skips`: every file the map did not scan, with the reason and
 // the evidence behind it, plus files scanned under suspicion (a folder name
 // alone) with a paste-ready .gitattributes line.
+const ev = (s) => s.evidence.map((e) => `${e.rule}: ${e.detail}`).join('; ');
 
-
-const ev = (n) => (n.evidence || []).map((e) => `${e.rule}: ${e.detail}`).join('; ');
-
-export function listSkips(root, map, { reason = null } = {}) {
+export function listSkips(root, map, reason) {
   const skipped = [];
   const suspect = [];
   for (const [file, n] of Object.entries(map.nodes)) {
@@ -271,7 +249,7 @@ export function listSkips(root, map, { reason = null } = {}) {
     if (n.read === 'unread') skipped.push({ file, section: n.section, reason: n.reason, evidence: n.evidence || [] });
     if (n.tags?.includes('suspect-vendored')) suspect.push({ file, section: n.section, evidence: n.evidence || [], suggest: suggestionFor(file) });
   }
-  for (const g of readCoverage(root)?.ignored || []) {
+  for (const g of readJson(coverageFile(root))?.ignored || []) {
     for (const file of g.files) skipped.push({ file, section: null, reason: 'ignored-by-pattern', evidence: [{ rule: 'sections-ignore', detail: g.pattern }] });
   }
   const keep = (s) => !reason || s.reason === reason;
@@ -281,7 +259,7 @@ export function listSkips(root, map, { reason = null } = {}) {
   return { counts, skipped: out, suspect: reason ? [] : suspect };
 }
 
-export function formatSkips({ skipped, suspect }) {
+export function formatSkips({ counts, skipped, suspect }) {
   const lines = [];
   if (!skipped.length) lines.push('No file was skipped.');
   let current = null;
@@ -289,14 +267,12 @@ export function formatSkips({ skipped, suspect }) {
     if (s.reason !== current) {
       current = s.reason;
       if (lines.length) lines.push('');
-      lines.push(`${current} (${skipped.filter((x) => x.reason === current).length})`);
+      lines.push(`${current} (${counts[current]})`);
     }
-    const e = s.evidence.map((x) => `${x.rule}: ${x.detail}`).join('; ');
-    lines.push(`  ${s.file}${e ? '  ' + e : ''}`);
+    lines.push(`  ${s.file}${s.evidence.length ? '  ' + ev(s) : ''}`);
   }
   if (suspect.length) {
-    lines.push('');
-    lines.push(`Scanned but suspect: a folder name alone, no proof it is third-party (${suspect.length})`);
+    lines.push('', `Scanned but suspect: a folder name alone, no proof it is third-party (${suspect.length})`);
     for (const s of suspect) lines.push(`  ${s.file}  ${ev(s)}`);
     lines.push('  If a folder really is third-party code, add its line to .gitattributes:');
     for (const line of [...new Set(suspect.map((s) => s.suggest))].sort()) lines.push(`    ${line}`);

@@ -10,7 +10,7 @@ import { matchesAny } from './glob.js';
 import { configPath, listFiles, readJson } from './repo.js';
 import { readCochange } from './map/cochange.js';
 import { readMap } from './map/build.js';
-import { EXPLAINED_REASONS, allowRules, allowedBy, belowSyntactic, isCode } from './map/coverage.js';
+import { EXPLAINED_REASONS, allowRules, allowedBy, belowSyntactic, countsRow, isCode, reasonText, sortKeys } from './map/coverage.js';
 import { findMentions, mentionTerms } from './mentions.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
@@ -37,7 +37,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   const ignoredTargets = new Set();
   for (const t of targets) {
     if (map.nodes[t]) continue;
-    if (tree.ignore.length && matchesAny(t, tree.ignore) && existsSync(join(root, t))) {
+    if (matchesAny(t, tree.ignore) && existsSync(join(root, t))) {
       ignoredTargets.add(t);
       continue;
     }
@@ -212,14 +212,10 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
     .map((c) => ({ ...c, score: Math.round(c.score * 100) / 100 }))
     .sort((a, b) => b.score - a.score || (a.file < b.file ? -1 : 1));
 
-  const status = coverageStatus(root, map, tree, targets, ignoredTargets, sections);
-
   return {
     targets,
     depth,
-    status: status.status,
-    coverage: status.coverage,
-    unknown: status.unknown,
+    ...coverageStatus(root, map, tree, targets, ignoredTargets, sections),
     candidates: ranked,
     sections: [...sections].sort(),
     risk_tags: Object.fromEntries([...risk].sort()),
@@ -240,8 +236,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
 // Scope: the sections involved, the sections that consume them (cards), and
 // each target's own package folder.
 function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
-  const settings = readJson(configPath(root, 'map', 'settings.json')) || {};
-  const { rules } = allowRules(settings);
+  const { rules } = allowRules(readJson(configPath(root, 'map', 'settings.json')) || {});
   const files = Object.keys(map.nodes).filter((id) => map.nodes[id].kind === 'file');
 
   const targetSections = [];
@@ -254,13 +249,11 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
     const n = map.nodes[t];
     if (n.kind !== 'file') continue;
     if (n.section) targetSections.push(n.section);
-    if (belowSyntactic(n.read)) unknownTargets.push({ target: t, read: n.read, reason: n.reason, ...(n.lang ? { lang: n.lang } : {}) });
+    if (belowSyntactic(n.read)) unknownTargets.push({ target: t, read: n.read, reason: n.reason, lang: n.lang });
   }
   const scope = new Set([...involved, ...targetSections]);
   for (const sec of [...scope]) {
-    for (const id of tree.nodes.keys()) {
-      if ((readCard(root, id)?.consumes || []).includes(sec)) scope.add(id);
-    }
+    for (const id of tree.nodes.keys()) if ((readCard(root, id)?.consumes || []).includes(sec)) scope.add(id);
   }
   const manifests = files.filter((f) => /(^|\/)(package\.json|go\.mod|Cargo\.toml|pyproject\.toml)$/.test(f)).map((f) => posix.dirname(f)).filter((d) => d !== '.');
   const packages = new Set();
@@ -270,7 +263,7 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
   }
   const inScope = (f) => scope.has(map.nodes[f].section) || [...packages].some((d) => f.startsWith(d + '/'));
 
-  const read = { precise: 0, syntactic: 0, 'text-only': 0, unread: 0, partial: 0 };
+  const read = countsRow();
   const unknownFiles = [];
   const byReason = {};
   const explained = {};
@@ -287,7 +280,7 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
         explained[k] = (explained[k] || 0) + 1;
         continue;
       }
-      unknownFiles.push({ file: f, section: n.section, read: n.read, reason: n.reason, ...(n.lang ? { lang: n.lang } : {}) });
+      unknownFiles.push({ file: f, section: n.section, read: n.read, reason: n.reason, lang: n.lang });
       byReason[n.reason] = (byReason[n.reason] || 0) + 1;
     } else if (n.partial && !allowed) {
       unknownFiles.push({ file: f, section: n.section, read: n.read, partial: n.partial });
@@ -309,11 +302,8 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
   const disabled = (map.packs || []).filter((p) => p.status === 'disabled').map((p) => p.id);
   const targetPartial = targets.some((t) => map.nodes[t]?.partial);
 
-  let status = 'complete';
-  if (unknownTargets.length) status = 'unknown';
-  else if (unknownFiles.length || packErrors.length || disabled.length || targetPartial) status = 'partial';
   return {
-    status,
+    status: unknownTargets.length ? 'unknown' : unknownFiles.length || packErrors.length || disabled.length || targetPartial ? 'partial' : 'complete',
     coverage: { scope: [...scope].sort(), packages: [...packages].sort(), read, explained: sortKeys(explained) },
     unknown: {
       targets: unknownTargets,
@@ -327,20 +317,21 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
   };
 }
 
-const sortKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
-
 // Exit codes for `factory impact`: 0 complete, 3 partial, 4 unknown (1 is an error).
 export const STATUS_EXIT = { complete: 0, partial: 3, unknown: 4 };
 
 export function formatImpact(r) {
   const lines = [];
   const u = r.unknown;
-  const unknownCount = u.files.length + u.targets.length;
-  const none = r.status === 'complete' ? 'nothing found (every code file in scope was read)' : `nothing found among read files (${unknownCount} unknown, see below)`;
+  // A titled list, left out when empty; cut at `cap` with a pointer to --json.
+  const block = (title, items, fmt, cap = Infinity) => {
+    if (!items.length) return;
+    lines.push('', title, ...items.slice(0, cap).map(fmt));
+    if (items.length > cap) lines.push(`  ... ${items.length - cap} more (use --json for all)`);
+  };
+  const none = r.status === 'complete' ? 'nothing found (every code file in scope was read)' : `nothing found among read files (${u.files.length + u.targets.length} unknown, see below)`;
   lines.push(`Impact of: ${r.targets.join(', ')}  (depth ${r.depth})`);
-  for (const t of u.targets) {
-    lines.push(`UNKNOWN: ${t.target} was not read (${t.reason}${t.lang && t.reason === 'no-extractor-for-language' ? ': ' + t.lang : ''}). The map cannot say what depends on it.`);
-  }
+  for (const t of u.targets) lines.push(`UNKNOWN: ${t.target} was not read (${reasonText(t)}). The map cannot say what depends on it.`);
   if (r.status === 'partial') {
     const reasons = Object.entries(u.by_reason).map(([k, n]) => `${k} ${n}`).join(', ');
     const why = [
@@ -355,13 +346,7 @@ export function formatImpact(r) {
   lines.push(`Sections involved: ${r.sections.join(', ') || 'none'}`);
   const tags = Object.keys(r.risk_tags);
   lines.push(`Risk tags: ${tags.length ? tags.join(', ') : 'none'}`);
-  if (r.contracts.length) {
-    lines.push('');
-    lines.push('Part of a contract:');
-    for (const c of r.contracts) {
-      lines.push(`  ${c.file} is in contract "${c.contract}" of ${c.section}; sections that consume it: ${c.consumed_by_sections.join(', ') || 'none listed'}`);
-    }
-  }
+  block('Part of a contract:', r.contracts, (c) => `  ${c.file} is in contract "${c.contract}" of ${c.section}; sections that consume it: ${c.consumed_by_sections.join(', ') || 'none listed'}`);
   lines.push('');
   lines.push('Depends on (forward):');
   if (!r.depends_on.length) lines.push(`  ${none}`);
@@ -381,59 +366,25 @@ export function formatImpact(r) {
   if (!r.candidates.length) lines.push(`  ${none}`);
   for (const c of r.candidates.slice(0, r.top || 30)) lines.push(`  ${c.score.toFixed(2)}  ${c.file}  (${c.why[0]})`);
   if (r.candidates.length > (r.top || 30)) lines.push(`  ... ${r.candidates.length - (r.top || 30)} more (use --json for all)`);
-  if (r.outside_consumers.length) {
-    lines.push('');
-    lines.push('Outside consumers (cannot be changed in this repo):');
-    for (const c of r.outside_consumers) lines.push(`  ${c.consumer}  (${c.reason})`);
-  }
-  if (r.card_rules.length) {
-    lines.push('');
-    lines.push('Card rules ("if this changes, also update"):');
-    for (const c of r.card_rules) lines.push(`  ${c.file}  (because ${c.because} changed${c.why ? ': ' + c.why : ''})`);
-  }
-  if (r.history.length) {
-    lines.push('');
-    lines.push('Usually changed together (git history):');
-    for (const h of r.history) lines.push(`  ${h.file}  (${h.together} times, ${Math.round(h.ratio * 100)}%)`);
-  }
+  block('Outside consumers (cannot be changed in this repo):', r.outside_consumers, (c) => `  ${c.consumer}  (${c.reason})`);
+  block('Card rules ("if this changes, also update"):', r.card_rules, (c) => `  ${c.file}  (because ${c.because} changed${c.why ? ': ' + c.why : ''})`);
+  block('Usually changed together (git history):', r.history, (h) => `  ${h.file}  (${h.together} times, ${Math.round(h.ratio * 100)}%)`);
   if (u.files.length) {
-    lines.push('');
-    lines.push('Not fully read nearby (the map cannot see links in these), by section, reason and folder:');
-    const groups = new Map();
+    lines.push('', 'Not fully read nearby (the map cannot see links in these), by section, reason and folder:');
+    const groups = {}; // "section\0why" -> folder -> files
     for (const f of u.files) {
-      const why = f.reason ? `${f.reason}${f.lang && f.reason === 'no-extractor-for-language' ? ': ' + f.lang : ''}` : `partial: ${f.partial.join(', ')}`;
-      const k = `${f.section || '(no section)'}\0${why}`;
-      if (!groups.has(k)) groups.set(k, new Map());
-      const dir = f.file.includes('/') ? f.file.slice(0, f.file.lastIndexOf('/') + 1) : './';
-      const g = groups.get(k);
-      if (!g.has(dir)) g.set(dir, []);
-      g.get(dir).push(f.file);
+      const k = `${f.section || '(no section)'}\0${f.reason ? reasonText(f) : `partial: ${f.partial.join(', ')}`}`;
+      ((groups[k] ||= {})[f.file.slice(0, f.file.lastIndexOf('/') + 1) || './'] ||= []).push(f.file);
     }
-    for (const [k, dirs] of [...groups].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const [sec, why] = k.split('\0');
-      const total = [...dirs.values()].reduce((n, l) => n + l.length, 0);
-      lines.push(`  ${sec}  ${why}: ${total} file(s)`);
-      const sorted = [...dirs].sort(([a], [b]) => (a < b ? -1 : 1));
+    for (const [k, dirs] of Object.entries(sortKeys(groups))) {
+      const sorted = Object.entries(sortKeys(dirs));
+      lines.push(`  ${k.replace('\0', '  ')}: ${sorted.reduce((n, [, l]) => n + l.length, 0)} file(s)`);
       for (const [dir, list] of sorted.slice(0, 10)) lines.push(`    ${list.length === 1 ? list[0] : `${dir}  (${list.length})`}`);
       if (sorted.length > 10) lines.push(`    ... ${sorted.length - 10} more folder(s) (use --json for every path)`);
     }
   }
-  if (u.unresolved_callers.length) {
-    lines.push('');
-    lines.push('Unresolved callers (could reach the target; the map cannot tell):');
-    for (const c of u.unresolved_callers.slice(0, 30)) lines.push(`  ${c.at}  ${c.kind}${c.detail ? ' ' + c.detail : ''}`);
-    if (u.unresolved_callers.length > 30) lines.push(`  ... ${u.unresolved_callers.length - 30} more (use --json for all)`);
-  }
-  if (u.mentions.length) {
-    lines.push('');
-    lines.push('Text mentions (search-based, not links):');
-    for (const m of u.mentions.slice(0, 30)) lines.push(`  ${m.at}  "${m.hit}"  (${m.read})`);
-    if (u.mentions.length > 30) lines.push(`  ... ${u.mentions.length - 30} more (use --json for all)`);
-  }
-  if (u.pack_errors.length) {
-    lines.push('');
-    lines.push('Packs that failed (their links are unknown):');
-    for (const p of u.pack_errors) lines.push(`  ${p.id}@${p.version}: ${p.error}`);
-  }
+  block('Unresolved callers (could reach the target; the map cannot tell):', u.unresolved_callers, (c) => `  ${c.at}  ${c.kind}${c.detail ? ' ' + c.detail : ''}`, 30);
+  block('Text mentions (search-based, not links):', u.mentions, (m) => `  ${m.at}  "${m.hit}"  (${m.read})`, 30);
+  block('Packs that failed (their links are unknown):', u.pack_errors, (p) => `  ${p.id}@${p.version}: ${p.error}`);
   return lines.join('\n');
 }
