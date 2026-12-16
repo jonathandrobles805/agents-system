@@ -17,7 +17,7 @@ import { isGitRepo, listFiles } from './repo.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
-import { SECTION_ORDER, propose, packageNameSection, isTestFile } from './init/ladder.js';
+import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './init/ladder.js';
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
 
 export const DEFAULT_IGNORE = [
@@ -50,9 +50,9 @@ const PROVENANCE_FILE = 'factory/init-provenance.json';
 // pkg/build. In a git repository, untracked build output is already left out
 // by .gitignore, and the map's classifier skips only on evidence. So these
 // are ignored only when there is no git to tell tracked from generated.
-export const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
+const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
 
-export function defaultIgnore(root) {
+function defaultIgnore(root) {
   return isGitRepo(root) ? DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)) : DEFAULT_IGNORE;
 }
 
@@ -95,8 +95,6 @@ const CONSUMES = {
   backend: ['data'],
 };
 
-const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
 export { packageNameSection as packageSection, propose as proposeSections };
 
 // ---------- reading the repository ----------
@@ -121,6 +119,10 @@ function readJsonFile(path) {
   }
 }
 
+// A provenance entry init worked out itself, and not a proposal a person accepted.
+const initWrote = (e) => e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed');
+const keptFolder = (p) => /^([^*?!]+)\/\*\*$/.exec(p)?.[1];
+
 // Tier 0: what a person wrote in the existing sections.json. A pattern init
 // wrote itself (recorded in the provenance file) is worked out again; any
 // other pattern is a person's edit and is kept. A proposal a person accepted
@@ -136,10 +138,6 @@ function keptFromExisting(existing, provenance) {
     prov.set(`${e.section}\0${e.pattern}`, e);
     provPatterns.add(e.pattern);
   }
-  const initOwn = (s, p) => {
-    const e = prov.get(`${s}\0${p}`);
-    return Boolean(e && e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed'));
-  };
   for (const e of provenance?.exceptions || []) provPatterns.add(e.pattern);
   const generatedExclusion = (q) => provPatterns.has(q) || /^\*\*\/[^/]+$/.test(q) || /^[^*?]+\/\*\*\/[^/]+$/.test(q);
   for (const [s, node] of Object.entries(existing.sections)) {
@@ -151,10 +149,11 @@ function keptFromExisting(existing, provenance) {
         if (!generatedExclusion(p.slice(1))) (out.kept[s] ||= []).push(p);
         continue;
       }
-      if (initOwn(s, p)) continue;
-      const folder = /^([^*?!]+)\/\*\*$/.exec(p);
+      const e = prov.get(`${s}\0${p}`);
+      if (e && initWrote(e)) continue;
+      const folder = keptFolder(p);
       if (folder) {
-        out.claims.push({ path: folder[1], section: s, tier: 0, evidence: [{ file: 'factory/sections.json', note: `kept: ${p} in ${s}` }] });
+        out.claims.push({ path: folder, section: s, tier: 0, evidence: [{ file: 'factory/sections.json', note: `kept: ${p} in ${s}` }] });
         continue;
       }
       (out.kept[s] ||= []).push(p);
@@ -163,14 +162,13 @@ function keptFromExisting(existing, provenance) {
   // Removed by a person: written by init before (or removed earlier), and no
   // longer in its section. Recorded in the provenance file, so it stays removed.
   const removed = [
-    ...(provenance?.entries || []).filter((e) => e.section && e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed')),
+    ...(provenance?.entries || []).filter((e) => e.section && initWrote(e)),
     ...(Array.isArray(provenance?.removed) ? provenance.removed : []),
   ];
   for (const e of removed) {
     const still = existing.sections[e.section]?.paths;
     if (Array.isArray(still) && still.includes(e.pattern)) continue;
-    const folder = /^([^*?!]+)\/\*\*$/.exec(e.pattern);
-    const target = folder ? folder[1] : !/[*?]/.test(e.pattern) ? e.pattern : null;
+    const target = keptFolder(e.pattern) ?? (!/[*?]/.test(e.pattern) ? e.pattern : null);
     if (!target) continue;
     out.suppressed.add(target);
     if (!out.dropped.some((d) => d.pattern === e.pattern && d.section === e.section)) out.dropped.push({ pattern: e.pattern, section: e.section });
@@ -191,10 +189,7 @@ function placeAll(files, ev, keep) {
     const m = e.section && /^([^*?]+)\/\*\*$/.exec(e.pattern);
     if (m) folderEntries.set(m[1], e);
   }
-  const placedAt = (folder) => {
-    for (let p = folder; p; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') if (folderEntries.has(p)) return folderEntries.get(p);
-    return null;
-  };
+  const placedAt = (folder) => folderEntries.get([...parentsOf(folder), folder].findLast((p) => folderEntries.has(p))) ?? null;
   return propose(files, { ...base, claims: [...fixed, ...ownerClaims(ev.owners, ev.dirs, placedAt)] });
 }
 
@@ -262,10 +257,9 @@ function reviewItems({ entries, conflicts, unread }) {
 }
 
 export function reviewList(data) {
-  const limit = REVIEW_LIMIT;
   let items = reviewItems(data).map((i) => ({ ...i, kinds: { [i.kind]: 1 }, depth: i.kind === 'unread' ? 0 : depthOf(i.path) }));
   const count = items.length;
-  while (items.length > limit) {
+  while (items.length > REVIEW_LIMIT) {
     const maxDepth = Math.max(...items.map((i) => i.depth));
     if (maxDepth <= 1) break;
     const groups = new Map();
@@ -291,7 +285,7 @@ export function reviewList(data) {
     items = rest;
   }
   items.sort((a, b) => (b.files === a.files ? cmp(a.text, b.text) : b.files - a.files));
-  if (items.length > limit) items = [...items.slice(0, limit - 1), { text: `... and ${items.length - limit + 1} more (${PROVENANCE_FILE})` }];
+  if (items.length > REVIEW_LIMIT) items = [...items.slice(0, REVIEW_LIMIT - 1), { text: `... and ${items.length - REVIEW_LIMIT + 1} more (${PROVENANCE_FILE})` }];
   return { lines: items.map((i) => i.text), total: count };
 }
 
@@ -377,9 +371,9 @@ export function init(root, { force = false, check = false } = {}) {
   if (existing.error) log.push(`warning: factory/sections.json is not valid JSON (${existing.error}); it is not used as evidence.`);
   if (prov.error) log.push(`warning: ${PROVENANCE_FILE} is not valid JSON (${prov.error}); every pattern in sections.json counts as a person's edit.`);
   const useExisting = force || check;
-  const keep = useExisting ? keptFromExisting(existing.value, prov.value) : keptFromExisting(null, null);
+  const keep = keptFromExisting(useExisting ? existing.value : null, prov.value);
 
-  const ev = gatherEvidence(files, reader(root), { sectionIds: SECTION_ORDER, isTestFile });
+  const ev = gatherEvidence(files, reader(root));
   const result = placeAll(files, ev, keep);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped);
