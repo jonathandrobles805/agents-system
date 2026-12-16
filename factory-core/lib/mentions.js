@@ -153,8 +153,12 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
     const stem = segs.at(-1).replace(/\..*$/, '');
     return INDEX_NAMES.has(stem.toLowerCase()) && segs.length > 1 ? [stem, segs.at(-2)] : [stem];
   };
-  const wanted = targets.map((t) => ({ t, stems: stemOf(t), py: /\.pyi?$/.test(t), mod: t.replace(/(?:\/__init__)?\.pyi?$/, '') }));
-  const words = [...new Set(wanted.flatMap(({ stems, py }) => stems.flatMap((s) => [`/${s}`, `'${s}`, `"${s}`, `\`${s}`, ...(py ? [`.${s}'`, `.${s}"`, `.${s}:`] : [])])))];
+  const modOf = (f) => f.replace(/(?:\/__init__)?\.pyi?$/, '');
+  const wanted = targets.map((t) => ({ t, stems: stemOf(t), py: /\.pyi?$/.test(t), mod: modOf(t) }));
+  const words = [...new Set(wanted.flatMap(({ stems, py }) => stems.flatMap((s) => [`/${s}`, `'${s}`, `"${s}`, `\`${s}`, ...(py ? [`.${s}'`, `.${s}"`, `.${s}:`, `.${s}.`] : [])])))];
+  // Every tail of every Python module path (a/b/c -> c, b/c, a/b/c): a dotted
+  // name is a module when some file ends with it.
+  const pyMods = new Set([...files, ...targets].filter((f) => /\.pyi?$/.test(f)).flatMap((f) => modOf(f).split('/').map((_, i, a) => a.slice(i).join('/'))));
   if (!words.length || !files.length) return [];
   const under = (t, b) => !b || t.startsWith(b + '/');
   // A base holds both files: a path in a package's script or test starts from
@@ -165,9 +169,16 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
     // $PROJECT_DIR$ a root, tried as a base.
     const p = tok.replace(/^<rootDir>(?=\/)/, '.').replace(/^(?:.*\}|\$PROJECT_DIR\$?)\/?/, '').replace(/(.)[?#].*$/, '$1');
     if (!p || !w.stems.some((s) => p.includes(s))) return false;
+    // "pkg.mod.Attr" names pkg.mod: the longest prefix that is a module wins
+    // ("pkg.mod:attr" names pkg.mod itself).
     if (w.py && /^\w+(?:\.\w+)+(?::[\w.]+)?$/.test(p)) {
-      const m = p.split(':')[0].replace(/\./g, '/');
-      if (w.mod === m || w.mod.endsWith('/' + m)) return true;
+      const parts = p.split(':')[0].split('.');
+      for (let k = parts.length; k >= (p.includes(':') ? parts.length : 2); k--) {
+        const m = parts.slice(0, k).join('/');
+        if (!pyMods.has(m)) continue;
+        if (w.mod === m || w.mod.endsWith('/' + m)) return true;
+        break;
+      }
     }
     if (strict.has(from) && !posix.basename(p).startsWith(w.stems[0])) return false;
     const at = (b) => (b ? `${b}/_` : '_');

@@ -55,7 +55,7 @@ const aliasesOf = (imp) => {
 };
 
 export function extract(root, text) {
-  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), words: '', embeds: [] };
+  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), words: '', embeds: [], generates: [] };
   let blanked = '';
   let done = 0;
   for (const { name, node } of query.captures(root)) {
@@ -63,6 +63,8 @@ export function extract(root, text) {
       if (node.type === 'comment' && node.text.startsWith('//go:embed ')) {
         out.embeds.push({ patterns: [...node.text.slice(11).matchAll(/"([^"]*)"|`([^`]*)`|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]), line: lineOf(node) });
       }
+      const run = node.type === 'comment' && /^\/\/go:generate\s+go\s+run\s+(?:-\S+\s+)*(\S+)/.exec(node.text);
+      if (run) out.generates.push({ path: run[1], line: lineOf(node) });
       if (node.startIndex < done) continue; // inside one already blanked
       blanked += text.slice(done, node.startIndex) + text.slice(node.startIndex, node.endIndex).replace(/[^\n]/g, ' ');
       done = node.endIndex;
@@ -170,7 +172,7 @@ function project(ctx) {
 
 export default {
   id: 'go',
-  version: 2,
+  version: 3,
   detect: (ctx) => detectFiles(g, goFiles(ctx), '.go'),
   produce(ctx) {
     const resolve = project(ctx);
@@ -232,6 +234,18 @@ export default {
           if (!hits.length) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${line}`, detail: pat });
           for (const t of hits) edges.push({ from: f, to: t, type: 'embeds', at: `${f}:${line}`, confidence: 1 });
         }
+      }
+    }
+    // //go:generate go run <file.go | ./folder | package path>: the program it
+    // runs. A local path is from the file's folder, else from the root (a
+    // directive copied from a Makefile).
+    for (const [f, d] of data) {
+      for (const { path, line } of d.generates) {
+        const pick = (p) => ctx.files.filter((x) => (path.endsWith('.go') ? x === p : dirOf(x) === p && x.endsWith('.go') && !isTestFile(x)));
+        const local = path.startsWith('.') && [posix.join(dirOf(f), path), posix.normalize(path)].map(pick).find((l) => l.length);
+        const r = path.startsWith('.') ? (local ? { files: local } : { missing: true }) : resolve(f, path.replace(/@.*$/, ''));
+        if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${line}`, detail: path });
+        for (const t of r?.files || []) if (!isTestFile(t)) edges.push({ from: f, to: t, type: 'runs', at: `${f}:${line}`, confidence: 1 });
       }
     }
     return { edges, coverage, unresolved };

@@ -504,3 +504,55 @@ test('map: a serverless or SAM handler (path/file.export) links the file it runs
   ]);
   assert.ok(m.unresolved.some((u) => u.at === 'serverless.yml:6' && u.kind === 'unresolved-import'), 'a handler that names no file is reported');
 });
+
+// Tester A, re-test 5 (W9, W11, W2): aliases Jest and Babel resolve, and a
+// tsconfig with only baseUrl, are resolved like tsconfig paths, each scoped to
+// its config's folder.
+test('map: Jest moduleNameMapper, Babel module-resolver (alias, root) and a tsconfig baseUrl alone resolve imports in their folder', (t) => {
+  const root = makeFixture({ files: {
+    'web/jest.config.js': "module.exports = { moduleNameMapper: { '^@api/(.*)$': '<rootDir>/../src/api/$1', '\\\\.css$': 'identity-obj-proxy' } };\n",
+    'web/u.test.js': "import { x } from '@api/history';\nimport './a.css';\n",
+    'app/.babelrc': '{"plugins":[["module-resolver",{"root":["../src/lib"],"alias":{"@svc":"../src/services"}}]]}\n',
+    'app/u.js': "import { a } from '@svc/history-service';\nimport { b } from 'format';\nimport { c } from '@svc/nope';\n",
+    'ts/tsconfig.json': '{"compilerOptions":{"baseUrl":"../src"}}\n',
+    'ts/a.ts': "import { getUser } from 'api/history';\nimport React from 'react';\n",
+    'other.test.js': "import { x } from '@api/history';\n",
+    'web/app.js': "import { x } from '@api/history';\n",
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  const to = (f) => m.edges.filter((e) => e.from === f).map((e) => `${e.to} ${e.at}`).sort();
+  assert.deepEqual(to('web/u.test.js'), ['src/api/history.js web/u.test.js:1']);
+  assert.deepEqual(to('app/u.js'), ['src/lib/format.js app/u.js:2', 'src/services/history-service.js app/u.js:1']);
+  assert.deepEqual(to('ts/a.ts'), ['src/api/history.js ts/a.ts:1']);
+  assert.deepEqual([...to('other.test.js'), ...to('web/app.js')], [], 'the mapper applies to test files in the config folder only');
+  assert.deepEqual(m.unresolved.filter((u) => u.from.startsWith('app/')).map((u) => u.at), ['app/u.js:3']);
+});
+
+// Tester A, re-test 5 (W3, JS side).
+test('map: a bare import whose first part is a first-party top folder (src/ or the package root) and no dependency is unresolved', (t) => {
+  const root = makeFixture({ files: {
+    'package.json': '{ "name": "fixture-platform", "private": true, "dependencies": { "events": "3" } }\n',
+    'src/ui/b.js': "import { db } from 'lib/db';\nimport { e } from 'events/x';\nimport fs from 'fs';\nimport React from 'react';\n",
+    'docs/x.md': '# x\n',
+    'src/ui/c.js': "import d from 'docs/x.md';\n",
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.unresolved.filter((u) => u.from === 'src/ui/b.js' || u.from === 'src/ui/c.js').map((u) => `${u.kind} ${u.at} ${u.detail}`), [
+    'unresolved-import src/ui/b.js:1 lib/db', 'unresolved-import src/ui/c.js:1 docs/x.md',
+  ]);
+});
+
+// Tester A, re-test 5 (W1).
+test("map: webpack's require.context(dir, recursive, regex) links every file it matches; a computed folder is a dynamic-import", (t) => {
+  const root = makeFixture({ files: {
+    'src/ui/ctx.js': "const a = require.context('../api', true, /history\\.js$/);\nconst b = require.context('../lib', false);\nconst c = require.context(dir);\n",
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.edges.filter((e) => e.from === 'src/ui/ctx.js').map((e) => `${e.to} ${e.at}`).sort(), [
+    'src/api/history.js src/ui/ctx.js:1', 'src/lib/db.js src/ui/ctx.js:2', 'src/lib/format.js src/ui/ctx.js:2',
+  ]);
+  assert.deepEqual(m.unresolved.filter((u) => u.from === 'src/ui/ctx.js').map((u) => `${u.kind} ${u.at}`), ['dynamic-import src/ui/ctx.js:3']);
+});

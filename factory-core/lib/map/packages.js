@@ -11,13 +11,15 @@
 // Every resolver returns a LIST of files, because one import can point at
 // several real files (one per platform or build condition).
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { join, posix } from 'node:path';
 import { importTable, matchParen, pathFolder, repoPath, splitArgs } from './extract.js';
 import { stripComments } from './source.js';
 
 const EXT = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '.json'];
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|json)$/;
+export const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 
 // Strict JSON first (package.json must be strict). Only if that fails, read it
 // as JSONC (tsconfig allows comments and trailing commas), stripping comments
@@ -133,6 +135,19 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
     return [...out];
   };
 
+  // Jest's moduleNameMapper: regex keys, values with $1 and <rootDir> (the
+  // config's folder), for test files only (it often maps a package or an asset
+  // to a mock). A value that is a module name (identity-obj-proxy) is no path.
+  const mappers = [];
+  const jestMappers = (dir, map, from) => Object.entries(map).flatMap(([key, v]) => {
+    const target = [v].flat().find((x) => typeof x === 'string' && x.startsWith('<rootDir>'));
+    try {
+      return target ? [{ dir, re: new RegExp(key), target: target.replace('<rootDir>', '.'), from }] : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Packages: every package.json with a name.
   const packages = [];
   for (const f of files) {
@@ -140,10 +155,14 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
     const pj = readJsonLoose(join(root, f));
     if (!pj) continue;
     const dir = f === 'package.json' ? '' : f.slice(0, -'/package.json'.length);
-    packages.push({ dir, name: pj.name || null, exports: pj.exports, imports: pj.imports });
+    const deps = new Set(['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].flatMap((k) => Object.keys(pj[k] || {})));
+    packages.push({ dir, name: pj.name || null, exports: pj.exports, imports: pj.imports, deps });
+    if (pj.jest?.moduleNameMapper) mappers.push(...jestMappers(dir, pj.jest.moduleNameMapper, f));
   }
   packages.sort((a, b) => b.dir.length - a.dir.length);
   const byName = new Map(packages.filter((p) => p.name).map((p) => [p.name, p]));
+  const byDir = new Map(packages.map((p) => [p.dir, p]));
+  const dirs = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
   const ownerPackage = (file) => packages.find((p) => p.dir === '' || file.startsWith(p.dir + '/'));
 
   const join2 = (dir, p) => (dir ? posix.join(dir, p) : posix.normalize(p));
@@ -180,15 +199,17 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
     if (!/(^|\/)tsconfig[^/]*\.json$/.test(f)) continue;
     const { paths, base, pathsDir } = tsconfig(f);
     const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
-    if (paths) tsPaths.push({ dir, base: base ?? pathsDir, paths });
+    // baseUrl alone resolves a bare path too ('api/index' from src/).
+    if (paths || base !== undefined) tsPaths.push({ dir, base: base ?? pathsDir, paths, baseUrl: base });
   }
-  tsPaths.sort((a, b) => b.dir.length - a.dir.length);
 
   // Bundler aliases, scoped to the config's folder like tsconfig paths. A key
-  // ending in $ matches only itself.
+  // ending in $ matches only itself. Babel's module-resolver: alias values and
+  // root folders are relative to the config's folder; root works like baseUrl.
   const bundlerAliases = [];
   for (const f of files) {
-    if (!/(?:^|\/)(?:webpack|vite|vitest|rollup)\b[^/]*\.[cm]?[jt]s$/.test(f)) continue;
+    const kind = /(?:^|\/)(?:(?:webpack|vite|vitest|rollup)\b[^/]*\.[cm]?[jt]s|(babel\.config\.[cm]?js(?:on)?|\.babelrc(?:\.[cm]?js(?:on)?)?)|(jest\.config\.[cm]?[jt]s(?:on)?))$/.exec(f);
+    if (!kind) continue;
     let code;
     try {
       code = stripComments(readFileSync(join(root, f), 'utf8'));
@@ -197,17 +218,31 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
     }
     const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
     const fold = pathFolder(code, f, importTable(code), () => []);
-    for (const m of code.matchAll(/\balias\s*:\s*\{/g)) {
+    const entries = (key) => [...code.matchAll(new RegExp(`\\b${key}['"]?\\s*:\\s*[{[]`, 'g'))].flatMap((m) => {
       const open = m.index + m[0].length - 1;
-      for (const { text } of splitArgs(code, open, matchParen(code, open))) {
-        const e = /^(['"]?)([^'":\s]+)\1\s*:([\s\S]+)$/.exec(text);
+      return splitArgs(code, open, matchParen(code, open)).map((a) => a.text);
+    });
+    if (kind[1]) {
+      for (const r of entries('root').map(fold)) if (typeof r === 'string') tsPaths.push({ dir, base: join2(dir, r), baseUrl: join2(dir, r) });
+    }
+    if (kind[2]) {
+      for (const text of entries('moduleNameMapper')) {
+        const e = /^((['"])(?:\\.|(?!\2).)*\2)\s*:([\s\S]+)$/.exec(text);
         const v = e && fold(e[3]);
-        if (typeof v !== 'string') continue;
-        const target = repoPath(v) ?? (/vite/.test(posix.basename(f)) && v.startsWith('/') ? join2(dir, v.slice(1)) : null);
-        if (target !== null) bundlerAliases.push({ dir, key: e[2].replace(/\$$/, ''), exact: e[2].endsWith('$'), target, from: f });
+        if (e) mappers.push(...jestMappers(dir, { [fold(e[1])]: v }, f));
       }
+      continue;
+    }
+    for (const text of entries('alias')) {
+      const e = /^(['"]?)([^'":\s]+)\1\s*:([\s\S]+)$/.exec(text);
+      const v = e && fold(e[3]);
+      if (typeof v !== 'string') continue;
+      const target = repoPath(v) ?? (kind[1] && v.startsWith('.') ? join2(dir, v) : /vite/.test(posix.basename(f)) && v.startsWith('/') ? join2(dir, v.slice(1)) : null);
+      if (target !== null) bundlerAliases.push({ dir, key: e[2].replace(/\$$/, ''), exact: e[2].endsWith('$'), target, from: f });
     }
   }
+  tsPaths.sort((a, b) => b.dir.length - a.dir.length);
+  mappers.sort((a, b) => b.dir.length - a.dir.length);
   bundlerAliases.sort((a, b) => b.dir.length - a.dir.length || b.key.length - a.key.length);
 
   return function resolve(fromFile, query) {
@@ -240,10 +275,19 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
       return hits.length ? hits : Object.assign([], { reason: `alias ${a.key} in ${a.from} names no file for this path` });
     }
 
-    // 4. TypeScript paths (closest tsconfig that covers the importing file)
+    for (const m of mappers) {
+      const g = (!m.dir || fromFile.startsWith(m.dir + '/')) && TEST_PATH.test(fromFile) && m.re.exec(spec);
+      if (!g) continue;
+      const hits = files_for(join2(m.dir, m.target.replace(/\$(\d+)/g, (_, i) => g[i] ?? '')));
+      return hits.length ? hits : Object.assign([], { reason: `moduleNameMapper ${m.re.source} in ${m.from} names no file for this path` });
+    }
+
+    // 4. TypeScript paths (closest tsconfig that covers the importing file),
+    // then its baseUrl
     for (const t of tsPaths) {
       if (t.dir && !fromFile.startsWith(t.dir + '/')) continue;
       const hits = matchMap(t.paths, spec).flatMap((p) => files_for(join2(t.base, p)));
+      if (!hits.length && t.baseUrl !== undefined) hits.push(...files_for(join2(t.baseUrl, spec)));
       if (hits.length) return [...new Set(hits)];
     }
 
@@ -267,6 +311,14 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
       }
       if (hits.length) return [...new Set(hits)];
       return Object.assign([], { reason: `no file in workspace package ${name} matches this path` });
+    }
+    // A bare path into one of the package's own top folders (or src/'s) with no
+    // dependency of that name only works through a setting the map does not
+    // read (webpack resolve.modules, NODE_PATH): ours, unresolved.
+    const own = ownerPackage(fromFile)?.dir ?? '';
+    const ours = !spec.startsWith('@') && [parts[0], `src/${parts[0]}`].some((p) => dirs.has(join2(own, p))) && !builtinModules.includes(parts[0]);
+    if (ours && ![own, ''].some((d) => byDir.get(d)?.deps.has(name) || existsSync(join(root, d, 'node_modules', name)))) {
+      return Object.assign([], { reason: `${parts[0]}/ is a folder of this package and no dependency, alias or path setting names it` });
     }
     return [];
   };

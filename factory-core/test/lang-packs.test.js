@@ -59,7 +59,7 @@ test('go: an import links the files defining the names used; siblings link by pa
   );
   assert.deepEqual(links(map, 'svc/main.go'), ['svc/vendor/example.com/dep/d.go']);
   assert.equal(map.nodes['pkg/api/api.go'].read, 'syntactic');
-  assert.equal(map.nodes['pkg/api/api.go'].extractor, 'pack:go@2');
+  assert.equal(map.nodes['pkg/api/api.go'].extractor, 'pack:go@3');
   assert.match(map.packs.find((p) => p.id === 'go').evidence[0], /\.go file\(s\), parsed with tree-sitter-go@/);
   assert.equal(serialize(buildMap(root)), serialize(map), 'same code, same map');
 });
@@ -254,6 +254,63 @@ test('impact: a Python string that names a module by its dotted name, with no li
   assert.deepEqual(r.unknown.mentions.map((m) => m.at), ['py/app/settings.py:1']);
 });
 
+// Tester A, re-test 5 (W5, W10): saleor's settings list "pkg.mod.Class" for
+// a loader; tests patch "pkg.mod.name".
+test('python: a dotted string "pkg.mod.Attr" names the module (the longest prefix that is a module); mock.patch of one links as mocks', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'py/lib/__init__.py': '',
+      'py/lib/core.py': 'def main():\n    return 1\n',
+      'py/lib/sub/__init__.py': '',
+      'py/lib/sub/x.py': 'TABLE = {}\n',
+      'py/settings.py': 'PLUGINS = ["lib.core.main", "lib.sub.x.Thing"]\nOTHER = "lib.sub.Thing"\nNOPE = "lib.corex.main"\n',
+      'py/tests/test_p.py': 'from unittest import mock\n\n@mock.patch("lib.core.main", return_value=2)\ndef test_x(m):\n    with mock.patch.dict("lib.sub.x.TABLE", {}):\n        assert m() == 2\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const map = JSON.parse(readFileSync(join(root, 'factory/map/map.json'), 'utf8'));
+  assert.deepEqual(map.edges.filter((e) => e.type === 'mocks').map((e) => `${e.to} ${e.at}`).sort(), ['py/lib/core.py py/tests/test_p.py:3', 'py/lib/sub/x.py py/tests/test_p.py:5']);
+  const net = (f) => impact(root, [f]).unknown.mentions.map((m) => m.at);
+  assert.deepEqual(net('py/lib/core.py'), ['py/settings.py:1']);
+  assert.deepEqual(net('py/lib/sub/x.py'), ['py/settings.py:1']);
+  assert.deepEqual(net('py/lib/sub/__init__.py'), ['py/settings.py:2']);
+  assert.equal(impact(root, ['py/lib/core.py']).status, 'partial');
+  assert.ok(Object.values(impact(root, ['py/lib/core.py']).impacted).flat().some((f) => f.file === 'py/tests/test_p.py'));
+});
+
+// Tester A, re-test 5 (W3): code that puts a folder on sys.path.
+test('python: a constant sys.path.insert/append, pytest pythonpath and a script\'s own folder add a root; a first-party module no root reaches is unresolved', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'py/lib/__init__.py': '',
+      'py/lib/core.py': 'def main():\n    return 1\n',
+      'py/app/run.py': 'import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lib"))\nimport core\n',
+      'tools/gen/helper.py': 'X = 1\n',
+      'tools/a.py': 'import sys\nfrom pathlib import Path\nsys.path.append(str(Path(__file__).resolve().parent / "gen"))\nimport helper\n',
+      'tools/b.py': 'import os, sys\nsys.path.insert(0, os.environ["X"])\nimport deep\nimport django\n',
+      'pkgx/__init__.py': '',
+      'pkgx/inner/__init__.py': '',
+      'pkgx/inner/deep.py': '',
+      'svc/pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["src2"]\n',
+      'svc/src2/util.py': '',
+      'svc/tests/test_u.py': 'import util\n',
+      'jobs/worker.py': '',
+      'jobs/json.py': '',
+      'jobs/requests.py': '',
+      'jobs/run.py': 'import worker\n',
+      'requirements.txt': 'requests==2.0\n',
+      'scripts/tool.py': 'import worker\nimport json\nimport requests\nimport numpy\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  for (const [from, to] of [['py/app/run.py', 'py/lib/core.py'], ['tools/a.py', 'tools/gen/helper.py'], ['svc/tests/test_u.py', 'svc/src2/util.py'], ['jobs/run.py', 'jobs/worker.py']]) {
+    assert.deepEqual(links(map, from), [to], from);
+  }
+  assert.deepEqual(map.unresolved.filter((u) => /^(scripts|tools)\//.test(u.from)).map((u) => `${u.at} ${u.detail}`), ['scripts/tool.py:1 worker', 'tools/b.py:3 deep']);
+});
+
 // Tester A, re-test 3 (S3, S4).
 test('python: console-script entry points in pyproject.toml, setup.cfg and setup.py link the module they run', { skip }, (t) => {
   const root = makeFixture({
@@ -278,6 +335,25 @@ test('python: console-script entry points in pyproject.toml, setup.cfg and setup
   const r = impact(root, ['py/lib/core.py']);
   assert.equal(r.unknown.mentions.length, 0);
   assert.ok(Object.values(r.impacted).flat().some((f) => f.file === 'py/pyproject.toml'));
+});
+
+// Tester A, re-test 5 (W7).
+test('go: //go:generate go run links the program it runs (a file, a folder or a package of the module; a local path from the folder, else the root); one naming nothing is unresolved', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'go.mod': 'module example.com/x\n\ngo 1.22\n',
+      'tools/gen/main.go': 'package main\n\nfunc main() {}\n',
+      'tools/gen/main_test.go': 'package main\n',
+      'tools/other/main.go': 'package main\n\nfunc main() {}\n',
+      'pkg/m/m.go': 'package m\n\n//go:generate go run ../../tools/gen/main.go -out x.go\n//go:generate go run -mod=mod ../../tools/gen\n//go:generate go run example.com/x/tools/other\n//go:generate go run golang.org/x/tools/cmd/stringer@v0.1.0 -type=T\n//go:generate go run ./nope\n//go:generate go run ./tools/other/main.go\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  assert.deepEqual(map.edges.filter((e) => e.type === 'runs' && e.from === 'pkg/m/m.go').map((e) => `${e.to} ${e.at}`).sort(), [
+    'tools/gen/main.go pkg/m/m.go:3', 'tools/gen/main.go pkg/m/m.go:4', 'tools/other/main.go pkg/m/m.go:5', 'tools/other/main.go pkg/m/m.go:8',
+  ]);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'pkg/m/m.go').map((u) => `${u.at} ${u.detail}`), ['pkg/m/m.go:7 ./nope']);
 });
 
 test('go: //go:embed links the Go file to each file its patterns match (a glob or a folder); a pattern matching nothing is unresolved', { skip }, (t) => {
