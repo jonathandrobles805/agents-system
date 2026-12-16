@@ -1,7 +1,9 @@
 // `factory init`: creates factory/ in the target repository with a first
 // version of sections.json (one level only), one card per section, and the
-// empty map inputs. Nothing is overwritten unless --force is given;
-// `init --check` writes nothing and exits 1 when the result would change.
+// empty map inputs. sections.json is worked out again only with --force
+// (keeping a person's edits); cards and map inputs are written by people, so
+// init only creates the missing ones. `init --check` writes nothing and exits
+// 1 when the result would change.
 //
 // Each folder is placed by the best evidence there is (lib/init/ladder.js):
 // the existing sections.json, declared architecture (Backstage catalog,
@@ -14,6 +16,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isGitRepo, listFiles } from './repo.js';
+import { matchesAny } from './glob.js';
+import { createClassifier, readAttributes, workspaceDirs } from './map/classify.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
@@ -49,11 +53,37 @@ const PROVENANCE_FILE = 'factory/init-provenance.json';
 // Mercur's seller app lives in packages/vendor, Grafana's build tooling in
 // pkg/build. In a git repository, untracked build output is already left out
 // by .gitignore, and the map's classifier skips only on evidence. So these
-// are ignored only when there is no git to tell tracked from generated.
+// are ignored only when there is no git to tell tracked from generated, and
+// never when a declared workspace member has that name.
 const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
 
-function defaultIgnore(root) {
-  return isGitRepo(root) ? DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)) : DEFAULT_IGNORE;
+function defaultIgnore(root, files) {
+  if (isGitRepo(root)) return DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p));
+  const members = workspaceDirs(root, files);
+  return DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p) || !members.some((d) => matchesAny(`${d}/x`, [p])));
+}
+
+// Folders the map's classifier proves vendored (vendor/modules.txt beside
+// go.mod, composer's vendor/, vendor/<domain>/, bower_components/): not the
+// team's code, so they are ignored rather than placed. A person overrides it
+// with -linguist-vendored in .gitattributes, as for the map.
+function vendoredFolders(root, files) {
+  const classify = createClassifier({ files, attrs: readAttributes(root, files), workspaces: workspaceDirs(root, files) });
+  const found = new Map(); // folder -> evidence
+  for (const f of files) {
+    const r = classify(f);
+    const ev = r.reason === 'vendored-proven' && r.evidence[0];
+    if (!ev || ev.rule.startsWith('gitattributes')) continue;
+    // The proof file (vendor/modules.txt) or folder (vendor/github.com/) shares the vendored folder with f.
+    const a = f.split('/');
+    const b = ev.detail.split('/');
+    let n = 0;
+    while (n < a.length - 1 && n < b.length - 1 && a[n] === b[n]) n++;
+    const folder = a.slice(0, n).join('/');
+    if (!found.has(folder)) found.set(folder, { file: ev.detail, note: `vendored (${ev.rule})` });
+  }
+  const folders = [...found.keys()].filter((d) => ![...found.keys()].some((o) => o !== d && d.startsWith(o + '/'))).sort(cmp);
+  return folders.map((d) => ({ pattern: `${d}/**`, evidence: [found.get(d)] }));
 }
 
 const DESCRIPTIONS = {
@@ -315,7 +345,7 @@ function card(id, sectionPaths, files) {
   };
 }
 
-function sectionsDocument(result, existing, keep, ignore) {
+function sectionsDocument(result, existing, keep, ignore, vendored) {
   const sections = {};
   for (const s of result.sectionIds) {
     const node = { description: keep.descriptions[s] ?? DESCRIPTIONS[s] ?? '', paths: result.paths[s] };
@@ -324,25 +354,26 @@ function sectionsDocument(result, existing, keep, ignore) {
   }
   return {
     version: 1,
-    ignore: Array.isArray(existing?.ignore) ? existing.ignore : ignore,
+    ignore: [...new Set([...(Array.isArray(existing?.ignore) ? existing.ignore : ignore), ...vendored.map((v) => v.pattern)])],
     risk_tags: Array.isArray(existing?.risk_tags) ? existing.risk_tags : DEFAULT_RISK_TAGS,
     aliases: existing?.aliases && typeof existing.aliases === 'object' ? existing.aliases : {},
     sections,
   };
 }
 
-function provenanceDocument(result, unread, removed) {
+function provenanceDocument(result, unread, removed, ignored) {
   return {
     version: 1,
     about:
       'Why "factory init" wrote each pattern of factory/sections.json. status: confirmed (kept edits, declared architecture, manifests, fixed file kinds), ' +
       'proposed (CODEOWNERS, file kinds and imports, names: a person should check these), unplaced (no evidence; not written). ' +
-      'Accept a proposal by setting its status to "confirmed": init keeps it on the next run. "removed" lists patterns a person took out; init does not write them again. Tiers: 0 kept, 1 declared, 2 manifest, 3 CODEOWNERS, 4 file kinds and imports, 5 names.',
+      'Accept a proposal by setting its status to "confirmed": init keeps it on the next run. "removed" lists patterns a person took out; init does not write them again. "ignored" lists folders proven vendored, added to "ignore". Tiers: 0 kept, 1 declared, 2 manifest, 3 CODEOWNERS, 4 file kinds and imports, 5 names.',
     entries: result.entries,
     conflicts: result.conflicts,
     exceptions: result.exceptions,
     unread,
     removed,
+    ignored,
   };
 }
 
@@ -362,8 +393,11 @@ export function init(root, { force = false, check = false } = {}) {
   const log = [];
   // factory/ and .claude/ are always platform (added by the ladder), so they
   // are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
-  const ignore = defaultIgnore(root);
-  const files = listFiles(root, ignore).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
+  const listed = listFiles(root, DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)));
+  const ignore = defaultIgnore(root, listed);
+  const vendored = vendoredFolders(root, listed);
+  const skip = [...ignore, ...vendored.map((v) => v.pattern)];
+  const files = listed.filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/') && !matchesAny(f, skip));
   const sectionsPath = join(root, 'factory/sections.json');
   const provPath = join(root, PROVENANCE_FILE);
   const existing = readJsonFile(sectionsPath);
@@ -375,13 +409,25 @@ export function init(root, { force = false, check = false } = {}) {
 
   const ev = gatherEvidence(files, reader(root));
   const result = placeAll(files, ev, keep);
-  const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore);
-  const provDoc = provenanceDocument(result, ev.unread, keep.dropped);
+  const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
+  const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
+  // Written by people after the first run: created when missing, never replaced.
+  const peopleFiles = [
+    ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(card(s, result.paths[s], files))]),
+    ['factory/map/declared.json', json([])],
+    ['factory/map/consumers.json', json([])],
+    ['factory/map/settings.json', json({ ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS })],
+  ];
+  const missing = peopleFiles.filter(([rel]) => !existsSync(join(root, rel)));
 
   if (check) {
-    const diff = [...diffLines('factory/sections.json', existing.text, json(sectionsDoc)), ...diffLines(PROVENANCE_FILE, prov.text, json(provDoc))];
+    const diff = [
+      ...diffLines('factory/sections.json', existing.text, json(sectionsDoc)),
+      ...diffLines(PROVENANCE_FILE, prov.text, json(provDoc)),
+      ...missing.flatMap(([rel, text]) => diffLines(rel, null, text)),
+    ];
     if (!diff.length) {
-      log.push(`factory/sections.json and ${PROVENANCE_FILE} are up to date.`);
+      log.push(`factory/sections.json, ${PROVENANCE_FILE}, the cards and the map inputs are up to date.`);
       return { log, ok: true };
     }
     log.push(`"factory init" would change ${diff.length} line(s). Run "factory init --force" to apply (a person's edits are kept):`);
@@ -409,10 +455,11 @@ export function init(root, { force = false, check = false } = {}) {
   write('factory/sections.json', json(sectionsDoc));
   // The provenance belongs to the sections.json it explains: written with it.
   if (!sectionsExisted || force) write(PROVENANCE_FILE, json(provDoc));
-  for (const s of SECTION_ORDER) write(`factory/cards/${s}.json`, json(card(s, result.paths[s], files)));
-  write('factory/map/declared.json', json([]));
-  write('factory/map/consumers.json', json([]));
-  write('factory/map/settings.json', json({ ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS }));
+  for (const [rel, text] of peopleFiles) {
+    if (missing.some(([m]) => m === rel)) write(rel, text);
+    else log.push(`kept     ${rel} (exists; init never replaces it)`);
+  }
+  for (const v of vendored) log.push(`ignored  ${v.pattern} (${v.evidence[0].note}: ${v.evidence[0].file})`);
 
   log.push('');
   log.push('Proposed sections (one level; add "children" later to go deeper):');

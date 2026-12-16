@@ -44,7 +44,8 @@ function docTail(file) {
   return null;
 }
 
-export const isTestFile = (f) => /\.(test|spec)\.[^/]+$/.test(f);
+// NestJS names its end-to-end tests app.e2e-spec.ts.
+export const isTestFile = (f) => /\.(test|spec|e2e-spec)\.[^/]+$/.test(f);
 const FRONTEND_FILE = /\.(jsx|tsx|vue|svelte)$/;
 
 // ---------- folder and package names (tier 5, except fixed folders) ----------
@@ -145,7 +146,7 @@ export function packageNameSection(dir, pkgName) {
 // tier 4: only its file type says what it is.
 const ROOT_FILE_RULES = [
   { section: 'platform', tier: 2, note: 'container, build or ownership file', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS)$/.test(f) },
-  { section: 'platform', tier: 2, note: 'build manifest', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?|Cargo\.toml|go\.mod|go\.work|go\.sum|pyproject\.toml|setup\.py|setup\.cfg|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.properties|gradlew(\.bat)?)$/.test(f) },
+  { section: 'platform', tier: 2, note: 'build manifest', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?|Cargo\.toml|go\.mod|go\.work|go\.sum|pyproject\.toml|setup\.py|setup\.cfg|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.properties|gradlew(\.bat)?|foundry\.toml|remappings\.txt)$/.test(f) },
   { section: 'platform', tier: 2, note: 'tool config file', test: (f) => /\.config\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
   // Root dotfiles are tool configuration: .eslintrc, .prettierrc, .nvmrc, .yarnrc.yml, .gitignore, ...
   { section: 'platform', tier: 2, note: 'tool dotfile', test: (f) => /^\.[^/]+$/.test(f) },
@@ -159,7 +160,7 @@ const ROOT_FILE_RULES = [
 export const SECTION_ORDER = ['ui', 'api', 'backend', 'data', 'security', 'platform', 'quality', 'knowledge'];
 const CONFIRMED_MAX_TIER = 2;
 const MAX_DEPTH = 6;
-const TEST_PATTERNS = ['**/*.test.*', '**/*.spec.*'];
+const TEST_PATTERNS = ['**/*.test.*', '**/*.spec.*', '**/*.e2e-spec.*'];
 const ASSET_FILE = /\.(png|jpe?g|gif|svg|webp|ico|pdf|txt|csv|drawio|excalidraw)$/i;
 const SQL_FILE = /\.sql$/i;
 
@@ -477,7 +478,7 @@ export function propose(files, opts = {}) {
   const nearestFolderEntry = (f) => entryAt.get(parentsOf(f).findLast((p) => entryAt.has(p))) ?? null;
   for (const f of files) {
     let e = null;
-    if (isTestFile(f)) e = entries.get(`quality\0${/\.test\.[^/]+$/.test(f) ? TEST_PATTERNS[0] : TEST_PATTERNS[1]}`);
+    if (isTestFile(f)) e = entries.get(`quality\0${TEST_PATTERNS.find((p) => matchesAny(f, [p]))}`);
     else {
       const folder = nearestFolderEntry(f);
       if (entryAt.has(f)) e = entryAt.get(f);

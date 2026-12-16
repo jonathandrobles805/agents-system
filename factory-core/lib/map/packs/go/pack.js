@@ -7,9 +7,11 @@
 //
 // Resolution follows the go command: the longest module path wins among the
 // modules in use (the file's own module, the go.work `use` list, local
-// `replace` targets); a directory inside a nested module is not part of the
-// outer one; otherwise `vendor/` when vendor/modules.txt proves it; anything
-// else is outside the repository (standard library, third-party).
+// `replace` targets, and `require`d modules, which are outside the repository
+// even under the main module's path: gitea.dev/actionslib in module gitea.dev);
+// a directory inside a nested module is not part of the outer one; otherwise
+// `vendor/` when vendor/modules.txt proves it; anything else is outside the
+// repository (standard library, third-party).
 
 import { posix } from 'node:path';
 import { lineIndex } from '../../source.js';
@@ -17,7 +19,8 @@ import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
 export const g = await grammar('tree-sitter-go', import.meta.url);
 // The tree gives imports, declarations, and what to blank out (comments,
-// strings, the package clause and import block: no name in them is a use);
+// strings, the package clause and import block, and the names of interface
+// methods, methods and struct fields: no name in them is a use);
 // names used are then read from the remaining text (capturing every
 // identifier through the query costs more than parsing).
 const query = g?.query(`
@@ -28,6 +31,7 @@ const query = g?.query(`
 (source_file (var_declaration [(var_spec name: (identifier) @def) (var_spec_list (var_spec name: (identifier) @def))]))
 (source_file (const_declaration (const_spec name: (identifier) @def)))
 [(comment) (interpreted_string_literal) (raw_string_literal) (rune_literal) (package_clause) (import_declaration)] @blank
+[(method_elem name: (field_identifier) @blank) (method_declaration name: (field_identifier) @blank) (field_declaration name: (field_identifier) @blank)]
 `);
 // A name not after a dot, and not a struct key, label or new variable (`x:`, `x :=`).
 const NAME = /(?<![.\w])[A-Za-z_]\w*(?!\w|\s*:)/g;
@@ -79,7 +83,7 @@ export function extract(root, text) {
   return out;
 }
 
-// go.mod / go.work: module path, `use` directories and local `replace` targets.
+// go.mod / go.work: module path, `use` directories, `require`d module paths and local `replace` targets.
 function readModFile(text, dir) {
   const strip = text.replace(/\/\/.*$/gm, '');
   const block = (kw) => [...strip.matchAll(new RegExp(`^${kw}\\s*\\(([^)]*)\\)`, 'gm'))].flatMap((m) => m[1].split('\n'));
@@ -94,6 +98,7 @@ function readModFile(text, dir) {
   return {
     module: /^module\s+(\S+)/m.exec(strip)?.[1].replace(/"/g, ''),
     use: lines('use').map((u) => inRepo(dir, u.replace(/"/g, ''))).filter((u) => u !== null),
+    require: lines('require').map((l) => l.split(/\s+/)[0]),
     replace,
   };
 }
@@ -129,12 +134,14 @@ function project(ctx) {
     const workDir = deepest(works, modDir);
     const work = workDir !== undefined && works.get(workDir);
     const dirs = work && work.use.includes(modDir) ? work.use : [modDir];
+    for (const d of dirs) for (const r of mods.get(d)?.require || []) out.set(r, null);
     for (const d of dirs) if (mods.get(d)?.module) out.set(mods.get(d).module, d);
     for (const r of [...(mods.get(modDir)?.replace || []), ...((work && work.replace) || [])]) out.set(r.path, r.dir);
     visibleMemo.set(modDir, out);
     return out;
   };
   // -> { files } for an in-repo package, { missing } for a first-party path with no package, or null (outside).
+  // A module directory of null is a required module from outside the repository.
   return function resolve(from, path) {
     const modDir = deepest(mods, from);
     if (modDir === undefined) return null;
@@ -142,6 +149,7 @@ function project(ctx) {
     for (const [mod, dir] of visible(modDir)) {
       if ((path === mod || path.startsWith(mod + '/')) && (!best || mod.length > best.mod.length)) best = { mod, dir };
     }
+    if (best?.dir === null) return null;
     if (best) {
       const pkg = posix.join(best.dir || '.', path.slice(best.mod.length + 1) || '.').replace(/^\.$/, '');
       const files = packages.get(pkg) || [];

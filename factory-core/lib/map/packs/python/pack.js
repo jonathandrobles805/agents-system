@@ -9,6 +9,8 @@
 // has none), which covers layouts such as NetBox's `netbox/`. Leading dots are
 // relative to the importing file's package. `from a import b` links the module
 // `a.b` when there is one, otherwise `a` itself (b is a name defined in it).
+// Importing `a.b.c` also runs `a/__init__.py` and `a/b/__init__.py`: those are
+// linked too, marked weak (the importer uses no name from them).
 // A name whose first part exists in the repository but does not resolve is
 // unresolved; anything else is outside the repository.
 
@@ -59,14 +61,20 @@ function project(ctx) {
     const file = candidates.find((c) => files.has(c));
     return file ? { file } : !p || dirs.has(p) ? { namespace: true } : null;
   };
-  // The files one import statement names, and whether it resolved at all (a
-  // plain `import ns` of a namespace package resolves to no file).
+  // The files one import statement names, the parent packages it runs, and
+  // whether it resolved at all (a plain `import ns` of a namespace package
+  // resolves to no file).
   const targets = (bases, parts, names) => {
     const out = new Set();
+    const parents = new Set();
     let found = false;
     for (const base of bases) {
       const mod = module(base, parts);
       if (!mod) continue;
+      for (let i = 1; i <= parts.length; i++) {
+        const file = module(base, parts.slice(0, i))?.file;
+        if (/__init__\.pyi?$/.test(file)) parents.add(file);
+      }
       if (!names?.length) {
         found = true;
         if (mod.file) out.add(mod.file);
@@ -76,7 +84,7 @@ function project(ctx) {
         if (file) out.add(file);
       }
     }
-    return { out, found: found || out.size > 0 };
+    return { out, weak: [...parents].filter((f) => !out.has(f)), found: found || out.size > 0 };
   };
   return function resolve(from, imp) {
     const dots = /^\.*/.exec(imp.module)[0].length;
@@ -87,8 +95,8 @@ function project(ctx) {
       for (let i = 1; i < dots; i++) base = dirOf(base);
       bases = [base];
     }
-    const { out, found } = targets(bases, parts, imp.names);
-    if (found) return { files: out };
+    const { out, weak, found } = targets(bases, parts, imp.names);
+    if (found) return { files: out, weak };
     return dots || [...roots].some((r) => module(r, parts.slice(0, 1))) ? { missing: true } : null;
   };
 }
@@ -102,12 +110,18 @@ export default {
     const resolve = project(ctx);
     const edges = [];
     const unresolved = [];
+    const weakLinked = new Set(); // one weak link per pair of files: the first site
     for (const [f, imports] of data) {
       for (const imp of imports) {
         const r = resolve(f, imp);
         if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.module });
         for (const t of [...(r?.files || [])].sort()) {
           if (t !== f) edges.push({ from: f, to: t, type: 'imports', at: `${f}:${imp.line}`, confidence: 1 });
+        }
+        for (const t of (r?.weak || []).sort()) {
+          if (t === f || weakLinked.has(`${f}\0${t}`)) continue;
+          weakLinked.add(`${f}\0${t}`);
+          edges.push({ from: f, to: t, type: 'imports', at: `${f}:${imp.line}`, confidence: 1, weak: true });
         }
       }
     }

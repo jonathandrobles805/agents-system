@@ -106,13 +106,52 @@ test('python: relative imports, packages, src layout, project roots and split na
   });
   t.after(() => cleanup(root));
   const map = buildMap(root);
-  assert.deepEqual(links(map, 'netbox/manage.py'), ['netbox/dcim/models/__init__.py']);
+  assert.deepEqual(links(map, 'netbox/manage.py'), ['netbox/dcim/__init__.py', 'netbox/dcim/models/__init__.py']);
   assert.deepEqual(links(map, 'netbox/dcim/models/__init__.py'), ['netbox/dcim/models/devices.py']);
   assert.deepEqual(links(map, 'netbox/dcim/views.py'), ['netbox/dcim/models/__init__.py', 'netbox/dcim/models/devices.py']);
   assert.deepEqual(map.unresolved.filter((u) => u.from === 'netbox/dcim/views.py').map((u) => u.detail), ['..nowhere', '.nothere']);
   // ns is split across src/ and plugins/ (plugins/ holds setup.py, so it is a root): both portions link.
   assert.deepEqual(links(map, 'app.py'), ['plugins/ns/beta.py', 'src/ns/alpha.py']);
   assert.deepEqual(map.unresolved.filter((u) => u.from === 'app.py').map((u) => u.detail), ['ns.gamma']);
+});
+
+test('go: a required module under the main module path is third-party; interface methods and method names are not uses', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'go.mod': 'module gitea.dev\n\nrequire (\n\tgitea.dev/actionslib v1.7.2\n\tgithub.com/x/y v1.0.0 // indirect\n)\n',
+      'svc/run.go': 'package svc\n\nimport (\n\t"gitea.dev/actionslib/model"\n\t"gitea.dev/models/db"\n)\n\nvar _ = model.X\nvar _ = db.Delete\n',
+      'models/db/context.go': 'package db\n\nfunc Delete() {}\n\nfunc Insert() {}\n',
+      'models/db/engine.go': 'package db\n\ntype Session interface {\n\tDelete(...any) (int64, error)\n}\n\ntype E struct{ Insert func() }\n\nfunc (e *E) Insert() {}\n',
+      'models/db/use.go': 'package db\n\nfunc Use() { Delete() }\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  assert.deepEqual(links(map, 'svc/run.go'), ['models/db/context.go']);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'svc/run.go'), []);
+  assert.deepEqual(links(map, 'models/db/engine.go'), []);
+  assert.deepEqual(links(map, 'models/db/use.go'), ['models/db/context.go']);
+});
+
+test('python: importing a submodule also links every parent package __init__.py, weak', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'shop/__init__.py': '',
+      'shop/core/__init__.py': '',
+      'shop/core/types/__init__.py': 'X = 1\n',
+      'shop/core/types/common.py': 'C = 1\n',
+      'shop/pay/mutations/capture.py': 'from ...core.types import common\nimport shop.core.types.common\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  const out = map.edges.filter((e) => e.from === 'shop/pay/mutations/capture.py' && e.type === 'imports');
+  const strong = [...new Set(out.filter((e) => !e.weak).map((e) => e.to))].sort();
+  const weak = [...new Set(out.filter((e) => e.weak).map((e) => e.to))].sort();
+  assert.deepEqual(strong, ['shop/core/types/common.py']);
+  assert.deepEqual(weak, ['shop/__init__.py', 'shop/core/__init__.py', 'shop/core/types/__init__.py']);
+  runCli(root, ['map', 'build']);
+  assert.ok(impact(root, ['shop/core/types/__init__.py']).candidates.some((c) => c.file === 'shop/pay/mutations/capture.py'));
 });
 
 test('solidity: relative paths, the closest remappings, foundry lib, inheritance through imports', { skip }, (t) => {
