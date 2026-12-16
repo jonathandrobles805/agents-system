@@ -18,10 +18,10 @@ export function findImports(code, lineOf) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(code))) {
-      if (!seen.has(m[2])) seen.set(m[2], lineOf(m.index));
+      if (!seen.has(m[2])) seen.set(m[2], { line: lineOf(m.index), offset: m.index });
     }
   }
-  return [...seen].map(([spec, line]) => ({ spec, line }));
+  return [...seen].map(([spec, { line, offset }]) => ({ spec, line, offset }));
 }
 
 // ---------- import table (local name -> where it comes from) ----------

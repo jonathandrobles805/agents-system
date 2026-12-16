@@ -4,21 +4,29 @@
 //   factory init                     create factory/ with a first sections.json and cards  [--force] [--check]
 //   factory sections                 Part 1 check: every file in exactly one section
 //   factory cards                    Part 2 check: every card valid
-//   factory map build                Part 3: write factory/map/map.json
-//   factory map check                CI: fail if map.json is out of date
+//   factory map build                Part 3: write factory/map/map.json and coverage.json
+//   factory map check [--base REF]   CI: fail if the map is out of date, code is unread
+//                                    without a written reason, or unread code rose
+//   factory map skips                every file not scanned, with its reason  [--reason R] [--json]
 //   factory map cochange             write factory/map/cochange.json from git history
-//   factory impact <target...>       ask the map what a change touches  [--depth N] [--json]
+//   factory packs                    the framework packs detected, their evidence and counts  [--json]
+//   factory impact <target...>       ask the map what a change touches  [--depth N] [--json] [--allow-partial]
+//                                    exit 0 complete, 3 partial, 4 unknown, 1 error
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
-//   factory check                    sections + cards + map check together (for CI)
+//   factory check [--base REF]       sections + cards + map check together (for CI)
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { findRoot, readJson } from '../lib/repo.js';
 import { checkSections } from '../lib/sections.js';
 import { checkCards } from '../lib/cards.js';
-import { buildMap, mapFile, mapProblems, serialize } from '../lib/map/build.js';
+import { buildAll, coverageFile, mapFile, mapProblems, readMap, serialize } from '../lib/map/build.js';
+import { coverageProblems } from '../lib/map/coverage.js';
+import { formatSkips, listSkips } from '../lib/map/coverage.js';
+import { formatPacks, listPacks } from '../lib/map/packs/index.js';
 import { buildCochange } from '../lib/map/cochange.js';
-import { formatImpact, impact } from '../lib/impact.js';
+import { STATUS_EXIT, formatImpact, impact } from '../lib/impact.js';
+import { execFileSync } from 'node:child_process';
 import { checkDiff } from '../lib/scope.js';
 import { configPath } from '../lib/repo.js';
 import { readFileSync, existsSync } from 'node:fs';
@@ -28,10 +36,11 @@ const FLAGS = {
   init: { '--force': false, '--check': false },
   sections: {},
   cards: {},
-  map: {},
-  impact: { '--depth': true, '--json': false },
+  map: { '--base': true, '--reason': true, '--json': false },
+  packs: { '--json': false },
+  impact: { '--depth': true, '--json': false, '--allow-partial': false },
   'scope-check': { '--base': true },
-  check: {},
+  check: { '--base': true },
 };
 const COMMON = { '--repo': true };
 
@@ -141,25 +150,53 @@ const commands = {
   map() {
     const sub = argv[1];
     if (sub === 'build') {
-      const m = buildMap(root);
+      const { map: m, coverage } = buildAll(root);
       writeJson(mapFile(root), serialize(m));
+      writeJson(coverageFile(root), serialize(coverage));
       const kinds = {};
       for (const n of Object.values(m.nodes)) kinds[n.kind] = (kinds[n.kind] || 0) + 1;
       console.log(`Wrote factory/map/map.json: ${m.edges.length} links, ${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}.`);
+      const t = coverage.totals;
+      const ignoredCount = coverage.ignored.reduce((n, g) => n + g.count, 0);
+      console.log(`Wrote factory/map/coverage.json: ${t.precise} precise, ${t.syntactic} syntactic (${t.partial} partial), ${t['text-only']} text-only, ${t.unread} unread, ${ignoredCount} ignored.`);
+      for (const p of m.packs) if (p.status !== 'ran') console.log(`warning: pack ${p.id} ${p.status}${p.error ? ': ' + p.error : ''}`);
       const problems = mapProblems(m);
       for (const p of problems) console.log(`warning: ${p}`);
       return true;
     }
     if (sub === 'check') {
-      const fresh = serialize(buildMap(root));
-      const path = mapFile(root);
-      const committed = existsSync(path) ? readFileSync(path, 'utf8') : '';
-      if (fresh !== committed) {
-        console.log('error:   factory/map/map.json is out of date. Run "factory map build" and commit the result.');
-        return false;
+      const { map: fresh, coverage } = buildAll(root);
+      const errors = [];
+      const text = serialize(fresh);
+      const committed = existsSync(mapFile(root)) ? readFileSync(mapFile(root), 'utf8') : '';
+      if (text !== committed) errors.push('factory/map/map.json is out of date. Run "factory map build" and commit the result.');
+      const covText = serialize(coverage);
+      const covCommitted = existsSync(coverageFile(root)) ? readFileSync(coverageFile(root), 'utf8') : '';
+      if (covText !== covCommitted) errors.push('factory/map/coverage.json is out of date. Run "factory map build" and commit the result.');
+      // The ratchet's baseline: the base branch's coverage.json in CI (--base),
+      // otherwise the committed one.
+      let baseline = null;
+      if (opt('--base')) {
+        try {
+          baseline = JSON.parse(execFileSync('git', ['show', `${opt('--base')}:factory/map/coverage.json`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+        } catch {
+          console.log(`note: no factory/map/coverage.json at ${opt('--base')}, so the unread-code ratchet has no baseline yet.`);
+        }
+      } else if (covCommitted) {
+        try {
+          baseline = JSON.parse(covCommitted);
+        } catch {
+          baseline = null;
+        }
       }
-      const problems = mapProblems(JSON.parse(fresh));
-      return report({ errors: problems }, 'factory/map/map.json is up to date.');
+      const settings = readJson(configPath(root, 'map', 'settings.json')) || {};
+      errors.push(...mapProblems(fresh), ...coverageProblems(fresh, coverage, baseline, settings));
+      return report({ errors }, 'factory/map/map.json and coverage.json are up to date; no code is unread without a reason.');
+    }
+    if (sub === 'skips') {
+      const r = listSkips(root, readMap(root), { reason: opt('--reason') });
+      console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatSkips(r));
+      return true;
     }
     if (sub === 'cochange') {
       const map = readJson(mapFile(root));
@@ -172,7 +209,13 @@ const commands = {
       console.log(`Wrote factory/map/cochange.json: ${c.pairs.length} pair(s) of files that change together.`);
       return true;
     }
-    usageError('usage: factory map build | check | cochange');
+    usageError('usage: factory map build | check [--base REF] | skips [--reason R] [--json] | cochange');
+  },
+
+  async packs() {
+    const r = await listPacks(root);
+    console.log(flag('--json') ? JSON.stringify(r.rows, null, 2) : formatPacks(r));
+    return true;
   },
 
   impact() {
@@ -195,7 +238,9 @@ const commands = {
     }
     const r = impact(root, targets, { depth });
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatImpact(r));
-    return true;
+    // Silence is never "safe": a partial or unknown answer exits non-zero
+    // unless the caller says it can handle one.
+    return flag('--allow-partial') ? 0 : STATUS_EXIT[r.status];
   },
 
   'scope-check'() {
@@ -228,7 +273,7 @@ try {
   const command = parseArgs();
   if (command) {
     const ok = await commands[command]();
-    process.exitCode = ok ? 0 : 1;
+    process.exitCode = typeof ok === 'number' ? ok : ok ? 0 : 1;
   } else {
     process.exitCode = 0;
   }

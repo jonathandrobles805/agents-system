@@ -13,7 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { listFiles } from './repo.js';
+import { isGitRepo, listFiles } from './repo.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
@@ -44,6 +44,17 @@ export const DEFAULT_IGNORE = [
 ];
 
 const PROVENANCE_FILE = 'factory/init-provenance.json';
+
+// Folder names alone are no proof that code is not the team's own (gap 4):
+// Mercur's seller app lives in packages/vendor, Grafana's build tooling in
+// pkg/build. In a git repository, untracked build output is already left out
+// by .gitignore, and the map's classifier skips only on evidence. So these
+// are ignored only when there is no git to tell tracked from generated.
+export const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
+
+export function defaultIgnore(root) {
+  return isGitRepo(root) ? DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)) : DEFAULT_IGNORE;
+}
 
 const DESCRIPTIONS = {
   ui: 'What users see and use: pages, components, client-side state and data fetching, forms, translations, accessibility.',
@@ -310,7 +321,7 @@ function card(id, sectionPaths, files) {
   };
 }
 
-function sectionsDocument(result, existing, keep) {
+function sectionsDocument(result, existing, keep, ignore) {
   const sections = {};
   for (const s of result.sectionIds) {
     const node = { description: keep.descriptions[s] ?? DESCRIPTIONS[s] ?? '', paths: result.paths[s] };
@@ -319,7 +330,7 @@ function sectionsDocument(result, existing, keep) {
   }
   return {
     version: 1,
-    ignore: Array.isArray(existing?.ignore) ? existing.ignore : DEFAULT_IGNORE,
+    ignore: Array.isArray(existing?.ignore) ? existing.ignore : ignore,
     risk_tags: Array.isArray(existing?.risk_tags) ? existing.risk_tags : DEFAULT_RISK_TAGS,
     aliases: existing?.aliases && typeof existing.aliases === 'object' ? existing.aliases : {},
     sections,
@@ -357,7 +368,8 @@ export function init(root, { force = false, check = false } = {}) {
   const log = [];
   // factory/ and .claude/ are always platform (added by the ladder), so they
   // are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
-  const files = listFiles(root, DEFAULT_IGNORE).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
+  const ignore = defaultIgnore(root);
+  const files = listFiles(root, ignore).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
   const sectionsPath = join(root, 'factory/sections.json');
   const provPath = join(root, PROVENANCE_FILE);
   const existing = readJsonFile(sectionsPath);
@@ -369,7 +381,7 @@ export function init(root, { force = false, check = false } = {}) {
 
   const ev = gatherEvidence(files, reader(root), { sectionIds: SECTION_ORDER, isTestFile });
   const result = placeAll(files, ev, keep);
-  const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep);
+  const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped);
 
   if (check) {

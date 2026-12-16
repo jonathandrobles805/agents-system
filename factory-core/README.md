@@ -14,8 +14,10 @@ Run these inside the repository you want the factory to work on:
 factory init                       # create factory/ with a first sections.json and one card per section
 factory sections                   # check: every file belongs to exactly one section
 factory cards                      # check: every card is complete and valid
-factory map build                  # scan the code and write factory/map/map.json
+factory map build                  # scan the code and write factory/map/map.json and coverage.json
 factory impact src/api/index.js    # ask the map what a change to this file touches
+factory map skips                  # every file the map did not scan, and why
+factory packs                      # the framework packs detected, with their evidence
 ```
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
@@ -23,10 +25,10 @@ factory impact src/api/index.js    # ask the map what a change to this file touc
 ### Command-line rules
 
 - `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` works after any command too.
-- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json`, `scope-check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
+- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json --allow-partial`, `map check --base <ref>`, `map skips --reason R --json`, `packs --json`, `scope-check --base <ref>`, `check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
 - `--depth` must be a whole number of 1 or more.
 - `impact` takes paths as you'd type them: `src/a.js`, `./src/a.js`, or an absolute path inside the repository.
-- Exit codes: 0 = passed, 1 = a check failed or the command was used wrongly. Output is never cut short, even when piped (`factory impact x --json | jq`).
+- Exit codes: 0 = passed, 1 = a check failed, an error, or the command was used wrongly. `factory impact` also uses 3 = the answer is **partial** and 4 = the answer is **unknown** (see "How complete an answer is"); `--allow-partial` turns 3 and 4 into 0. Output is never cut short, even when piped (`factory impact x --json | jq`).
 
 All config lives in a `factory/` folder in the target repo:
 
@@ -36,10 +38,11 @@ factory/
   init-provenance.json Part 1: why init wrote each pattern (evidence, confirmed or proposed)
   cards/<id>.json      Part 2: one card per section
   map/map.json         Part 3: generated, never edited by hand
+  map/coverage.json    Part 3: generated: how much code was read, and every ignored file
   map/cochange.json    Part 3: generated weekly from git history
   map/consumers.json   Part 3: apps outside this repo that use it
   map/declared.json    Part 3: links no script can see
-  map/settings.json    Part 3: scanner settings (optional)
+  map/settings.json    Part 3: scanner settings, written reasons for unread code, packs (optional)
 ```
 
 ---
@@ -68,7 +71,7 @@ factory/
 - **Why each pattern was written** is in `factory/init-provenance.json`: `{pattern, section, status: confirmed|proposed|unplaced, tier, evidence: [{file, line, note}], files}`, plus conflicts, exceptions, unread files and patterns a person removed. `sections.json` keeps its format.
 - **The review list** at the end of the output has at most 20 lines, largest first; more items roll up into their parent folders. `factory sections` warns while `proposed` entries remain. Accept one by setting its `status` to `"confirmed"` in the provenance file, or move the pattern.
 - **Re-running keeps your edits.** `factory init --force` keeps every pattern a person added or moved, every proposal they accepted, and does not re-add one they removed. `factory init --check` writes nothing, prints what would change and exits 1 if anything would (use it in CI).
-- **Ignored by default:** dependencies, build output, and vendored or generated code (`node_modules`, `dist`, `build`, `coverage`, `.yarn`, `vendor`, `*.min.js`, `*.bundle.js`, `__generated__`, `*.snap`, lock files).
+- **Ignored by default:** dependencies, caches and lock files (`node_modules`, `coverage`, `.next`, `.cache`, `.yarn`, `*.min.js`, `*.bundle.js`, `*.snap`, lock files). In a git repository, folder names such as `dist`, `build`, `out`, `vendor` and `__generated__` are **not** ignored: untracked build output is already left out by `.gitignore`, and a folder name is no proof that code isn't the team's own (a seller app in `packages/vendor`, build tooling in `pkg/build`). The map decides on evidence instead (see "Which files are scanned"). Outside git they are still ignored. Ignored files are listed in `factory/map/coverage.json`, never silently dropped.
 - **Never two sections for one file.** The output is the same on every run and in any file order.
 
 On the three projects used in acceptance testing, what was left for a person to assign (re-measured with the evidence ladder; these projects were also used while developing the tool, so expect more manual work on a project it hasn't seen):
@@ -238,7 +241,43 @@ It warns when a pattern in `contracts`, `co_change` or `risk` matches no file, o
 
 Comments are ignored, so commented-out code never creates a link. Real `.env` files are never opened.
 
-**Files that are not scanned** stay in the map as file nodes with `"skipped": "<reason>"`, so sections and impact still see them: vendored code (`.yarn/`, `vendor/`, `*.min.js`, `*.bundle.js`), files over 1 MB, files whose first line says `@generated`, and minified files (one very long line).
+### How well each file was read
+
+Every file the map covers gets one **read state** on its node, so a file the map could not read never looks like a file with no links:
+
+| State | Meaning |
+|---|---|
+| `precise` | A compiler-grade index covered it (reserved for an imported index; none ships yet). |
+| `syntactic` | A scanner ran on it: the core scanners above (`"extractor": "core"`) or a pack (`"extractor": "pack:<id>@<v>"`). |
+| `text-only` | No scanner reads it, but it is valid text, so it can be searched. Every Go, Python, shell... file today. |
+| `unread` | Nothing read it. |
+
+Below `syntactic`, the node has a `reason` from a fixed list: `no-extractor-for-language` (with `lang`), `too-large` (over 1 MB), `binary` (a NUL byte in the first 8 KB), `unreadable`, `invalid-utf8`, `extractor-error` (a scanner threw on it), `ignored-by-pattern`, `vendored-proven`, `minified`, `compiled`, `disabled-by-attribute`, `secret-never-read` (real `.env` files and keys are never opened), `not-a-regular-file`.
+
+A `syntactic` file can also be **partial**: `"partial": [...]` names what could not be followed, and each site is listed in map.json's `unresolved` with its line: `dynamic-import` (`import(x)`, `require(x)` with a computed path), `unresolved-import` (a relative import that names no file), and for packs `unresolved-call`, `ambiguous-call`, `unknown-name`.
+
+Only code counts toward completeness. Docs, data, styles and assets (`.md`, `.json`, `.yaml`, `.css`, `.html`, images, ...) are a closed list; a file with an unknown extension counts as code, so a new language shows up as unread instead of looking safe.
+
+`factory map build` also writes `factory/map/coverage.json`: counts per state for every section and language, counts per reason, the unread code per section (the CI baseline, below) and every ignored file under the pattern that ignored it. Like map.json it is sorted and has no timestamp.
+
+### Which files are scanned
+
+Skipping is decided from evidence, never from a folder name alone (`lib/map/classify.js`). The first rule that decides wins:
+
+1. **What you wrote.** `ignore` in sections.json. `.gitattributes`: `factory-scan` forces a scan, `-factory-scan` skips (`disabled-by-attribute`); `linguist-vendored` skips (`vendored-proven`) and `-linguist-vendored` or `linguist-vendored=false` turns every vendoring guess off; `linguist-generated` tags the file generated, `=false` turns the marker check off. These are GitHub Linguist's attributes, so GitHub's diffs and the map agree.
+2. **First-party proof.** A file inside a declared workspace member (`package.json` workspaces, `pnpm-workspace.yaml`, `lerna.json`, `go.work`, Cargo `[workspace]`) is never treated as vendored.
+3. **Proven vendoring: skipped.** `vendor/modules.txt` beside `go.mod`, composer's `vendor/autoload.php` or `vendor/composer/installed.json`, `vendor/<domain>.<tld>/...`, `bower_components/`, `.yarn/releases|plugins|sdks/`.
+4. **Generated code: scanned and tagged** `"tags": ["generated"]`, not skipped, because generated code holds real links. Found by a `Code generated ... DO NOT EDIT.` line or `@generated` in the first 40 lines. `testdata/`, `__fixtures__/` and `fixtures/` are scanned and tagged `fixture`.
+5. **Compiled output: skipped.** `*.min.*`, `*.bundle.*`, one very long line, an average line over 110 characters (JS/CSS over 4 KB), or a trailing `sourceMappingURL` comment.
+6. **A folder name alone** (`vendor`, `third_party`, `dist`, `build`, `out`) with no proof: **scanned** and tagged `suspect-vendored`.
+
+Every decision is stored on the node as `evidence: [{ rule, detail }]`. `factory map skips` lists every unread or ignored file grouped by reason, with its evidence, then every suspect file with a paste-ready `.gitattributes` line (`src/vendor/** linguist-vendored`). `--reason minified` shows one reason; `--json` gives everything.
+
+### Packs: frameworks and languages
+
+A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. factory-core ships no packs; the contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
+
+`factory packs` lists each detected pack, its status (`ran`, `disabled`, `error`), its evidence and how many nodes, links, read states and unresolved sites it added. `"packs": { "disable": ["id"] }` or `"enable": [...]` in settings.json overrides detection. A pack that throws or returns invalid output adds nothing, fails `factory map check`, and makes every impact answer `partial`.
 
 ### Links no script can see
 
@@ -256,29 +295,43 @@ Optional `factory/map/settings.json`:
 - `platform_variants`: the words that mark a build variant (`store.web.ts`, `index.native.tsx`). Default: web, browser, electron, renderer, node, server, client, worker, native, ios, android, mobile, desktop, api, dom, edge, deno, bun. Other names such as `auth.service.ts` are separate files, never variants.
 - `ignored_events`: replaces the default list of event names to skip
 - `cochange`: tunes the history scan
+- `coverage.allow`: written reasons for code that may stay unread, e.g. `[{ "paths": ["scripts/**/*.sh"], "reason": "deploy scripts, reviewed by platform" }]`. Every entry needs both.
+- `packs`: `{ "enable": [...], "disable": [...] }`
 
 ### map.json format
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "nodes": {
-    "src/api/history.js": { "kind": "file", "section": "api" },
+    "src/api/history.js": { "kind": "file", "section": "api", "lang": "javascript", "read": "syntactic", "extractor": "core" },
+    "pkg/api/api.go":     { "kind": "file", "section": "backend", "lang": "go", "read": "text-only", "reason": "no-extractor-for-language" },
+    "src/ui/lazy.js":     { "kind": "file", "section": "ui", "lang": "javascript", "read": "syntactic", "extractor": "core", "partial": ["dynamic-import"] },
     "route:/api/history": { "kind": "route", "methods": ["GET"] },
     "env:DATABASE_URL":   { "kind": "env" }
   },
   "edges": [
-    { "from": "src/api/history.js", "to": "route:/api/history", "type": "defines", "at": "src/api/history.js:12", "method": "GET" },
-    { "from": "src/ui/history.js",  "to": "route:/api/history", "type": "calls",   "at": "src/ui/history.js:8" }
-  ]
+    { "from": "src/api/history.js", "to": "route:/api/history", "type": "defines", "at": "src/api/history.js:12", "method": "GET", "producer": "core", "confidence": 1 },
+    { "from": "src/ui/history.js",  "to": "route:/api/history", "type": "calls",   "at": "src/ui/history.js:8", "producer": "core", "confidence": 0.9 }
+  ],
+  "unresolved": [
+    { "from": "src/ui/lazy.js", "kind": "dynamic-import", "at": "src/ui/lazy.js:3", "producer": "core" }
+  ],
+  "packs": []
 }
 ```
 
-Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`.
+Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`, plus any kind a pack adds. Every link carries its `producer` (`core`, `pack:<id>@<v>`, `declared`, `consumers`) and a `confidence` from 0 to 1: 1 for resolved imports, definitions, env reads and links people wrote; 0.9 for an exact route call, a table use or a named handler; 0.8 for events and calls by name; 0.7 for a route call matched by its ending only.
 
 ### Same code, same map
 
-The output has no timestamp and is sorted, so the same code always gives exactly the same file. `factory map check` rebuilds the map in memory and fails if the committed `map.json` differs. CI runs it, so the map can't go stale. It also fails when a declared link points at something that no longer exists.
+The output has no timestamp and is sorted, so the same code always gives exactly the same file. Every limit is in bytes, never in time. `factory map check` rebuilds the map in memory and fails when:
+
+- the committed `map.json` or `coverage.json` differs, so the map can't go stale;
+- a declared link points at something that no longer exists;
+- **a code file in a section is unread or text-only with no reason**: no evidence (`vendored-proven`, `minified`, `compiled`, `ignored-by-pattern`, `disabled-by-attribute`, `secret-never-read`) and no `coverage.allow` entry. The message names the section, the reasons and languages with counts, and the files. `extractor-error` always needs a written reason;
+- **unread code rose**: a section has more unread code (not covered by `coverage.allow`) than the baseline. The baseline is the committed `coverage.json`, or with `--base <ref>` the one on that branch, so rebuilding and committing in the same pull request does not hide a rise. CI runs `factory check --base origin/<base branch>`;
+- a pack failed, or a `coverage.allow` entry has no paths or no reason.
 
 ### History: files that change together
 
@@ -311,6 +364,7 @@ Output shape:
 
 ```
 Impact of: src/api/history.js  (depth 2)
+Coverage: complete (every code file in scope was read).
 Sections involved: api, quality, ui
 Risk tags: none
 
@@ -339,6 +393,30 @@ Ranked candidates (score 0-1, highest first):
   0.60  src/services/history.js  (imported by src/api/history.js (src/api/history.js:2))
   0.50  src/ui/widget.js  (imports (src/ui/widget.js:1))
 ```
+
+### How complete an answer is
+
+A blind spot must never look like "no dependents". Every answer carries a `status`:
+
+| Status | When | `factory impact` exits |
+|---|---|---|
+| `complete` | Every target was read (`precise` or `syntactic`), and no code file in scope is unread, text-only or partial without a reason. | 0 |
+| `partial` | A target is partial, or code in scope wasn't fully read, or a pack failed or is disabled. The lists are a lower bound. | 3 |
+| `unknown` | A target itself was not read (a Go file, an ignored file, a minified file). | 4 |
+
+An error (a target that does not exist, a missing map) exits 1. `--allow-partial` turns 3 and 4 into 0 for interactive use. A caller such as Step 3 should treat anything but `"status": "complete"`, including a missing status, as "widen the plan or send the unknown list to review".
+
+The **scope** is the sections involved, the sections whose cards consume them, and each target's own package folder (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`). Code with a reason (evidence or `coverage.allow`) does not lower the status; it is only counted in `coverage.explained`.
+
+In `--json`, `coverage` gives the scope and counts per read state, and `unknown` gives:
+- `targets`: targets that were not read, with the reason;
+- `files`: every code file in scope that the map can't see into, with section, state and reason (or partial flags);
+- `by_reason`: counts;
+- `unresolved_callers`: dynamic imports and other unresolved sites in scope, with their line;
+- `mentions`: a text search (`git grep`, word match) of those files for the target's name, route path, env var or table. **Search hits, not links**: they are never merged into `candidates`;
+- `pack_errors`, `packs_disabled`.
+
+The text output adds a banner under the first line (`UNKNOWN: pkg/api/api.go was not read (no-extractor-for-language: go). ...` or `COVERAGE: PARTIAL. 12 code file(s) in scope not fully read (...). Lists below are a lower bound.`), never prints a bare "nothing found" (it says `nothing found among read files (N unknown, see below)`), and ends with the unknown files grouped by section, reason and folder, the unresolved callers and the text mentions.
 
 These are **candidates**, each with the reason and the line behind it. Deciding which ones must really change is Step 3's job.
 
@@ -408,7 +486,9 @@ Step 3 can take the top of the list first and stop when candidates stop holding 
 - **The write guard only watches file-writing tools.** A shell command can still write a file. Enforce section limits at the operating-system level too: run each agent in its own worktree or sandbox with write access only to its section.
 - **The scanners use patterns, not a full parser.** They miss imports whose path is built from a variable, routes whose path is built at runtime, and URLs assembled from many pieces. Add these to `declared.json`.
 - **Framework file-based routing isn't detected yet** (e.g. Next.js `pages/api/` or `app/` routes). Add those links to `declared.json` until a scanner exists.
-- **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files.
+- **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files. Other languages are `text-only`: answers that touch them are `partial` or `unknown`, and `factory check` fails until a pack reads them or a `coverage.allow` entry says why they may stay unread.
+- **Import-looking text inside a string** (a test fixture) can still create an import link when it resolves; it is never reported as an unresolved import.
+- **Generated code is tagged, not yet down-ranked** in the candidate list.
 - **Route callers are matched by path, not HTTP method.** A string that happens to look like a known route path counts as a caller. A false link costs a little review time; a missed link costs a bug.
 - **`factory init` reads manifests, not build tools.** Bazel and Pants `BUILD` files, Gradle settings built by code, and JavaScript dependency-cruiser configs are not read (the last two are listed as unread). The dependency-to-layer list and the CODEOWNERS team words are heuristics: their placements are confirmed (dependencies) or proposed (team names) and always carry the evidence line.
 - **Real `.env` files are never read, by design.** They hold secrets. Only `.env.example`, `.env.sample` and `.env.template` are read.

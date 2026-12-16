@@ -21,8 +21,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Sections, cards, and map up to date
-        run: node tools/factory-core/bin/factory.js check
+      # Also fails when code is unread without a written reason, or when unread
+      # code rose compared with the base branch's factory/map/coverage.json.
+      - name: Sections, cards, map and coverage
+        run: node tools/factory-core/bin/factory.js check --base origin/${{ github.base_ref }}
       - name: Changed files are in scope
         run: node tools/factory-core/bin/factory.js scope-check --base origin/${{ github.base_ref }}
 
