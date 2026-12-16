@@ -14,6 +14,7 @@
 //                                    exit 0 complete, 3 partial, 4 unknown, 1 error
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
+//   factory eval <subcommand>        measure impact: select | replay | plant | sample | score | scip-check | gate
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
@@ -30,6 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { checkDiff } from '../lib/scope.js';
 import { configPath } from '../lib/repo.js';
 import { readFileSync, existsSync } from 'node:fs';
+import { EVAL_FLAGS, runEval } from '../lib/eval/cli.js';
 
 // ---- arguments: every command lists the flags it accepts ----
 const FLAGS = {
@@ -41,6 +43,7 @@ const FLAGS = {
   impact: { '--depth': true, '--json': false, '--allow-partial': false },
   'scope-check': { '--base': true },
   check: { '--base': true },
+  eval: EVAL_FLAGS,
 };
 const COMMON = { '--repo': true };
 
@@ -254,6 +257,10 @@ const commands = {
     ];
     if (!r.hasJob) console.log('note: no .factory/scope.json, so only the section check ran.');
     return report({ errors }, 'Every changed file is in scope.');
+  },
+
+  eval() {
+    return runEval(argv.slice(1), options, root);
   },
 
   check() {
