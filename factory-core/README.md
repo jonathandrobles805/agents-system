@@ -401,7 +401,7 @@ Step 3 can take the top of the list first and stop when candidates stop holding 
 
 ## Evaluation and plan
 
-- `eval/`: how factory-core is measured, and the independent testers' reports.
+- `eval/`: how factory-core is measured (`factory eval`: replay, plants, precision audits, SCIP check, gate), and the independent testers' reports.
 - `../docs/research/factory-core-impact-map-gaps.md`: what fails today, why, and how large engineering organizations close each gap.
 - `../docs/decisions/0020-factory-core-impact-map.md`: the design decision that follows from it.
 - `../docs/plans/factory-core-plan.md`: the ordered steps, and the proof each step must pass.

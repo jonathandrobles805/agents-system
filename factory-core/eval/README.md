@@ -9,6 +9,47 @@ Evidence for every claim made about factory-core's accuracy. Nothing here is wri
 - **History replay.** For real commits, `factory impact` is asked about one changed file at the commit's parent. Its list is compared with the files the commit really changed (recall, precision, the same-folder baseline).
 - **Held-out data.** Each project's newest commits and one project nobody used during development (Outline) are kept for judging, never for tuning.
 
+## The harness: `factory eval`
+
+A repeatable version of the testers' replay, in `lib/eval/`. It treats factory-core as a black box: it runs `factory map build`, `factory map cochange` and `factory impact --json` and reads only their output, so it keeps working as `impact` changes. Exit codes 0, 3 (partial) and 4 (unknown) are all read as answers; `status`, `unknown` and `must_review` are used when present. Only `sample`, `score` and `scip-check` read `factory/map/map.json`, whose format the main README documents. `--factory <bin>` measures another version of the tool.
+
+| Command | What it does |
+|---|---|
+| `eval select --out corpus.json` | Freezes a commit list: the newest `--count` (50) non-merge commits with at most 40 changed files and at least 2 changed files (any language) that existed in the parent. Skips lock-file-only, rename-only, whitespace-only and formatting commits, and says why. Ordered by time; the newest `--holdout` share (0.3) is held out, the rest is for tuning. The manifest carries a sha256: an edited manifest is refused. |
+| `eval replay --corpus corpus.json` | One git worktree per job at each commit's parent. The config's `map.json` and `cochange.json` are deleted and rebuilt there, so history never contains the commit being predicted. Up to `--seeds` (5) changed files per commit are seeds, chosen by a seeded hash. Truth: every other changed file that existed in the parent, in every language, labelled code/test/config/docs/asset. Runs on `--split holdout` by default. |
+| `eval plant` | In a scratch worktree, plants new files that copy a real idiom of the repo (a sibling's relative import, an env read, a route call, an event listener) aimed at a target, plus decoys holding the same line in a comment or a string. Python and Go plants must come back found or flagged unknown. |
+| `eval sample --labels audit.jsonl` | Stratified sample of map links (`--per-type` 60 per link type) to a JSONL file keyed by `sha256(from, to, type, line text)`. Labels carry across versions; only new links are added. `--misses scores.json` adds unexplained replay misses to label `real` or `tangled`. About 20% of new entries are marked `double` for a second auditor (`label2`). |
+| `eval score --labels audit.jsonl` | Precision per link type (unclear counts against), Wilson 95% interval, kappa over double-labelled entries, tangled rate of misses. |
+| `eval scip-check --scip index.scip` | Compares map imports with a SCIP index you made (scip-typescript etc.), with a built-in protobuf reader. Barrels are collapsed. Recall and precision per language, each disagreement at file:line. |
+| `eval gate <results...> [--against baseline.json]` | Exit 1 if: the paired recall@10 or @20 change has a 95% CI lower bound below `--tolerance` (0.02) below zero; a sampled link type is below 95% precision or unlabelled; any decoy links; any Python/Go plant is a silent miss. |
+
+**Replay metrics** (`--out scores.json`): micro and macro recall and hit rate at 5/10/20/50, at 1/2/5% of the repo's files and over the full list, list size, a recall-vs-k curve with its area (k = 1..100), and the same for four baselines on the same seeds: nearest-folder (cut at k it is size-matched same-folder), co-change in earlier history, one-hop imports found by text in any language, and a seeded random order. Lift = tool minus the best baseline at 10 and 20, paired. All intervals: 2,000-resample bootstrap over commits, seeded.
+
+**Miss causes**, one per miss: `unread` (the map can't read the file or the seed: from `status`/`unknown` when the answer has them, otherwise by the README's list of read languages), `ranked-out` (in the list, below k), `too-far` (reached only at depth 6), `added-by-commit` (a path only in the child commit's map, built with the parent's history), `unexplained`. A miss is **silent** when the answer named neither the seed nor the file as unknown.
+
+**Determinism.** Results files have sorted keys, no timestamps and no machine paths; every random choice is seeded. Two runs give the same bytes. Timings go to `--run-log run.json`.
+
+**`--legacy`** reproduces the testers' v4 method so old numbers compare: seed = the alphabetically first JS/TS file, truth = the other JS/TS files, config copied as is, depths 2 and 3, all / top 10 / top 20, same-folder = code files directly in the seed's folder. `eval select --legacy` applies their selection rules; their `selected.json` is also accepted as a corpus.
+
+### Running it on a repository
+
+```
+cd <repo>
+factory eval select --out eval/corpus.json --config <config dir>     # once; commit the manifest
+factory eval replay --corpus eval/corpus.json --out scores.json --run-log run.json
+factory eval plant  --config <config dir> --out plants.json
+factory map build && factory eval sample --labels eval/audits/<project>.jsonl
+#   ...label the new entries...
+factory eval score  --labels eval/audits/<project>.jsonl --out precision.json
+factory eval gate scores.json plants.json precision.json --against baseline-scores.json
+```
+
+### Checked on Outline (805537b06, the testers' config)
+
+- `--legacy` with the testers' `selected.json` gives exactly the v4 report's numbers: top 10 0.141 (39/277), top 20 0.184 (51/277), full list 0.585 (162/277), same-folder 0.137 (38/277).
+- Current method, held-out 15 commits, 40 queries: two runs byte-identical (about 30 s each, 2 jobs). Recall@10 0.108 [0.060, 0.302], @20 0.203 [0.153, 0.324], full list 0.905; same-folder @20 0.361. Over all 50 commits: @20 0.190 against same-folder 0.180 (lift +0.010 [-0.046, 0.063]); 117 of 517 full-list misses are unread files, all silent.
+- Plants (20 per kind): imports 20/20, env 10/10, events 2/2, routes 6/8 found. 5 of 40 decoys link: env names and an event topic inside string literals.
+
 ## Reports
 
 | File | What it measures |
