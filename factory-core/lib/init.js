@@ -1,20 +1,24 @@
-// `factory init`: creates factory/ in the target repository with a FIRST
-// PROPOSAL of sections (one level only), one card per section, and the empty
-// map inputs. Nothing is overwritten unless --force is given.
+// `factory init`: creates factory/ in the target repository with a first
+// version of sections.json (one level only), one card per section, and the
+// empty map inputs. Nothing is overwritten unless --force is given;
+// `init --check` writes nothing and exits 1 when the result would change.
 //
-// Paths are proposed from folder names, looking up to six folder levels deep,
-// and from workspace package names in a monorepo. A folder whose name matches
-// no rule is left unassigned and listed in the log as "needs a section", so a
-// person decides instead of the script guessing. The proposal never puts one
-// file in two sections.
+// Each folder is placed by the best evidence there is (lib/init/ladder.js):
+// the existing sections.json, declared architecture (Backstage catalog,
+// Structurizr, dependency-cruiser, ArchUnit), build manifests of every
+// ecosystem (and what a unit depends on), CODEOWNERS, file kinds and imports,
+// and last folder names. Why each pattern was written is recorded in
+// factory/init-provenance.json. A folder with no evidence is left unplaced
+// and listed for a person; the proposal never puts one file in two sections.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { listFiles } from './repo.js';
-import { matchesAny } from './glob.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
+import { SECTION_ORDER, propose, packageNameSection, isTestFile } from './init/ladder.js';
+import { gatherEvidence, ownerClaims } from './init/evidence.js';
 
 export const DEFAULT_IGNORE = [
   '**/node_modules/**',
@@ -39,7 +43,7 @@ export const DEFAULT_IGNORE = [
   'yarn.lock',
 ];
 
-const SECTION_ORDER = ['ui', 'api', 'backend', 'data', 'security', 'platform', 'quality', 'knowledge'];
+const PROVENANCE_FILE = 'factory/init-provenance.json';
 
 const DESCRIPTIONS = {
   ui: 'What users see and use: pages, components, client-side state and data fetching, forms, translations, accessibility.',
@@ -80,253 +84,207 @@ const CONSUMES = {
   backend: ['data'],
 };
 
-// ---------- folder rules ----------
-//
-// A folder's name proposes a section. Some names are reliable anywhere
-// ("migrations", "__tests__", "docs"); others only mean something when no
-// section has been decided above them yet ("components", "routes", "config").
-// Inside a section, only a short list of switches is allowed, e.g. "routes"
-// inside a backend folder becomes api, but "api" inside a UI folder stays UI
-// (that is the UI's API client, not the API).
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// Reliable names, with the sections they may override.
-const STRONG = [
-  { section: 'quality', names: ['test', 'tests', '__tests__', 'e2e', 'cypress', 'playwright', 'spec', 'specs'], inside: null },
-  { section: 'knowledge', names: ['docs', 'doc', 'documentation', 'adr', 'adrs'], inside: null },
-  { section: 'data', names: ['migrations', 'prisma', 'db', 'database', 'seeds', 'seeders'], inside: [null, 'api', 'backend', 'security'] },
-  { section: 'security', names: ['auth', 'security', 'permissions', 'policies', 'encryption'], inside: [null, 'api', 'backend', 'data'] },
-];
+export { packageNameSection as packageSection, propose as proposeSections };
 
-// Names that only count where nothing is decided yet (inside: null), or in
-// the listed sections.
-const WEAK = [
-  { section: 'ui', names: ['components', 'pages', 'views', 'screens', 'ui', 'frontend', 'client', 'styles', 'public', 'layouts', 'assets', 'app-ui', 'web', 'webapp'], inside: [null] },
-  { section: 'api', names: ['api', 'routes', 'controllers', 'endpoints', 'handlers', 'graphql', 'contracts', 'resolvers'], inside: [null, 'backend'] },
-  { section: 'backend', names: ['services', 'server', 'backend', 'domain', 'jobs', 'workers', 'queues'], inside: [null, 'api'] },
-  { section: 'data', names: ['models', 'repositories', 'schema', 'schemas', 'entities'], inside: [null, 'api', 'backend'] },
-  {
-    section: 'platform',
-    names: ['.github', '.gitlab', '.circleci', '.husky', '.githooks', 'githooks', 'git-hooks', 'infra', 'infrastructure', 'deploy', 'deployment', 'docker', 'terraform', 'k8s', 'helm', 'scripts', 'bin', 'tools', 'tooling', 'config', '.vscode', '.devcontainer', '.idea', '.cursor', '.codex', '.agents'],
-    inside: [null],
-  },
-  // A server's own config folder is still configuration.
-  { section: 'platform', names: ['config'], inside: ['backend', 'api'] },
-];
+// ---------- reading the repository ----------
 
-const KNOWLEDGE_NAME = /(^|[-_.])(docs?|documentation|release-notes|releasenotes|changelogs?|adrs?)$/;
-const FRONTEND_FILE = /\.(jsx|tsx|vue|svelte)$/;
-
-function folderSection(node, inherited) {
-  const name = node.name.toLowerCase();
-  for (const rule of STRONG) {
-    if (rule.section === inherited) continue;
-    if (rule.inside && !rule.inside.includes(inherited)) continue;
-    if (rule.names.includes(name)) return rule.section;
-  }
-  if (inherited === null && KNOWLEDGE_NAME.test(name)) return 'knowledge';
-  for (const rule of WEAK) {
-    if (rule.section === inherited || !rule.inside.includes(inherited)) continue;
-    if (rule.names.includes(name)) return rule.section;
-  }
-  // "hooks" means React hooks only next to frontend code. Git hooks, Claude
-  // hooks and server hooks are not UI.
-  if (name === 'hooks' && inherited === null && node.parent && looksFrontend(node.parent)) return 'ui';
-  return null;
+function reader(root) {
+  return (rel) => {
+    try {
+      return readFileSync(join(root, rel), 'utf8');
+    } catch {
+      return null;
+    }
+  };
 }
 
-function looksFrontend(dir) {
-  const names = [...dir.children.keys()].map((n) => n.toLowerCase());
-  if (names.some((n) => ['components', 'pages', 'views', 'screens', 'layouts'].includes(n))) return true;
-  let total = 0;
-  let front = 0;
-  walkFiles(dir, (f) => {
-    total++;
-    if (FRONTEND_FILE.test(f)) front++;
-  });
-  return front > 0 && front * 4 >= total;
-}
-
-function walkFiles(dir, fn) {
-  for (const f of dir.files) fn(f);
-  for (const c of dir.children.values()) walkFiles(c, fn);
-}
-
-// ---------- workspace packages ----------
-
-const PACKAGE_RULES = [
-  { section: 'quality', tokens: ['e2e', 'test', 'tests', 'testing', 'playwright', 'cypress'] },
-  { section: 'knowledge', tokens: ['docs', 'doc', 'documentation'] },
-  {
-    section: 'platform',
-    tokens: ['eslint', 'prettier', 'vite', 'webpack', 'rollup', 'esbuild', 'babel', 'tsconfig', 'config', 'configs', 'ci', 'actions', 'electron', 'build', 'tooling', 'tools', 'scripts', 'infra', 'deploy'],
-  },
-  { section: 'ui', tokens: ['client', 'web', 'webapp', 'ui', 'components', 'component', 'frontend', 'mobile', 'react', 'design', 'storybook', 'views', 'widgets', 'app'] },
-  { section: 'api', tokens: ['api', 'gateway', 'graphql', 'bff'] },
-  { section: 'data', tokens: ['db', 'database', 'prisma', 'schema', 'migrations', 'models'] },
-  { section: 'backend', tokens: ['server', 'backend', 'core', 'shared', 'common', 'lib', 'crdt', 'service', 'services', 'worker', 'workers', 'engine', 'domain', 'sdk', 'plugins', 'functions'] },
-];
-
-export function packageSection(dir, pkgName, node) {
-  const base = dir.split('/').pop();
-  const name = (pkgName || '').replace(/^@[^/]+\//, '');
-  const tokens = new Set(`${name} ${base}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-  for (const rule of PACKAGE_RULES) if (rule.tokens.some((t) => tokens.has(t))) return rule.section;
-  if (node && looksFrontend(node)) return 'ui';
-  return null;
-}
-
-function readJsonSafe(path) {
+function readJsonFile(path) {
+  if (!existsSync(path)) return { value: null, text: null };
+  const text = readFileSync(path, 'utf8');
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
+    return { value: JSON.parse(text), text };
+  } catch (err) {
+    return { value: null, text, error: err.message.split('\n')[0] };
+  }
+}
+
+// Tier 0: what a person wrote in the existing sections.json. A pattern init
+// wrote itself (recorded in the provenance file) is worked out again; any
+// other pattern is a person's edit and is kept. A proposal a person accepted
+// (status set to "confirmed") is kept too. A pattern init wrote that a person
+// removed is not written again.
+function keptFromExisting(existing, provenance) {
+  const out = { claims: [], kept: {}, suppressed: new Set(), descriptions: {}, children: {}, dropped: [] };
+  if (!existing || typeof existing.sections !== 'object' || !existing.sections) return out;
+  const prov = new Map();
+  const provPatterns = new Set();
+  for (const e of provenance?.entries || []) {
+    if (!e.section) continue;
+    prov.set(`${e.section}\0${e.pattern}`, e);
+    provPatterns.add(e.pattern);
+  }
+  const initOwn = (s, p) => {
+    const e = prov.get(`${s}\0${p}`);
+    return Boolean(e && e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed'));
+  };
+  for (const e of provenance?.exceptions || []) provPatterns.add(e.pattern);
+  const generatedExclusion = (q) => provPatterns.has(q) || /^\*\*\/[^/]+$/.test(q) || /^[^*?]+\/\*\*\/[^/]+$/.test(q);
+  for (const [s, node] of Object.entries(existing.sections)) {
+    if (!Array.isArray(node?.paths)) continue;
+    if (typeof node.description === 'string') out.descriptions[s] = node.description;
+    if (node.children && typeof node.children === 'object') out.children[s] = node.children;
+    for (const p of node.paths) {
+      if (p.startsWith('!')) {
+        if (!generatedExclusion(p.slice(1))) (out.kept[s] ||= []).push(p);
+        continue;
+      }
+      if (initOwn(s, p)) continue;
+      const folder = /^([^*?!]+)\/\*\*$/.exec(p);
+      if (folder) {
+        out.claims.push({ path: folder[1], section: s, tier: 0, evidence: [{ file: 'factory/sections.json', note: `kept: ${p} in ${s}` }] });
+        continue;
+      }
+      (out.kept[s] ||= []).push(p);
+    }
+  }
+  // Removed by a person: written by init before (or removed earlier), and no
+  // longer in its section. Recorded in the provenance file, so it stays removed.
+  const removed = [
+    ...(provenance?.entries || []).filter((e) => e.section && e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed')),
+    ...(Array.isArray(provenance?.removed) ? provenance.removed : []),
+  ];
+  for (const e of removed) {
+    const still = existing.sections[e.section]?.paths;
+    if (Array.isArray(still) && still.includes(e.pattern)) continue;
+    const folder = /^([^*?!]+)\/\*\*$/.exec(e.pattern);
+    const target = folder ? folder[1] : !/[*?]/.test(e.pattern) ? e.pattern : null;
+    if (!target) continue;
+    out.suppressed.add(target);
+    if (!out.dropped.some((d) => d.pattern === e.pattern && d.section === e.section)) out.dropped.push({ pattern: e.pattern, section: e.section });
+  }
+  out.dropped.sort((a, b) => cmp(a.pattern, b.pattern) || cmp(a.section, b.section));
+  return out;
+}
+
+// The whole ladder, in two passes: the second adds CODEOWNERS team majorities,
+// which need to know where the first pass put each team's other folders.
+function placeAll(files, ev, keep) {
+  const base = { units: ev.units, suppressed: keep.suppressed, kept: keep.kept, importOf: ev.importOf, docTrue: ev.docTrue };
+  const fixed = [...keep.claims, ...ev.claims];
+  const first = propose(files, { ...base, claims: [...fixed, ...ownerClaims(ev.owners, ev.dirs, null)] });
+  if (!ev.owners) return first;
+  const folderEntries = new Map();
+  for (const e of first.entries) {
+    const m = e.section && /^([^*?]+)\/\*\*$/.exec(e.pattern);
+    if (m) folderEntries.set(m[1], e);
+  }
+  const placedAt = (folder) => {
+    for (let p = folder; p; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') if (folderEntries.has(p)) return folderEntries.get(p);
     return null;
-  }
-}
-
-// Workspace package folders: package.json "workspaces", pnpm-workspace.yaml,
-// lerna.json, or (when none is declared) packages/* and apps/* with a package.json.
-export function detectPackages(root, files) {
-  const patterns = [];
-  const rootPkg = readJsonSafe(join(root, 'package.json'));
-  const ws = rootPkg?.workspaces;
-  if (Array.isArray(ws)) patterns.push(...ws);
-  else if (ws && Array.isArray(ws.packages)) patterns.push(...ws.packages);
-  if (existsSync(join(root, 'pnpm-workspace.yaml'))) {
-    const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
-    for (const m of text.matchAll(/^\s*-\s*['"]?([^'"\n#]+?)['"]?\s*$/gm)) if (!m[1].startsWith('!')) patterns.push(m[1]);
-  }
-  const lerna = readJsonSafe(join(root, 'lerna.json'));
-  if (lerna && Array.isArray(lerna.packages)) patterns.push(...lerna.packages);
-  if (!patterns.length) patterns.push('packages/*', 'apps/*');
-
-  const dirs = files
-    .filter((f) => f.endsWith('/package.json'))
-    .map((f) => f.slice(0, -'/package.json'.length))
-    .filter((d) => matchesAny(d, patterns.map((p) => p.replace(/\/$/, ''))));
-  return [...new Set(dirs)].sort().map((dir) => ({ dir, name: readJsonSafe(join(root, dir, 'package.json'))?.name || null }));
-}
-
-// ---------- root files ----------
-
-const ROOT_FILE_RULES = [
-  { section: 'platform', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS)$/.test(f) },
-  { section: 'platform', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?)$/.test(f) },
-  { section: 'platform', test: (f) => /\.config\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
-  // Root dotfiles are tool configuration: .eslintrc, .prettierrc, .nvmrc, .yarnrc.yml, .gitignore, ...
-  { section: 'platform', test: (f) => /^\.[^/]+$/.test(f) },
-  { section: 'knowledge', test: (f) => /\.(md|mdx|txt|rst)$/i.test(f) || /^(LICENSE|LICENCE|NOTICE|AUTHORS)/i.test(f) || /\.(png|jpe?g|gif|svg|webp)$/i.test(f) },
-  // Any other root file in a config format.
-  { section: 'platform', test: (f) => /\.(json|jsonc|ya?ml|toml|ini)$/i.test(f) },
-];
-
-const TEST_PATTERNS = ['**/*.test.*', '**/*.spec.*'];
-const MAX_DEPTH = 6;
-
-function buildTree(files) {
-  const root = { name: '', path: '', parent: null, children: new Map(), files: [] };
-  for (const f of files) {
-    const parts = f.split('/');
-    let node = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (!node.children.has(parts[i])) {
-        const path = node.path ? `${node.path}/${parts[i]}` : parts[i];
-        node.children.set(parts[i], { name: parts[i], path, parent: node, children: new Map(), files: [] });
-      }
-      node = node.children.get(parts[i]);
-    }
-    node.files.push(f);
-  }
-  return root;
-}
-
-// Works out the proposed paths. Returns { paths: {section: [...]}, unassigned: [...] }.
-export function proposeSections(files, { packages = [] } = {}) {
-  const paths = Object.fromEntries(SECTION_ORDER.map((s) => [s, []]));
-  const unassigned = [];
-  const tree = buildTree(files);
-  const packageAt = new Map(packages.map((p) => [p.dir, p]));
-  const isTestFile = (f) => /\.(test|spec)\.[^/]+$/.test(f);
-
-  // The section a folder gets, given the section decided above it (or null).
-  const decide = (node, inherited) => {
-    const pkg = packageAt.get(node.path);
-    if (pkg && inherited === null) return packageSection(pkg.dir, pkg.name, node);
-    return folderSection(node, inherited);
   };
+  return propose(files, { ...base, claims: [...fixed, ...ownerClaims(ev.owners, ev.dirs, placedAt)] });
+}
 
-  // Does anything inside this folder get a section, if nothing above it has one?
-  const memo = new Map();
-  const anyAssigned = (node, depth) => {
-    if (memo.has(node.path)) return memo.get(node.path);
-    let found = false;
-    for (const c of node.children.values()) {
-      if (decide(c, null) || (depth < MAX_DEPTH && anyAssigned(c, depth + 1))) {
-        found = true;
-        break;
+// ---------- the review list ----------
+// At most 20 lines, what a person should look at first: files that could
+// not be read (they explain what is missing), then the largest decisions.
+// Overflow rolls up into parent folders.
+const fileCount = (k) => `${k} file${k === 1 ? '' : 's'}`;
+const REVIEW_LIMIT = 20;
+
+function where(ev) {
+  const file = ev.file || '';
+  const loc = file && !file.endsWith('/') && !file.startsWith('**') ? ` (${file}${ev.line ? `:${ev.line}` : ''})` : '';
+  return `${ev.note}${loc}`;
+}
+
+const depthOf = (p) => (p ? p.replace(/\/(\*\*?)?$/, '').split('/').length : 0);
+const prefixOf = (p, depth) => p.replace(/\/(\*\*?)?$/, '').split('/').slice(0, depth).join('/');
+
+function reviewItems({ entries, conflicts, unread }) {
+  const items = [];
+  const byFile = new Map();
+  for (const u of unread) {
+    if (!byFile.has(u.file)) byFile.set(u.file, []);
+    byFile.get(u.file).push(u);
+  }
+  for (const [file, list] of [...byFile].sort((a, b) => cmp(a[0], b[0]))) {
+    const first = list[0];
+    const text =
+      list.length === 1
+        ? `unread: ${file}${first.line ? `:${first.line}` : ''}: ${first.reason}`
+        : `unread: ${file}: ${list.length} parts not read (first, line ${first.line ?? '?'}: ${first.reason})`;
+    items.push({ kind: 'unread', path: '', files: Infinity, text });
+  }
+  const conflictPaths = new Set(conflicts.map((c) => c.path));
+  for (const c of conflicts) {
+    const over = c.over.map((o) => `${o.section} (${where(o.evidence[0])})`).join(', ');
+    const note = c.note ? `; ${c.note}` : '';
+    items.push({ kind: 'conflict', path: c.path, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
+  }
+  const rootProposed = [];
+  for (const e of entries) {
+    if (e.status === 'unplaced') {
+      const dir = e.pattern.endsWith('/*') ? e.pattern.slice(0, -2) : null;
+      const text = dir
+        ? `needs a section: ${dir}/ (${fileCount(e.files)} directly in it)`
+        : `needs a section: ${e.pattern}${e.pattern.endsWith('/') ? ` (${fileCount(e.files)})` : ''}`;
+      items.push({ kind: 'unplaced', path: e.pattern, files: e.files, text });
+      continue;
+    }
+    if (e.status !== 'proposed' || !e.files) continue;
+    const path = e.pattern.replace(/\/\*\*$/, '');
+    if (conflictPaths.has(path)) continue;
+    if (!e.pattern.includes('/')) {
+      rootProposed.push(e);
+      continue;
+    }
+    items.push({ kind: 'proposed', path: e.pattern, files: e.files, text: `proposed: ${path}/ (${fileCount(e.files)}) -> ${e.section}: ${where(e.evidence[0])}` });
+  }
+  if (rootProposed.length) {
+    const names = rootProposed.map((e) => `${e.pattern} -> ${e.section}`);
+    items.push({ kind: 'proposed', path: '', files: rootProposed.length, text: `proposed: ${rootProposed.length} root file(s) by file type: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ', ...' : ''}` });
+  }
+  return items;
+}
+
+export function reviewList(data) {
+  const limit = REVIEW_LIMIT;
+  let items = reviewItems(data).map((i) => ({ ...i, kinds: { [i.kind]: 1 }, depth: i.kind === 'unread' ? 0 : depthOf(i.path) }));
+  const count = items.length;
+  while (items.length > limit) {
+    const maxDepth = Math.max(...items.map((i) => i.depth));
+    if (maxDepth <= 1) break;
+    const groups = new Map();
+    const rest = [];
+    for (const i of items) {
+      if (i.depth !== maxDepth) rest.push(i);
+      else {
+        const p = prefixOf(i.path, maxDepth - 1);
+        groups.set(p, [...(groups.get(p) || []), i]);
       }
     }
-    memo.set(node.path, found);
-    return found;
-  };
-
-  // ancestors: the sections decided on the way down, nearest last.
-  const visit = (node, depth, ancestors) => {
-    const inherited = ancestors.length ? ancestors[ancestors.length - 1].section : null;
-    for (const child of [...node.children.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      let section = decide(child, inherited);
-      // Never switch back to a section decided further up: that pattern would
-      // be cancelled by the exclusion above it.
-      if (section && ancestors.some((a) => a.section === section)) section = null;
-      if (section) {
-        paths[section].push(`${child.path}/**`);
-        if (inherited) paths[inherited].push(`!${child.path}/**`);
-        if (depth < MAX_DEPTH) visit(child, depth + 1, [...ancestors, { section, path: child.path }]);
+    for (const [parent, list] of groups) {
+      if (list.length === 1) {
+        rest.push({ ...list[0], depth: maxDepth - 1 });
         continue;
       }
-      if (inherited) {
-        if (depth < MAX_DEPTH) visit(child, depth + 1, ancestors);
-        continue;
-      }
-      // Nothing decided yet: look deeper, or report the whole folder.
-      if (depth < MAX_DEPTH && anyAssigned(child, depth + 1)) {
-        visit(child, depth + 1, ancestors);
-        const loose = child.files.filter((f) => !isTestFile(f));
-        if (loose.length) {
-          unassigned.push(`${child.path}/ (files directly in it: ${loose.slice(0, 3).join(', ')}${loose.length > 3 ? ', ...' : ''})`);
-        }
-      } else if (!child.files.every(isTestFile) || child.children.size) {
-        unassigned.push(`${child.path}/`);
-      }
+      const total = list.reduce((sum, i) => sum + i.files, 0);
+      const kinds = {};
+      for (const i of list) for (const [k, c] of Object.entries(i.kinds)) kinds[k] = (kinds[k] || 0) + c;
+      const what = Object.entries(kinds).sort((a, b) => cmp(a[0], b[0])).map(([k, c]) => `${c} ${k}`).join(', ');
+      rest.push({ path: parent, files: total, kinds, depth: maxDepth - 1, text: `review: ${parent}/ (${fileCount(total)}): ${what} - see ${PROVENANCE_FILE}` });
     }
-  };
-  visit(tree, 1, []);
-
-  for (const f of tree.files.sort()) {
-    if (isTestFile(f)) continue;
-    const rule = ROOT_FILE_RULES.find((r) => r.test(f));
-    if (rule) paths[rule.section].push(f);
-    else unassigned.push(f);
+    items = rest;
   }
-
-  // The factory's own config and the agents' definitions are platform files.
-  // (scope-guard still blocks section agents from writing them.)
-  paths.platform.push('factory/**', '.claude/**');
-
-  // Tests live with quality wherever they are; everyone else excludes them.
-  paths.quality.push(...TEST_PATTERNS);
-  for (const s of SECTION_ORDER) {
-    if (s === 'quality' || !paths[s].some((p) => !p.startsWith('!'))) continue;
-    paths[s].push(...TEST_PATTERNS.map((p) => `!${p}`));
-  }
-
-  // Keep plain patterns before exclusions, without duplicates.
-  for (const s of SECTION_ORDER) {
-    const plain = [...new Set(paths[s].filter((p) => !p.startsWith('!')))];
-    const excl = [...new Set(paths[s].filter((p) => p.startsWith('!')))];
-    paths[s] = [...plain, ...excl];
-  }
-  return { paths, unassigned };
+  items.sort((a, b) => (b.files === a.files ? cmp(a.text, b.text) : b.files - a.files));
+  if (items.length > limit) items = [...items.slice(0, limit - 1), { text: `... and ${items.length - limit + 1} more (${PROVENANCE_FILE})` }];
+  return { lines: items.map((i) => i.text), total: count };
 }
+
+// ---------- the files init writes ----------
 
 function card(id, sectionPaths, files) {
   const risk = [];
@@ -352,55 +310,128 @@ function card(id, sectionPaths, files) {
   };
 }
 
-export function init(root, { force = false } = {}) {
-  const log = [];
-  // factory/ and .claude/ are always platform (added in proposeSections), so
-  // they are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
-  const files = listFiles(root, DEFAULT_IGNORE).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
-  const packages = detectPackages(root, files);
-  const { paths, unassigned } = proposeSections(files, { packages });
-  if (packages.length) log.push(`Found ${packages.length} workspace package(s); each is proposed as a whole folder.`);
+function sectionsDocument(result, existing, keep) {
+  const sections = {};
+  for (const s of result.sectionIds) {
+    const node = { description: keep.descriptions[s] ?? DESCRIPTIONS[s] ?? '', paths: result.paths[s] };
+    if (keep.children[s]) node.children = keep.children[s];
+    sections[s] = node;
+  }
+  return {
+    version: 1,
+    ignore: Array.isArray(existing?.ignore) ? existing.ignore : DEFAULT_IGNORE,
+    risk_tags: Array.isArray(existing?.risk_tags) ? existing.risk_tags : DEFAULT_RISK_TAGS,
+    aliases: existing?.aliases && typeof existing.aliases === 'object' ? existing.aliases : {},
+    sections,
+  };
+}
 
-  const write = (rel, value) => {
+function provenanceDocument(result, unread, removed) {
+  return {
+    version: 1,
+    about:
+      'Why "factory init" wrote each pattern of factory/sections.json. status: confirmed (kept edits, declared architecture, manifests, fixed file kinds), ' +
+      'proposed (CODEOWNERS, file kinds and imports, names: a person should check these), unplaced (no evidence; not written). ' +
+      'Accept a proposal by setting its status to "confirmed": init keeps it on the next run. "removed" lists patterns a person took out; init does not write them again. Tiers: 0 kept, 1 declared, 2 manifest, 3 CODEOWNERS, 4 file kinds and imports, 5 names.',
+    entries: result.entries,
+    conflicts: result.conflicts,
+    exceptions: result.exceptions,
+    unread,
+    removed,
+  };
+}
+
+const json = (v) => JSON.stringify(v, null, 2) + '\n';
+
+// The lines that differ between a file on disk and what init would write.
+function diffLines(rel, before, after) {
+  if (before === null) return [`+ ${rel} (does not exist yet)`];
+  if (before === after) return [];
+  const a = before.split('\n');
+  const b = after.split('\n');
+  const changed = [...b.filter((l) => !a.includes(l)).map((l) => `+ ${rel}: ${l.trim()}`), ...a.filter((l) => !b.includes(l)).map((l) => `- ${rel}: ${l.trim()}`)];
+  return changed.length ? changed : [`~ ${rel}: the same lines in another order`];
+}
+
+export function init(root, { force = false, check = false } = {}) {
+  const log = [];
+  // factory/ and .claude/ are always platform (added by the ladder), so they
+  // are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
+  const files = listFiles(root, DEFAULT_IGNORE).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
+  const sectionsPath = join(root, 'factory/sections.json');
+  const provPath = join(root, PROVENANCE_FILE);
+  const existing = readJsonFile(sectionsPath);
+  const prov = readJsonFile(provPath);
+  if (existing.error) log.push(`warning: factory/sections.json is not valid JSON (${existing.error}); it is not used as evidence.`);
+  if (prov.error) log.push(`warning: ${PROVENANCE_FILE} is not valid JSON (${prov.error}); every pattern in sections.json counts as a person's edit.`);
+  const useExisting = force || check;
+  const keep = useExisting ? keptFromExisting(existing.value, prov.value) : keptFromExisting(null, null);
+
+  const ev = gatherEvidence(files, reader(root), { sectionIds: SECTION_ORDER, isTestFile });
+  const result = placeAll(files, ev, keep);
+  const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep);
+  const provDoc = provenanceDocument(result, ev.unread, keep.dropped);
+
+  if (check) {
+    const diff = [...diffLines('factory/sections.json', existing.text, json(sectionsDoc)), ...diffLines(PROVENANCE_FILE, prov.text, json(provDoc))];
+    if (!diff.length) {
+      log.push(`factory/sections.json and ${PROVENANCE_FILE} are up to date.`);
+      return { log, ok: true };
+    }
+    log.push(`"factory init" would change ${diff.length} line(s). Run "factory init --force" to apply (a person's edits are kept):`);
+    for (const l of diff) log.push(`  ${l}`);
+    return { log, ok: false };
+  }
+
+  const write = (rel, text) => {
     const full = join(root, rel);
     if (existsSync(full) && !force) {
       log.push(`skipped  ${rel} (already exists; use --force to replace)`);
       return;
     }
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, JSON.stringify(value, null, 2) + '\n');
+    writeFileSync(full, text);
     log.push(`created  ${rel}`);
   };
 
-  write('factory/sections.json', {
-    version: 1,
-    ignore: DEFAULT_IGNORE,
-    risk_tags: DEFAULT_RISK_TAGS,
-    aliases: {},
-    sections: Object.fromEntries(SECTION_ORDER.map((s) => [s, { description: DESCRIPTIONS[s], paths: paths[s] }])),
-  });
-  for (const s of SECTION_ORDER) write(`factory/cards/${s}.json`, card(s, paths[s], files));
-  write('factory/map/declared.json', []);
-  write('factory/map/consumers.json', []);
-  write('factory/map/settings.json', { ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS });
+  if (ev.units.length) {
+    const kinds = {};
+    for (const u of ev.units) for (const k of u.kinds) kinds[k] = (kinds[k] || 0) + 1;
+    log.push(`Found ${ev.units.length} workspace package(s) and module(s) in manifests (${Object.entries(kinds).sort().map(([k, n]) => `${k} ${n}`).join(', ')}); each is placed as a whole folder.`);
+  }
+  const sectionsExisted = existsSync(sectionsPath);
+  write('factory/sections.json', json(sectionsDoc));
+  // The provenance belongs to the sections.json it explains: written with it.
+  if (!sectionsExisted || force) write(PROVENANCE_FILE, json(provDoc));
+  for (const s of SECTION_ORDER) write(`factory/cards/${s}.json`, json(card(s, result.paths[s], files)));
+  write('factory/map/declared.json', json([]));
+  write('factory/map/consumers.json', json([]));
+  write('factory/map/settings.json', json({ ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS }));
 
   log.push('');
   log.push('Proposed sections (one level; add "children" later to go deeper):');
-  for (const s of SECTION_ORDER) {
-    const plain = paths[s].filter((p) => !p.startsWith('!'));
-    log.push(`  ${s.padEnd(10)} ${plain.length ? plain.join(', ') : '(nothing detected yet)'}`);
+  for (const s of result.sectionIds) {
+    const plain = result.paths[s].filter((p) => !p.startsWith('!'));
+    const shown = plain.slice(0, 6).join(', ') + (plain.length > 6 ? `, ... (+${plain.length - 6} more)` : '');
+    log.push(`  ${s.padEnd(10)} ${plain.length ? shown : '(nothing detected yet)'}`);
   }
-  if (unassigned.length) {
+  const counts = { confirmed: 0, proposed: 0, unplaced: 0 };
+  for (const e of result.entries) counts[e.status]++;
+  log.push('');
+  log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced. Why each one: ${PROVENANCE_FILE}.`);
+  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread });
+  if (review.lines.length) {
     log.push('');
-    log.push('Not assigned. A person should add each one to a section in factory/sections.json:');
-    for (const u of unassigned) log.push(`  needs a section: ${u}`);
+    log.push(`To review (${review.total} item(s), largest first; "needs a section" must be added to factory/sections.json by a person):`);
+    for (const l of review.lines) log.push(`  ${l}`);
   }
   log.push('');
   log.push('Add ".factory/" to your .gitignore: it holds per-job state such as .factory/scope.json.');
   log.push('');
   log.push('Next steps:');
+  log.push('  factory init --check check the proposal is still what the evidence says (CI)');
   log.push('  factory sections     check every file belongs to exactly one section');
   log.push('  factory cards        check the cards');
   log.push('  factory map build    build the system map');
-  return { log };
+  return { log, ok: true };
 }

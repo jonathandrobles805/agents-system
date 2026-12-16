@@ -23,7 +23,7 @@ factory impact src/api/index.js    # ask the map what a change to this file touc
 ### Command-line rules
 
 - `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` works after any command too.
-- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force`, `impact --depth N --json`, `scope-check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
+- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json`, `scope-check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
 - `--depth` must be a whole number of 1 or more.
 - `impact` takes paths as you'd type them: `src/a.js`, `./src/a.js`, or an absolute path inside the repository.
 - Exit codes: 0 = passed, 1 = a check failed or the command was used wrongly. Output is never cut short, even when piped (`factory impact x --json | jq`).
@@ -33,6 +33,7 @@ All config lives in a `factory/` folder in the target repo:
 ```
 factory/
   sections.json        Part 1: the sections and their paths
+  init-provenance.json Part 1: why init wrote each pattern (evidence, confirmed or proposed)
   cards/<id>.json      Part 2: one card per section
   map/map.json         Part 3: generated, never edited by hand
   map/cochange.json    Part 3: generated weekly from git history
@@ -49,16 +50,28 @@ factory/
 
 **What problem it solves.** Every agent and every step uses the same names for the same parts of the code. "This change touches api and ui" means one exact thing.
 
-**`factory init`** writes a first version for you. It proposes eight sections (ui, api, backend, data, security, platform, quality, knowledge). It never overwrites existing files unless you pass `--force`. How it proposes paths:
+**`factory init`** writes a first version for you. It proposes eight sections (ui, api, backend, data, security, platform, quality, knowledge) and never overwrites existing files unless you pass `--force`. Each folder is placed by the best evidence there is, from highest to lowest:
 
-- **Folder names, up to six levels deep.** It recognizes common names (`components`, `pages`, `routes`, `controllers`, `services`, `models`, `prisma`, `migrations`, `auth`, `.github`, `tests`, `docs` and so on) even under unnamed folders, so `src/app/routes` and `server/src/controllers` are found.
-- **Monorepo packages.** It reads the workspace list (`package.json` `workspaces`, `pnpm-workspace.yaml` or `lerna.json`; otherwise `packages/*` and `apps/*`) and assigns each package as a whole folder by its name. For example, `desktop-client`/`web`/`components` go to ui, `api` to api, `core`/`server`/`shared` to backend, `eslint-*`/`vite-*`/`electron`/`ci` to platform, `e2e` to quality and `docs` to knowledge. A package with an unknown name but mostly `.tsx`/`.jsx` files goes to ui.
-- **Context matters.** Inside a section, a folder only switches section when the switch is clearly right: `migrations`/`db` become data and `auth`/`encryption` become security inside server code, `routes` becomes api inside a backend, and `tests`/`__tests__`/`e2e` become quality anywhere. But `api/` or `auth/` inside a UI folder stays UI: that's the UI's API client and login screens. `hooks/` is UI only next to frontend code, never git hooks, `.claude/hooks` or server hooks.
-- **Root files.** Tool dotfiles (`.eslintrc`, `.yarnrc.yml`, ...), `Dockerfile`s, `CODEOWNERS` and config formats (`.json`, `.yaml`, `.toml`) go to platform. Markdown, licenses and images go to knowledge.
+| Tier | Evidence | Written as |
+|---|---|---|
+| 0 | The existing `factory/sections.json`: a person's edits are kept on `--force` | confirmed |
+| 1 | Declared architecture: Backstage `catalog-info.yaml` `spec.type` (`website` → ui, `service` → backend, `documentation` → knowledge, plus the TechDocs folder), Structurizr `!docs`/`!adrs`, dependency-cruiser (`.dependency-cruiser.json`) and ArchUnit layers named after a section | confirmed |
+| 2 | Build manifests: npm/yarn/pnpm/lerna workspaces (and any `package.json` one folder down), Nx `project.json`, Cargo workspaces (`members`/`exclude`, path dependencies), `go.work`/`go.mod`, `pyproject.toml` (uv workspaces, PEP 621, Poetry), Maven `<modules>`, Gradle `include("...")`. A unit is placed by what it depends on: react/next/vue → ui, `@docusaurus/core`/vitepress/mkdocs → knowledge, express/fastify/nest/django/axum/gin → backend, prisma/typeorm/drizzle/sqlalchemy → data. Also fixed file kinds: tests, documentation, `docs/` folders, `.github/` and other tool folders, build files at the root | confirmed |
+| 3 | CODEOWNERS (`.github/`, root or `docs/`; the last match wins): team names such as `@org/web-frontend` → ui, and a team whose other folders are 80% in one section | proposed |
+| 4 | File kinds and imports: only documents and images → knowledge; most code files import react → ui; mostly `.tsx`/`.vue` files → ui; mostly `.sql` → data | proposed |
+| 5 | Folder and package names (`components`, `routes`, `migrations`, `auth`, `scripts`, `*-server`, `eslint-*`, ...) | proposed |
+
+- **A higher tier wins**, and every disagreement goes on the review list (e.g. a Backstage `website` in a folder named `server` goes to ui, and the conflict is listed).
+- **A unit takes in everything inside it**, so a renamed package keeps its section and folders inside it are never left loose. Inside a section, only clear switches happen: `migrations` becomes data and `auth` security inside server code, `routes` becomes api inside a backend, `tests`/`e2e` quality anywhere; `api/` or `auth/` inside a UI stays UI.
+- **Documentation goes to knowledge at any depth** (`*.md`, `*.mdx`, `*.rst`, `README`, `LICENSE`, `CHANGELOG`, ... and `.gitattributes` `linguist-documentation`), and every code section excludes it. The listed exceptions: prompts under `.claude/`, `.cursor/`, `.codex/`, `.agents/` and `factory/` stay platform, and a UI unit whose routes are `.mdx` pages keeps its `.mdx` files.
+- **No evidence, no guess.** A folder with no evidence is left unplaced and listed as "needs a section". Files a reader cannot parse are listed as unread with the reason, never guessed: a Gradle settings file that builds its project list with code, a `!` or `[ ]` line in CODEOWNERS, YAML or TOML outside the small subset the readers support (no anchors, aliases or tags, for example).
+- **Why each pattern was written** is in `factory/init-provenance.json`: `{pattern, section, status: confirmed|proposed|unplaced, tier, evidence: [{file, line, note}], files}`, plus conflicts, exceptions, unread files and patterns a person removed. `sections.json` keeps its format.
+- **The review list** at the end of the output has at most 20 lines, largest first; more items roll up into their parent folders. `factory sections` warns while `proposed` entries remain. Accept one by setting its `status` to `"confirmed"` in the provenance file, or move the pattern.
+- **Re-running keeps your edits.** `factory init --force` keeps every pattern a person added or moved, every proposal they accepted, and does not re-add one they removed. `factory init --check` writes nothing, prints what would change and exits 1 if anything would (use it in CI).
 - **Ignored by default:** dependencies, build output, and vendored or generated code (`node_modules`, `dist`, `build`, `coverage`, `.yarn`, `vendor`, `*.min.js`, `*.bundle.js`, `__generated__`, `*.snap`, lock files).
-- **Never two sections for one file.** Anything it can't place is listed as "needs a section" for a person to decide.
+- **Never two sections for one file.** The output is the same on every run and in any file order.
 
-On the three projects used in acceptance testing, what was left for a person to assign. These projects were also used while developing the tool, so expect more manual work on a project it hasn't seen:
+On the three projects used in acceptance testing, what was left for a person to assign (re-measured with the evidence ladder; these projects were also used while developing the tool, so expect more manual work on a project it hasn't seen):
 
 | Project | Left to assign |
 |---|---|
@@ -397,6 +410,7 @@ Step 3 can take the top of the list first and stop when candidates stop holding 
 - **Framework file-based routing isn't detected yet** (e.g. Next.js `pages/api/` or `app/` routes). Add those links to `declared.json` until a scanner exists.
 - **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files.
 - **Route callers are matched by path, not HTTP method.** A string that happens to look like a known route path counts as a caller. A false link costs a little review time; a missed link costs a bug.
+- **`factory init` reads manifests, not build tools.** Bazel and Pants `BUILD` files, Gradle settings built by code, and JavaScript dependency-cruiser configs are not read (the last two are listed as unread). The dependency-to-layer list and the CODEOWNERS team words are heuristics: their placements are confirmed (dependencies) or proposed (team names) and always carry the evidence line.
 - **Real `.env` files are never read, by design.** They hold secrets. Only `.env.example`, `.env.sample` and `.env.template` are read.
 
 ## Evaluation and plan

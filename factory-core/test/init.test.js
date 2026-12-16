@@ -181,9 +181,9 @@ test('package names: platform words win over UI words (desktop-electron vs deskt
 });
 
 test('root files: tool dotfiles and config formats go to platform, docs and images to knowledge', () => {
-  const { paths, unassigned } = proposeSections(['.yarnrc.yml', '.oxlintrc.json', 'knip.jsonc', 'sync-server.Dockerfile', 'CODEOWNERS', 'nx.json', 'demo.png', 'CONTRIBUTING.md', 'weird.bin']);
+  const { paths, entries } = proposeSections(['.yarnrc.yml', '.oxlintrc.json', 'knip.jsonc', 'sync-server.Dockerfile', 'CODEOWNERS', 'nx.json', 'demo.png', 'CONTRIBUTING.md', 'weird.bin']);
   for (const f of ['.yarnrc.yml', '.oxlintrc.json', 'knip.jsonc', 'sync-server.Dockerfile', 'CODEOWNERS', 'nx.json']) assert.ok(paths.platform.includes(f), f);
   assert.ok(paths.knowledge.includes('demo.png'));
   assert.ok(paths.knowledge.includes('CONTRIBUTING.md'));
-  assert.deepEqual(unassigned, ['weird.bin']);
+  assert.deepEqual(entries.filter((e) => e.status === 'unplaced').map((e) => e.pattern), ['weird.bin']);
 });

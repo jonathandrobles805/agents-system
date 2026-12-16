@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The factory's command line. Run inside the target repository.
 //
-//   factory init                     create factory/ with a first sections.json and cards
+//   factory init                     create factory/ with a first sections.json and cards  [--force] [--check]
 //   factory sections                 Part 1 check: every file in exactly one section
 //   factory cards                    Part 2 check: every card valid
 //   factory map build                Part 3: write factory/map/map.json
@@ -25,7 +25,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 // ---- arguments: every command lists the flags it accepts ----
 const FLAGS = {
-  init: { '--force': false },
+  init: { '--force': false, '--check': false },
   sections: {},
   cards: {},
   map: {},
@@ -119,9 +119,10 @@ function writeJson(path, text) {
 const commands = {
   async init() {
     const { init } = await import('../lib/init.js');
-    const r = init(root, { force: flag('--force') });
+    if (flag('--force') && flag('--check')) usageError('init: use --force or --check, not both');
+    const r = init(root, { force: flag('--force'), check: flag('--check') });
     for (const line of r.log) console.log(line);
-    return true;
+    return r.ok !== false;
   },
 
   sections() {

@@ -1,0 +1,735 @@
+// Evidence `factory init` reads from the repository, as claims
+// { path, section, tier, evidence: [{ file, line, note }] } for the ladder:
+//   tier 1  declared architecture: Backstage catalog-info.yaml spec.type, Structurizr
+//           !docs/!adrs, dependency-cruiser and ArchUnit layers named after a section
+//   tier 2  units from build manifests, placed by what they depend on
+//   tier 3  CODEOWNERS team names, and a team's other folders
+// plus .gitattributes linguist-documentation and the import pass (tier 4).
+// A file outside what a reader understands is listed as unread with the
+// reason; nothing is guessed from it.
+
+import { posix } from 'node:path';
+import { matchesAny, globToRegex } from '../glob.js';
+import { findImports } from '../map/extract.js';
+import { stripComments, lineIndex, CODE_EXT } from '../map/source.js';
+import { parseYamlDocuments, parseToml, Unread } from './formats.js';
+
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+const tidy = (p) => p.replace(/^\.\//, '').replace(/\/$/, '');
+const join = (a, b) => posix.normalize(a ? `${a}/${b}` : b).replace(/\/$/, '').replace(/^\.\/?$/, '').replace(/^\.\//, '');
+
+function lineOfText(text, needle) {
+  const i = text ? text.indexOf(needle) : -1;
+  return i === -1 ? null : text.slice(0, i).split('\n').length;
+}
+
+function unreadFrom(file, err) {
+  if (err instanceof Unread) return { file, line: err.line, reason: err.reason };
+  return { file, line: null, reason: err.message.split('\n')[0] };
+}
+
+// ---------- what a dependency says about a layer ----------
+// Checked in this order: a docs site also depends on react, a full-stack app
+// also depends on an ORM, a server also depends on an auth library.
+const LAYER_ORDER = ['knowledge', 'ui', 'backend', 'data', 'security'];
+// Exact names, or a prefix ending in "/" (a scope or a Go module path).
+const LAYERS = {
+  knowledge: ['@docusaurus/', 'docusaurus', 'vitepress', 'vuepress', '@vuepress/', 'nextra', 'nextra-theme-docs', '@astrojs/starlight', 'docsify', 'mkdocs', 'mkdocs-material', 'sphinx', 'furo', 'sphinx-rtd-theme'],
+  ui: ['react', 'react-dom', 'next', 'vue', 'nuxt', 'svelte', '@sveltejs/kit', 'solid-js', '@angular/core', 'preact', 'react-native', 'expo', '@remix-run/react', 'astro', 'lit', 'ember-source', 'mobx-react', 'yew', 'leptos', 'dioxus'],
+  backend: [
+    'express', 'fastify', 'koa', '@nestjs/core', 'hono', '@hapi/hapi', 'restify', '@apollo/server', 'apollo-server', 'graphql-yoga', '@trpc/server', '@medusajs/framework', '@medusajs/medusa', 'bullmq', 'bull',
+    'django', 'fastapi', 'flask', 'starlette', 'celery', 'djangorestframework', 'tornado', 'sanic',
+    'axum', 'actix-web', 'rocket', 'warp', 'tonic',
+    'github.com/gin-gonic/gin', 'github.com/labstack/echo', 'github.com/gofiber/fiber', 'github.com/go-chi/chi', 'github.com/gorilla/mux', 'google.golang.org/grpc',
+    'spring-boot-starter-web', 'spring-boot-starter-webflux', 'quarkus-resteasy', 'micronaut-http-server-netty',
+  ],
+  // ORMs and migration tools; plain database drivers say too little.
+  data: ['prisma', '@prisma/client', 'typeorm', 'sequelize', 'mongoose', 'knex', 'drizzle-orm', 'kysely', '@mikro-orm/core', 'sqlalchemy', 'alembic', 'peewee', 'diesel', 'sea-orm', 'sqlx', 'gorm.io/gorm', 'spring-boot-starter-data-jpa', 'hibernate-core', 'flyway-core', 'liquibase-core'],
+  security: ['passport', 'next-auth', '@auth/core', 'oidc-provider', 'authlib', 'spring-boot-starter-security'],
+};
+function matches(dep, list) {
+  return list.some((n) => (n.endsWith('/') ? dep.startsWith(n) : dep === n || dep.startsWith(n + '/')));
+}
+
+// Runtime dependencies first, then development ones (bundled apps keep
+// everything there).
+function layerFromDeps(deps, devDeps) {
+  for (const [list, dev] of [[deps, false], [devDeps, true]]) {
+    for (const s of LAYER_ORDER) for (const d of list) if (matches(d, LAYERS[s])) return { section: s, dep: d, dev };
+  }
+  return null;
+}
+
+// ---------- units: folders a build manifest declares ----------
+// npm / yarn / pnpm / lerna workspaces (and every package.json one folder
+// below the root), Nx project.json, Cargo workspaces, go.work and go.mod,
+// pyproject.toml (uv workspaces, PEP 621 and Poetry), Maven <modules>,
+// Gradle settings with literal include(...).
+export function findUnits(files, read) {
+  const fileSet = new Set(files);
+  const dirs = new Set();
+  for (const f of files) for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
+  const units = new Map();
+  const unread = [];
+  const add = (u) => {
+    if (!u.root) return; // the repository root holds everything: not a unit
+    const prev = units.get(u.root);
+    if (!prev) {
+      units.set(u.root, { ...u, kinds: [u.kind], manifests: [u.manifest] });
+      return;
+    }
+    prev.kinds = [...new Set([...prev.kinds, u.kind])];
+    prev.manifests = [...new Set([...prev.manifests, u.manifest])];
+    prev.name = prev.name || u.name;
+    prev.deps = [...new Set([...prev.deps, ...u.deps])];
+    prev.devDeps = [...new Set([...prev.devDeps, ...u.devDeps])];
+  };
+  const ctx = { files, fileSet, dirs, read, add, unread };
+  for (const reader of [readNpm, readNx, readCargo, readGo, readPython, readMaven, readGradle]) reader(ctx);
+  return { units: [...units.values()].sort((a, b) => cmp(a.root, b.root)), unread };
+}
+
+function readJson(ctx, file) {
+  try {
+    return JSON.parse(ctx.read(file));
+  } catch (err) {
+    ctx.unread.push({ file, line: null, reason: `not valid JSON (${err.message.split('\n')[0]})` });
+    return null;
+  }
+}
+
+// ---------- npm, yarn, pnpm, lerna ----------
+function readNpm(ctx) {
+  const include = [];
+  const exclude = [];
+  const pushPattern = (p) => {
+    if (typeof p !== 'string') return;
+    if (p.startsWith('!')) exclude.push(tidy(p.slice(1)));
+    else include.push(tidy(p));
+  };
+  const rootPkg = ctx.fileSet.has('package.json') ? readJson(ctx, 'package.json') : null;
+  const ws = rootPkg?.workspaces;
+  if (Array.isArray(ws)) ws.forEach(pushPattern);
+  else if (ws && Array.isArray(ws.packages)) ws.packages.forEach(pushPattern);
+  if (ctx.fileSet.has('pnpm-workspace.yaml')) {
+    try {
+      const y = parseYamlDocuments(ctx.read('pnpm-workspace.yaml') || '')[0];
+      if (y && Array.isArray(y.packages)) y.packages.forEach(pushPattern);
+    } catch (err) {
+      ctx.unread.push(unreadFrom('pnpm-workspace.yaml', err));
+    }
+  }
+  if (ctx.fileSet.has('lerna.json')) {
+    const lerna = readJson(ctx, 'lerna.json');
+    if (lerna && Array.isArray(lerna.packages)) lerna.packages.forEach(pushPattern);
+  }
+  for (const f of ctx.files) {
+    if (!f.endsWith('/package.json')) continue;
+    const dir = dirOf(f);
+    if (dir.split('/').includes('node_modules')) continue;
+    const member = include.length ? matchesAny(dir, include) && !matchesAny(dir, exclude) : matchesAny(dir, ['packages/*', 'apps/*']);
+    // A package.json one folder below the root is a unit too, declared or not
+    // (a docs site or a client kept outside the workspace list).
+    if (!member && dir.includes('/')) continue;
+    const pkg = readJson(ctx, f);
+    if (!pkg || typeof pkg !== 'object') continue;
+    ctx.add({
+      root: dir,
+      kind: 'npm',
+      name: typeof pkg.name === 'string' ? pkg.name : null,
+      deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.peerDependencies || {}) }).sort(),
+      devDeps: Object.keys(pkg.devDependencies || {}).sort(),
+      manifest: f,
+    });
+  }
+}
+
+// ---------- Nx ----------
+function readNx(ctx) {
+  for (const f of ctx.files) {
+    if (!f.endsWith('/project.json')) continue;
+    const dir = dirOf(f);
+    if (dir.split('/').includes('node_modules')) continue;
+    const p = readJson(ctx, f);
+    if (!p || typeof p !== 'object') continue;
+    ctx.add({ root: dir, kind: 'nx', name: typeof p.name === 'string' ? p.name : null, deps: [], devDeps: [], manifest: f });
+  }
+}
+
+// ---------- Cargo ----------
+function cargoDeps(t) {
+  const deps = Object.keys({ ...(t.dependencies || {}), ...(t['build-dependencies'] || {}) }).sort();
+  const devDeps = Object.keys(t['dev-dependencies'] || {}).sort();
+  const paths = [];
+  for (const table of [t.dependencies, t['dev-dependencies'], t['build-dependencies']]) {
+    for (const v of Object.values(table || {})) if (v && typeof v === 'object' && typeof v.path === 'string') paths.push(v.path);
+  }
+  return { deps, devDeps, paths };
+}
+
+function readCargo(ctx) {
+  if (!ctx.fileSet.has('Cargo.toml')) return;
+  let rootToml;
+  try {
+    rootToml = parseToml(ctx.read('Cargo.toml') || '');
+  } catch (err) {
+    ctx.unread.push(unreadFrom('Cargo.toml', err));
+    return;
+  }
+  const ws = rootToml.workspace;
+  if (!ws) return;
+  const bad = [...(ws.members || []), ...(ws.exclude || [])].find((p) => typeof p !== 'string' || /[\[\]{}]/.test(p));
+  if (bad !== undefined) {
+    ctx.unread.push({ file: 'Cargo.toml', line: lineOfText(ctx.read('Cargo.toml'), String(bad)), reason: `workspace pattern "${bad}" uses syntax that is not read` });
+    return;
+  }
+  const members = (ws.members || []).map(tidy);
+  const exclude = (ws.exclude || []).map(tidy);
+  const excluded = (d) => exclude.some((e) => d === e || d.startsWith(e + '/') || matchesAny(d, [e]));
+  const queue = ctx.files
+    .filter((f) => f.endsWith('/Cargo.toml'))
+    .map(dirOf)
+    .filter((d) => matchesAny(d, members) && !excluded(d));
+  const seen = new Set();
+  while (queue.length) {
+    const dir = queue.shift();
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    const file = `${dir}/Cargo.toml`;
+    let t;
+    try {
+      t = parseToml(ctx.read(file) || '');
+    } catch (err) {
+      ctx.unread.push(unreadFrom(file, err));
+      continue;
+    }
+    const { deps, devDeps, paths } = cargoDeps(t);
+    ctx.add({ root: dir, kind: 'cargo', name: t.package?.name || null, deps, devDeps, manifest: file });
+    // Path dependencies inside the workspace are members too.
+    for (const p of paths) {
+      const d = join(dir, p);
+      if (!d.startsWith('..') && ctx.fileSet.has(`${d}/Cargo.toml`) && !excluded(d)) queue.push(d);
+    }
+  }
+}
+
+// ---------- Go ----------
+function readGoMod(ctx, file) {
+  const text = ctx.read(file) || '';
+  const name = /^module\s+(\S+)/m.exec(text)?.[1] || null;
+  const deps = [];
+  let inRequire = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (/^require\s*\($/.test(line)) {
+      inRequire = true;
+      continue;
+    }
+    if (inRequire && line === ')') {
+      inRequire = false;
+      continue;
+    }
+    const m = inRequire ? /^(\S+)\s+\S+/.exec(line) : /^require\s+(\S+)\s+\S+/.exec(line);
+    if (m && !/\/\/\s*indirect/.test(line)) deps.push(m[1]);
+  }
+  return { name, deps: deps.sort() };
+}
+
+function readGo(ctx) {
+  const declared = new Set();
+  if (ctx.fileSet.has('go.work')) {
+    const text = ctx.read('go.work') || '';
+    let inUse = false;
+    let inOther = false;
+    text.split('\n').forEach((raw, idx) => {
+      const line = raw.replace(/\/\/.*$/, '').trim();
+      if (!line) return;
+      if (inUse) {
+        if (line === ')') inUse = false;
+        else declared.add({ path: line.replace(/^"|"$/g, ''), line: idx + 1 });
+        return;
+      }
+      if (inOther) {
+        if (line === ')') inOther = false;
+        return;
+      }
+      if (/^use\s*\($/.test(line)) inUse = true;
+      else if (/^use\s+/.test(line)) declared.add({ path: line.replace(/^use\s+/, '').replace(/^"|"$/g, ''), line: idx + 1 });
+      else if (/^(replace|godebug)\s*\($/.test(line)) inOther = true;
+      else if (!/^(go|toolchain|replace|godebug)\s/.test(line)) ctx.unread.push({ file: 'go.work', line: idx + 1, reason: `directive "${line.split(/\s/)[0]}" is not read` });
+    });
+  }
+  for (const { path, line } of declared) {
+    const dir = join('', path);
+    if (dir && !ctx.fileSet.has(`${dir}/go.mod`)) ctx.unread.push({ file: 'go.work', line, reason: `"use ${path}" names a folder without go.mod` });
+  }
+  // Every go.mod is a module boundary, listed in go.work or not.
+  for (const f of ctx.files) {
+    if (!f.endsWith('/go.mod')) continue;
+    const dir = dirOf(f);
+    if (dir.split('/').some((p) => p === 'testdata' || p === 'vendor')) continue;
+    const { name, deps } = readGoMod(ctx, f);
+    ctx.add({ root: dir, kind: 'go', name, deps, devDeps: [], manifest: f });
+  }
+}
+
+// ---------- Python ----------
+function pyDeps(t) {
+  const deps = [];
+  for (const d of t.project?.dependencies || []) {
+    const m = typeof d === 'string' ? /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(d) : null;
+    if (m) deps.push(m[1].toLowerCase().replace(/_/g, '-'));
+  }
+  for (const k of Object.keys(t.tool?.poetry?.dependencies || {})) if (k !== 'python') deps.push(k.toLowerCase());
+  return [...new Set(deps)].sort();
+}
+
+function readPython(ctx) {
+  let members = [];
+  let exclude = [];
+  if (ctx.fileSet.has('pyproject.toml')) {
+    try {
+      const t = parseToml(ctx.read('pyproject.toml') || '');
+      const ws = t.tool?.uv?.workspace;
+      if (ws) {
+        members = (ws.members || []).map(tidy);
+        exclude = (ws.exclude || []).map(tidy);
+      }
+    } catch (err) {
+      ctx.unread.push(unreadFrom('pyproject.toml', err));
+    }
+  }
+  // uv requires a pyproject.toml in every member, so only folders with one count.
+  const memberDirs = [...ctx.dirs].filter((d) => members.length && matchesAny(d, members) && !matchesAny(d, exclude));
+  for (const f of ctx.files) {
+    if (!f.endsWith('/pyproject.toml')) continue;
+    const dir = dirOf(f);
+    const member = memberDirs.includes(dir);
+    if (!member && dir.includes('/')) continue;
+    if (exclude.length && matchesAny(dir, exclude)) continue;
+    let t;
+    try {
+      t = parseToml(ctx.read(f) || '');
+    } catch (err) {
+      ctx.unread.push(unreadFrom(f, err));
+      continue;
+    }
+    ctx.add({ root: dir, kind: 'python', name: t.project?.name || t.tool?.poetry?.name || null, deps: pyDeps(t), devDeps: [], manifest: f });
+  }
+}
+
+// ---------- Maven ----------
+function stripXml(text) {
+  return text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+function readMaven(ctx) {
+  if (!ctx.fileSet.has('pom.xml')) return;
+  const queue = [''];
+  const seen = new Set();
+  while (queue.length) {
+    const dir = queue.shift();
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    const file = dir ? `${dir}/pom.xml` : 'pom.xml';
+    const text = stripXml(ctx.read(file) || '');
+    const profiles = /<profiles>[\s\S]*?<\/profiles>/.exec(text);
+    if (profiles && /<module>/.test(profiles[0])) {
+      ctx.unread.push({ file, line: lineOfText(text, '<profiles>'), reason: 'modules inside <profiles> depend on the build profile and are not read' });
+    }
+    const body = text.replace(/<profiles>[\s\S]*?<\/profiles>/g, '');
+    const modules = /<modules>([\s\S]*?)<\/modules>/.exec(body);
+    for (const m of modules ? modules[1].matchAll(/<module>\s*([^<]+?)\s*<\/module>/g) : []) {
+      const rel = m[1];
+      if (rel.includes('${')) {
+        ctx.unread.push({ file, line: lineOfText(text, m[0]), reason: `module "${rel}" uses a property and is not read` });
+        continue;
+      }
+      const d = join(dir, rel.replace(/\/?pom\.xml$/, ''));
+      if (!ctx.fileSet.has(`${d}/pom.xml`)) {
+        ctx.unread.push({ file, line: lineOfText(text, m[0]), reason: `module "${rel}" has no pom.xml` });
+        continue;
+      }
+      queue.push(d);
+    }
+    if (!dir) continue;
+    const own = body
+      .replace(/<parent>[\s\S]*?<\/parent>/g, '')
+      .replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/g, '')
+      .replace(/<build>[\s\S]*?<\/build>/g, '');
+    const deps = [];
+    const depsBlock = /<dependencies>([\s\S]*?)<\/dependencies>/.exec(own);
+    for (const d of depsBlock ? depsBlock[1].matchAll(/<dependency>([\s\S]*?)<\/dependency>/g) : []) {
+      const a = /<artifactId>\s*([^<]+?)\s*<\/artifactId>/.exec(d[1]);
+      if (a) deps.push(a[1]);
+    }
+    const name = /<artifactId>\s*([^<]+?)\s*<\/artifactId>/.exec(own.replace(/<dependencies>[\s\S]*?<\/dependencies>/g, ''))?.[1] || null;
+    ctx.add({ root: dir, kind: 'maven', name, deps: [...new Set(deps)].sort(), devDeps: [], manifest: file });
+  }
+}
+
+// ---------- Gradle ----------
+// Settings scripts are code. Only literal include("a", ":b:c") calls are read.
+// A settings file that builds the list with code (loops, file walks, computed
+// project folders) is listed as unread, and none of its units are guessed.
+const DYNAMIC = /\b(for\s*\(|forEach|\.each\b|eachDir|listFiles|fileTree|walk(TopDown)?\b|\.list\(\)|projectDir\s*=|File\s*\(|file\s*\(|rootDir\.|\.filter\s*\{|\.map\s*\{)/;
+
+function readGradle(ctx) {
+  const file = ['settings.gradle.kts', 'settings.gradle'].find((f) => ctx.fileSet.has(f));
+  if (!file) return;
+  const text = ctx.read(file) || '';
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
+  const lines = code.split('\n');
+  const dyn = lines.findIndex((l) => DYNAMIC.test(l));
+  if (dyn !== -1) {
+    ctx.unread.push({ file, line: dyn + 1, reason: `the project list is built by code ("${lines[dyn].trim().slice(0, 60)}"); its units were not read` });
+    return;
+  }
+  const projects = [];
+  for (const [idx, l] of lines.entries()) {
+    const m = /^\s*include\b\s*\(?(.*?)\)?\s*$/.exec(l);
+    if (!m) continue;
+    const args = m[1].split(',').map((a) => a.trim()).filter(Boolean);
+    if (!args.length || args.some((a) => !/^(['"])[^'"$]+\1$/.test(a))) {
+      ctx.unread.push({ file, line: idx + 1, reason: `include(...) with arguments that are not plain strings; its units were not read` });
+      return;
+    }
+    for (const a of args) projects.push({ path: a.slice(1, -1), line: idx + 1 });
+  }
+  for (const { path } of projects) {
+    const dir = path.replace(/^:/, '').split(':').join('/');
+    if (!ctx.dirs.has(dir)) continue;
+    const build = [`${dir}/build.gradle.kts`, `${dir}/build.gradle`].find((f) => ctx.fileSet.has(f));
+    const deps = [];
+    if (build) {
+      for (const m of (ctx.read(build) || '').matchAll(/\b(?:implementation|api|compileOnly|runtimeOnly|compile)\s*\(?\s*['"]([^'":]+):([^'":]+)(?::[^'"]*)?['"]/g)) deps.push(m[2]);
+    }
+    ctx.add({ root: dir, kind: 'gradle', name: path, deps: [...new Set(deps)].sort(), devDeps: [], manifest: build || file });
+  }
+}
+
+// ---------- declared architecture ----------
+const BACKSTAGE_TYPES = { website: 'ui', service: 'backend', documentation: 'knowledge', docs: 'knowledge' };
+
+function findDeclared(files, read, dirs, sectionIds) {
+  const claims = [];
+  const unread = [];
+  for (const f of files) {
+    const b = f.slice(f.lastIndexOf('/') + 1);
+    if (b === 'catalog-info.yaml' || b === 'catalog-info.yml') readBackstage(f, read, dirs, claims, unread);
+    else if (b.endsWith('.dsl')) readStructurizr(f, read, dirs, claims);
+    else if (b === '.dependency-cruiser.json') readDepCruiser(f, read, dirs, sectionIds, claims, unread);
+    else if (/^\.dependency-cruiser\.[cm]?js$/.test(b)) unread.push({ file: f, line: null, reason: 'a JavaScript config is not run; use .dependency-cruiser.json to have its layers read' });
+    else if (/arch/i.test(b) && /\.(java|kt)$/.test(b)) readArchUnit(f, read, dirs, sectionIds, claims);
+  }
+  return { claims, unread };
+}
+
+function readBackstage(file, read, dirs, claims, unread) {
+  const text = read(file) || '';
+  let docs;
+  try {
+    docs = parseYamlDocuments(text);
+  } catch (err) {
+    if (!(err instanceof Unread)) throw err;
+    unread.push({ file, line: err.line, reason: err.reason });
+    return;
+  }
+  const folder = dirOf(file);
+  for (const doc of docs) {
+    if (!doc || typeof doc !== 'object') continue;
+    const kind = String(doc.kind || '').toLowerCase();
+    if (kind === 'location') {
+      unread.push({ file, line: lineOfText(text, 'kind: Location'), reason: 'Location targets are not followed' });
+      continue;
+    }
+    if (kind !== 'component') continue;
+    const type = String(doc.spec?.type || '').toLowerCase();
+    const section = BACKSTAGE_TYPES[type];
+    const name = doc.metadata?.name || '';
+    if (section && folder) {
+      claims.push({
+        path: folder,
+        section,
+        evidence: [{ file, line: lineOfText(text, `type: ${doc.spec.type}`) ?? lineOfText(text, 'type:'), note: `Backstage component "${name}" has spec.type ${type}` }],
+      });
+    }
+    const ref = doc.metadata?.annotations?.['backstage.io/techdocs-ref'];
+    const m = typeof ref === 'string' ? /^dir:(.+)$/.exec(ref) : null;
+    if (m) {
+      const docsDir = join(folder, m[1].trim());
+      if (docsDir && docsDir !== folder && dirs.has(docsDir)) {
+        claims.push({ path: docsDir, section: 'knowledge', evidence: [{ file, line: lineOfText(text, 'techdocs-ref'), note: `TechDocs source of "${name}"` }] });
+      }
+    }
+  }
+}
+
+function readStructurizr(file, read, dirs, claims) {
+  const text = read(file) || '';
+  text.split('\n').forEach((raw, idx) => {
+    const m = /^\s*!(docs|adrs)\s+("([^"]+)"|(\S+))/.exec(raw);
+    if (!m) return;
+    const p = join(dirOf(file), m[3] || m[4]);
+    if (p && dirs.has(p)) claims.push({ path: p, section: 'knowledge', evidence: [{ file, line: idx + 1, note: `Structurizr !${m[1]}` }] });
+  });
+}
+
+// "^src/ui" or "^src/ui/" or "^src/ui(/|$)" -> "src/ui". Anything else is not a plain folder.
+function literalFolder(re) {
+  const m = /^\^((?:[A-Za-z0-9_-]|\\\.|\\\/|\/)+?)(?:\/|\(\/\|\$\)|\$)?$/.exec(re);
+  return m ? m[1].replace(/\\\./g, '.').replace(/\\\//g, '/') : null;
+}
+
+function readDepCruiser(file, read, dirs, sectionIds, claims, unread) {
+  const text = read(file) || '';
+  let cfg;
+  try {
+    cfg = JSON.parse(text);
+  } catch (err) {
+    unread.push({ file, line: null, reason: `not valid JSON (${err.message.split('\n')[0]})` });
+    return;
+  }
+  const seen = new Set();
+  for (const rule of [...(cfg.forbidden || []), ...(cfg.allowed || []), ...(cfg.required || [])]) {
+    for (const side of [rule?.from, rule?.to, rule?.module]) {
+      const paths = side?.path === undefined ? [] : Array.isArray(side.path) ? side.path : [side.path];
+      for (const p of paths) {
+        if (typeof p !== 'string') continue;
+        const folder = literalFolder(p);
+        if (!folder || !dirs.has(folder)) continue;
+        const layer = folder.split('/').pop().toLowerCase();
+        if (!sectionIds.includes(layer) || seen.has(folder)) continue;
+        seen.add(folder);
+        claims.push({ path: folder, section: layer, evidence: [{ file, line: lineOfText(text, JSON.stringify(p).slice(1, -1)), note: `dependency-cruiser layer "${layer}"` }] });
+      }
+    }
+  }
+}
+
+function readArchUnit(file, read, dirs, sectionIds, claims) {
+  const text = read(file) || '';
+  for (const m of text.matchAll(/\blayer\(\s*"([^"]+)"\s*\)\s*\.definedBy\(([^)]*)\)/g)) {
+    const layer = m[1].toLowerCase();
+    if (!sectionIds.includes(layer)) continue;
+    const line = text.slice(0, m.index).split('\n').length;
+    for (const s of m[2].matchAll(/"([^"]+)"/g)) {
+      const pkg = s[1];
+      const anyDepth = pkg.startsWith('..');
+      const path = pkg.replace(/^\.\./, '').replace(/\.\.$/, '').replace(/\.$/, '').split('.').filter(Boolean).join('/');
+      if (!path) continue;
+      for (const d of [...dirs].sort()) {
+        const rootMatch = /^(?:(.*)\/)?src\/main\/(java|kotlin)\/(.*)$/.exec(d);
+        if (!rootMatch) continue;
+        const rel = rootMatch[3];
+        if (anyDepth ? rel === path || rel.endsWith('/' + path) : rel === path) {
+          claims.push({ path: d, section: layer, evidence: [{ file, line, note: `ArchUnit layer "${m[1]}" defined by ${pkg}` }] });
+        }
+      }
+    }
+  }
+}
+
+// ---------- CODEOWNERS ----------
+// Read as GitHub reads it: the first of .github/CODEOWNERS, CODEOWNERS and
+// docs/CODEOWNERS; the last matching line wins; no "!" negation, no "[ ]".
+
+// gitignore-style pattern -> glob.js pattern.
+function gitPatternToGlob(pattern) {
+  let p = pattern;
+  const dir = p.endsWith('/');
+  if (dir) p = p.slice(0, -1);
+  const anchored = p.startsWith('/') || p.slice(0, -1).includes('/');
+  p = p.replace(/^\//, '');
+  if (p === '*' || p === '**') return '**';
+  return (anchored ? p : `**/${p}`) + (dir ? '/**' : '');
+}
+
+function readCodeowners(fileSet, read) {
+  const file = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].find((f) => fileSet.has(f));
+  if (!file) return null;
+  const rules = [];
+  const unread = [];
+  (read(file) || '').split(/\r?\n/).forEach((raw, idx) => {
+    const line = idx + 1;
+    const text = raw.replace(/(^|\s)#.*$/, '').trim();
+    if (!text) return;
+    const [pattern, ...owners] = text.split(/\s+/);
+    let reason = null;
+    if (/\\ /.test(text)) reason = 'escaped spaces in a path are not read';
+    else if (pattern.startsWith('!')) reason = `"!" negation is not supported by CODEOWNERS; GitHub ignores this line ("${pattern}")`;
+    else if (/[\[\]]/.test(pattern)) reason = `"[ ]" ranges are not supported by CODEOWNERS; GitHub ignores this line ("${pattern}")`;
+    else {
+      const bad = owners.find((o) => !/^@[\w.-]+(\/[\w.-]+)?$/.test(o) && !/^[^@\s]+@[^@\s]+$/.test(o));
+      if (bad) reason = `"${bad}" is not a user, team or email`;
+    }
+    if (reason) {
+      unread.push({ file, line, reason });
+      return;
+    }
+    const glob = gitPatternToGlob(pattern);
+    // "docs/*" owns the files directly in docs/ only (GitHub's documented rule).
+    const globs = glob.endsWith('/**') || glob === '**' || glob.endsWith('/*') ? [glob] : [glob, `${glob}/**`];
+    rules.push({ pattern, globs: globs.map(globToRegex), owners, line });
+  });
+  return { file, rules, unread };
+}
+
+// The rule that owns a whole folder: the last one matching any file directly
+// in it. File-type rules ("*.js") never match the probe, so never claim one.
+function folderRule(rules, folder) {
+  const probe = `${folder}/\u0001`;
+  let hit = null;
+  for (const r of rules) if (r.globs.some((g) => g.test(probe))) hit = r;
+  return hit;
+}
+
+// Folders a rule names directly ("/apps/web/", "docs/", "/src/api/**").
+function namedFolders(rules, dirs) {
+  const out = new Set();
+  for (const r of rules) {
+    const p = r.pattern.replace(/\/\*\*?$/, '').replace(/\/$/, '');
+    if (!p || /[*?]/.test(p)) continue;
+    const clean = p.replace(/^\//, '');
+    if (p.startsWith('/') || p.includes('/')) {
+      if (dirs.has(clean)) out.add(clean);
+    } else for (const d of dirs) if (d === clean || d.endsWith('/' + clean)) out.add(d);
+  }
+  return [...out].sort();
+}
+
+const OWNER_TOKENS = {
+  knowledge: ['docs', 'doc', 'documentation', 'writers', 'techwriters'],
+  ui: ['frontend', 'front', 'fe', 'ui', 'ux', 'web', 'design'],
+  backend: ['backend', 'be', 'server'],
+  platform: ['platform', 'sre', 'devops', 'infra', 'infrastructure', 'ops', 'ci', 'build', 'release', 'tooling'],
+  security: ['security', 'sec', 'appsec'],
+  quality: ['qa', 'test', 'testing', 'quality'],
+  data: ['data', 'dba', 'database', 'db'],
+  api: ['api'],
+};
+
+// The section team names point at ("@acme/docs-team" -> knowledge), or null
+// when they name none or disagree.
+function sectionFromOwners(owners) {
+  const found = new Set();
+  for (const o of owners) {
+    const tokens = o.toLowerCase().replace(/^@/, '').split(/[^a-z0-9]+/);
+    const hits = Object.keys(OWNER_TOKENS).filter((s) => tokens.some((t) => OWNER_TOKENS[s].includes(t)));
+    if (hits.length > 1) return null;
+    if (hits.length) found.add(hits[0]);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
+// Tier 3 claims. With placedAt (where the first pass put each folder), a
+// team whose folders placed by tiers 0-2 are at least 80% in one section
+// proposes that section for its other folders.
+export function ownerClaims(owners, dirs, placedAt) {
+  if (!owners) return [];
+  const claims = [];
+  const direct = new Set();
+  const teams = new Map();
+  for (const folder of namedFolders(owners.rules, dirs)) {
+    const rule = folderRule(owners.rules, folder);
+    if (!rule || !rule.owners.length) continue;
+    const ev = { file: owners.file, line: rule.line, note: `CODEOWNERS ${rule.owners.join(' ')}` };
+    const s = sectionFromOwners(rule.owners);
+    if (s) {
+      claims.push({ path: folder, section: s, tier: 3, evidence: [ev] });
+      direct.add(folder);
+    }
+    for (const o of rule.owners) (teams.get(o) || teams.set(o, []).get(o)).push({ folder, ev });
+  }
+  if (!placedAt) return claims;
+  const firm = (folder) => (placedAt(folder)?.tier <= 2 ? placedAt(folder) : null);
+  for (const [, list] of [...teams].sort((a, b) => cmp(a[0], b[0]))) {
+    const placed = list.map((x) => firm(x.folder)).filter(Boolean);
+    if (placed.length < 2) continue;
+    const counts = {};
+    for (const p of placed) counts[p.section] = (counts[p.section] || 0) + 1;
+    const [best, n] = Object.entries(counts).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))[0];
+    if (n * 5 < placed.length * 4) continue;
+    for (const x of list) {
+      if (direct.has(x.folder) || firm(x.folder)) continue;
+      claims.push({ path: x.folder, section: best, tier: 3, evidence: [{ ...x.ev, note: `${x.ev.note}: ${n} of ${placed.length} of this team's placed folders are ${best}` }] });
+    }
+  }
+  return claims;
+}
+
+// ---------- .gitattributes linguist-documentation ----------
+function readGitattributes(text) {
+  const docTrue = [];
+  const unread = [];
+  text.split(/\r?\n/).forEach((raw, idx) => {
+    const [pattern, ...attrs] = raw.trim().split(/\s+/);
+    if (!pattern || pattern.startsWith('#')) return;
+    const on = attrs.some((a) => a === 'linguist-documentation' || a === 'linguist-documentation=true');
+    const off = attrs.some((a) => a === '-linguist-documentation' || a === 'linguist-documentation=false');
+    if (!on && !off) return;
+    if (off || /[\[\]\\"]/.test(pattern) || pattern.startsWith('!')) {
+      unread.push({ file: '.gitattributes', line: idx + 1, reason: off ? 'linguist-documentation=false is not read' : `pattern "${pattern}" uses syntax that is not read` });
+    } else docTrue.push({ glob: gitPatternToGlob(pattern), line: idx + 1, file: '.gitattributes' });
+  });
+  return { docTrue, unread };
+}
+
+// ---------- the import pass ----------
+// The layer of the packages a code file imports, read from the top of the
+// file (imports are at the top). Cached per file.
+function createImportReader(read, isTestFile) {
+  const cache = new Map();
+  const bare = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
+  return (file) => {
+    if (cache.has(file)) return cache.get(file);
+    let result = null;
+    if (CODE_EXT.test(file) && !isTestFile(file)) {
+      const code = stripComments((read(file) || '').slice(0, 16384));
+      const imports = findImports(code, lineIndex(code)).filter((im) => !im.spec.startsWith('.'));
+      for (const s of LAYER_ORDER) {
+        const hit = imports.find((im) => matches(bare(im.spec), LAYERS[s]));
+        if (hit) {
+          result = { section: s, spec: bare(hit.spec), line: hit.line };
+          break;
+        }
+      }
+    }
+    cache.set(file, result);
+    return result;
+  };
+}
+
+// Everything above, read once.
+export function gatherEvidence(files, read, { sectionIds, isTestFile }) {
+  const fileSet = new Set(files);
+  const { units, unread: unitUnread } = findUnits(files, read);
+  const dirs = new Set();
+  for (const f of files) for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
+  const declared = findDeclared(files, read, dirs, sectionIds);
+  const owners = readCodeowners(fileSet, read);
+  const attrs = fileSet.has('.gitattributes') ? readGitattributes(read('.gitattributes') || '') : { docTrue: [], unread: [] };
+  const unitClaims = [];
+  for (const u of units) {
+    const hit = layerFromDeps(u.deps, u.devDeps);
+    if (!hit) continue;
+    const manifest = u.manifests.find((m) => lineOfText(read(m), hit.dep) !== null) || u.manifests[0];
+    const text = read(manifest);
+    unitClaims.push({
+      path: u.root,
+      section: hit.section,
+      tier: 2,
+      evidence: [{ file: manifest, line: lineOfText(text, `"${hit.dep}"`) ?? lineOfText(text, hit.dep), note: `${hit.dev ? 'develops with' : 'depends on'} ${hit.dep}` }],
+    });
+  }
+  return {
+    dirs,
+    units,
+    owners,
+    claims: [...declared.claims.map((c) => ({ ...c, tier: 1 })), ...unitClaims],
+    docTrue: attrs.docTrue,
+    importOf: createImportReader(read, isTestFile),
+    unread: [...unitUnread, ...declared.unread, ...(owners?.unread || []), ...attrs.unread].sort((a, b) => cmp(a.file, b.file) || (a.line || 0) - (b.line || 0) || cmp(a.reason, b.reason)),
+  };
+}

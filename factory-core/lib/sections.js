@@ -171,7 +171,28 @@ export function checkSections(root) {
     }
   }
 
+  warnings.push(...proposedWarnings(root, tree));
+
   const counts = {};
   for (const s of owners.values()) counts[s] = (counts[s] || 0) + 1;
   return { errors, warnings, counts, fileCount: files.length, tree, owners };
+}
+
+// `factory init` records why it wrote each pattern in factory/init-provenance.json.
+// While some of its proposals are not confirmed by a person, say so.
+function proposedWarnings(root, tree) {
+  let prov;
+  try {
+    prov = readJson(configPath(root, 'init-provenance.json'));
+  } catch {
+    return ['factory/init-provenance.json is not valid JSON'];
+  }
+  if (!prov || !Array.isArray(prov.entries)) return [];
+  const open = prov.entries.filter((e) => e && e.status === 'proposed' && tree.nodes.get(e.section)?.paths.includes(e.pattern));
+  if (!open.length) return [];
+  const sample = open.slice(0, 3).map((e) => `${e.pattern} -> ${e.section}`).join(', ');
+  return [
+    `${open.length} placement(s) proposed by "factory init" are not confirmed yet (${sample}${open.length > 3 ? ', ...' : ''}). ` +
+      'Check each one, then set its "status" to "confirmed" in factory/init-provenance.json or move the pattern.',
+  ];
 }
