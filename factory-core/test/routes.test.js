@@ -202,10 +202,11 @@ test('test HTTP clients define no routes and decorator routes call nothing: supe
   assert.deepEqual(calls(m), ['src/app.e2e-spec.ts:1 -> route:/v2/me', 'src/fixtures/users.ts:3 -> route:/v2/me']);
 });
 
-test('an ending on a base named as an origin prefers the route the whole URL fits', () => {
+// Tester B, re-test 2: cal.com `${WEBAPP_URL}/login` was ending-matched to /auth/login.
+test('a base named as an origin is followed by the whole path: never an ending match', () => {
   const m = repo({
-    'src/server.js': "const app = express();\napp.get('/apps/:slug', a);\napp.get('/settings/admin/apps/:category', b);\n",
-    'src/mail.js': 'export const a = `${WEBAPP_URL}/apps/installed`;\nexport const b = `${iframeUrl.pathname}/apps/installed`;\n',
+    'src/server.js': "const app = express();\napp.get('/apps/:slug', a);\napp.get('/settings/admin/apps/:category', b);\napp.get('/auth/login', c);\n",
+    'src/mail.js': 'export const a = `${WEBAPP_URL}/apps/installed`;\nexport const b = `${iframeUrl.pathname}/apps/installed`;\nexport const c = `${WEBAPP_URL}/login`;\n',
   });
   assert.deepEqual(calls(m), ['src/mail.js:1 -> route:/apps/:param', 'src/mail.js:2 -> route:/apps/:param', 'src/mail.js:2 -> route:/settings/admin/apps/:param']);
 });

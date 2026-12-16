@@ -540,10 +540,16 @@ export function matchRoutes(routes, url) {
   let best = 0;
   let hits = [];
   const n = url.segs.length;
+  // A base named as an origin adds no path: the URL is the whole path
+  // (`${WEBAPP_URL}/apps/x` is /apps/:slug, not /settings/admin/apps/:category;
+  // `${WEBAPP_URL}/login` is not /auth/login). `${location.pathname}/embed` stays open,
+  // and so does a client's computed `baseURL`, which often holds a path (`API_URL` = .../api).
+  const base = url.hint?.replace(/\([^()]*\)\s*$/, '').split(/[^\w$]+/).filter(Boolean).pop();
+  const mode = url.mode === 'suffix' && !url.base && /(?:url|origin|host|domain)$/i.test(base || '') ? 'exact' : url.mode;
   for (const r of routes) {
     const rest = r.segs.at(-1) === REST;
     const rs = rest ? r.segs.slice(0, -1) : r.segs;
-    if (rest ? url.mode !== 'exact' || n <= rs.length : url.mode === 'exact' ? rs.length !== n : rs.length < n) continue;
+    if (rest ? mode !== 'exact' || n <= rs.length : mode === 'exact' ? rs.length !== n : rs.length < n) continue;
     const off = rest ? 0 : rs.length - n;
     if (off && rs.slice(0, off).includes('trpc')) continue;
     let score = 0;
@@ -564,7 +570,7 @@ export function matchRoutes(routes, url) {
       hits = [r];
     } else if (score === best) hits.push(r);
   }
-  if (url.mode === 'suffix' && hits.length > 1 && url.hint) {
+  if (mode === 'suffix' && hits.length > 1 && url.hint) {
     // `AKAHU_SERVER + '/accounts'`: prefer the route whose leading part the
     // base's name mentions (route /akahu/accounts over /pluggyai/accounts).
     const words = url.hint.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
@@ -573,14 +579,6 @@ export function matchRoutes(routes, url) {
       r.segs.slice(0, r.segs.length - n).some((seg) => seg !== ':param' && words.some((w) => norm(w) === norm(seg) || norm(w).includes(norm(seg)) && norm(seg).length > 3)),
     );
     if (named.length) hits = named;
-  }
-  const base = url.hint?.replace(/\([^()]*\)\s*$/, '').split(/[^\w$]+/).filter(Boolean).pop();
-  if (url.mode === 'suffix' && /(?:url|origin|host|domain)$/i.test(base || '')) {
-    // A base named as an origin adds no path: a route the whole URL fits beats
-    // one only its ending fits (`${WEBAPP_URL}/apps/x` is /apps/:slug, not
-    // /settings/admin/apps/:category). `${location.pathname}/embed` stays open.
-    const whole = hits.filter((r) => r.segs.length === n);
-    if (whole.length) hits = whole;
   }
   return hits;
 }
