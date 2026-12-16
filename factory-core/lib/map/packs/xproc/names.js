@@ -5,7 +5,7 @@
 
 import { findStringConstants, matchParen } from '../../extract.js';
 
-const RESERVED = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'function', 'typeof', 'await', 'new']);
+const RESERVED = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'function', 'typeof', 'await', 'new', 'else', 'do', 'try', 'super']);
 const ID = '[A-Za-z_$][\\w$]*';
 
 // Cached views of each file. `ctx.code` is the comment-stripped text the core saw.
@@ -107,18 +107,19 @@ function paramNames(code) {
       if (n) out.add(n[1]);
     }
   };
-  for (const m of code.matchAll(/(?:\bfunction\b\s*[\w$]*\s*|([\w$]+)\s*)(?:<[^()]*?>\s*)?\(((?:[^()]|\([^()]*\))*)\)\s*(?::[^=>{;]+)?(=>|\{)/g)) {
+  for (const m of code.matchAll(/(?:\bfunction\b\s*[\w$]*\s*|([\w$]+)\s*)(?:<[^()]*?>\s*)?\(((?:[^()]|\([^()]*\))*)\)\s*(?::[^={;]+?)?(=>|\{)/g)) {
     if (m[1] && RESERVED.has(m[1])) continue;
     add(m[2]);
   }
   for (const m of code.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=>/g)) out.add(m[1]);
+  for (const m of code.matchAll(/(?<![\w$])\(((?:[^()]|\([^()]*\))*)\)\s*(?::[^=>{;]+)?=>/g)) add(m[1]); // `= (a, b) =>`
   return out;
 }
 
 // The value of one expression used as a name: a literal, a template with a
 // fixed head (`x:${id}` -> "x:*"), a constant, an enum member, or a function
 // returning a few literals. Returns { names: [{ name, basis, from? }] } or
-// { dynamic: true, param }.
+// { dynamic: true, param } (param: the parameter's name, when it is one).
 export function nameOf(S, file, text, depth = 0) {
   const t = text.trim().replace(/\s+as\s+const$/, '');
   let m;
@@ -128,9 +129,10 @@ export function nameOf(S, file, text, depth = 0) {
     const head = m[1].split('${')[0];
     if (!m[1].includes('${')) return one(head, 'literal');
     if (/[A-Za-z0-9]/.test(head)) return one(`${head}*`, 'pattern');
-    // `> ${topic}`: a wrapper's framing around a name passed in.
-    const expr = /^\$\{\s*([A-Za-z_$][\w$]*)\s*\}/.exec(m[1].slice(head.length))?.[1];
-    return { dynamic: true, param: !!expr && S.src(file).params.has(expr) };
+    // `> ${topic}`: a wrapper's framing around a name passed in. With text
+    // after it (`${type}-loaded`) the name is built, not passed in.
+    const expr = /^\$\{\s*([A-Za-z_$][\w$]*)\s*\}$/.exec(m[1].slice(head.length))?.[1];
+    return { dynamic: true, param: !!expr && S.src(file).params.has(expr) && expr };
   }
   if ((m = new RegExp(`^(${ID})$`).exec(t))) {
     const o = S.origin(file, m[1]);
@@ -141,7 +143,7 @@ export function nameOf(S, file, text, depth = 0) {
       const r = nameOf(S, o.file, local[1], depth + 1);
       if (r.names) return r;
     }
-    return { dynamic: true, param: S.src(file).params.has(m[1]) };
+    return { dynamic: true, param: S.src(file).params.has(m[1]) && m[1] };
   }
   if ((m = new RegExp(`^(${ID})\\.(${ID})$`).exec(t))) {
     const o = S.origin(file, m[1]);
@@ -150,6 +152,9 @@ export function nameOf(S, file, text, depth = 0) {
     let v = s?.enums.get(o.name)?.get(m[2]);
     const obj = v === undefined && s && new RegExp(`\\b(?:const|let)\\s+${esc(o.name)}\\s*(?::[^=]+)?=\\s*\\{`).exec(s.code);
     if (obj) v = /^(['"])([^'"]*)\1$/.exec(objectFields(s.code.slice(obj.index + obj[0].length - 1))?.find((f) => f.key === m[2])?.value?.trim().replace(/\s+as\s+const$/, '') || '')?.[2];
+    // A member of a package's enum keeps its text (both sides spell it the
+    // same); a local property with no constant value (`event.data`) is not a name.
+    if (v === undefined && !o.external) return { dynamic: true };
     return one(v ?? t, 'enum', o.file !== file ? o.file : undefined);
   }
   if ((m = new RegExp(`^(${ID})\\(\\s*\\)$`).exec(t))) {
@@ -241,9 +246,38 @@ export function listenerOf(S, file, text) {
   return { body, param: firstParam(body.trim()), file: o.file };
 }
 
+// The first parameter without its type: `msg: { type: string }` is `msg`.
 function firstParam(t) {
   const s = t.replace(/^async\s+/, '').replace(/^function\s*[\w$]*\s*/, '');
-  if (!s.startsWith('(')) return (new RegExp(`^(${ID})`).exec(s) || [, ''])[1];
-  const close = matchParen(s, 0);
-  return (splitTop(s.slice(1, close))[0]?.text || '').trim();
+  const p = s.startsWith('(') ? (splitTop(s.slice(1, matchParen(s, 0)))[0]?.text || '').trim() : s;
+  return p.startsWith('{') ? p.slice(0, matchParen(p, 0) + 1) : (new RegExp(`^(${ID})`).exec(p) || [, ''])[1];
+}
+
+// The innermost named function (`function f(`, `const f = (...) =>`, a class
+// method `private f(` or property `f = (...) =>`) whose body holds position
+// `i`: { name, params } (the parameter list text), or null.
+const MODIFIERS = '(?:(?:public|private|protected|static|readonly|async|override)\\s+)*';
+export function enclosingFunction(code, i) {
+  let best = null;
+  const re = new RegExp(`(?:\\bfunction\\s*\\*?\\s*(${ID})|\\b(?:const|let|var)\\s+(${ID})\\s*(?::[^=;]+)?=\\s*(?:async\\s*)?(?:function\\b[^(]*)?|^[ \\t]*${MODIFIERS}(${ID})(?:\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?)?)\\s*(?:<[^()]*?>)?\\s*\\(`, 'gm');
+  for (const m of code.slice(0, i).matchAll(re)) {
+    if (m[3] && RESERVED.has(m[3])) continue;
+    const close = matchParen(code, m.index + m[0].length - 1);
+    const end = bodyEnd(code, close + 1);
+    if (end < 0) continue; // an overload or a call, not a body
+    if (end > i) best = { name: m[1] || m[2] || m[3], params: code.slice(m.index + m[0].length, close) };
+  }
+  return best;
+}
+
+// Where a function body starting after its parameters ends: a block, an
+// expression, or a chain of arrows (`(a) => (b) => { ... }`); -1 if none.
+function bodyEnd(code, j) {
+  const head = /^\s*(?::[^{;=]*)?\s*(=>\s*)?/.exec(code.slice(j, j + 300));
+  j += head[0].length;
+  if (code[j] === '{') return matchParen(code, j);
+  if (!head[1]) return -1;
+  if (code[j] !== '(') return code.indexOf('\n', j);
+  const k = matchParen(code, j);
+  return /^\s*(?::[^{;=]*)?\s*=>/.test(code.slice(k + 1, k + 300)) ? bodyEnd(code, k + 1) : k;
 }

@@ -62,10 +62,35 @@ export default {
   },
 };
 
+// A name's fields: `event=a&target=bg` -> [['event','a'], ['target','bg']]; a
+// plain name has field ''.
+const split = (k) => {
+  const m = /^(\w+(?:-\w+)*)=([\s\S]*)$/.exec(k);
+  return m ? [m[1], m[2]] : ['', k];
+};
+const fits = (a, b) => a === b || (a.endsWith('*') && b.startsWith(a.slice(0, -1))) || (b.endsWith('*') && a.startsWith(b.slice(0, -1)));
+// A receiver hears a sender when every field it checks is in the message with
+// a value that fits, and at least one fits by more than "any" (a message on an
+// unknown port is not heard just for being on some port).
+const hears = (sent, checked) => {
+  const fit = checked.map((r) => {
+    const [f, v] = split(r);
+    return sent.map(split).find(([g, w]) => f === g && fits(v, w));
+  });
+  return fit.every(Boolean) && checked.some((r, i) => split(r)[1] !== '*' && fit[i][1] !== '*');
+};
+
+// Channels are named by what senders send. A receiver joins every channel
+// whose message it would take; one that takes none gets its own channel.
 function joinChannels(sites, runtimeOf, nodes, link, unresolved) {
   const at = (s) => `${s.file}:${s.line}`;
-  const channels = new Map(); // id -> { transport, name, send: [], recv: [] }
+  const channels = new Map(); // id -> { transport, name, keys, send: [], recv: [] }
   const dynamic = new Map(); // transport -> { send: [], recv: [] }
+  const channel = (transport, n) => {
+    const id = `channel:${transport}:${n.name}`;
+    return channels.get(id) || channels.set(id, { transport, name: n.name, keys: n.keys || [n.name], send: [], recv: [] }).get(id);
+  };
+  const receivers = [];
   for (const s of sites) {
     if (s.dynamic) {
       const d = dynamic.get(s.transport) || dynamic.set(s.transport, { send: [], recv: [] }).get(s.transport);
@@ -73,41 +98,42 @@ function joinChannels(sites, runtimeOf, nodes, link, unresolved) {
       unresolved.push({ from: s.file, kind: 'unknown-name', at: at(s), detail: `${s.transport} ${s.role === 'send' ? 'sender' : 'receiver'}: name is not a literal or constant` });
     }
     for (const n of s.names || []) {
-      const id = `channel:${s.transport}:${n.name}`;
-      const c = channels.get(id) || channels.set(id, { transport: s.transport, name: n.name, send: [], recv: [] }).get(id);
-      c[s.role].push({ ...s, n });
+      if (s.role === 'send') channel(s.transport, n).send.push({ ...s, n });
+      else receivers.push({ ...s, n });
     }
   }
-  // A literal name also meets a pattern of the other side: "rate:5" and "rate:*".
-  const patterns = [...channels.values()].filter((c) => c.name.endsWith('*'));
-  for (const c of channels.values()) {
-    if (c.name.endsWith('*')) continue;
-    for (const p of patterns) {
-      if (p.transport !== c.transport || !c.name.startsWith(p.name.slice(0, -1))) continue;
-      for (const role of ['send', 'recv']) {
-        const [mine, theirs] = [c[role].length, p[role].length];
-        if (mine && !theirs) p[role].push(...c[role].map((s) => ({ ...s, n: { ...s.n, basis: 'pattern' } })));
-        if (theirs && !mine) c[role].push(...p[role].map((s) => ({ ...s, n: { ...s.n, basis: 'pattern' } })));
-      }
-    }
+  const senders = [...channels.values()];
+  for (const r of receivers) {
+    const checked = r.n.keys || [r.n.name];
+    // Both ends of one port are in different files: a file never hears its own port messages.
+    const heard = senders.filter((c) => c.transport === r.transport && hears(c.keys, checked) && !(r.transport === 'port-message' && c.send.every((x) => x.file === r.file)));
+    for (const c of heard) if (!c.recv.some((x) => x.file === r.file && x.line === r.line)) c.recv.push(checked.every((k) => c.keys.includes(k)) ? r : { ...r, n: { ...r.n, basis: 'pattern' } });
+    if (heard.length) continue;
+    const own = channels.get(`channel:${r.transport}:${r.n.name}`);
+    if (own?.send.length) unresolved.push({ from: r.file, kind: 'unknown-name', at: at(r), detail: `channel:${r.transport}:${r.n.name}: only this file sends on it; the other end is not named` });
+    else channel(r.transport, r.n).recv.push(r);
   }
 
   for (const [id, c] of [...channels].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const d = dynamic.get(c.transport) || { send: [], recv: [] };
     const all = [...c.send, ...c.recv];
-    const word = c.name.replace(/^\w+=/, '');
+    const words = c.keys.filter((k) => split(k)[0] !== 'port').map((k) => split(k)[1]);
+    const generic = words.length > 0 && words.every((w) => GENERIC.has(w));
+    const many = new Set(c.recv.map((s) => s.file)).size > MAX_RECEIVERS;
     let state;
-    if (GENERIC.has(word) || c.recv.length > MAX_RECEIVERS) state = 'ambiguous';
+    if (generic || many) state = 'ambiguous';
     else if (c.send.length && c.recv.length) state = 'paired';
     else if (c.send.length) state = d.recv.length ? 'unknown' : 'sender-only';
     else state = d.send.length ? 'unknown' : 'receiver-only';
     const runtimes = [...new Set(all.flatMap((s) => [...(runtimeOf(s.file) || [])]))].sort();
     nodes[id] = { kind: 'channel', transport: c.transport, name: c.name, state, senders: c.send.length, receivers: c.recv.length, ...(runtimes.length ? { runtimes } : {}) };
     if (state === 'ambiguous') {
-      for (const s of all) unresolved.push({ from: s.file, kind: 'ambiguous-call', at: at(s), detail: `${id}: ${GENERIC.has(word) ? 'generic name' : `${c.recv.length} receivers`}, listed not linked` });
+      for (const s of all) unresolved.push({ from: s.file, kind: 'ambiguous-call', at: at(s), detail: `${id}: ${generic ? 'generic name' : `${c.recv.length} receivers`}, listed not linked` });
       continue;
     }
     for (const s of all) link(s.file, id, edgeType(s.role, c.transport), at(s), CONFIDENCE[s.n.basis], { basis: s.n.basis });
+    // A sender no receiver names may still reach one that reads names at runtime.
+    if (state === 'unknown' && c.send.length) for (const s of c.send) unresolved.push({ from: s.file, kind: 'unknown-name', at: at(s), detail: `${id}: no receiver names it; ${d.recv.length} ${c.transport} receiver(s) with a dynamic name may take it` });
     // A file both sides take the name from is the channel's contract.
     const from = (list) => new Set(list.map((s) => s.n.from).filter(Boolean));
     const shared = [...from(c.send)].filter((f) => from(c.recv).has(f)).sort();
