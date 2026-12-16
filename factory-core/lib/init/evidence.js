@@ -272,7 +272,8 @@ function pyDeps(t) {
 }
 
 function readPython(ctx) {
-  const ws = ctx.fileSet.has('pyproject.toml') ? parsed(ctx.unread, 'pyproject.toml', parseToml, ctx.read('pyproject.toml') || '')?.tool?.uv?.workspace : null;
+  const top = ctx.fileSet.has('pyproject.toml') ? parsed(ctx.unread, 'pyproject.toml', parseToml, ctx.read('pyproject.toml') || '') : null;
+  const ws = top?.tool?.uv?.workspace;
   const members = (ws?.members || []).map(tidy);
   const exclude = (ws?.exclude || []).map(tidy);
   // uv requires a pyproject.toml in every member, so only folders with one count.
@@ -284,6 +285,13 @@ function readPython(ctx) {
     if (!t) continue;
     ctx.add({ root: dir, kind: 'python', name: t.project?.name || t.tool?.poetry?.name || null, deps: pyDeps(t), devDeps: [], manifest: f });
   }
+  // A root pyproject.toml describes the project's own package: the folder
+  // named after the project (or src/<name>) with an __init__.py is its unit.
+  const name = top?.project?.name || top?.tool?.poetry?.name;
+  if (!name) return;
+  const pkg = name.toLowerCase().replace(/[-.]/g, '_');
+  const root = [pkg, `src/${pkg}`].find((d) => ctx.fileSet.has(`${d}/__init__.py`));
+  if (root) ctx.add({ root, kind: 'python', name, deps: pyDeps(top), devDeps: [], manifest: 'pyproject.toml' });
 }
 
 // ---------- Maven ----------

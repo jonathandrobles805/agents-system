@@ -3,13 +3,13 @@
 // provenance file, the review list, --check, kept edits and determinism.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, cpSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, cpSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { init, proposeSections, reviewList } from '../lib/init.js';
 import { checkSections } from '../lib/sections.js';
 import { parseYamlDocuments, parseToml, Unread } from '../lib/init/formats.js';
 import { findUnits } from '../lib/init/evidence.js';
-import { tempDir, runCli } from './helpers.js';
+import { tempDir, runCli, git } from './helpers.js';
 
 function writeRepo(root, files) {
   for (const [f, body] of Object.entries(files)) {
@@ -432,4 +432,95 @@ test('output is byte-identical across runs and file order', () => {
   const two = proposeSections([...list].reverse());
   assert.deepEqual(one.paths, two.paths);
   assert.deepEqual(one.entries, two.entries);
+});
+
+// ---------- fix round (independent tester A: D1, m8, m9; tester B: D5) ----------
+
+test('init --force keeps hand-written cards, declared, consumers and settings; --check names the missing ones', () => {
+  const root = repo({ 'package.json': {}, 'src/components/A.tsx': '' });
+  init(root);
+  const mine = {
+    'factory/map/declared.json': '[{ "from": "a", "to": "b", "why": "x" }]\n',
+    'factory/map/consumers.json': '[{ "name": "mobile" }]\n',
+    'factory/map/settings.json': '{ "coverage": { "allow": [] } }\n',
+    'factory/cards/backend.json': '{ "section": "backend", "owner_agent": "my-agent" }\n',
+  };
+  writeRepo(root, mine);
+  rmSync(join(root, 'factory/cards/data.json'));
+  const check = runCli(root, ['init', '--check', '--repo', root]);
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /\+ factory\/cards\/data\.json \(does not exist yet\)/);
+  assert.doesNotMatch(check.out, /declared\.json|consumers\.json|settings\.json|backend\.json/);
+  const r = init(root, { force: true });
+  for (const [f, text] of Object.entries(mine)) {
+    assert.equal(readFileSync(join(root, f), 'utf8'), text, f);
+    assert.ok(r.log.includes(`kept     ${f} (exists; init never replaces it)`), f);
+  }
+  assert.ok(r.log.includes('created  factory/cards/data.json'));
+  assert.equal(runCli(root, ['init', '--check', '--repo', root]).code, 0);
+});
+
+test('proven-vendored folders go to ignore with their evidence, never into a section or the review list', () => {
+  const root = repo({
+    'go.mod': 'module example.com/app\n',
+    'main.go': '',
+    'api/h.go': '',
+    'vendor/modules.txt': '# github.com/x/y v1.0.0\n',
+    'vendor/github.com/x/y/security/s.go': '',
+    'vendor/github.com/x/y/api/a.go': '',
+    'lib/vendor/z/z.go': '',
+  });
+  git(root, 'init', '-q');
+  const r = run(root);
+  const s = JSON.parse(readFileSync(join(r.root, 'factory/sections.json'), 'utf8'));
+  assert.ok(s.ignore.includes('vendor/**'), s.ignore.join(', '));
+  assert.ok(!Object.values(r.sections).some((x) => x.paths.some((p) => p.includes('vendor/github.com'))));
+  assert.ok(!r.log.some((l) => /vendor\/github|review: vendor/.test(l)), r.log.join('\n'));
+  assert.deepEqual(r.prov.ignored, [{ pattern: 'vendor/**', evidence: [{ file: 'vendor/modules.txt', note: 'vendored (go-mod-vendor)' }] }]);
+  // A folder merely named vendor, with no proof, is still placed or listed.
+  assert.ok(r.prov.entries.some((e) => e.pattern.startsWith('lib/')));
+  assert.deepEqual(r.check.errors.filter((e) => e.startsWith('vendor/')), []);
+});
+
+test('Foundry build files at the root are platform; a root pyproject on django places its package as backend', () => {
+  const r = run({
+    'foundry.toml': '[profile.default]\n',
+    'remappings.txt': 'forge-std/=lib/forge-std/src/\n',
+    'src/Pool.sol': '',
+    'pyproject.toml': '[project]\nname = "shop-core"\ndependencies = ["Django>=5"]\n',
+    'shop_core/__init__.py': '',
+    'shop_core/order/utils.py': '',
+    'shop_core/order/migrations/0001.py': '',
+  });
+  assert.equal(r.owner('remappings.txt'), 'platform');
+  assert.equal(r.entry('remappings.txt').status, 'confirmed');
+  assert.equal(r.entry('foundry.toml').status, 'confirmed');
+  assert.equal(r.owner('shop_core/order/utils.py'), 'backend');
+  assert.equal(r.owner('shop_core/order/migrations/0001.py'), 'data');
+  assert.equal(r.entry('shop_core/**').evidence[0].note, 'depends on django');
+});
+
+test('outside git, a declared workspace member named vendor is not ignored', () => {
+  const r = run({
+    'package.json': { workspaces: ['packages/*'] },
+    'packages/vendor/package.json': { name: 'vendor-app', dependencies: { react: '18' } },
+    'packages/vendor/src/App.tsx': '',
+    'dist/x.js': '',
+  });
+  const s = JSON.parse(readFileSync(join(r.root, 'factory/sections.json'), 'utf8'));
+  assert.ok(!s.ignore.includes('**/vendor/**'), s.ignore.join(', '));
+  assert.ok(s.ignore.includes('**/dist/**'));
+  assert.equal(r.owner('packages/vendor/src/App.tsx'), 'ui');
+});
+
+test('*.e2e-spec.* files are tests (quality), wherever they are', () => {
+  const r = run({
+    'apps/api/package.json': { name: 'api', dependencies: { '@nestjs/core': '10' } },
+    'apps/api/src/app.ts': '',
+    'apps/api/src/app.e2e-spec.ts': '',
+    'apps/api/test/me.spec.ts': '',
+  });
+  assert.equal(r.owner('apps/api/src/app.ts'), 'backend');
+  assert.equal(r.owner('apps/api/src/app.e2e-spec.ts'), 'quality');
+  assert.equal(r.owner('apps/api/test/me.spec.ts'), 'quality');
 });
