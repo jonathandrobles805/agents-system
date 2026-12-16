@@ -1,6 +1,6 @@
 {
   "agent": "ask-nothing",
-  "dataset_sha256": "ddf18789a6f3f4f8c2f3cce2047c8503c4fa97408736147d7ff0560996cd820a",
+  "dataset_sha256": "73edd5db796bc62d44595399c93025967cb76698297761cad219ef98b0fa0c50",
   "owner": "keyword",
   "planted": null,
   "runs": [
@@ -1312,7 +1312,7 @@
       "fields": {
         "acceptance": 0.0159,
         "change_type": 0.3488,
-        "compatibility": 0.7907,
+        "compatibility": 0.7674,
         "contract": 0,
         "security": 0
       },
@@ -1385,7 +1385,7 @@
         "fields": {
           "acceptance": 0,
           "change_type": 0.3571,
-          "compatibility": 1,
+          "compatibility": 0.9286,
           "contract": 0,
           "security": 0
         },

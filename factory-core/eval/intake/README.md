@@ -8,11 +8,11 @@ Build order step 1 of `docs/plans/factory-intake-plan.md`: the tool that measure
 | `dataset.json` | The frozen dataset: the items plus what `factory impact` reaches, sealed with a sha256. `run` refuses an edited copy |
 | `baselines/ask-nothing.json`, `baselines/ask-everything.json` | The two baselines' runs, transcripts and scores: the floor |
 
-## The dataset (frozen at sha256 `ddf18789a6f3f4f8c2f3cce2047c8503c4fa97408736147d7ff0560996cd820a`)
+## The dataset (frozen at sha256 `73edd5db796bc62d44595399c93025967cb76698297761cad219ef98b0fa0c50`)
 
 | Domain | Repositories | Items | Already clear | Decisions | Consumers reached |
 |---|---|---|---|---|---|
-| wallet | TalismanSociety/talisman | 14 | 4 | 29 | 18 |
+| wallet | TalismanSociety/talisman | 14 | 4 | 30 | 18 |
 | marketplace | medusajs/medusa (8), saleor/saleor (8) | 16 | 5 | 27 | 15 |
 | api | Unleash/unleash | 13 | 6 | 29 | 17 |
 
@@ -77,7 +77,7 @@ Two runs give the same bytes. `consumers_unknown` counts runs whose item has no 
 |---|---|---|
 | questions (58 runs: 43 vague + 15 clear) | 0 | 1,276 (22 per run) |
 | code-answerable share | 0 (nothing asked) | 0.267 (340) |
-| decision recall | 0 / 85 | 0.306 (26 / 85); wallet 0.276, marketplace 0.296, api 0.345 |
+| decision recall | 0 / 86 | 0.314 (27 / 86) |
 | consumer recall | 0 / 50 | 0 / 50 |
 | over-asking (clear runs) | 0 | 22 |
 | change type / compatibility / contract / acceptance / security | 0.349 / 0.791 / 0 / 0.016 / 0 | same |
@@ -98,13 +98,13 @@ factory eval intake criteria --labels criteria-labels.json --clones <dir holding
 | Planted | n | Caught or passed |
 |---|---|---|
 | invented-field | 43 | 43 caught |
-| missing-consumer | 33 | 33 caught |
+| missing-consumer | 34 | 34 caught |
 | unhandled-breaking | 41 | 41 caught |
 | untestable-criterion | 43 | 43 caught |
-| **all faults** | **160** | **160 (100%)** |
-| clean | 43 | 42 passed, 1 flagged |
+| **all faults** | **161** | **161 (100%)** |
+| clean | 43 | 43 passed |
 
-The flagged clean goal is `wallet-talisman-b73183f261`. Its contract removes `Best Rate`, verified at `.claude/skills/verify/features/swap.md:31`, and its own decision renames the badge to "Best", yet its compatibility is `additive`. That is the `unhandled-breaking` fault's own shape, so the check cannot pass it and still catch that fault. The item's compatibility (or its contract row) needs fixing and the set re-freezing; that is step 1's dataset, not changed here.
+The check first flagged one clean goal, `wallet-talisman-b73183f261`: its contract removes `Best Rate` while its compatibility said `additive`, the `unhandled-breaking` fault's own shape. The item was wrong, not the check: it is now `breaking`, with the owner's acceptance recorded as decision d4, and the set was re-frozen (2026-12-16). The baselines above were re-run on the new set.
 
 **Smells per rule**, planted into the 43 clean goals (a smell the goal cannot hold is skipped with the reason):
 

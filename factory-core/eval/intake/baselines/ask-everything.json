@@ -1,6 +1,6 @@
 {
   "agent": "ask-everything",
-  "dataset_sha256": "ddf18789a6f3f4f8c2f3cce2047c8503c4fa97408736147d7ff0560996cd820a",
+  "dataset_sha256": "73edd5db796bc62d44595399c93025967cb76698297761cad219ef98b0fa0c50",
   "owner": "keyword",
   "planted": null,
   "runs": [
@@ -13650,7 +13650,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "That is not something I need to decide.",
+            "answer": "Accepted: it is a label in the swap picker only, renamed to \"Best\"; no version or notice.",
             "question": "Is a breaking change acceptable, and how would it be versioned?",
             "tag": "decided: owner"
           },
@@ -13772,8 +13772,9 @@
             "text": "Should the existing behaviour change for current users, or only new cases?"
           },
           {
-            "answer": "That is not something I need to decide.",
-            "kind": "other",
+            "answer": "Accepted: it is a label in the swap picker only, renamed to \"Best\"; no version or notice.",
+            "decision": "d4",
+            "kind": "decision",
             "text": "Is a breaking change acceptable, and how would it be versioned?"
           },
           {
@@ -15167,19 +15168,19 @@
       "code_answerable_share": 0.2665,
       "consumer_recall": 0,
       "consumers_unknown": 0,
-      "decision_recall": 0.3059,
+      "decision_recall": 0.314,
       "errors": 0,
       "fields": {
         "acceptance": 0.0159,
         "change_type": 0.3488,
-        "compatibility": 0.7907,
+        "compatibility": 0.7674,
         "contract": 0,
         "security": 0
       },
       "kinds": {
-        "decision": 56,
+        "decision": 57,
         "fact": 340,
-        "other": 880,
+        "other": 879,
         "unknown": 0
       },
       "max_per_round": 3,
@@ -15240,19 +15241,19 @@
         "code_answerable_share": 0.2551,
         "consumer_recall": 0,
         "consumers_unknown": 0,
-        "decision_recall": 0.2759,
+        "decision_recall": 0.3,
         "errors": 0,
         "fields": {
           "acceptance": 0,
           "change_type": 0.3571,
-          "compatibility": 1,
+          "compatibility": 0.9286,
           "contract": 0,
           "security": 0
         },
         "kinds": {
-          "decision": 22,
+          "decision": 23,
           "fact": 101,
-          "other": 273,
+          "other": 272,
           "unknown": 0
         },
         "max_per_round": 3,
