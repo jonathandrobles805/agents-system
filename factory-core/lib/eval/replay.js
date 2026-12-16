@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJson } from '../repo.js';
+import { digest } from './gate.js';
 import { CUTS, curve, hashOrder, mean, median, pairedDiff, recallTable, round, sha256, sortKeys } from './stats.js';
 
 const DEFAULT_FACTORY = fileURLToPath(new URL('../../bin/factory.js', import.meta.url));
@@ -321,6 +322,7 @@ export async function replay(repo, manifest, o) {
     summary: legacy ? legacySummary(instances) : summarize(instances, o.seed),
     instances,
   };
+  results.integrity = digest(results);
   return { results, run: { total_ms: Date.now() - t0, jobs: o.jobs, commits: timings } };
 }
 
