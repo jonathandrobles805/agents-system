@@ -9,6 +9,8 @@
 // has none), which covers layouts such as NetBox's `netbox/`. Leading dots are
 // relative to the importing file's package. `from a import b` links the module
 // `a.b` when there is one, otherwise `a` itself (b is a name defined in it).
+// `__import__('a.b')` and `importlib.import_module('a.b')` are imports of
+// a.b; with a computed name they are dynamic-import sites.
 // Importing `a.b.c` also runs `a/__init__.py` and `a/b/__init__.py`: those are
 // linked too, marked weak (the importer uses no name from them).
 // A name whose first part exists in the repository but does not resolve is
@@ -21,6 +23,7 @@ export const g = await grammar('tree-sitter-python', import.meta.url);
 const query = g?.query(`
 (import_statement name: [(dotted_name) @module (aliased_import name: (dotted_name) @module)])
 (import_from_statement module_name: (_) @from)
+(call function: [(identifier) (attribute)] @dynamic (#match? @dynamic "^(__import__|(importlib\\.)?import_module)$"))
 `);
 
 const pyFiles = (ctx) => ctx.files.filter((f) => /\.pyi?$/.test(f));
@@ -29,8 +32,15 @@ const join = (...parts) => parts.filter(Boolean).join('/');
 
 export function extract(root) {
   const out = [];
-  for (const { node } of query.captures(root)) {
-    if (node.parent.type === 'import_from_statement') {
+  for (const { name, node } of query.captures(root)) {
+    if (name === 'dynamic') {
+      // A whole absolute literal is an import; anything else (a name joined
+      // at runtime, a relative name with its package argument) is dynamic.
+      const arg = node.parent.childForFieldName('arguments').namedChildren[0];
+      const parts = arg?.type === 'string' ? arg.namedChildren.filter((c) => !/^string_(start|end)$/.test(c.type)) : [];
+      const literal = parts.length === 1 && parts[0].type === 'string_content' && !parts[0].text.startsWith('.') && parts[0].text;
+      out.push(literal ? { module: literal, names: null, line: lineOf(node) } : { dynamic: true, line: lineOf(node) });
+    } else if (node.parent.type === 'import_from_statement') {
       const names = node.parent.childrenForFieldName('name').map((n) => (n.childForFieldName('name') || n).text);
       out.push({ module: node.text, names, line: lineOf(node) });
     } else out.push({ module: node.text, names: null, line: lineOf(node) });
@@ -103,7 +113,7 @@ function project(ctx) {
 
 export default {
   id: 'python',
-  version: 1,
+  version: 2,
   detect: (ctx) => detectFiles(g, pyFiles(ctx), '.py'),
   produce(ctx) {
     const { coverage, data } = parseAll(ctx, g, pyFiles(ctx), extract);
@@ -113,6 +123,10 @@ export default {
     const weakLinked = new Set(); // one weak link per pair of files: the first site
     for (const [f, imports] of data) {
       for (const imp of imports) {
+        if (imp.dynamic) {
+          unresolved.push({ from: f, kind: 'dynamic-import', at: `${f}:${imp.line}` });
+          continue;
+        }
         const r = resolve(f, imp);
         if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.module });
         for (const t of [...(r?.files || [])].sort()) {

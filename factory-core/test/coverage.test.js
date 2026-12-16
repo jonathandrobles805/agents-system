@@ -10,7 +10,7 @@ import { impact, formatImpact } from '../lib/impact.js';
 import { CLI, cleanup, commitAll, git, makeFixture, runCli, writeFiles } from './helpers.js';
 
 test('coverage: fixed lists of states, reasons and partial flags', () => {
-  assert.deepEqual(READ_STATES, ['precise', 'syntactic', 'text-only', 'unread']);
+  assert.deepEqual(READ_STATES, ['precise', 'syntactic', 'alias', 'text-only', 'unread']);
   for (const r of ['no-extractor-for-language', 'too-large', 'binary', 'unreadable', 'invalid-utf8', 'extractor-error', 'ignored-by-pattern', 'vendored-proven', 'minified']) {
     assert.ok(READ_REASONS.includes(r), r);
   }

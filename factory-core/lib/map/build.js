@@ -32,9 +32,11 @@ import { PACKS, runPacks } from './packs/index.js';
 import {
   DEFAULT_IGNORED_EVENTS,
   findEnv,
+  findDynamicImports,
   findEvents,
   findImports,
   findPrismaModels,
+  findReferencePaths,
   findSqlTables,
   findTableUses,
   normalizeRoute,
@@ -58,9 +60,6 @@ const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json'
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
 // How surely a named import's link was resolved, surest first.
 const RES_ORDER = ['exact', 'namespace', 'ambiguous', 'syntactic-fallback'];
-// import(x) / require(x) whose argument is not one whole quoted string (the only
-// form findImports links): a computed path, a literal joined with +, a template.
-const DYNAMIC_IMPORT = /\b(?:import|require)\s*\((?!\s*(?:'[^'\\\n]*'|"[^"\\\n]*")\s*\))(?!\s*\))/g;
 
 function readHead(abs) {
   const fd = openSync(abs, 'r');
@@ -110,13 +109,19 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const resolved = new Map(); // from -> spec -> files
   const resolveAll = (from, spec) => {
     const byFrom = resolved.get(from) || resolved.set(from, new Map()).get(from);
-    if (!byFrom.has(spec)) byFrom.set(spec, Object.freeze(resolveSpec(from, spec)));
+    if (!byFrom.has(spec)) {
+      // An import of an alias reaches the file it links to as well.
+      const r = resolveSpec(from, spec);
+      byFrom.set(spec, Object.freeze(r.length ? [...new Set(r.flatMap((f) => (symlinks.has(f) ? [f, symlinks.get(f)] : [f])))] : r));
+    }
     return byFrom.get(spec);
   };
   const classifier = createClassifier({ files, attrs: readAttributes(root, files), workspaces: workspaceDirs(root, all) });
 
   // ----- First pass: one read state per file. -----
   const texts = new Map(); // files the core scanners read: full text
+  const listed = new Set(files);
+  const symlinks = new Map(); // alias -> the file it links to
   const unread = (f, reason) => {
     nodes[f].read = 'unread';
     nodes[f].reason = reason;
@@ -143,13 +148,20 @@ export function buildAll(root, { packs = PACKS } = {}) {
       continue;
     }
     if (!st.isFile()) {
-      physical('not-a-regular-file');
       // A link is never followed: it could lead to a real .env or out of the
-      // repo. Its target is named only when it stays inside the repo.
-      if (st.isSymbolicLink()) {
-        const to = relative(root, resolve(dirname(abs), readlinkSync(abs))).replace(/\\/g, '/');
-        if (to && !/^\.\.(\/|$)/.test(to) && !isAbsolute(to)) n.link = to;
+      // repo. Its target is named only when it stays inside the repo. A link
+      // to a mapped regular file that is no secret is an alias of it: the
+      // target is read as itself, and the alias links to it.
+      const to = st.isSymbolicLink() ? relative(root, resolve(dirname(abs), readlinkSync(abs))).replace(/\\/g, '/') : '';
+      const inside = to && !/^\.\.(\/|$)/.test(to) && !isAbsolute(to);
+      if (inside && listed.has(to) && !isSecretPath(to) && lstatSync(join(root, to)).isFile()) {
+        n.read = 'alias';
+        n.link = to;
+        symlinks.set(f, to);
+        continue;
       }
+      physical('not-a-regular-file');
+      if (inside) n.link = to;
       continue;
     }
     if (st.size > MAX_SCAN_BYTES) {
@@ -237,9 +249,11 @@ export function buildAll(root, { packs = PACKS } = {}) {
     guard(p.file, () => {
       let inString = null; // built only when needed
       const quoted = (offset) => (inString ||= stringSpans(p.code))(offset);
-      for (const imp of findImports(p.code, p.lineOf)) {
+      for (const imp of [...findImports(p.code, p.lineOf), ...findReferencePaths(texts.get(p.file), p.lineOf)]) {
         const found = resolveAll(p.file, imp.spec);
-        if (!found.length && imp.spec.startsWith('.') && !quoted(imp.offset)) {
+        // A reason means the resolver knows the path is ours (a relative path,
+        // a workspace package, a generated file) and still found no file.
+        if (!found.length && (imp.spec.startsWith('.') || found.reason) && !quoted(imp.offset)) {
           unresolved.push({ from: p.file, kind: 'unresolved-import', at: `${p.file}:${imp.line}`, detail: imp.spec, ...(found.reason ? { reason: found.reason } : {}), producer: 'core' });
         }
         const targets = found.filter((t) => t !== p.file).sort();
@@ -250,6 +264,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
         }
         const links = new Map(); // defining file -> { names, res, via, reason }
         for (const t of targets) {
+          if (symlinks.has(t)) continue; // the names are followed in the file it links to
           for (const name of imp.names) {
             const r = resolveExport(t, name);
             for (const [file, d] of r.defs || [[t, { res: 'syntactic-fallback', via: [], reason: r.fallback }]]) {
@@ -276,13 +291,14 @@ export function buildAll(root, { packs = PACKS } = {}) {
           add(p.file, file, 'imports', at, plain ? { res: l.res } : { names: [...new Set(l.names)].sort(), res: l.res, ...(l.via.length ? { via: l.via } : {}), ...(l.reason ? { reason: l.reason } : {}), ...(mixed ? { unfollowed: [...new Set(l.unfollowed)].sort() } : {}) });
         }
       }
-      for (const m of p.code.matchAll(DYNAMIC_IMPORT)) {
-        if (!quoted(m.index)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${p.lineOf(m.index)}`, producer: 'core' });
+      for (const d of findDynamicImports(p.code, p.lineOf)) {
+        if (!quoted(d.offset)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${d.line}`, producer: 'core' });
       }
     });
   }
 
   exportsOf.clear(); // only the import links need it
+  for (const [alias, to] of symlinks) add(alias, to, 'imports', `${alias}:1`);
 
   // Manual mocks stand in for the real module and must change with it.
   for (const [mock, real] of mockTargets(files)) add(mock, real, 'mocks', `${mock}:1`);
@@ -478,7 +494,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     // file is unread (secret, too large, binary, not UTF-8, vendored...).
     read(f) {
       if (texts.has(f)) return texts.get(f);
-      if (!readCache.has(f)) readCache.set(f, nodes[f]?.kind === 'file' && nodes[f].read !== 'unread' ? readText(join(root, f)) : null);
+      if (!readCache.has(f)) readCache.set(f, nodes[f]?.kind === 'file' && !['unread', 'alias'].includes(nodes[f].read) ? readText(join(root, f)) : null);
       return readCache.get(f);
     },
     // Comment-stripped JS/TS code (line numbers kept), as the core scanners saw it.

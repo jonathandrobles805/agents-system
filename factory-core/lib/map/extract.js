@@ -9,8 +9,8 @@ const IMPORT_PATTERNS = [
   /\b(import)\s+(?:type\s+)?([\w*{}\s,$]*?)\s*from\s*(['"])([^'"]+)\3/g,
   /\b(import)\s*()(['"])([^'"]+)\3/g,
   /\b(export)\s+(?:type\s+)?([\w*{}\s,$]*?)\s*from\s*(['"])([^'"]+)\3/g,
-  /\b(require)\s*\(\s*()(['"])([^'"]+)\3\s*\)/g,
-  /\b(import)\s*\(\s*()(['"])([^'"]+)\3\s*\)/g,
+  /\b(require)\s*\(\s*()(['"])([^'"]+)\3\s*,?\s*\)/g,
+  /\b(import)\s*\(\s*()(['"])([^'"]+)\3\s*,?\s*\)/g,
 ];
 export const ID = '[A-Za-z_$][\\w$]*';
 
@@ -51,12 +51,14 @@ function usedNames(code, kind, clause, at, end) {
 export function findImports(code, lineOf) {
   const seen = new Map();
   let quoted = null;
-  for (const re of IMPORT_PATTERNS) {
+  const own = requireAliases(code).map((a) => new RegExp(`(?<![\\w$.])(${a.replace(/\$/g, '\\$')})\\s*\\(\\s*()(['"])([^'"]+)\\3\\s*,?\\s*\\)`, 'g'));
+  for (const re of [...IMPORT_PATTERNS, ...own]) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(code))) {
       if ((quoted ||= stringSpans(code))(m.index)) continue;
-      const names = usedNames(code, m[1], m[2].trim(), m.index, m.index + m[0].length);
+      const kind = own.includes(re) ? 'require' : m[1];
+      const names = usedNames(code, kind, m[2].trim(), m.index, m.index + m[0].length);
       const key = `${m[4]}\0${!names}`;
       const prev = seen.get(key);
       if (!prev) seen.set(key, { spec: m[4], line: lineOf(m.index), offset: m.index, names });
@@ -64,6 +66,30 @@ export function findImports(code, lineOf) {
     }
   }
   return [...seen.values()].map((i) => ({ ...i, names: i.names && [...new Set(i.names)].sort() }));
+}
+
+// `const req = createRequire(import.meta.url)`: req('./x') is require('./x').
+const requireAliases = (code) =>
+  [...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:module\s*\.\s*)?createRequire\s*\(/g)].map((m) => m[1]);
+
+// import(x) / require(x) (or a createRequire alias) whose argument is not one
+// whole quoted string (the only form findImports links): a computed path, a
+// literal joined with +, a template.
+export function findDynamicImports(code, lineOf) {
+  const aliases = requireAliases(code).map((a) => `|(?<![\\w$.])${a.replace(/\$/g, '\\$')}`).join('');
+  const re = new RegExp(`(?:\\b(?:import|require)${aliases})\\s*\\((?!\\s*(?:'[^'\\\\\\n]*'|"[^"\\\\\\n]*")\\s*,?\\s*\\))(?!\\s*\\))`, 'g');
+  return [...code.matchAll(re)].map((m) => ({ offset: m.index, line: lineOf(m.index) }));
+}
+
+// `/// <reference path="x.d.ts" />` (TypeScript), read from the text before
+// comments are stripped. The path is relative to the file even without "./".
+export function findReferencePaths(raw, lineOf) {
+  return [...raw.matchAll(/^[ \t]*\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*(['"])([^'"]+)\1/gm)].map((m) => ({
+    spec: /^\.{0,2}\//.test(m[2]) ? m[2] : `./${m[2]}`,
+    line: lineOf(m.index),
+    offset: m.index,
+    names: null,
+  }));
 }
 
 // ---------- import table (local name -> where it comes from) ----------
