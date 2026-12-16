@@ -13,8 +13,8 @@ import { matchesAny, globToRegex } from '../glob.js';
 import { findImports } from '../map/extract.js';
 import { stripComments, lineIndex, CODE_EXT } from '../map/source.js';
 import { parseYamlDocuments, parseToml, Unread } from './formats.js';
+import { SECTION_ORDER, isTestFile, cmp, parentsOf } from './ladder.js';
 
-const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
 const tidy = (p) => p.replace(/^\.\//, '').replace(/\/$/, '');
 const join = (a, b) => posix.normalize(a ? `${a}/${b}` : b).replace(/\/$/, '').replace(/^\.\/?$/, '').replace(/^\.\//, '');
@@ -24,9 +24,22 @@ function lineOfText(text, needle) {
   return i === -1 ? null : text.slice(0, i).split('\n').length;
 }
 
-function unreadFrom(file, err) {
-  if (err instanceof Unread) return { file, line: err.line, reason: err.reason };
-  return { file, line: null, reason: err.message.split('\n')[0] };
+// The parsed text, or null with the file listed as unread.
+function parsed(unread, file, parse, text) {
+  try {
+    return parse(text);
+  } catch (err) {
+    unread.push(err instanceof Unread ? { file, line: err.line, reason: err.reason } : { file, line: null, reason: err.message.split('\n')[0] });
+    return null;
+  }
+}
+
+function json(text) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Unread(null, `not valid JSON (${err.message.split('\n')[0]})`);
+  }
 }
 
 // ---------- what a dependency says about a layer ----------
@@ -68,8 +81,7 @@ function layerFromDeps(deps, devDeps) {
 // Gradle settings with literal include(...).
 export function findUnits(files, read) {
   const fileSet = new Set(files);
-  const dirs = new Set();
-  for (const f of files) for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
+  const dirs = new Set(files.flatMap(parentsOf));
   const units = new Map();
   const unread = [];
   const add = (u) => {
@@ -90,14 +102,7 @@ export function findUnits(files, read) {
   return { units: [...units.values()].sort((a, b) => cmp(a.root, b.root)), unread };
 }
 
-function readJson(ctx, file) {
-  try {
-    return JSON.parse(ctx.read(file));
-  } catch (err) {
-    ctx.unread.push({ file, line: null, reason: `not valid JSON (${err.message.split('\n')[0]})` });
-    return null;
-  }
-}
+const readJson = (ctx, file) => parsed(ctx.unread, file, json, ctx.read(file));
 
 // ---------- npm, yarn, pnpm, lerna ----------
 function readNpm(ctx) {
@@ -113,12 +118,8 @@ function readNpm(ctx) {
   if (Array.isArray(ws)) ws.forEach(pushPattern);
   else if (ws && Array.isArray(ws.packages)) ws.packages.forEach(pushPattern);
   if (ctx.fileSet.has('pnpm-workspace.yaml')) {
-    try {
-      const y = parseYamlDocuments(ctx.read('pnpm-workspace.yaml') || '')[0];
-      if (y && Array.isArray(y.packages)) y.packages.forEach(pushPattern);
-    } catch (err) {
-      ctx.unread.push(unreadFrom('pnpm-workspace.yaml', err));
-    }
+    const y = parsed(ctx.unread, 'pnpm-workspace.yaml', parseYamlDocuments, ctx.read('pnpm-workspace.yaml') || '')?.[0];
+    if (y && Array.isArray(y.packages)) y.packages.forEach(pushPattern);
   }
   if (ctx.fileSet.has('lerna.json')) {
     const lerna = readJson(ctx, 'lerna.json');
@@ -127,7 +128,6 @@ function readNpm(ctx) {
   for (const f of ctx.files) {
     if (!f.endsWith('/package.json')) continue;
     const dir = dirOf(f);
-    if (dir.split('/').includes('node_modules')) continue;
     const member = include.length ? matchesAny(dir, include) && !matchesAny(dir, exclude) : matchesAny(dir, ['packages/*', 'apps/*']);
     // A package.json one folder below the root is a unit too, declared or not
     // (a docs site or a client kept outside the workspace list).
@@ -149,11 +149,9 @@ function readNpm(ctx) {
 function readNx(ctx) {
   for (const f of ctx.files) {
     if (!f.endsWith('/project.json')) continue;
-    const dir = dirOf(f);
-    if (dir.split('/').includes('node_modules')) continue;
     const p = readJson(ctx, f);
     if (!p || typeof p !== 'object') continue;
-    ctx.add({ root: dir, kind: 'nx', name: typeof p.name === 'string' ? p.name : null, deps: [], devDeps: [], manifest: f });
+    ctx.add({ root: dirOf(f), kind: 'nx', name: typeof p.name === 'string' ? p.name : null, deps: [], devDeps: [], manifest: f });
   }
 }
 
@@ -170,14 +168,7 @@ function cargoDeps(t) {
 
 function readCargo(ctx) {
   if (!ctx.fileSet.has('Cargo.toml')) return;
-  let rootToml;
-  try {
-    rootToml = parseToml(ctx.read('Cargo.toml') || '');
-  } catch (err) {
-    ctx.unread.push(unreadFrom('Cargo.toml', err));
-    return;
-  }
-  const ws = rootToml.workspace;
+  const ws = parsed(ctx.unread, 'Cargo.toml', parseToml, ctx.read('Cargo.toml') || '')?.workspace;
   if (!ws) return;
   const bad = [...(ws.members || []), ...(ws.exclude || [])].find((p) => typeof p !== 'string' || /[\[\]{}]/.test(p));
   if (bad !== undefined) {
@@ -197,13 +188,8 @@ function readCargo(ctx) {
     if (seen.has(dir)) continue;
     seen.add(dir);
     const file = `${dir}/Cargo.toml`;
-    let t;
-    try {
-      t = parseToml(ctx.read(file) || '');
-    } catch (err) {
-      ctx.unread.push(unreadFrom(file, err));
-      continue;
-    }
+    const t = parsed(ctx.unread, file, parseToml, ctx.read(file) || '');
+    if (!t) continue;
     const { deps, devDeps, paths } = cargoDeps(t);
     ctx.add({ root: dir, kind: 'cargo', name: t.package?.name || null, deps, devDeps, manifest: file });
     // Path dependencies inside the workspace are members too.
@@ -286,35 +272,16 @@ function pyDeps(t) {
 }
 
 function readPython(ctx) {
-  let members = [];
-  let exclude = [];
-  if (ctx.fileSet.has('pyproject.toml')) {
-    try {
-      const t = parseToml(ctx.read('pyproject.toml') || '');
-      const ws = t.tool?.uv?.workspace;
-      if (ws) {
-        members = (ws.members || []).map(tidy);
-        exclude = (ws.exclude || []).map(tidy);
-      }
-    } catch (err) {
-      ctx.unread.push(unreadFrom('pyproject.toml', err));
-    }
-  }
+  const ws = ctx.fileSet.has('pyproject.toml') ? parsed(ctx.unread, 'pyproject.toml', parseToml, ctx.read('pyproject.toml') || '')?.tool?.uv?.workspace : null;
+  const members = (ws?.members || []).map(tidy);
+  const exclude = (ws?.exclude || []).map(tidy);
   // uv requires a pyproject.toml in every member, so only folders with one count.
-  const memberDirs = [...ctx.dirs].filter((d) => members.length && matchesAny(d, members) && !matchesAny(d, exclude));
   for (const f of ctx.files) {
     if (!f.endsWith('/pyproject.toml')) continue;
     const dir = dirOf(f);
-    const member = memberDirs.includes(dir);
-    if (!member && dir.includes('/')) continue;
-    if (exclude.length && matchesAny(dir, exclude)) continue;
-    let t;
-    try {
-      t = parseToml(ctx.read(f) || '');
-    } catch (err) {
-      ctx.unread.push(unreadFrom(f, err));
-      continue;
-    }
+    if ((!matchesAny(dir, members) && dir.includes('/')) || matchesAny(dir, exclude)) continue;
+    const t = parsed(ctx.unread, f, parseToml, ctx.read(f) || '');
+    if (!t) continue;
     ctx.add({ root: dir, kind: 'python', name: t.project?.name || t.tool?.poetry?.name || null, deps: pyDeps(t), devDeps: [], manifest: f });
   }
 }
@@ -412,32 +379,26 @@ function readGradle(ctx) {
 // ---------- declared architecture ----------
 const BACKSTAGE_TYPES = { website: 'ui', service: 'backend', documentation: 'knowledge', docs: 'knowledge' };
 
-function findDeclared(files, read, dirs, sectionIds) {
-  const claims = [];
-  const unread = [];
+function findDeclared(files, read, dirs) {
+  const ctx = { dirs, claims: [], unread: [] };
   for (const f of files) {
     const b = f.slice(f.lastIndexOf('/') + 1);
-    if (b === 'catalog-info.yaml' || b === 'catalog-info.yml') readBackstage(f, read, dirs, claims, unread);
-    else if (b.endsWith('.dsl')) readStructurizr(f, read, dirs, claims);
-    else if (b === '.dependency-cruiser.json') readDepCruiser(f, read, dirs, sectionIds, claims, unread);
-    else if (/^\.dependency-cruiser\.[cm]?js$/.test(b)) unread.push({ file: f, line: null, reason: 'a JavaScript config is not run; use .dependency-cruiser.json to have its layers read' });
-    else if (/arch/i.test(b) && /\.(java|kt)$/.test(b)) readArchUnit(f, read, dirs, sectionIds, claims);
+    const reader =
+      b === 'catalog-info.yaml' || b === 'catalog-info.yml' ? readBackstage
+      : b.endsWith('.dsl') ? readStructurizr
+      : b === '.dependency-cruiser.json' ? readDepCruiser
+      : /arch/i.test(b) && /\.(java|kt)$/.test(b) ? readArchUnit
+      : null;
+    if (reader) reader(f, read(f) || '', ctx);
+    else if (/^\.dependency-cruiser\.[cm]?js$/.test(b)) ctx.unread.push({ file: f, line: null, reason: 'a JavaScript config is not run; use .dependency-cruiser.json to have its layers read' });
   }
-  return { claims, unread };
+  return ctx;
 }
 
-function readBackstage(file, read, dirs, claims, unread) {
-  const text = read(file) || '';
-  let docs;
-  try {
-    docs = parseYamlDocuments(text);
-  } catch (err) {
-    if (!(err instanceof Unread)) throw err;
-    unread.push({ file, line: err.line, reason: err.reason });
-    return;
-  }
+function readBackstage(file, text, { dirs, claims, unread }) {
+  const docs = parsed(unread, file, parseYamlDocuments, text);
   const folder = dirOf(file);
-  for (const doc of docs) {
+  for (const doc of docs || []) {
     if (!doc || typeof doc !== 'object') continue;
     const kind = String(doc.kind || '').toLowerCase();
     if (kind === 'location') {
@@ -466,8 +427,7 @@ function readBackstage(file, read, dirs, claims, unread) {
   }
 }
 
-function readStructurizr(file, read, dirs, claims) {
-  const text = read(file) || '';
+function readStructurizr(file, text, { dirs, claims }) {
   text.split('\n').forEach((raw, idx) => {
     const m = /^\s*!(docs|adrs)\s+("([^"]+)"|(\S+))/.exec(raw);
     if (!m) return;
@@ -482,15 +442,9 @@ function literalFolder(re) {
   return m ? m[1].replace(/\\\./g, '.').replace(/\\\//g, '/') : null;
 }
 
-function readDepCruiser(file, read, dirs, sectionIds, claims, unread) {
-  const text = read(file) || '';
-  let cfg;
-  try {
-    cfg = JSON.parse(text);
-  } catch (err) {
-    unread.push({ file, line: null, reason: `not valid JSON (${err.message.split('\n')[0]})` });
-    return;
-  }
+function readDepCruiser(file, text, { dirs, claims, unread }) {
+  const cfg = parsed(unread, file, json, text);
+  if (!cfg) return;
   const seen = new Set();
   for (const rule of [...(cfg.forbidden || []), ...(cfg.allowed || []), ...(cfg.required || [])]) {
     for (const side of [rule?.from, rule?.to, rule?.module]) {
@@ -500,7 +454,7 @@ function readDepCruiser(file, read, dirs, sectionIds, claims, unread) {
         const folder = literalFolder(p);
         if (!folder || !dirs.has(folder)) continue;
         const layer = folder.split('/').pop().toLowerCase();
-        if (!sectionIds.includes(layer) || seen.has(folder)) continue;
+        if (!SECTION_ORDER.includes(layer) || seen.has(folder)) continue;
         seen.add(folder);
         claims.push({ path: folder, section: layer, evidence: [{ file, line: lineOfText(text, JSON.stringify(p).slice(1, -1)), note: `dependency-cruiser layer "${layer}"` }] });
       }
@@ -508,11 +462,10 @@ function readDepCruiser(file, read, dirs, sectionIds, claims, unread) {
   }
 }
 
-function readArchUnit(file, read, dirs, sectionIds, claims) {
-  const text = read(file) || '';
+function readArchUnit(file, text, { dirs, claims }) {
   for (const m of text.matchAll(/\blayer\(\s*"([^"]+)"\s*\)\s*\.definedBy\(([^)]*)\)/g)) {
     const layer = m[1].toLowerCase();
-    if (!sectionIds.includes(layer)) continue;
+    if (!SECTION_ORDER.includes(layer)) continue;
     const line = text.slice(0, m.index).split('\n').length;
     for (const s of m[2].matchAll(/"([^"]+)"/g)) {
       const pkg = s[1];
@@ -592,7 +545,7 @@ function namedFolders(rules, dirs) {
     const p = r.pattern.replace(/\/\*\*?$/, '').replace(/\/$/, '');
     if (!p || /[*?]/.test(p)) continue;
     const clean = p.replace(/^\//, '');
-    if (p.startsWith('/') || p.includes('/')) {
+    if (p.includes('/')) {
       if (dirs.has(clean)) out.add(clean);
     } else for (const d of dirs) if (d === clean || d.endsWith('/' + clean)) out.add(d);
   }
@@ -679,7 +632,7 @@ function readGitattributes(text) {
 // ---------- the import pass ----------
 // The layer of the packages a code file imports, read from the top of the
 // file (imports are at the top). Cached per file.
-function createImportReader(read, isTestFile) {
+function createImportReader(read) {
   const cache = new Map();
   const bare = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
   return (file) => {
@@ -702,14 +655,13 @@ function createImportReader(read, isTestFile) {
 }
 
 // Everything above, read once.
-export function gatherEvidence(files, read, { sectionIds, isTestFile }) {
+export function gatherEvidence(files, read) {
   const fileSet = new Set(files);
   const { units, unread: unitUnread } = findUnits(files, read);
-  const dirs = new Set();
-  for (const f of files) for (let i = f.indexOf('/'); i !== -1; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
-  const declared = findDeclared(files, read, dirs, sectionIds);
+  const dirs = new Set(files.flatMap(parentsOf));
+  const declared = findDeclared(files, read, dirs);
   const owners = readCodeowners(fileSet, read);
-  const attrs = fileSet.has('.gitattributes') ? readGitattributes(read('.gitattributes') || '') : { docTrue: [], unread: [] };
+  const attrs = readGitattributes(fileSet.has('.gitattributes') ? read('.gitattributes') || '' : '');
   const unitClaims = [];
   for (const u of units) {
     const hit = layerFromDeps(u.deps, u.devDeps);
@@ -729,7 +681,7 @@ export function gatherEvidence(files, read, { sectionIds, isTestFile }) {
     owners,
     claims: [...declared.claims.map((c) => ({ ...c, tier: 1 })), ...unitClaims],
     docTrue: attrs.docTrue,
-    importOf: createImportReader(read, isTestFile),
+    importOf: createImportReader(read),
     unread: [...unitUnread, ...declared.unread, ...(owners?.unread || []), ...attrs.unread].sort((a, b) => cmp(a.file, b.file) || (a.line || 0) - (b.line || 0) || cmp(a.reason, b.reason)),
   };
 }

@@ -92,7 +92,7 @@ const TOOL_FOLDERS = ['.github', '.gitlab', '.circleci', '.husky', '.devcontaine
 function fixedFolder(node, inherited) {
   const name = node.name.toLowerCase();
   if (DOC_FOLDERS.includes(name) && inherited !== 'knowledge') return { section: 'knowledge', note: 'documentation folder (Linguist documentation pattern)' };
-  if (TOOL_FOLDERS.includes(name) && inherited === null && node.parent && node.parent.path === '') return { section: 'platform', note: `tool config folder ${node.name}/` };
+  if (TOOL_FOLDERS.includes(name) && inherited === null && node.parent.path === '') return { section: 'platform', note: `tool config folder ${node.name}/` };
   return null;
 }
 
@@ -114,7 +114,7 @@ function folderSection(node, inherited) {
   }
   // "hooks" means React hooks only next to frontend code. Git hooks, Claude
   // hooks and server hooks are not UI.
-  if (name === 'hooks' && inherited === null && node.parent && looksFrontend(node.parent)) return 'ui';
+  if (name === 'hooks' && inherited === null && looksFrontend(node.parent)) return 'ui';
   return null;
 }
 
@@ -155,7 +155,6 @@ const ROOT_FILE_RULES = [
   { section: 'platform', tier: 4, note: 'config-format file', test: (f) => /\.(json|jsonc|ya?ml|toml|ini)$/i.test(f) },
 ];
 
-
 // ---------- the ladder ----------
 export const SECTION_ORDER = ['ui', 'api', 'backend', 'data', 'security', 'platform', 'quality', 'knowledge'];
 const CONFIRMED_MAX_TIER = 2;
@@ -165,7 +164,13 @@ const ASSET_FILE = /\.(png|jpe?g|gif|svg|webp|ico|pdf|txt|csv|drawio|excalidraw)
 const SQL_FILE = /\.sql$/i;
 
 const statusOf = (tier) => (tier <= CONFIRMED_MAX_TIER ? 'confirmed' : 'proposed');
-const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+export const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// The folders above a path, outermost first: "a/b/c" -> ["a", "a/b"].
+export function parentsOf(p) {
+  const out = [];
+  for (let i = p.indexOf('/'); i !== -1; i = p.indexOf('/', i + 1)) out.push(p.slice(0, i));
+  return out;
+}
 const under = (f, dir) => f.startsWith(dir + '/');
 
 function buildTree(files, isCovered) {
@@ -239,21 +244,18 @@ export function propose(files, opts = {}) {
   // own patterns, wherever it is.
   const exceptionFolders = FIXED_DOC_EXCEPTIONS.map((e) => e.folder);
   const docTrueRe = docTrue.map((d) => d.glob);
-  const isDoc = (f) => (docTail(f) !== null || (docTrueRe.length && matchesAny(f, docTrueRe))) && !exceptionFolders.some((d) => under(f, d));
+  const isDoc = (f) => (docTail(f) !== null || matchesAny(f, docTrueRe)) && !exceptionFolders.some((d) => under(f, d));
   const isCovered = (f) => isTestFile(f) || isDoc(f);
   const tree = buildTree(files, isCovered);
 
   const unitAt = new Map(units.map((u) => [u.root, u]));
   const claimsAt = new Map();
   for (const c of claims) claimsAt.set(c.path, [...(claimsAt.get(c.path) || []), c]);
-  for (const list of claimsAt.values()) list.sort((a, b) => a.tier - b.tier);
   // Folders above an explicit claim: the walk goes as deep as the claim, past MAX_DEPTH.
-  const claimAncestors = new Set();
-  for (const p of claimsAt.keys()) for (let i = p.indexOf('/'); i !== -1; i = p.indexOf('/', i + 1)) claimAncestors.add(p.slice(0, i));
+  const claimAncestors = new Set([...claimsAt.keys()].flatMap(parentsOf));
   const deeper = (node, depth) => depth < MAX_DEPTH || claimAncestors.has(node.path);
   // Folders that hold units: their units decide, not the container's files.
-  const unitAncestors = new Set();
-  for (const u of units) for (let i = u.root.indexOf('/'); i !== -1; i = u.root.indexOf('/', i + 1)) unitAncestors.add(u.root.slice(0, i));
+  const unitAncestors = new Set(units.flatMap((u) => parentsOf(u.root)));
 
   // Tier 4: what the files in a folder are, and what their code imports.
   const importStats = new Map();
@@ -332,18 +334,11 @@ export function propose(files, opts = {}) {
 
   const memo = new Map();
   const anyAssigned = (node, depth) => {
-    if (memo.has(node.path)) return memo.get(node.path);
-    let found = claimAncestors.has(node.path);
-    for (const c of sortedChildren(node)) {
-      if (found) break;
-      if (!c.stats.code) continue;
-      if (decide(c, null) || (!unitAt.has(c.path) && deeper(c, depth) && anyAssigned(c, depth + 1))) {
-        found = true;
-        break;
-      }
+    if (!memo.has(node.path)) {
+      const found = claimAncestors.has(node.path) || sortedChildren(node).some((c) => c.stats.code && (decide(c, null) || (!unitAt.has(c.path) && deeper(c, depth) && anyAssigned(c, depth + 1))));
+      memo.set(node.path, found);
     }
-    memo.set(node.path, found);
-    return found;
+    return memo.get(node.path);
   };
 
   const entryAt = new Map(); // folder or root file -> its entry
@@ -479,12 +474,7 @@ export function propose(files, opts = {}) {
   }
 
   // ---------- how many files each entry owns ----------
-  const nearestFolderEntry = (f) => {
-    for (let p = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : ''; p; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') {
-      if (entryAt.has(p)) return entryAt.get(p);
-    }
-    return null;
-  };
+  const nearestFolderEntry = (f) => entryAt.get(parentsOf(f).findLast((p) => entryAt.has(p))) ?? null;
   for (const f of files) {
     let e = null;
     if (isTestFile(f)) e = entries.get(`quality\0${/\.test\.[^/]+$/.test(f) ? TEST_PATTERNS[0] : TEST_PATTERNS[1]}`);
