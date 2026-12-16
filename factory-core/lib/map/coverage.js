@@ -3,6 +3,7 @@
 // Every tracked file gets ONE read state on its map node:
 //   precise     a compiler-grade index covered it (an imported index; none ships yet)
 //   syntactic   an extractor ran on it (core's JS/TS/SQL/Prisma/env scanner, or a pack)
+//   alias       a symlink to a mapped file of the repo (`link`), read as that file
 //   text-only   no extractor, but it is valid text, so it can be searched
 //   unread      nothing read it; `reason` says why
 // Below syntactic always carries a `reason` from READ_REASONS. A syntactic file
@@ -18,7 +19,7 @@ import { configPath, readJson } from '../repo.js';
 import { suggestionFor } from './classify.js';
 import { CODE_EXT } from './source.js';
 
-export const READ_STATES = ['precise', 'syntactic', 'text-only', 'unread'];
+export const READ_STATES = ['precise', 'syntactic', 'alias', 'text-only', 'unread'];
 export const stronger = (a, b) => READ_STATES.indexOf(a) < READ_STATES.indexOf(b);
 export const belowSyntactic = (state) => state === 'text-only' || state === 'unread';
 

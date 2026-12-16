@@ -208,6 +208,7 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
         hits = [...files_for(join2(pkg.dir, r)), ...files_for(join2(pkg.dir, 'src/' + r))];
       }
       if (hits.length) return [...new Set(hits)];
+      return Object.assign([], { reason: `no file in workspace package ${name} matches this path` });
     }
     return [];
   };

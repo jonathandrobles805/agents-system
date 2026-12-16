@@ -56,17 +56,23 @@ export function pathTerms(file) {
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Returns [{ file, hit, line }] sorted, one entry per file line. Byte limits only.
+// A path term "api/history" also matches the path built in pieces on one line,
+// File.join(ROOT, 'src', 'api', 'history.js'): git grep finds lines with the
+// last part as a word, the pattern keeps those with both parts quoted in order.
 export function findMentions(root, terms, files) {
   if (!terms.length || !files.length) return [];
-  const re = new RegExp(`(?<![A-Za-z0-9_])(?:${terms.map(escape).join('|')})(?![A-Za-z0-9_])`);
+  const pairs = terms.filter((t) => /^[^/]+\/[^/]+$/.test(t)).map((t) => t.split('/'));
+  const pieces = pairs.map(([a, b]) => `['"]${escape(a)}['"]\\s*,\\s*['"]${escape(b)}(?:\\.[\\w.]+)?['"]`);
+  const re = new RegExp([`(?<![A-Za-z0-9_])(?:${terms.map(escape).join('|')})(?![A-Za-z0-9_])`, ...pieces].join('|'));
   const hitOf = (text) => re.exec(text)?.[0];
+  const words = [...new Set([...terms, ...pairs.map((p) => p[1])])];
   const out = [];
   if (isGitRepo(root)) {
     for (let i = 0; i < files.length; i += 200) {
       const chunk = files.slice(i, i + 200);
       const r = spawnSync(
         'git',
-        ['grep', '-n', '-z', '-I', '-F', '-w', '--untracked', '--no-color', ...terms.flatMap((t) => ['-e', t]), '--', ...chunk.map((f) => `:(literal)${f}`)],
+        ['grep', '-n', '-z', '-I', '-F', '-w', '--untracked', '--no-color', ...words.flatMap((t) => ['-e', t]), '--', ...chunk.map((f) => `:(literal)${f}`)],
         { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
       );
       if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${(r.stderr || '').trim()}`);
