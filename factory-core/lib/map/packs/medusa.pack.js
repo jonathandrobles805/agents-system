@@ -1,6 +1,6 @@
 // Medusa: every src/api/**/route.ts exports its HTTP verbs, and the JS SDK
 // calls them with sdk.client.fetch("/admin/...").
-import { normalizeRoute } from '../extract.js';
+import { normalizeRoute, templateText } from '../extract.js';
 import { exportedVerbs, packageRoots, routeOutput, routesOf } from './routes-engine.js';
 
 // src/api, or src/<block>/api for registry blocks a CLI copies into src/api.
@@ -36,12 +36,12 @@ export default {
       for (const c of code.matchAll(FETCH)) {
         const at = c.index + c[0].length;
         const line = ctx.lineOf(f)(c.index);
-        const lit = /^(?:(['"])([^'"\n]*)\1|`([^`]*)`)/.exec(code.slice(at, at + 300));
-        if (!lit) {
+        const raw = code[at] === '`' ? templateText(code, at) : /^(['"])([^'"\n]*)\1/.exec(code.slice(at, at + 300))?.[2];
+        if (raw == null) {
           r.out.unresolved.push({ from: f, kind: 'unresolved-call', at: `${f}:${line}`, detail: 'SDK path built at runtime' });
           continue;
         }
-        const path = normalizeRoute('/' + (lit[2] ?? lit[3]).split('?')[0].replace(/\$\{[^}]*\}/g, ':param'));
+        const path = normalizeRoute('/' + raw.split('?')[0]);
         r.link(f, line, r.matchPath(path), path, 0.9);
       }
     }

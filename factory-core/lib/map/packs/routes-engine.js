@@ -3,11 +3,9 @@
 // behind the ambiguity gate. Each pack keeps only its own grammar.
 
 import { posix } from 'node:path';
-import { matchRoutes } from '../extract.js';
+import { MAX_TARGETS, matchRoutes } from '../extract.js';
 
 const VERBS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
-// More candidates than this and a call is "unknown, check", never a guess.
-const MAX_TARGETS = 3;
 
 // detect and produce see the same frozen file list, so work done for detect
 // is kept for produce instead of scanning the repository twice.
@@ -102,6 +100,12 @@ export function routeOutput(ctx) {
     else if (ids.length > MAX_TARGETS) out.unresolved.push({ from: file, kind: 'ambiguous-call', at, candidates: ids.length, detail: `could reach ${ids.length} routes (${what}): unknown, check` });
     else for (const to of ids) out.edges.push({ from: file, to, type: 'calls', at, confidence });
   };
-  const matchPath = (path) => matchRoutes(targets(), { segs: path.split('/').filter(Boolean), mode: 'exact' }).map((r) => r.id);
+  // A client's template hole can hold any segment: `/store/${kind}/list` is
+  // tried against literal routes too when no route has a parameter there.
+  const matchPath = (path) => {
+    const url = { segs: path.split('/').filter(Boolean), mode: 'exact' };
+    const hits = matchRoutes(targets(), url);
+    return (hits.length ? hits : matchRoutes(targets(), { ...url, holes: true })).map((r) => r.id);
+  };
   return { out, define, link, matchPath };
 }

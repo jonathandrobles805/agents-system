@@ -42,10 +42,10 @@ test('nextjs: app and pages routers become routes; groups, slots and private fol
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('nextjs')] });
   const routes = Object.keys(m.nodes).filter((id) => id.startsWith('route:') && !id.startsWith('route:/api/history')).sort();
-  assert.deepEqual(routes, ['route:/api/auth/:param', 'route:/api/posts', 'route:/api/posts/:param', 'route:/blog', 'route:/docs', 'route:/docs/:param', 'route:/pricing']);
+  assert.deepEqual(routes, ['route:/api/auth/:param*', 'route:/api/posts', 'route:/api/posts/:param', 'route:/blog', 'route:/docs', 'route:/docs/:param*', 'route:/pricing']);
   assert.deepEqual(m.nodes['route:/api/posts'].methods, ['GET', 'POST']);
   assert.deepEqual(m.nodes['route:/api/posts/:param'].methods, ['DELETE', 'PATCH']);
-  assert.deepEqual(m.nodes['route:/api/auth/:param'].methods, ['ALL']);
+  assert.deepEqual(m.nodes['route:/api/auth/:param*'].methods, ['ALL']);
   const def = defines(m, 'route:/api/posts')[0];
   assert.deepEqual([def.from, def.at, def.producer, def.confidence], ['web/app/api/posts/route.ts', 'web/app/api/posts/route.ts:1', 'pack:nextjs@1', 0.9]);
   // Core links callers to pack routes.
@@ -199,4 +199,81 @@ test('openapi: a YAML spec is read with the YAML subset reader', (t) => {
   const m = buildMap(root, { packs: [pack('openapi')] });
   const e = m.edges.find((x) => x.from === 'docs/api.yaml' && x.type === 'calls');
   assert.deepEqual([e.to, e.at], ['route:/api/history', 'docs/api.yaml:5']);
+});
+
+// Tester B, D2/D8/D9: the ambiguity gate, app scoping and template paths.
+const nextApp = (dir) => ({ [`${dir}/package.json`]: `{ "name": "${dir}", "dependencies": { "next": "15" } }\n` });
+
+test('core callers: an ending that fits more than 3 routes is an ambiguous-call, and impact says partial', (t) => {
+  const pages = Object.fromEntries(['a', 'b', 'c', 'd'].map((x) => [`web/app/${x}/[x]/edit/page.tsx`, 'export default function P() {}\n']));
+  const root = makeFixture({
+    sections: sections('web/**'),
+    files: { ...nextApp('web'), ...pages, 'web/src/amb.ts': 'export const g = (id) => [\n  fetch(`${BASE}/a/${id}/edit`),\n  fetch(BASE + `/${id}/edit`),\n];\n' },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root, { packs: [pack('nextjs')] });
+  assert.deepEqual(calls(m, 'web/src/amb.ts'), ['route:/a/:param/edit']);
+  const amb = unres(m, 'web/src/amb.ts');
+  assert.deepEqual(amb.map((u) => [u.kind, u.at, u.candidates, u.producer]), [['ambiguous-call', 'web/src/amb.ts:3', 4, 'core']]);
+  assert.match(amb[0].detail, /could reach 4 routes \(\/:param\/edit\): unknown, check/);
+  assert.match(formatImpact(impact(root, ['web/app/b/[x]/edit/page.tsx'], { map: m })), /COVERAGE: PARTIAL/);
+});
+
+test('nextjs: each app has its own routes; a relative URL links only to routes of its own app', (t) => {
+  const root = makeFixture({
+    sections: sections('apps/**', 'examples/**', 'packages/**'),
+    files: {
+      ...nextApp('apps/web'),
+      ...nextApp('examples/base'),
+      'packages/ui/package.json': '{ "name": "ui" }\n',
+      'apps/web/pages/settings.tsx': 'export default function S() {}\n',
+      'apps/web/pages/api/trpc/apps/[trpc].ts': 'export default function h() {}\n',
+      'examples/base/src/pages/booking.tsx': 'export default function B() {}\n',
+      'examples/base/src/pages/settings.tsx': 'export default function S() {}\n',
+      'apps/web/lib/nav.ts': "export const a = '/booking';\nexport const b = '/settings';\nexport const c = `${WEBAPP_URL}/apps/installed`;\n",
+      'examples/base/src/nav.ts': "export const a = '/booking';\n",
+      'packages/ui/hooks.ts': "export const a = http.get('/booking');\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root, { packs: [pack('nextjs')] });
+  assert.deepEqual(calls(m, 'apps/web/lib/nav.ts'), ['route:/settings'], 'not the other app\'s /booking, never into /api/trpc');
+  assert.deepEqual(calls(m, 'examples/base/src/nav.ts'), ['route:/booking']);
+  assert.deepEqual(calls(m, 'packages/ui/hooks.ts'), ['route:/booking'], 'a shared package may call any app');
+});
+
+test('nextjs: [...x] and [[...x]] catch every deeper path', (t) => {
+  const root = makeFixture({
+    sections: sections('web/**'),
+    files: {
+      ...nextApp('web'),
+      'web/app/docs/[[...slug]]/page.tsx': 'export default function D() {}\n',
+      'web/pages/api/auth/[...nextauth].ts': 'export default function h() {}\n',
+      'web/src/client.ts': "export const x = [fetch('/docs'), fetch('/docs/a/b'), fetch('/api/auth/callback/github')];\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root, { packs: [pack('nextjs')] });
+  assert.deepEqual(calls(m, 'web/src/client.ts'), ['route:/api/auth/:param*', 'route:/docs', 'route:/docs/:param*']);
+});
+
+test('medusa: nested and conditional query templates; a template fitting more than 3 routes is ambiguous', (t) => {
+  const edit = Object.fromEntries(['a', 'b', 'c', 'd'].map((x) => [`shop/src/api/store/${x}/[id]/edit/route.ts`, 'export const POST = async () => {};\n']));
+  const root = makeFixture({
+    sections: sections('shop/**'),
+    files: {
+      ...edit,
+      'shop/package.json': medusaFiles['shop/package.json'],
+      'shop/src/api/admin/companies/route.ts': 'export const GET = async () => {};\n',
+      'src/ui/calls.ts': [
+        'export const a = (q) => sdk.client.fetch(`/admin/companies${q ? `?${q}` : ""}`);',
+        'export const b = (k, id) => sdk.client.fetch(`/store/${k}/${id}/edit`, { method: "POST" });',
+        '',
+      ].join('\n'),
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root, { packs: [pack('medusa')] });
+  assert.deepEqual(calls(m, 'src/ui/calls.ts'), ['route:/admin/companies']);
+  assert.deepEqual(unres(m, 'src/ui/calls.ts').map((u) => [u.kind, u.at, u.candidates]), [['ambiguous-call', 'src/ui/calls.ts:2', 4]]);
 });

@@ -1,7 +1,7 @@
 // What each scanner finds in one source file. Every finding carries the line it
 // came from, so every link in the map can be checked by a person.
 
-import { stringLiterals } from './source.js';
+import { stringLiterals, stringSpans } from './source.js';
 
 // ---------- imports ----------
 // Groups: 1 keyword, 2 the binding clause (empty when there is none), 4 the path.
@@ -44,18 +44,23 @@ function usedNames(code, kind, clause, at, end) {
   return names;
 }
 
-// One entry per imported path: its first line, and the names used from it
-// across every statement (null: the whole module).
+// Per imported path: one entry for the statements that name what they use
+// (the names merged) and one for those that use the whole module (names null),
+// each at its first line, so a whole-module use never hides a followed name.
+// Import text inside a string (a code sample in a test) is no import.
 export function findImports(code, lineOf) {
   const seen = new Map();
+  let quoted = null;
   for (const re of IMPORT_PATTERNS) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(code))) {
+      if ((quoted ||= stringSpans(code))(m.index)) continue;
       const names = usedNames(code, m[1], m[2].trim(), m.index, m.index + m[0].length);
-      const prev = seen.get(m[4]);
-      if (!prev) seen.set(m[4], { spec: m[4], line: lineOf(m.index), offset: m.index, names });
-      else prev.names = prev.names && names && [...prev.names, ...names];
+      const key = `${m[4]}\0${!names}`;
+      const prev = seen.get(key);
+      if (!prev) seen.set(key, { spec: m[4], line: lineOf(m.index), offset: m.index, names });
+      else if (names) prev.names.push(...names);
     }
   }
   return [...seen.values()].map((i) => ({ ...i, names: i.names && [...new Set(i.names)].sort() }));
@@ -137,6 +142,25 @@ function matchBrace(code, i) {
   return code.length;
 }
 
+// The template literal starting at code[i] as a path: each `${}` hole is a
+// :param, nested templates included; a hole that adds a query string
+// (`${q ? `?${q}` : ''}`) ends the path. null when it never closes.
+export function templateText(code, i) {
+  let text = '';
+  let query = false;
+  for (let k = i + 1; k < code.length; k++) {
+    const c = code[k];
+    if (c === '`') return text;
+    if (c === '$' && code[k + 1] === '{') {
+      const close = matchBrace(code, k + 1);
+      query ||= /[`'"]\?/.test(code.slice(k + 2, close));
+      if (!query) text += ':param';
+      k = close;
+    } else if (!query) text += c === '\\' ? code[k++] + (code[k] ?? '') : c;
+  }
+  return null;
+}
+
 // Index of the ")" that closes the "(" at `i`.
 export function matchParen(code, i) {
   let depth = 0;
@@ -211,6 +235,9 @@ function chainReceiver(code, dot) {
     head = name;
     calledHead = called || calledHead;
     if (!called && head && !calledHead) return { name: head, start: i + 1 };
+    // Only a router factory makes the chain a new object: `request(app).get('/x')`
+    // (supertest) is a test client, `page.context().request` is still `page`.
+    if (!FACTORY_CALL.test(code.slice(i + 1, dot))) return { name: called ? null : head, start: i + 1 };
     // The chain starts with a call such as Router() or express(): the object is
     // whatever that expression is assigned to.
     const before = code.slice(Math.max(0, i - 200), i + 1);
@@ -225,6 +252,7 @@ function chainReceiver(code, dot) {
 // ---------- routes ----------
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all'];
 const ROUTER_FACTORY = '(?:express(?:\\s*\\.\\s*Router)?|Router|Hono|Koa|KoaRouter|Fastify|fastify|Elysia|createRouter|polka|restify\\.createServer|require\\s*\\(\\s*[\'"]express[\'"]\\s*\\)(?:\\s*\\.\\s*Router)?)';
+const FACTORY_CALL = new RegExp(`^${ROUTER_FACTORY}\\s*\\(`);
 const ROUTER_DECL = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]*)?=\\s*(?:new\\s+)?${ROUTER_FACTORY}\\s*\\(`, 'g');
 const CLIENT_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:axios\s*\.\s*create|ky\s*\.\s*(?:create|extend)|new\s+HttpClient|ofetch\s*\.\s*create|wretch)\s*\(/g;
 // Names that read as a server-side router when nothing else says what they are.
@@ -299,9 +327,10 @@ export function findRouting(code, lineOf) {
     }
     uses.push({ recv: recv.name, prefix, targets, line: lineOf(m.index) });
   }
-  // A use() prefix string is a mount, never a call.
-  const useStr = /\.\s*use\s*\(\s*(['"`])\/[^'"`$]*\1/g;
-  while ((m = useStr.exec(code))) consumed.add(m.index + m[0].indexOf(m[1]));
+  // A use() prefix string is a mount, never a call; nor is a decorator's
+  // route (NestJS `@Get('/x')`, `@Controller('v2/x')`).
+  const useStr = /\.\s*use\s*\(\s*(['"`])\/[^'"`$]*\1|@(?:Get|Post|Put|Patch|Delete|All|Options|Head|Controller)\s*\(\s*(['"`])/g;
+  while ((m = useStr.exec(code))) consumed.add(m.index + m[0].indexOf(m[1] || m[2]));
 
   return { defs, uses, consumed };
 }
@@ -443,24 +472,34 @@ export function findConstantUses(code, lineOf, names) {
   return out;
 }
 
+// More candidates than this and a call is "unknown, check", never a guess.
+export const MAX_TARGETS = 3;
+// A Next.js catch-all ([...x]) as the last route segment: one or more segments.
+export const REST = ':param*';
+
 // The routes a URL calls: same shape, at least one literal segment equal at the
-// same place, and a URL parameter only where the route has one. Only the most
-// specific routes win. A "suffix" URL is matched against route endings and is
-// dropped when it fits more than three routes equally well.
+// same place, and a URL parameter only where the route has one (`url.holes`:
+// anywhere, for a template a known client sends). Only the most specific routes
+// win. A "suffix" URL is matched against route endings,
+// never into a tRPC endpoint (procedures are called by name, not by URL).
+// Every hit is returned: callers apply MAX_TARGETS and report the rest.
 export function matchRoutes(routes, url) {
   let best = 0;
   let hits = [];
+  const n = url.segs.length;
   for (const r of routes) {
-    const rs = r.segs;
-    if (url.mode === 'exact' ? rs.length !== url.segs.length : rs.length < url.segs.length) continue;
-    const off = rs.length - url.segs.length;
+    const rest = r.segs.at(-1) === REST;
+    const rs = rest ? r.segs.slice(0, -1) : r.segs;
+    if (rest ? url.mode !== 'exact' || n <= rs.length : url.mode === 'exact' ? rs.length !== n : rs.length < n) continue;
+    const off = rest ? 0 : rs.length - n;
+    if (off && rs.slice(0, off).includes('trpc')) continue;
     let score = 0;
     let ok = true;
-    for (let i = 0; i < url.segs.length; i++) {
+    for (let i = 0; i < rs.length - off; i++) {
       const u = url.segs[i];
       const s = rs[i + off];
       if (u === ':param') {
-        if (s !== ':param') { ok = false; break; }
+        if (s !== ':param' && !url.holes) { ok = false; break; }
       } else if (s === ':param') {
         // a literal value in a parameter slot is fine
       } else if (s === u) score++;
@@ -478,11 +517,18 @@ export function matchRoutes(routes, url) {
     const words = url.hint.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
     const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
     const named = hits.filter((r) =>
-      r.segs.slice(0, r.segs.length - url.segs.length).some((seg) => seg !== ':param' && words.some((w) => norm(w) === norm(seg) || norm(w).includes(norm(seg)) && norm(seg).length > 3)),
+      r.segs.slice(0, r.segs.length - n).some((seg) => seg !== ':param' && words.some((w) => norm(w) === norm(seg) || norm(w).includes(norm(seg)) && norm(seg).length > 3)),
     );
     if (named.length) hits = named;
   }
-  if (url.mode === 'suffix' && hits.length > 3) return [];
+  const base = url.hint?.replace(/\([^()]*\)\s*$/, '').split(/[^\w$]+/).filter(Boolean).pop();
+  if (url.mode === 'suffix' && /(?:url|origin|host|domain)$/i.test(base || '')) {
+    // A base named as an origin adds no path: a route the whole URL fits beats
+    // one only its ending fits (`${WEBAPP_URL}/apps/x` is /apps/:slug, not
+    // /settings/admin/apps/:category). `${location.pathname}/embed` stays open.
+    const whole = hits.filter((r) => r.segs.length === n);
+    if (whole.length) hits = whole;
+  }
   return hits;
 }
 
