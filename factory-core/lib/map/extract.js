@@ -89,11 +89,20 @@ export function findDynamicImports(code, lineOf) {
 
 // Vite's import.meta.glob('./dir/*.js') (or an array of patterns, '!' to
 // exclude): { patterns } when every pattern is a quoted literal, else { patterns: null }.
+// webpack's require.context('./dir', recursive = true, /regex/) is the folder's
+// files (all depths, or one), kept when `test` matches './' + their path in it.
 export function findGlobImports(code, lineOf) {
+  const contexts = [...code.matchAll(/\brequire\.context\s*\((?:\s*('[^'\n]*'|"[^"\n]*")\s*(?:,\s*(true|false)\s*)?(?:,\s*\/((?:\\.|[^/\n])+)\/([a-z]*)\s*)?(?=[,)]))?/g)].map((m) => ({
+    patterns: m[1] ? [`${m[1].slice(1, -1)}/${m[2] === 'false' ? '*' : '**'}`] : null,
+    dir: m[1]?.slice(1, -1),
+    test: m[3] ? new RegExp(m[3], m[4].replace(/[gy]/g, '')) : null,
+    offset: m.index,
+    line: lineOf(m.index),
+  }));
   return [...code.matchAll(/\bimport\.meta\.glob(?:Eager)?\s*\(\s*(\[[^\]]*\]|'[^'\n]*'|"[^"\n]*")?/g)].map((m) => {
     const whole = m[1] && !m[1].replace(/(['"])[^'"\n]*\1|[[\],\s]/g, '');
     return { patterns: whole ? stringLiterals(m[1]).map((l) => l.value) : null, offset: m.index, line: lineOf(m.index) };
-  });
+  }).concat(contexts);
 }
 
 // `/// <reference path="x.d.ts" />` (TypeScript; relative to the file even

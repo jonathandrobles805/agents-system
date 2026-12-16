@@ -23,7 +23,7 @@ import { matchesAny } from '../glob.js';
 import { isSecretPath } from '../scope.js';
 import { classify, loadSections } from '../sections.js';
 import { CODE_EXT, lineIndex, stringSpans, stripComments } from './source.js';
-import { createResolver, mockTargets, targetsOf } from './packages.js';
+import { createResolver, mockTargets, targetsOf, TEST_PATH } from './packages.js';
 import { createExportResolver, exportRecord } from './exports.js';
 import { findKeys } from './keys.js';
 import { CLASSIFIER_VERSION, createClassifier, readAttributes, workspaceDirs } from './classify.js';
@@ -55,7 +55,6 @@ import {
   REST,
 } from './extract.js';
 
-const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 // The map's own outputs are never part of the map, or it could never be up to date with itself.
 const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json', 'factory/map/coverage.json']);
 
@@ -324,7 +323,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
           const [, not, pat] = /^(!?)(.*)$/.exec(g);
           return not + (pat.startsWith('.') ? posix.join(posix.dirname(p.file), pat) : pat.startsWith('/') ? pat.slice(1) : '\0');
         });
-        const hits = files.filter((f) => f !== p.file && matchesAny(f, pats));
+        const hits = files.filter((f) => f !== p.file && matchesAny(f, pats) && (!gl.test || gl.test.test(`./${posix.relative(posix.join(posix.dirname(p.file), gl.dir), f)}`)));
         if (!hits.length || pats.includes('\0')) unresolved.push({ from: p.file, kind: 'unresolved-import', at, detail: gl.patterns.join(', '), producer: 'core' });
         for (const t of hits) add(p.file, t, 'imports', at);
       }
