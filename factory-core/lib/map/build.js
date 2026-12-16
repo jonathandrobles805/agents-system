@@ -17,7 +17,7 @@
 // byte-for-byte the same map. Limits are in bytes, never in time.
 
 import { closeSync, lstatSync, openSync, readFileSync, readSync, readlinkSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { configPath, listFiles, readJson } from '../repo.js';
 import { matchesAny } from '../glob.js';
 import { isSecretPath } from '../scope.js';
@@ -34,6 +34,7 @@ import {
   findEnv,
   findDynamicImports,
   findEvents,
+  findGlobImports,
   findImports,
   findPrismaModels,
   findReferencePaths,
@@ -249,7 +250,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     guard(p.file, () => {
       let inString = null; // built only when needed
       const quoted = (offset) => (inString ||= stringSpans(p.code))(offset);
-      for (const imp of [...findImports(p.code, p.lineOf), ...findReferencePaths(texts.get(p.file), p.lineOf)]) {
+      for (const imp of [...findImports(p.code, p.lineOf), ...findReferencePaths(texts.get(p.file), p.lineOf, /\.(?:vue|svelte)$/.test(p.file))]) {
         const found = resolveAll(p.file, imp.spec);
         // A reason means the resolver knows the path is ours (a relative path,
         // a workspace package, a generated file) and still found no file.
@@ -293,6 +294,24 @@ export function buildAll(root, { packs = PACKS } = {}) {
       }
       for (const d of findDynamicImports(p.code, p.lineOf)) {
         if (!quoted(d.offset)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${d.line}`, producer: 'core' });
+      }
+      // A glob pattern relative to the file, or to the root with '/' (Vite's
+      // project root, taken as the repository's). One that matches nothing (a
+      // typo) or is not a path (an alias) is unresolved.
+      for (const gl of findGlobImports(p.code, p.lineOf)) {
+        if (quoted(gl.offset)) continue;
+        const at = `${p.file}:${gl.line}`;
+        if (!gl.patterns) {
+          unresolved.push({ from: p.file, kind: 'dynamic-import', at, producer: 'core' });
+          continue;
+        }
+        const pats = gl.patterns.flatMap(braces).map((g) => {
+          const [, not, pat] = /^(!?)(.*)$/.exec(g);
+          return not + (pat.startsWith('.') ? posix.join(posix.dirname(p.file), pat) : pat.startsWith('/') ? pat.slice(1) : '\0');
+        });
+        const hits = files.filter((f) => f !== p.file && matchesAny(f, pats));
+        if (!hits.length || pats.includes('\0')) unresolved.push({ from: p.file, kind: 'unresolved-import', at, detail: gl.patterns.join(', '), producer: 'core' });
+        for (const t of hits) add(p.file, t, 'imports', at);
       }
     });
   }
@@ -655,6 +674,12 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const coverage = { ...buildCoverage(map, ignored, settings), classifier_version: CLASSIFIER_VERSION };
   return { map, coverage };
 }
+
+// 'a/*.{js,ts}' -> ['a/*.js', 'a/*.ts']: the brace lists of a Vite glob.
+const braces = (g) => {
+  const m = /\{([^{}]*)\}/.exec(g);
+  return m ? m[1].split(',').flatMap((x) => braces(g.slice(0, m.index) + x + g.slice(m.index + m[0].length))) : [g];
+};
 
 export function mapProblems(map) {
   const problems = [];
