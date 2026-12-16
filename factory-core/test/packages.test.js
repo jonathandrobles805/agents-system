@@ -100,3 +100,19 @@ test('tsconfig extends (relative or a workspace package, a chain): inherited pat
   assert.deepEqual(res('src/ui/al.ts', '@app/api/alias'), ['src/api/alias.js']);
   assert.deepEqual(res('packages/web/src/app.ts', '#u/date'), ['packages/web/src/util/date.ts'], 'paths of the package config, from the baseUrl of the child');
 });
+
+test('webpack and vite resolve.alias (path.resolve(__dirname, ...) or a root path) resolve inside the config folder; an alias path that names no file has a reason', () => {
+  const x = repo({
+    'webpack.config.js': "const path = require('path');\nmodule.exports = { resolve: { alias: { '@svc': path.resolve(__dirname, 'src/api'), 'exact$': path.join(__dirname, 'src/api/index.js') } } };\n",
+    'web/vite.config.ts': "export default { resolve: { alias: { '~': '/src' } } };\n",
+    'src/api/index.js': '',
+    'web/src/app.ts': '',
+  });
+  const res = createResolver(x.root, x.files);
+  assert.deepEqual(res('src/ui/u.js', '@svc/index'), ['src/api/index.js']);
+  assert.deepEqual(res('src/ui/u.js', 'exact'), ['src/api/index.js']);
+  assert.deepEqual(res('src/ui/u.js', '@svcx/index'), []);
+  assert.match(res('src/ui/u.js', '@svc/gone').reason, /alias @svc in webpack.config.js/);
+  assert.deepEqual(res('web/src/main.ts', '~/app'), ['web/src/app.ts']);
+  assert.deepEqual(res('src/ui/u.js', '~/app'), [], 'outside the config folder');
+});

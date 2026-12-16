@@ -23,6 +23,10 @@ const SIDE = { sends: 'send', connects: 'send', 'writes-key': 'send', calls: 'se
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 export const isTest = (f) => TEST_FILE.test(f);
 const MUST_REVIEW = 50;
+// Configs and entry files that run code by path, searched by the safety net
+// although they are not code: manifests, Procfile, compose, CI, tsconfig.
+const CONFIG_FILE = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|Procfile|(?:docker-)?compose[^/]*\.ya?ml|[jt]sconfig[^/]*\.json|\.(?:gitlab-ci|travis|drone)\.ya?ml|(?:azure|bitbucket)-pipelines\.ya?ml)$|(?:^|\/)\.(?:github|gitea|forgejo)\/workflows\/[^/]+\.ya?ml$|(?:^|\/)\.circleci\/[^/]+\.ya?ml$/;
+const BARE_LANGS = new Set(['shell', 'docker', 'make']);
 // Skips with evidence that cannot hide one of our dependents: third-party
 // code, build output, secrets. Any other unread code (e.g. -factory-scan)
 // could, so it makes the answer partial unless coverage.allow says why.
@@ -227,6 +231,10 @@ export function graphCandidates(g, targets, depth) {
         visit(e.from, hop, importReason(e), e, node, weight, !!e.weak);
       }
       for (const e of into(node, 'mocks')) visit(e.from, hop, 'mocks', e, node, 0.9);
+      // A config that runs the file (package.json, an entry point) is a dependent
+      // but not code others import: it is not walked further.
+      for (const e of into(node, 'runs')) visit(e.from, hop, 'runs it', e, node, 0.9, true);
+      for (const e of into(node, 'embeds')) visit(e.from, hop, 'embeds it', e, node, 0.9);
       for (const e of into(node, 'declared')) visit(e.from, hop, `declared link${e.why ? ': ' + e.why : ''}`, e, node, 0.9);
       const hub = (type, back, label) => {
         for (const d of outOf(node, type)) {
@@ -412,10 +420,14 @@ function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reache
   const fileTargets = targets.filter((t) => map.nodes[t]?.kind === 'file');
   const linked = (f, t) => reached.get(f)?.hop === 1 || g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f);
   const roots = ['', ...manifests];
-  const net = findPathReferences(root, fileTargets, files.filter((f) => isCode(f) && searchable(map.nodes[f])), {
+  const config = new Set(files.filter((f) => CONFIG_FILE.test(f) && searchable(map.nodes[f])));
+  const bare = new Set([...config].filter((f) => !f.endsWith('.json')).concat(files.filter((f) => BARE_LANGS.has(map.nodes[f].lang))));
+  const net = findPathReferences(root, fileTargets, files.filter((f) => (isCode(f) || config.has(f)) && searchable(map.nodes[f])), {
     resolve: createResolver(root, files, tree.aliases, settings.platform_variants),
     bases: [...new Set([...roots, ...files.map((f) => ('/' + f).lastIndexOf('/src/')).flatMap((i, k) => (i < 0 ? [] : [files[k].slice(0, i + 3)]))])],
     roots,
+    bare,
+    strict: config,
   }).filter((m) => !linked(m.file, m.target)).map((m) => mention(m, { by_path: true, reason: 'names the target but has no link' }));
   const seen = new Set(net.map((m) => m.at));
   const mentions = [

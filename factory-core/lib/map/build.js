@@ -23,7 +23,7 @@ import { matchesAny } from '../glob.js';
 import { isSecretPath } from '../scope.js';
 import { classify, loadSections } from '../sections.js';
 import { CODE_EXT, lineIndex, stringSpans, stripComments } from './source.js';
-import { createResolver, mockTargets } from './packages.js';
+import { createResolver, mockTargets, targetsOf } from './packages.js';
 import { createExportResolver, exportRecord } from './exports.js';
 import { findKeys } from './keys.js';
 import { CLASSIFIER_VERSION, createClassifier, readAttributes, workspaceDirs } from './classify.js';
@@ -36,6 +36,7 @@ import {
   findEvents,
   findGlobImports,
   findImports,
+  findLoaders,
   findPrismaModels,
   findReferencePaths,
   findSqlTables,
@@ -292,8 +293,21 @@ export function buildAll(root, { packs = PACKS } = {}) {
           add(p.file, file, 'imports', at, plain ? { res: l.res } : { names: [...new Set(l.names)].sort(), res: l.res, ...(l.via.length ? { via: l.via } : {}), ...(l.reason ? { reason: l.reason } : {}), ...(mixed ? { unfollowed: [...new Set(l.unfollowed)].sort() } : {}) });
         }
       }
+      // A loader whose path folds to one value is linked like an import.
+      const folded = new Set();
+      for (const l of findLoaders(p.code, p.lineOf, { file: p.file, imports: p.allImports, resolve: (spec) => resolveAll(p.file, spec) })) {
+        const at = `${p.file}:${l.line}`;
+        if (l.dynamic) {
+          unresolved.push({ from: p.file, kind: 'dynamic-import', at, producer: 'core' });
+          continue;
+        }
+        folded.add(l.offset);
+        const found = resolveAll(p.file, l.spec);
+        if (!found.length && (l.spec.startsWith('.') || found.reason)) unresolved.push({ from: p.file, kind: 'unresolved-import', at, detail: l.spec, producer: 'core' });
+        for (const t of found) if (t !== p.file) add(p.file, t, 'imports', at);
+      }
       for (const d of findDynamicImports(p.code, p.lineOf)) {
-        if (!quoted(d.offset)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${d.line}`, producer: 'core' });
+        if (!quoted(d.offset) && !folded.has(d.offset)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${d.line}`, producer: 'core' });
       }
       // A glob pattern relative to the file, or to the root with '/' (Vite's
       // project root, taken as the repository's). One that matches nothing (a
@@ -321,6 +335,32 @@ export function buildAll(root, { packs = PACKS } = {}) {
 
   // Manual mocks stand in for the real module and must change with it.
   for (const [mock, real] of mockTargets(files)) add(mock, real, 'mocks', `${mock}:1`);
+
+  // What a package.json runs: its entry fields (main, bin, exports...) and the
+  // files a script starts with node (tsx, ts-node, nodemon, bun), from its folder.
+  for (const f of files) {
+    if (posix.basename(f) !== 'package.json' || nodes[f].read === 'unread') continue;
+    const text = readText(join(root, f));
+    let pj;
+    try {
+      pj = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (!pj || typeof pj !== 'object') continue;
+    const lineOf = lineIndex(text);
+    const entries = [...['main', 'module', 'browser', 'types', 'typings', 'source'].map((k) => pj[k]), pj.bin, pj.exports].flatMap(targetsOf);
+    const scripts = Object.values(pj.scripts || {}).filter((v) => typeof v === 'string');
+    const run = scripts.flatMap((cmd) => cmd.split(/&&|\|\||[;|]/).flatMap((seg) => {
+      const words = seg.trim().split(/\s+/).filter((w) => !/^\w+=/.test(w));
+      return /^(?:node|tsx|ts-node|ts-node-dev|nodemon|bun|babel-node)$/.test(words[0]) ? words.slice(1).filter((w) => !w.startsWith('-')).map((w) => [w, cmd]) : [];
+    }));
+    for (const [path, value] of [...entries.map((e) => [e, e]), ...run]) {
+      if (typeof path !== 'string' || path.includes('*')) continue;
+      const at = `${f}:${lineOf(Math.max(0, text.indexOf(JSON.stringify(value))))}`;
+      for (const t of resolveAll(f, path.startsWith('.') ? path : `./${path}`)) if (t !== f) add(f, t, 'runs', at);
+    }
+  }
 
   // ----- Routes -----
   // Each file: its routers, the routes they define, and what they mount where.

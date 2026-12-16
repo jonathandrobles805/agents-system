@@ -31,6 +31,8 @@ const query = g?.query(`
 // Only for a file that renames import_module or importlib (`as im`).
 const calls = g?.query('(call function: [(identifier) (attribute)] @call)');
 
+const ENTRY_FILE = /(^|\/)(pyproject\.toml|setup\.cfg|setup\.py)$/;
+const ENTRY_TABLE = /^\s*\[(?:project\.(?:scripts|gui-scripts|entry-points\.[^\]]+)|tool\.poetry\.scripts|options\.entry_points)\]/;
 const pyFiles = (ctx) => ctx.files.filter((f) => /\.pyi?$/.test(f));
 const dirOf = (f) => (f.includes('/') ? posix.dirname(f) : '');
 const join = (...parts) => parts.filter(Boolean).join('/');
@@ -69,9 +71,7 @@ function project(ctx) {
       if (!files.has(join(parent, '__init__.py'))) roots.add(parent);
     }
   }
-  for (const f of ctx.files) {
-    if (/(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(f)) roots.add(dirOf(f));
-  }
+  for (const f of ctx.files) if (ENTRY_FILE.test(f)) roots.add(dirOf(f));
   for (const r of [...roots]) if (dirs.has(join(r, 'src'))) roots.add(join(r, 'src'));
   // -> { file } for a module or regular package, { namespace } for a folder, or null.
   const module = (base, parts) => {
@@ -123,7 +123,7 @@ function project(ctx) {
 
 export default {
   id: 'python',
-  version: 2,
+  version: 3,
   detect: (ctx) => detectFiles(g, pyFiles(ctx), '.py'),
   produce(ctx) {
     const { coverage, data } = parseAll(ctx, g, pyFiles(ctx), extract);
@@ -148,6 +148,23 @@ export default {
           edges.push({ from: f, to: t, type: 'imports', at: `${f}:${imp.line}`, confidence: 1, weak: true });
         }
       }
+    }
+    // Console scripts and entry points run `module:attr`: pyproject.toml's
+    // [project.scripts], [project.gui-scripts], [project.entry-points.*] and
+    // [tool.poetry.scripts], setup.cfg's [options.entry_points], setup.py's entry_points.
+    for (const f of ctx.files.filter((x) => ENTRY_FILE.test(x))) {
+      const text = ctx.read(f);
+      if (text === null) continue;
+      let on = f.endsWith('setup.py');
+      text.split('\n').forEach((l, i) => {
+        if (!f.endsWith('setup.py') && /^\s*\[/.test(l)) on = ENTRY_TABLE.test(l);
+        if (!on) return;
+        for (const m of l.matchAll(/[\w.-]+["']?\s*=\s*["']?([A-Za-z_]\w*(?:\.\w+)*)\s*:\s*[A-Za-z_][\w.]*/g)) {
+          const r = resolve(f, { module: m[1], names: null });
+          if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${i + 1}`, detail: m[1] });
+          for (const t of [...(r?.files || [])].sort()) edges.push({ from: f, to: t, type: 'runs', at: `${f}:${i + 1}`, confidence: 1 });
+        }
+      });
     }
     return { edges, coverage, unresolved };
   },

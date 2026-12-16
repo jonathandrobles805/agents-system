@@ -9,7 +9,7 @@ import { createClassifier } from '../lib/map/classify.js';
 import { formatImpact, impact } from '../lib/impact.js';
 import { cleanup, commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
 
-test('map: import()/require() of a literal joined with + is a dynamic-import, a whole literal is not', (t) => {
+test('map: import()/require() of a path with an unknown piece is a dynamic-import; a literal, or one folded from same-file constants, links', (t) => {
   const root = makeFixture({
     files: {
       'src/ui/dyn.js': [
@@ -26,7 +26,8 @@ test('map: import()/require() of a literal joined with + is a dynamic-import, a 
   t.after(() => cleanup(root));
   const m = buildMap(root);
   const lines = m.unresolved.filter((u) => u.from === 'src/ui/dyn.js' && u.kind === 'dynamic-import').map((u) => u.at);
-  assert.deepEqual(lines, ['src/ui/dyn.js:2', 'src/ui/dyn.js:3', 'src/ui/dyn.js:4', 'src/ui/dyn.js:5']);
+  assert.deepEqual(lines, ['src/ui/dyn.js:3', 'src/ui/dyn.js:5']);
+  assert.deepEqual(m.edges.filter((e) => e.from === 'src/ui/dyn.js').map((e) => e.at), ['src/ui/dyn.js:2', 'src/ui/dyn.js:4', 'src/ui/dyn.js:6']);
   runCli(root, ['map', 'build']);
   assert.equal(runCli(root, ['impact', 'src/api/history.js']).code, 3);
 });
@@ -349,4 +350,53 @@ test('impact: a target named only in a comment, a test name, a doc, a route URL 
   const r = impact(root, ['src/api/history.js']);
   assert.deepEqual(r.unknown.mentions, []);
   assert.equal(r.status, 'complete');
+});
+
+// Tester A, re-test 3 (S1): a loader whose path is built from pieces.
+test('map: a loader path built with path.join/resolve, __dirname, same-file constants or require.resolve links; an unknown piece is a dynamic-import; a data read is no loader', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/w.js': "const path = require('path'); const { Worker } = require('worker_threads');\nconst API_DIR = 'api';\nnew Worker(path.join(__dirname, '..', API_DIR, 'history.js'));\nnew Worker(path.join(__dirname, dir, 'x.js'));\n",
+      'src/ui/s.js': "const { spawn, fork } = require('child_process');\nconst p = '../api/' +\n  'history.js';\nspawn('node', ['--inspect', require.resolve(p)]);\nfork(arg);\nfork(path.join('node_modules', 'x', 'bin.js'));\nfork(path.join('src', 'api', 'history.js'));\nconst path = require('path');\n",
+      'src/ui/e.mjs': "import path from 'node:path';\nimport { fileURLToPath } from 'node:url';\nimport { execSync } from 'node:child_process';\nconst __dirname = path.dirname(fileURLToPath(import.meta.url));\nexecSync(`node ${path.resolve(__dirname, '../services/history-service.js')} --once`);\nconst m = 'history';\nexport const a = () => import('../api/' + m + '.js');\n",
+      'src/ui/r.js': "const fs = require('fs'); const path = require('path');\nexport const t = fs.readFileSync(path.join(__dirname, '../api/history.js'), 'utf8');\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  const out = (f) => m.edges.filter((e) => e.from === f && e.type === 'imports').map((e) => `${e.to} ${e.at}`).sort();
+  const sites = (f) => m.unresolved.filter((u) => u.from === f).map((u) => `${u.kind} ${u.at}`);
+  assert.deepEqual(out('src/ui/w.js'), ['src/api/history.js src/ui/w.js:3']);
+  assert.deepEqual(sites('src/ui/w.js'), ['dynamic-import src/ui/w.js:4']);
+  assert.deepEqual(out('src/ui/s.js'), ['src/api/history.js src/ui/s.js:4']);
+  // From the working folder: unknown when it names one of our files, else outside.
+  assert.deepEqual(sites('src/ui/s.js'), ['dynamic-import src/ui/s.js:5', 'dynamic-import src/ui/s.js:7']);
+  assert.deepEqual(out('src/ui/e.mjs'), ['src/api/history.js src/ui/e.mjs:7', 'src/services/history-service.js src/ui/e.mjs:5']);
+  assert.deepEqual(sites('src/ui/e.mjs'), []);
+  assert.deepEqual(out('src/ui/r.js'), []);
+  assert.deepEqual(sites('src/ui/r.js'), []);
+});
+
+// Tester A, re-test 3 (S2): config and entry files run code by path.
+test('impact: package.json scripts, main and bin link what they run; a Procfile, compose or CI file naming the target with no link makes the answer partial', (t) => {
+  const root = makeFixture({
+    files: {
+      'package.json': { name: 'fixture-platform', private: true, main: 'src/lib/db.js', bin: { fx: './src/lib/format.js' }, scripts: { start: 'NODE_ENV=production node --inspect src/api/history.js', test: 'jest src/events' } },
+      Procfile: 'web: node src/services/history-service.js\n',
+      'docker-compose.yml': 'services:\n  app:\n    command: node src/security/permissions.js\n',
+      '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: node src/events/listeners.js\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const map = JSON.parse(readFileSync(join(root, 'factory/map/map.json'), 'utf8'));
+  assert.deepEqual(map.edges.filter((e) => e.from === 'package.json').map((e) => `${e.to} ${e.type}`).sort(), ['src/api/history.js runs', 'src/lib/db.js runs', 'src/lib/format.js runs']);
+  const r = impact(root, ['src/api/history.js']);
+  assert.ok(Object.values(r.impacted).flat().some((f) => f.file === 'package.json'), 'the script that runs it is a dependent');
+  assert.deepEqual(r.unknown.mentions.filter((x) => x.reason).map((x) => x.at), []);
+  const other = (t) => impact(root, [t]).unknown.mentions.filter((x) => x.reason).map((x) => x.at);
+  assert.deepEqual(other('src/services/history-service.js'), ['Procfile:1']);
+  assert.deepEqual(other('src/security/permissions.js'), ['docker-compose.yml:3']);
+  assert.deepEqual(other('src/events/listeners.js'), ['.github/workflows/ci.yml:4']);
+  assert.deepEqual(other('src/events/index.js'), [], '"jest src/events" names a folder, not the file');
 });

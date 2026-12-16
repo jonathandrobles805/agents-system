@@ -14,6 +14,7 @@
 // repository (standard library, third-party).
 
 import { posix } from 'node:path';
+import { globToRegex } from '../../../glob.js';
 import { lineIndex } from '../../source.js';
 import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
 
@@ -54,11 +55,14 @@ const aliasesOf = (imp) => {
 };
 
 export function extract(root, text) {
-  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), words: '' };
+  const out = { package: null, imports: [], defs: new Set(), quals: new Map(), words: '', embeds: [] };
   let blanked = '';
   let done = 0;
   for (const { name, node } of query.captures(root)) {
     if (name === 'blank') {
+      if (node.type === 'comment' && node.text.startsWith('//go:embed ')) {
+        out.embeds.push({ patterns: [...node.text.slice(11).matchAll(/"([^"]*)"|`([^`]*)`|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]), line: lineOf(node) });
+      }
       if (node.startIndex < done) continue; // inside one already blanked
       blanked += text.slice(done, node.startIndex) + text.slice(node.startIndex, node.endIndex).replace(/[^\n]/g, ' ');
       done = node.endIndex;
@@ -166,7 +170,7 @@ function project(ctx) {
 
 export default {
   id: 'go',
-  version: 1,
+  version: 2,
   detect: (ctx) => detectFiles(g, goFiles(ctx), '.go'),
   produce(ctx) {
     const resolve = project(ctx);
@@ -216,6 +220,18 @@ export default {
         const allFound = used.length && used.every((n) => definers.some((t) => data.get(t).defs.has(n)));
         const targets = allFound ? definers : [...definers, ...r.files.filter((t) => !data.has(t))];
         for (const t of targets.length ? targets : r.files) link(f, t, imp.line);
+      }
+    }
+    // //go:embed patterns, relative to the file's folder: a file, a glob, or a
+    // folder (all its files). One that matches nothing fails the build.
+    for (const [f, d] of data) {
+      for (const { patterns, line } of d.embeds) {
+        for (const pat of patterns) {
+          const re = globToRegex(posix.join(dirOf(f), pat.replace(/^all:/, '')));
+          const hits = ctx.files.filter((x) => x !== f && under(dirOf(f), x) && (re.test(x) || x.split('/').some((_, i, segs) => i && re.test(segs.slice(0, i).join('/')))));
+          if (!hits.length) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${line}`, detail: pat });
+          for (const t of hits) edges.push({ from: f, to: t, type: 'embeds', at: `${f}:${line}`, confidence: 1 });
+        }
       }
     }
     return { edges, coverage, unresolved };
