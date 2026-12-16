@@ -2288,7 +2288,9 @@
         ],
         "change_type": "feature",
         "compatibility": "additive",
-        "consumers": [],
+        "consumers": [
+          "saleor/graphql/checkout/tests/mutations/test_checkout_create.py"
+        ],
         "contract": [
           {
             "change": "change",
@@ -2584,6 +2586,7 @@
         "change_type": "fix",
         "compatibility": "additive",
         "consumers": [
+          "saleor/graphql/checkout/tests/mutations/test_checkout_complete_with_transactions.py",
           "saleor/graphql/order/tests/mutations/test_order_discount.py",
           "saleor/order/tests/test_calculations.py"
         ],
@@ -3588,7 +3591,7 @@
           }
         ],
         "change_type": "fix",
-        "compatibility": "additive",
+        "compatibility": "breaking",
         "consumers": [
           "apps/extension/src/ui/domains/Swap/components/SwapProviderPickerButton.tsx",
           "apps/extension/src/ui/domains/Swap/components/SwapProviderPickerModal.tsx"
@@ -3643,6 +3646,18 @@
               "see"
             ],
             "question": "What should the picker show per provider, and how is the badge named?"
+          },
+          {
+            "answer": "Accepted: it is a label in the swap picker only, renamed to \"Best\"; no version or notice.",
+            "category": "outside-consumer-break",
+            "id": "d4",
+            "match": [
+              "best rate",
+              "break",
+              "rename",
+              "label"
+            ],
+            "question": "Removing the \"Best Rate\" badge breaks anything that reads that label: is that accepted, and does it need a version or a notice?"
           }
         ],
         "files": [
@@ -3989,6 +4004,6 @@
       "vague": "tiny and negative numbers display oddly in the wallet"
     }
   ],
-  "sha256": "ddf18789a6f3f4f8c2f3cce2047c8503c4fa97408736147d7ff0560996cd820a",
+  "sha256": "73edd5db796bc62d44595399c93025967cb76698297761cad219ef98b0fa0c50",
   "version": 1
 }
