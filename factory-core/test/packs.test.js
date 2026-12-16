@@ -1,6 +1,6 @@
 // The shared pack interface: framework and language producers add links to the
-// one map without touching build.js. This file holds the only pack shipped
-// with factory-core: an example used by the tests.
+// one map without touching build.js. The example pack here exists only for the
+// tests; the shipped packs (xproc) have their own test files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMap, serialize } from '../lib/map/build.js';
@@ -54,8 +54,9 @@ const sections = () => {
   return s;
 };
 
-test('packs: factory-core ships no framework packs', () => {
-  assert.deepEqual(PACKS, []);
+test('packs: factory-core ships the xproc pack, and every shipped pack is valid', () => {
+  assert.deepEqual(PACKS.map((p) => p.id), ['xproc']);
+  for (const p of PACKS) assert.deepEqual(validatePack(p), []);
 });
 
 test('packs: the pack contract is validated', () => {
@@ -133,6 +134,6 @@ test('packs: factory packs lists each detected pack with its evidence and counts
   assert.match(text, /1 node\(s\), 1 link\(s\), 1 coverage state\(s\), 1 unresolved/);
   const cli = runCli(root, ['packs']);
   assert.equal(cli.code, 0, cli.out);
-  assert.match(cli.out, /No pack detected \(0 available\)/);
+  assert.match(cli.out, /No pack detected \(1 available\)/);
   assert.deepEqual(JSON.parse(runCli(root, ['packs', '--json']).out), []);
 });
