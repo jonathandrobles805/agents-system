@@ -34,6 +34,7 @@
       "Bash(kit platform check *)",
       "Bash(kit platform drift *)",
       "Bash(kit platform profile *)",
+      "Bash(kit platform reasoning *)",
       "Bash(kit platform rules *)",
       "Bash(kit platform scan *)",
       "Bash(kit platform validate *)"

@@ -5,12 +5,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as P from '../platform.js';
-import { git, commitAll } from './fixtures.js';
+import { git, commitAll, reasoningFor } from './fixtures.js';
 import { SCRIPTS, runScript, tmpPath } from './helpers.js';
 
 const at = (root, rel) => path.join(root, rel);
 const read = (root, rel) => fs.readFileSync(at(root, rel), 'utf8');
-const put = (root, rel, text) => { fs.mkdirSync(path.dirname(at(root, rel)), { recursive: true }); fs.writeFileSync(at(root, rel), text); };
+const put = (root, rel, text) => {
+  fs.mkdirSync(path.dirname(at(root, rel)), { recursive: true });
+  fs.writeFileSync(at(root, rel), text);
+  if (rel === P.DRAFT) fs.writeFileSync(at(root, P.REASONING), reasoningFor(text)); // a draft never comes without its reasoning
+};
 const cli = (root, ...args) => runScript('platform.js', [args[0], '--repo', root, ...args.slice(1)]);
 const ci = (root, base = 'main') => runScript('ci_platform.js', ['--repo', root, '--base', base]);
 const CHECKS = [
@@ -805,4 +809,65 @@ test('a proposed need is valid in a draft, is never approved, and is not evidenc
   const bad = (from, to) => P.platformDocProblems(root, platformDoc().replace(from, to).split('\n')).map((x) => x.rule);
   assert.deepEqual(bad('[human: Ana Ruiz 2026-12-15]', '[proposed: ]'), ['platform-evidence']);
   assert.deepEqual(bad(/\[verified: prisma.*\` \|/, '[proposed: I think so] |'), ['platform-evidence']);
+});
+
+// ---------------------------------------------------------------- the reasoning behind the draft
+
+test('reasoning: approval needs it, complete and matching the draft', (t) => {
+  const root = project(t);
+  put(root, P.DRAFT, platformDoc());
+  assert.equal(cli(root, 'reasoning').returncode, 0, cli(root, 'reasoning').stderr);
+  fs.rmSync(at(root, P.REASONING));
+  const none = cli(root, 'approve', '--by', 'Ana Ruiz');
+  assert.ok(none.returncode === 1 && /REASONING\.md does not exist/.test(none.stderr));
+  put(root, P.REASONING, reasoningFor(platformDoc()).replace('- Serves: N1, N2, N3', '- Serves: N1'));
+  const gap = cli(root, 'approve', '--by', 'Ana Ruiz');
+  assert.ok(gap.returncode === 2 && /N2 is strained in the platform file, but no decision serves it/.test(gap.stderr), gap.stderr);
+  assert.ok(!fs.existsSync(at(root, P.PLATFORM)));
+});
+
+test('reasoning: each way of being shallow is named', (t) => {
+  const root = project(t);
+  const draft = platformDoc();
+  const good = reasoningFor(draft);
+  const msgs = (text) => P.reasoningProblems(root, text.split('\n'), draft.split('\n')).map((x) => x.message).join('\n');
+  assert.equal(msgs(good), '');
+  const cases = [
+    ['stops at the first effect', /- Then: .*\n .*\n/, '- Then: one database -> simple\n', /Then stops at the first effect/],
+    ['one option', 'keep one database as it is; split orders into a service', 'keep one database as it is', /two or more/],
+    ['does not weigh keeping it', 'keep one database as it is; split orders into a service\n- Chosen: keep one database as it is', 'use A; use B\n- Chosen: use A', /keeping things as they are/],
+    ['chose something not listed', '- Chosen: keep one database as it is', '- Chosen: use a queue', /word for word/],
+    ['no downside', '- Gets worse: reports and sales share one machine', '- Gets worse: nothing', /every choice costs something/],
+    ['no way back', /- To undo it: .*\n/, '', /'- To undo it:' is missing/],
+    ['only a prediction as evidence', /- Evidence: .*/, '- Evidence: [inferred]', /Evidence needs something seen/],
+    ['a line that does not exist', /- Evidence: .*/, '- Evidence: [verified: src/none.ts:1]', /none\.ts/],
+    ['a missing trait', /\| Secrets .*\n/, '', /no row for 'Secrets'/],
+    ['no wrong type', /- Not: .*\n/, '', /nearest wrong type/],
+    ['no diagram', /```mermaid[\s\S]*?```/, 'an app and a database', /draw it in a mermaid block/],
+    ['a diagram without connections', 'App --> Database', 'App', /draw it in a mermaid block/],
+    ['an area left out', /\| Screens .*\n/, '', /no row for 'Screens'/],
+    ['a yes without proof', 'was chosen | yes | D1 |', 'was chosen | yes | obviously |', /a yes needs proof/],
+    ['an answer put in the owner\'s mouth', 'yes | code |', 'yes | owner |', /\[human: Name/],
+    ['an unknown decision', 'nothing yet | D1 |', 'nothing yet | D9 |', /D9 is neither/],
+    ['sure of everything', /- Peak load .*/, '', /least sure of/],
+  ];
+  for (const [name, from, to, want] of cases) assert.match(msgs(good.replace(from, () => to)), want, name);
+  const tpl = fs.readFileSync(path.join(SCRIPTS, '..', 'templates', 'reasoning.md'), 'utf8');
+  assert.doesNotMatch(msgs(tpl), /no row for|missing section|'- [A-Z].*' is missing/, 'the template has every part the check asks for');
+});
+
+test('found on a marketplace and a wallet: bracketed paths, n/a, a disguised status quo, unknown packages, needs read from code', (t) => {
+  const root = project(t);
+  put(root, 'src/app/[id]/route.ts', "import { x } from '@medusajs/framework/utils';\nexport const y = x;\n");
+  put(root, 'package.json', JSON.stringify({ name: 'shop', dependencies: { '@prisma/client': '^6.1.0', next: '15.0.0', '@medusajs/framework': '2.0.0' } }, null, 2));
+  const draft = platformDoc().replace('[human: Ana Ruiz 2026-12-15]', '[verified: src/app/[id]/route.ts:1-2]');
+  assert.deepEqual(P.platformDocProblems(root, draft.split('\n')), []);
+  assert.deepEqual(P.platformDocProblems(root, draft.replace('[id]/route.ts:1-2', '[id]/none.ts:1-2').split('\n')).map((x) => x.rule), ['citation-missing-file']);
+  const good = reasoningFor(draft);
+  const n = (text) => P.reasoningProblems(root, text.split('\n'), draft.split('\n')).map((x) => x.message);
+  assert.deepEqual(n(good.replace('does no harm | unknown |', 'does no harm | n/a |')), []);
+  assert.match(n(good.replaceAll('keep one database as it is', 'keep the servers and check a proof'))[0], /keeping things as they are/);
+  assert.match(cli(root, 'scan').stdout, /not recognised: @medusajs\/framework \(1 files\)/);
+  put(root, P.DRAFT, draft);
+  assert.match(cli(root, 'validate').stdout, /for the owner to confirm: N1 rest only on files/);
 });

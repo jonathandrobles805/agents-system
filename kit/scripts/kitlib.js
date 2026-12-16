@@ -17,7 +17,7 @@ export const HEDGE_WORDS = new RegExp(
 );
 export const PLACEHOLDER = /\{\{[^}]*\}\}/;
 
-export const TAG_VERIFIED_LINES = /\[verified:\s*([^\]\s:]+):(\d+)(?:-(\d+))?\]/;
+export const TAG_VERIFIED_LINES = /\[verified:\s*((?:[^\][\s:]|\[[^\][\s:]*\])+):(\d+)(?:-(\d+))?\]/; // a path may hold brackets: app/[id]/page.tsx
 export const TAG_VERIFIED_CMD = /\[verified:\s*cmd\]/;
 export const TAG_DOCS = /\[docs:\s*(\S+)\s*@\s*([^\]]+)\]/;
 export const TAG_INFERRED = /\[inferred:\s*from\s+([^\]]+)\]/;

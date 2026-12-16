@@ -10,7 +10,7 @@ import * as P from '../platform.js';
 import * as V from '../validate_docs.js';
 import * as L from '../lane.js';
 import * as B from '../hook_guard_bash.js';
-import { git, commitAll } from './fixtures.js';
+import { git, commitAll, reasoningFor } from './fixtures.js';
 import { SCRIPTS, makeRepo, runScript, tmpPath } from './helpers.js';
 import { GOOD_RESEARCH } from './testdata.js';
 
@@ -73,6 +73,7 @@ Takes payments for a small shop. It must not become a general ledger.
 function ruled(t) {
   const repo = makeRepo(t);
   write(repo, 'docs/platform/PLATFORM.draft.md', DRAFT);
+  write(repo, 'docs/platform/REASONING.md', reasoningFor(DRAFT, { evidence: '[verified: src/payment.ts:1]' }));
   const r = runScript('platform.js', ['approve', '--by', 'Jonathan Robles', '--repo', repo]);
   assert.equal(r.returncode, 0, r.stdout + r.stderr);
   commitAll(repo, 'platform rules');
@@ -133,6 +134,7 @@ test('validate-docs: a brief and a platform draft are checked by platform.js', (
   write(repo, 'docs/platform/PLATFORM.draft.md', DRAFT.replace('[verified: src/payment.ts:1-3]', 'I think so'));
   assert.equal(validate(repo, 'docs/platform/PLATFORM.draft.md').returncode, 2);
   write(repo, 'docs/platform/PLATFORM.draft.md', DRAFT);
+  write(repo, 'docs/platform/REASONING.md', reasoningFor(DRAFT, { evidence: '[verified: src/payment.ts:1]' }));
   const ok = validate(repo, 'docs/platform/PLATFORM.draft.md');
   assert.equal(ok.returncode, 0, ok.stderr);
 });
@@ -222,7 +224,7 @@ test('permissions: the owner approves; a session reads, drafts and locks briefs;
   const g = JSON.parse(read(path.dirname(SCRIPTS), 'hooks', 'settings.lane.json'));
   assert.ok(p.ask.includes('Bash(kit platform approve *)'));
   assert.ok(!p.allow.some((r) => /kit platform( approve)? \*/.test(r)));
-  for (const s of ['scan', 'profile', 'validate', 'check', 'drift', 'rules', 'brief-new', 'brief-check', 'brief-lock']) assert.ok(p.allow.includes(`Bash(kit platform ${s} *)`), s);
+  for (const s of ['scan', 'profile', 'reasoning', 'validate', 'check', 'drift', 'rules', 'brief-new', 'brief-check', 'brief-lock']) assert.ok(p.allow.includes(`Bash(kit platform ${s} *)`), s);
   assert.ok(g.deny.includes('Bash(kit platform approve *)'));
   for (const s of ['rules', 'brief-check']) assert.ok(g.roles.researcher.includes(`Bash(kit platform ${s} *)`), s);
 });

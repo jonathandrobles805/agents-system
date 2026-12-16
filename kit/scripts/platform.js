@@ -8,6 +8,7 @@
 //
 //   platform.js scan [--json]                     what the repository shows: dependencies, schema, infrastructure
 //   platform.js profile                           read-only SQL that counts rows, growth, blanks and duplicates; the owner runs it
+//   platform.js reasoning                         checks the explanation that goes with the draft
 //   platform.js validate [path]                   check a draft (or the approved file)
 //   platform.js approve --by NAME [--accept-debt] the owner's yes: draft -> PLATFORM.md + lock
 //   platform.js check                             the approved file is untouched and the code follows its rules
@@ -26,6 +27,7 @@ import { depsAt } from './ci_dep_diff.js';
 
 const DIR = 'docs/platform';
 export const DRAFT = `${DIR}/PLATFORM.draft.md`;
+export const REASONING = `${DIR}/REASONING.md`;
 export const PLATFORM = `${DIR}/PLATFORM.md`;
 export const LOCK = `${DIR}/platform.lock.json`;
 export const BRIEFS = 'docs/research/briefs';
@@ -237,7 +239,7 @@ function parsePlatform(lines) {
 /** Why an Evidence or Source cell is not evidence; [] when it is. Allowed: [verified], [measured], [human], [unknown]. */
 function evidenceProblems(root, line, cell, { proposals = false } = {}) {
   const out = [];
-  const tags = [...cell.matchAll(/\[(verified|measured|human|unknown|inferred|docs|proposed)\b([^\]]*)\]/g)];
+  const tags = [...cell.matchAll(/\[(verified|measured|human|unknown|inferred|docs|proposed)\b((?:[^\][]|\[[^\][]*\])*)\]/g)];
   if (!tags.length) return [problem(line, 'platform-untagged', 'needs [verified: path:START-END], [measured: command => result], [human: Name YYYY-MM-DD] or [unknown]')];
   for (const m of tags) {
     const [tag, kind] = m;
@@ -381,6 +383,109 @@ export function platformDocProblems(root, lines) {
   const open = sections.get('open questions');
   if (open && !bulletsOf(open).length) add(open.start, 'platform-open', "Open questions needs bullets, or '- none'");
   for (const [line, t] of bulletsOf(open)) if (!isNone(t) && !(K.TAG_UNKNOWN.test(t) && /resolve by:\s*\S/i.test(t))) add(line, 'platform-open', "an open question reads '- U1. … [unknown] Resolve by: …'");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The reasoning behind it, for the person who approves
+// ---------------------------------------------------------------------------
+
+const TRAITS = ['Money', 'Sides', 'Source of truth', 'Undo', 'Secrets', 'Trust', 'Shape of load', 'Being offline or late'];
+const TOUCHES = ['Users and permissions', 'Screens', 'API', 'Data and migrations', 'Background work', 'Outside services', 'Money', 'Security and privacy', 'Failure and recovery', 'Growth'];
+const CHECKLIST = [
+  'The type follows from the traits, not from the name', 'Keeping things as they are was weighed for every decision', 'The simplest option that meets the needs was chosen',
+  'Every lasting fact has one source of truth', 'Every action that cannot be undone is checked before it happens', 'Doing the same thing twice does no harm',
+  "One user cannot reach another's data", 'A database change can run while people use the system', 'When an outside service fails, the user is told the truth', 'The data can be restored, and somebody has tried it',
+];
+const ANSWERED_BY = ['code', 'measurement', 'owner', 'research', 'nobody yet'];
+const DECISION_FIELDS = ['Serves', 'Options', 'Chosen', 'Why', 'Then', 'Gets worse', 'At 10 times the size', 'To undo it', 'Would change my mind', 'Evidence'];
+
+/**
+ * Whether the reasoning is complete and hangs together with the platform file it explains. It can prove that a second
+ * step was written down, that "keep it as it is" was an option and that cited lines exist; not that the thinking is right.
+ */
+export function reasoningProblems(root, lines, platformLines) {
+  const doc = K.stripHtmlComments(lines);
+  const sections = K.parseSections(doc);
+  const { needs, rules } = parsePlatform(platformLines);
+  const out = [...unfilled(doc), ...missingHeader(doc, ['Project', 'Date', 'Commit', 'Product type']),
+    ...missingSections(sections, ['In short', 'What kind of product this is', 'The system today', 'The system recommended', 'Decisions', 'Interactions', 'Questions answered', 'Checklist', 'Least sure of'].map((x) => x.toLowerCase()))];
+  const add = (line, msg) => out.push(problem(line, 'reasoning', msg));
+  const start = (n) => sections.get(n.toLowerCase())?.start ?? 1;
+  const rows = (n) => sections.get(n.toLowerCase())?.tableRows() ?? [];
+  const cited = (line, cell) => { if (/\[(?:verified|measured|human)\b/.test(cell)) out.push(...evidenceProblems(root, line, cell.replace(/\[(?:docs|inferred|unknown|system)\b[^\]]*\]/g, ''))); };
+  const tagged = (cell) => /\[(?:verified|measured|human|docs|unknown|inferred)\b/.test(cell);
+  const complete = (section, names, size) => {
+    const seen = rows(section);
+    for (const n of names) {
+      const row = seen.find(([, c]) => c[0] === n);
+      if (!row) add(start(section), `${section}: no row for '${n}'`);
+      else if (row[1].length !== size || row[1].some((x) => !x)) add(row[0], `${section}: the row '${n}' needs ${size} filled cells (a pipe inside a cell is written \\|)`);
+    }
+    return seen.filter(([, c]) => c.length === size);
+  };
+
+  for (const [line, c] of complete('What kind of product this is', TRAITS, 4)) {
+    if (!TRAITS.includes(c[0])) continue;
+    if (!tagged(c[2])) add(line, `${c[0]}: say where this was seen, or [unknown]`);
+    cited(line, c[2]);
+  }
+  if (sections.has('what kind of product this is') && !bulletsOf(sections.get('what kind of product this is')).some(([, t]) => /^-\s*not:\s*\S.*\s(?:—|–|-)\s\S/i.test(t.trim()))) add(start('What kind of product this is'), "name the nearest wrong type: '- Not: <type> — <the trait that rules it out>'");
+
+  for (const n of ['The system today', 'The system recommended']) {
+    const sec = sections.get(n.toLowerCase());
+    if (!sec) continue;
+    const text = sec.text();
+    const same = n.endsWith('recommended') && /^-\s*same as today:\s*\S/im.test(text);
+    if (!same && !/```mermaid\s*\n\s*(?:flowchart|graph|sequenceDiagram|C4\w+)\b[\s\S]*?(?:-->|---|->>|-\.->|==>|Rel\()[\s\S]*?```/.test(text)) add(sec.start, `${n}: draw it in a mermaid block with at least one connection`);
+  }
+
+  const decided = new Map();
+  let current = null;
+  for (const [line, t] of sections.get('decisions')?.lines ?? []) {
+    const h = /^###\s+(D\d+)\.\s+\S/.exec(t);
+    if (h) { if (decided.has(h[1])) add(line, `${h[1]} is used twice`); current = { line, fields: new Map(), last: null }; decided.set(h[1], current); continue; }
+    const b = current && /^-\s+([A-Z][^:]*):\s*(.*)$/.exec(t);
+    if (b) { current.fields.set(b[1], b[2].trim()); current.last = b[1]; }
+    else if (current?.last && /^\s+\S/.test(t)) current.fields.set(current.last, `${current.fields.get(current.last)} ${t.trim()}`);
+    else if (t.trim()) current && (current.last = null);
+  }
+  if (sections.has('decisions') && !decided.size) add(start('Decisions'), "Decisions needs at least one '### D1. <question>' block");
+  for (const [id, d] of decided) {
+    const f = (n) => d.fields.get(n) ?? '';
+    for (const n of DECISION_FIELDS) if (!f(n)) add(d.line, `${id}: '- ${n}:' is missing or empty`);
+    const options = f('Options').split(';').map((x) => clean(bare(x))).filter(Boolean);
+    if (f('Options') && options.length < 2) add(d.line, `${id}: Options needs two or more, separated by ';'`);
+    if (f('Options') && !options.some((x) => /\b(?:as (?:it|they) (?:is|are)|as today|no change|do nothing)\b/.test(x))) add(d.line, `${id}: one option must be keeping things as they are; write it as 'keep … as it is'`);
+    if (f('Chosen') && options.length && !options.includes(clean(bare(f('Chosen'))))) add(d.line, `${id}: Chosen must repeat one of the options word for word`);
+    if (f('Then') && f('Then').split(/->|→/).filter((x) => x.trim()).length < 3) add(d.line, `${id}: Then stops at the first effect; write the choice -> what it causes -> what that causes next`);
+    if (/^(?:none|nothing|n\/a|no downside)\b/i.test(f('Gets worse'))) add(d.line, `${id}: every choice costs something; say what gets worse`);
+    for (const n of f('Serves').match(/\bN\d+\b/g) ?? ['?']) if (!needs.some((x) => x.id === n)) add(d.line, `${id}: Serves names ${n === '?' ? 'no need' : n}, which is not in the platform file`);
+    if (f('Evidence') && !/\[(?:verified|measured|human|docs)\b/.test(f('Evidence'))) add(d.line, `${id}: Evidence needs something seen: [verified: …], [measured: …], [human: …] or [docs: …]`);
+    cited(d.line, f('Evidence'));
+  }
+  // a need that is in trouble has a decision about it
+  for (const [, c] of K.parseSections(K.stripHtmlComments(platformLines)).get('fit')?.tableRows() ?? []) {
+    if (['strained', 'does-not-fit'].includes(c[1]) && ![...decided.values()].some((d) => new RegExp(`\\b${c[0]}\\b`).test(d.fields.get('Serves') ?? ''))) add(start('Decisions'), `${c[0]} is ${c[1]} in the platform file, but no decision serves it`);
+  }
+  for (const [line, c] of complete('Interactions', TOUCHES, 4)) for (const id of c[3].match(/\b[DP]\d+\b/g) ?? []) if (!decided.has(id) && !rules.some((r) => r.id === id)) add(line, `${c[0]}: ${id} is neither a decision here nor a platform rule`);
+
+  const asked = rows('Questions answered');
+  if (sections.has('questions answered') && !asked.length) add(start('Questions answered'), 'Questions answered has no rows');
+  for (const [line, c] of asked) {
+    if (c.length !== 4 || !c[0] || !c[1] || !ANSWERED_BY.includes(c[2].toLowerCase())) { add(line, `a row needs Question, Answer, Answered by (${ANSWERED_BY.join(' | ')}) and Evidence`); continue; }
+    if (c[2].toLowerCase() !== 'nobody yet' && !tagged(c[3])) add(line, 'an answer needs its evidence tag');
+    if (c[2].toLowerCase() === 'owner' && !/\[human:/.test(c[3])) add(line, "the owner's answer carries [human: Name YYYY-MM-DD]");
+    cited(line, c[3]);
+  }
+  for (const [line, c] of complete('Checklist', CHECKLIST, 3)) {
+    if (!CHECKLIST.includes(c[0])) continue;
+    if (!['yes', 'no', 'unknown', 'n/a'].includes(c[1].toLowerCase())) add(line, `'${c[0]}': Result is yes, no, unknown or n/a`);
+    else if (c[1].toLowerCase() === 'yes' && !/\[(?:verified|measured|human|docs)\b|\bD\d+\b/.test(c[2])) add(line, `'${c[0]}': a yes needs proof, an evidence tag or a decision (D1)`);
+    cited(line, c[2]);
+  }
+  const unsure = sections.get('least sure of');
+  if (unsure && !bulletsOf(unsure).length) add(unsure.start, 'say what you are least sure of; there is always something');
   return out;
 }
 
@@ -1009,6 +1114,17 @@ export function scan(root) {
 }
 
 /** The part of a scan the lock keeps, to compare with later. */
+/** Packages the scan has no name for, by how many files import them: often the part that matters most. */
+function widelyUsed(root, files) {
+  const known = new Set(dependencies(root, files).filter((d) => !areaOf(d.name)).map((d) => d.name));
+  const count = {};
+  for (const f of files) {
+    if (!IMPORTS.some(([ext]) => ext.test(f)) || fs.statSync(path.join(root, f)).size > 1024 * 1024) continue;
+    const seen = new Set(importsOf(f, read(path.join(root, f))).map((i) => i.name.toLowerCase().split('/').slice(0, i.name.startsWith('@') ? 2 : 1).join('/')));
+    for (const n of seen) if (known.has(n)) count[n] = (count[n] ?? 0) + 1;
+  }
+  return Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 12);
+}
 const snapshotOf = (s) => ({ dependencies: s.dependencies, models: Object.fromEntries(Object.entries(s.models).map(([n, m]) => [n, m.sha])), infrastructure: s.infrastructure, env_names: s.env_names });
 
 /** What differs between the approved snapshot and the repository now: [{ area, change, item, from, to }]. */
@@ -1078,6 +1194,9 @@ function approve(root, by, acceptDebt) {
   const problems = platformDocProblems(root, K.splitlines(text));
   if (problems.length) return refuse([...show(DRAFT, problems), `${problems.length} problem(s); nothing approved`], 2);
   if (/^proposed/i.test(K.headerFields(K.splitlines(text)).get('priorities')?.[1] ?? '')) return refuse(`the order of the needs is still a proposal; agree it with the owner, then set '- Priorities: confirmed by <name>' in ${DRAFT}`);
+  if (!exists(root, REASONING)) return refuse(`${REASONING} does not exist: nobody approves rules without seeing the thinking behind them. Write it with /zi-platform, then check it with: kit platform reasoning --repo .`);
+  const gaps = reasoningProblems(root, K.readLines(path.join(root, REASONING)), K.splitlines(text));
+  if (gaps.length) return refuse([...show(REASONING, gaps), `${gaps.length} problem(s) in the reasoning; nothing approved`], 2);
   const { checks, rules, needs } = parsePlatform(K.splitlines(text));
   const open = needs.filter((n) => /\[proposed\b/.test(n.source)).map((n) => n.id);
   if (open.length) return refuse(`${open.join(', ')}: the value is still an agent's proposal; the owner accepts or changes it, and the source becomes [human: Name YYYY-MM-DD]`);
@@ -1214,6 +1333,7 @@ export function main(argv = process.argv.slice(2)) {
   const sub = ap.addSubparsers({ dest: 'cmd', required: true });
   const cmd = (name) => sub.addParser(name).addArgument('--repo', { default: '.' });
   cmd('profile');
+  cmd('reasoning');
   for (const name of ['scan', 'drift', 'rules']) cmd(name).addArgument('--json', { action: 'store_true' });
   cmd('validate').addArgument('path', { nargs: '?' });
   cmd('approve').addArgument('--by').addArgument('--accept-debt', { action: 'store_true' });
@@ -1224,12 +1344,19 @@ export function main(argv = process.argv.slice(2)) {
   const a = ap.parseArgs(argv);
   const root = K.repoRoot(K.realResolve(a.repo));
   if (a.cmd === 'scan') {
-    const s = scan(root);
+    const s = { ...scan(root), widely_used: Object.fromEntries(widelyUsed(root, projectFiles(root))) };
     if (a.json) return say(JSON.stringify(s, null, 2));
     for (const i of s.inventory) say(`| ${i.area} | ${i.choice} | ${i.version} | ${i.evidence} |`);
+    if (Object.keys(s.widely_used).length) say(`widely used, and not recognised: ${Object.entries(s.widely_used).map(([n, c]) => `${n} (${c} files)`).join(', ')}`);
     return say(`platform: ${Object.values(s.dependencies).reduce((n, d) => n + Object.keys(d).length, 0)} dependencies in ${Object.keys(s.dependencies).length} manifest(s), ${Object.keys(s.models).length} schema model(s), ${s.migrations} migration file(s), ${Object.keys(s.infrastructure).length} infrastructure file(s), ${s.decisions.length} decision record(s), ${s.env_names.length} documented environment variable(s)`);
   }
   if (a.cmd === 'profile') return profile(root);
+  if (a.cmd === 'reasoning') {
+    const about = exists(root, DRAFT) ? DRAFT : PLATFORM;
+    for (const f of [REASONING, about]) if (!exists(root, f)) return refuse(`${f} does not exist`);
+    const gaps = reasoningProblems(root, K.readLines(path.join(root, REASONING)), K.readLines(path.join(root, about)));
+    return gaps.length ? refuse([...show(REASONING, gaps), `${gaps.length} problem(s)`], 2) : say(`platform: ${REASONING} is complete and matches ${about}`);
+  }
   if (a.cmd === 'validate') {
     const rel = a.path ?? (exists(root, DRAFT) ? DRAFT : PLATFORM);
     const file = path.resolve(root, rel);
@@ -1241,6 +1368,8 @@ export function main(argv = process.argv.slice(2)) {
     // what the code breaks already: the owner sees it before approving, and decides to fix it or accept it
     const broken = against(hits(root, parsePlatform(lines).checks), readLock(root)?.baseline ?? {}).violations;
     for (const h of broken) say(`already broken: ${showHit(h)}`);
+    const fromCode = parsePlatform(lines).needs.filter((n) => /\[verified:/.test(n.source) && !/\[(?:human|measured|proposed)\b/.test(n.source)).map((n) => n.id);
+    if (fromCode.length) say(`for the owner to confirm: ${fromCode.join(', ')} rest only on files, which show what was built, not what is needed`);
     return say(`platform: ${rel} is valid${broken.length ? `; the code breaks its rules in ${broken.length} place(s)` : ''}`);
   }
   if (a.cmd === 'approve') return approve(root, a.by, a.accept_debt);

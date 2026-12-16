@@ -2255,7 +2255,7 @@ export function nextInQueue(root) {
  * Agents run it as `kit lane template <name>`, which the project's `Bash(kit lane template *)` rule approves (#63). The progress
  * file is not here: `lane.js start` writes it with the spec's done-criteria rows.
  */
-export const TEMPLATE_NAMES = ['goal', 'spec', 'research', 'review', 'lesson', 'platform', 'brief'];
+export const TEMPLATE_NAMES = ['goal', 'spec', 'research', 'review', 'lesson', 'platform', 'reasoning', 'brief'];
 export function templateText(name, { slug = null, date = todayIso(), commit = null } = {}) {
   if (!TEMPLATE_NAMES.includes(name)) throw new Error(`unknown template '${name}' (one of ${TEMPLATE_NAMES.join(', ')})`);
   if (slug !== null && !(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 40)) throw new Error(`slug '${slug}' is not kebab-case of at most 40 characters`);

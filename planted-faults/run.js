@@ -1489,6 +1489,7 @@ process.stderr.write('fake gh 61: past the sign-off'); process.exit(9);
     put(r74, 'prisma/schema.prisma', 'datasource db {\n  provider = "postgresql"\n}\n\nmodel Order {\n  id Int @id\n}\n');
     put(r74, 'src/db/client.ts', "import { PrismaClient } from '@prisma/client';\nexport const db = new PrismaClient();\n");
     put(r74, 'docs/platform/PLATFORM.draft.md', PLATFORM_DRAFT);
+    put(r74, 'docs/platform/REASONING.md', F.reasoningFor(PLATFORM_DRAFT));
     save(r74, 'base');
     const approve74 = run('platform.js', ['approve', '--repo', r74, '--by', 'Ada Owner']);
     save(r74, 'platform rules approved');

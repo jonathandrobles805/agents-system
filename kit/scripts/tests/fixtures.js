@@ -113,3 +113,80 @@ export function pythonService(root) {
   commitAll(root, 'init');
   return root;
 }
+
+/** A complete docs/platform/REASONING.md for any platform draft: one decision that serves all its needs. */
+export function reasoningFor(draft, { evidence = '[verified: package.json:1]' } = {}) {
+  const needs = [...draft.matchAll(/^\| (N\d+) \|/gm)].map((m) => m[1]);
+  const traits = ['Money', 'Sides', 'Source of truth', 'Undo', 'Secrets', 'Trust', 'Shape of load', 'Being offline or late'];
+  const areas = ['Users and permissions', 'Screens', 'API', 'Data and migrations', 'Background work', 'Outside services', 'Money', 'Security and privacy', 'Failure and recovery', 'Growth'];
+  const checks = ['The type follows from the traits, not from the name', 'Keeping things as they are was weighed for every decision', 'The simplest option that meets the needs was chosen', 'Every lasting fact has one source of truth', 'Every action that cannot be undone is checked before it happens', 'Doing the same thing twice does no harm', "One user cannot reach another's data", 'A database change can run while people use the system', 'When an outside service fails, the user is told the truth', 'The data can be restored, and somebody has tried it'];
+  const row = (...c) => `| ${c.join(' | ')} |`;
+  return `# Why: shop
+
+- Project: shop
+- Date: 2026-12-15
+- Commit: abc1234
+- Product type: ticket shop
+
+## In short
+
+One seller, one database. Keep it.
+
+## What kind of product this is
+
+| Trait | Here | Evidence | What it decides |
+|---|---|---|---|
+${traits.map((t) => row(t, 'seen', evidence, 'one database')).join('\n')}
+
+- Not: marketplace — there is one seller
+
+## The system today
+
+\`\`\`mermaid
+flowchart TD
+  App --> Database
+\`\`\`
+
+## The system recommended
+
+- Same as today: it meets the known needs
+
+## Decisions
+
+### D1. Where do orders live?
+
+- Serves: ${[...new Set(needs)].join(', ')}
+- Options: keep one database as it is; split orders into a service
+- Chosen: keep one database as it is
+- Why: the first need is consistency
+- Then: one database -> one transaction per order -> a slow report can hold up a sale,
+  so reports need a limit
+- Gets worse: reports and sales share one machine
+- At 10 times the size: reports slow down first
+- To undo it: copy the tables out; a week of work
+- Would change my mind: more than 2,000 orders a second
+- Evidence: ${evidence}
+
+## Interactions
+
+| Area | How it works here | What breaks first | Decided in |
+|---|---|---|---|
+${areas.map((a) => row(a, 'simple', 'nothing yet', 'D1')).join('\n')}
+
+## Questions answered
+
+| Question | Answer | Answered by | Evidence |
+|---|---|---|---|
+| Is there one seller? | yes | code | ${evidence} |
+
+## Checklist
+
+| Check | Result | Proof |
+|---|---|---|
+${checks.map((c, i) => row(c, i < 3 ? 'yes' : 'unknown', i < 3 ? 'D1' : 'not looked at')).join('\n')}
+
+## Least sure of
+
+- Peak load — a week of request logs
+`;
+}
