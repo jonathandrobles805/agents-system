@@ -20,7 +20,7 @@ import { configPath, readJson } from '../repo.js';
 import { addWorktree, installConfig, removeWorktree } from '../eval/replay.js';
 import { bootstrap, hashOrder, round, sha256, sortKeys } from '../eval/stats.js';
 import { graphCandidates, indexMap, isTest } from '../impact.js';
-import { MAX_FILES, WINDOW, commitsSince, headCommit, historyWindow, isShallow, readHistory } from './history.js';
+import { MAX_FILES, WINDOW, commitsSince, headCommit, historyWindow, isAncestor, isShallow, readHistory } from './history.js';
 
 const EXAMPLES = 1000; // the newest commits to learn from
 const HOLDOUT = 0.2; // the newest share of them is only scored: the recall claim
@@ -29,6 +29,7 @@ const SEEDS = 5; // per commit, as `eval replay`
 const NEGATIVES = 100; // per seed, picked by path hash; every positive is kept
 const STALE = 2000; // commits past training
 const ITERS = 300;
+const PLATT_ITERS = 25;
 const RATE = 1;
 const L2 = 1e-3;
 const TARGET_RECALL = 0.5; // must_review's k: the smallest list reaching it...
@@ -81,7 +82,7 @@ const FEATURES = [
   ['not_code', () => 'not code (docs, data, config)'],
   ['unread_code', () => 'code the map does not read'],
 ];
-const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH]));
+const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH, 'platt']));
 
 // History counts only the window, so a feature never sees the commit it scores.
 function features(c, seed, h, nodes, now) {
@@ -107,7 +108,56 @@ function features(c, seed, h, nodes, now) {
   return { x, k: { c, n, ns, nc, days, same } };
 }
 
-const predict = (m, x) => 1 / (1 + Math.exp(-m.features.reduce((z, f, j) => z + (f.weight * (x[j] - f.mean)) / f.std, m.bias)));
+// The model's raw score orders the list; p maps it through the Platt
+// scaling fitted on the held-out commits, so p ≈ the share that changes.
+const score = (m, x) => m.features.reduce((z, f, j) => z + (f.weight * (x[j] - f.mean)) / f.std, m.bias);
+const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+export const probability = (m, x) => sigmoid(m.platt.a * score(m, x) + m.platt.b);
+
+// Platt scaling: a 1-feature logistic regression of y on the score, by
+// Newton's method with step halving (Lin, Lin and Weng's version), and
+// Platt's smoothed targets so a separable hold-out cannot push it to infinity.
+function plattFit(pairs) {
+  const pos = pairs.filter((q) => q[1]).length;
+  const hi = (pos + 1) / (pos + 2);
+  const lo = 1 / (pairs.length - pos + 2);
+  // Cross-entropy, in the form that cannot overflow.
+  const loss = (a, b) => pairs.reduce((l, [s, y]) => {
+    const z = a * s + b;
+    const t = y ? hi : lo;
+    return l + (z >= 0 ? (1 - t) * z + Math.log1p(Math.exp(-z)) : -t * z + Math.log1p(Math.exp(z)));
+  }, 0);
+  let a = 1;
+  let b = 0;
+  let l = loss(a, b);
+  for (let it = 0; it < PLATT_ITERS; it++) {
+    let ga = 0;
+    let gb = 0;
+    let haa = 1e-12;
+    let hab = 0;
+    let hbb = 1e-12;
+    for (const [s, y] of pairs) {
+      const p = sigmoid(a * s + b);
+      const e = p - (y ? hi : lo);
+      const w = p * (1 - p);
+      ga += e * s;
+      gb += e;
+      haa += w * s * s;
+      hab += w * s;
+      hbb += w;
+    }
+    const det = haa * hbb - hab * hab;
+    const da = (hbb * ga - hab * gb) / det;
+    const db = (haa * gb - hab * ga) / det;
+    let step = 1;
+    while (step > 1e-10 && !(loss(a - step * da, b - step * db) < l)) step /= 2;
+    if (step <= 1e-10) break;
+    a -= step * da;
+    b -= step * db;
+    l = loss(a, b);
+  }
+  return { a: round(a, 6), b: round(b, 6) };
+}
 
 // The top 3 reasons: contributions w·x of the features the file has, summed
 // per reason.
@@ -195,8 +245,8 @@ export function fit(rows) {
 // Held-out recall of the model's order at k = 1..MAX_K, pooled over every
 // changed file (files the pool never held count as misses), its 95% interval
 // at 10 and 20 (bootstrap over commits: a few bulk commits, such as
-// translation syncs, can carry a large share of the files), and the
-// same-folder yardstick on the same seeds.
+// translation syncs, can carry a large share of the files), the same-folder
+// yardstick on the same seeds, and the Platt scaling of the scores.
 export function calibrate(model, g, commits, start, end) {
   const hits = new Array(MAX_K).fill(0);
   const perCommit = new Map(); // commit -> [hits@10, hits@20, truth]
@@ -204,8 +254,10 @@ export function calibrate(model, g, commits, start, end) {
   let queries = 0;
   let folderSize = 0;
   let folderHits = 0;
+  const pairs = [];
   collect(g, commits, start, end, (q) => {
-    const order = q.rows.map((r) => [predict(model, r.x), r]).sort((a, b) => b[0] - a[0] || (a[1].file < b[1].file ? -1 : 1));
+    const order = q.rows.map((r) => [score(model, r.x), r]).sort((a, b) => b[0] - a[0] || (a[1].file < b[1].file ? -1 : 1));
+    for (const [s, r] of order) pairs.push([s, r.y]);
     const sums = perCommit.get(q.commit) || perCommit.set(q.commit, [0, 0, 0]).get(q.commit);
     order.slice(0, MAX_K).forEach(([, r], i) => {
       if (!r.y) return;
@@ -225,6 +277,7 @@ export function calibrate(model, g, commits, start, end) {
     recall_ci: Object.fromEntries([10, 20].map((k, d) => [k, bootstrap([...perCommit.values()], (v) => v[d] / v[2], `ranker:${k}`).ci])),
     baseline_same_folder: { pooled: round(folderHits / truth), avg_size: round(folderSize / queries, 1) },
     budget: { k: hits.findIndex((v) => v / truth >= TARGET_RECALL) + 1 || MAX_K, target_recall: TARGET_RECALL },
+    platt: plattFit(pairs),
   };
 }
 
@@ -263,6 +316,7 @@ export async function train(root) {
   });
   const model = fit(rows);
   const cal = calibrate(model, g, commits, split, commits.length);
+  if (!(cal.platt.a > 0)) return refuse('on the held-out commits a higher score does not mean a file changed more often');
   write({
     model: 'lr',
     map_version: map.version,
@@ -291,12 +345,16 @@ function loadRanker(root, map) {
   if (m.uncalibrated) return { reason: m.uncalibrated };
   if (m.feature_schema !== SCHEMA) return { reason: 'factory/map/ranker.json was trained with another feature schema (run "factory rank train")' };
   if (m.map_version !== map.version) return { reason: `factory/map/ranker.json was trained on map version ${m.map_version}, this map is version ${map.version}` };
+  // A model trained after HEAD has seen the commits that follow it: its
+  // claim and its order would leak the answers.
+  const foreign = { reason: `trained on commits not in this history (${m.trained_at_commit})` };
   try {
     if (isShallow(root)) return { reason: 'shallow clone: the history features cannot be computed' };
+    if (!isAncestor(root, m.trained_at_commit)) return foreign;
     const behind = commitsSince(root, m.trained_at_commit);
     if (behind > STALE) return { reason: `HEAD is ${behind} commits past the model (more than ${STALE}): run "factory rank train"` };
   } catch {
-    return { reason: `the model was trained at ${m.trained_at_commit}, which is not in this history` };
+    return foreign;
   }
   return { model: m };
 }
@@ -305,9 +363,17 @@ function loadRanker(root, map) {
 // the same-folder and co-change pool. Returns the ranking's status; k is how
 // many ranked files must_review takes.
 export function rank(root, g, targets, candidates, offer) {
+  // A card rule's explain starts with the rule and its why, whatever ranks it.
+  const lead = (c, why) => {
+    const rule = c.why.find((w) => w.startsWith('card rule: '));
+    return rule ? [rule, ...why.filter((w) => w !== rule)].slice(0, 3) : why;
+  };
   const seeds = targets.filter((t) => g.map.nodes[t]?.kind === 'file');
   const { model, reason } = seeds.length ? loadRanker(root, g.map) : { reason: 'the ranker ranks file targets only' };
-  if (!model) return { status: 'uncalibrated', reason, k: UNCALIBRATED_K };
+  if (!model) {
+    for (const c of candidates.values()) if (c.kinds.has('card')) c.explain = lead(c, c.why.slice(0, 3));
+    return { status: 'uncalibrated', reason, k: UNCALIBRATED_K };
+  }
   const commits = readHistory(root, WINDOW);
   const h = historyWindow();
   for (const c of commits) h.add(c);
@@ -317,11 +383,11 @@ export function rank(root, g, targets, candidates, offer) {
     let best = null;
     for (const s of seeds) {
       const f = features(c, s, h, g.map.nodes, now);
-      const p = predict(model, f.x);
-      if (!best || p > best.p) best = { p, f };
+      const z = score(model, f.x);
+      if (!best || z > best.z) best = { z, f };
     }
     const why = explain(model, best.f);
-    Object.assign(c, { p: round(best.p, 6), explain: why.length ? why : c.why.slice(0, 3) });
+    Object.assign(c, { p: round(probability(model, best.f.x), 6), explain: lead(c, why.length ? why : c.why.slice(0, 3)) });
   }
   const { holdout, recall_at, recall_ci, baseline_same_folder } = model;
   return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder, k: model.budget.k };

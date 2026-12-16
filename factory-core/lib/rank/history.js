@@ -11,6 +11,14 @@ export const MAX_FILES = 30; // bigger commits are bulk edits: they count as chu
 const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
 
 export const isShallow = (root) => git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true';
+export const isAncestor = (root, rev) => {
+  try {
+    git(root, 'merge-base', '--is-ancestor', rev, 'HEAD');
+    return true;
+  } catch {
+    return false;
+  }
+};
 export const commitsSince = (root, rev) => Number(git(root, 'rev-list', '--count', `${rev}..HEAD`).trim());
 export const headCommit = (root) => git(root, 'rev-parse', 'HEAD').trim();
 

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildMap, serialize } from '../lib/map/build.js';
 import { formatImpact, impact, indexMap } from '../lib/impact.js';
 import { WINDOW, readHistory } from '../lib/rank/history.js';
-import { calibrate, collect, fit } from '../lib/rank/model.js';
+import { calibrate, collect, fit, probability } from '../lib/rank/model.js';
+import { plant } from '../lib/eval/plant.js';
 import { hashOrder } from '../lib/eval/stats.js';
 import { commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
 
@@ -180,4 +181,59 @@ test('impact: must_review is at most 50 files with every pin; full lists every c
   assert.match(text, /\[always: card rule\]/);
   assert.match(text, /Full list by section \(all \d+/);
   assert.match(text, /src\/ui\/gen\/f79.js/, 'nothing dropped');
+});
+
+test('rank: a model trained on commits after HEAD is uncalibrated (no answer leak)', () => {
+  const { root, bytes } = trained();
+  const old = realpathSync(tempDir('behind-'));
+  git(old, 'clone', '-q', root, '.');
+  git(old, 'reset', '-q', '--hard', 'HEAD~1');
+  writeFiles(old, { 'factory/map/ranker.json': bytes, 'factory/map/map.json': serialize(buildMap(old)) });
+  const r = impact(old, ['a/x.ts']);
+  assert.equal(r.ranking.status, 'uncalibrated');
+  assert.match(r.ranking.reason, /^trained on commits not in this history/);
+});
+
+test('eval plant: with a learned ranker, decoys in the target\'s folder are judged by map links, not by the list', async () => {
+  const { root } = trained();
+  const p = await plant(root, { config: join(root, 'factory'), seed: '1', perKind: 2, at: 'HEAD' });
+  const imports = p.plants.filter((x) => x.kind === 'import');
+  assert.ok(imports.length && p.decoys.length, JSON.stringify(p.skipped_kinds));
+  for (const x of imports) assert.equal(x.outcome, 'found', JSON.stringify(x));
+  assert.equal(p.summary.decoys_linked, 0, JSON.stringify(p.decoys));
+});
+
+test('rank: a pinned card rule explains itself with the rule and its why', () => {
+  const { root } = trained();
+  const card = join(root, 'factory/cards/app.json');
+  writeFiles(root, { 'factory/cards/app.json': { section: 'app', co_change: [{ when: ['a/x.ts'], also_update: ['b/p0.ts'], why: 'p0 mirrors x' }] } });
+  try {
+    const r = impact(root, ['a/x.ts']);
+    assert.equal(r.ranking.status, 'calibrated');
+    const m = r.must_review.find((x) => x.file === 'b/p0.ts');
+    assert.equal(m.pinned, 'card rule');
+    assert.equal(m.explain[0], 'card rule: a/x.ts - p0 mirrors x');
+  } finally {
+    rmSync(card);
+  }
+});
+
+test('rank train: p is calibrated on the held-out commits (Platt), so p reads as a share', () => {
+  const { root, bytes } = trained();
+  const m = JSON.parse(bytes);
+  assert.ok(m.platt.a > 0, JSON.stringify(m.platt));
+  // On the held-out rows, mean p matches the share that changed.
+  const g = indexMap(buildMap(root));
+  const commits = readHistory(root, WINDOW + 1000);
+  let p = 0;
+  let y = 0;
+  let n = 0;
+  collect(g, commits, commits.length - m.holdout.commits, commits.length, (q) => {
+    for (const r of q.rows) {
+      p += probability(m, r.x);
+      y += r.y;
+      n++;
+    }
+  });
+  assert.ok(Math.abs(p / n - y / n) < 0.05, `mean p ${p / n} vs changed ${y / n}`);
 });

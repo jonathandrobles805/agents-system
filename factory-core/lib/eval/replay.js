@@ -79,10 +79,12 @@ const GENERATED = [
   /(^|\/)(yarn\.lock|package-lock\.json|pnpm-lock\.yaml|npm-shrinkwrap\.json|Cargo\.lock|go\.sum|poetry\.lock|Gemfile\.lock|composer\.lock|uv\.lock)$/,
 ];
 const isConfig = (f) => /^\.?factory\//.test(f);
-// Neither seed nor truth: the factory's config, lock files, build output.
+// Never a seed, and not enough to select a commit: the factory's config,
+// lock files, snapshots, build output. Generated files are still truth.
 export const isEligible = (f) => !isConfig(f) && !GENERATED.some((r) => r.test(f));
 export const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?|spec)\/|[._-](test|spec|e2e)\.[^./]+$|(^|\/)test_[^/]+\.py$|_test\.go$/;
 const LABELS = [
+  ['generated', { test: (f) => !isEligible(f) }],
   ['test', TEST_PATH],
   ['asset', /\.(png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|mp[34]|wav|pdf|zip)$/i],
   ['docs', /\.(md|mdx|rst|txt|adoc)$|(^|\/)(docs?|LICENSE[^/]*|CHANGELOG[^/]*)(\/|$)/i],
@@ -125,8 +127,12 @@ export function parseImpact({ code, stdout, stderr }, target) {
     status,
     hasStatus: typeof j.status === 'string',
     list: fileList(j.candidates, target),
+    // Files the map links to the target (`impacted`), without the ranking's
+    // same-folder and co-change pool; the list when an answer has no `impacted`.
+    linked: new Set(j.impacted && typeof j.impacted === 'object' ? fileList(Object.values(j.impacted).flat(), target) : fileList(j.candidates, target)),
     mustReview: Array.isArray(j.must_review) ? fileList(j.must_review, target) : null,
     unknown,
+    ranking: j.ranking && typeof j.ranking.status === 'string' ? j.ranking : null,
     abstain: status === 'unknown' || unknown.has(target),
   };
 }
@@ -177,8 +183,12 @@ export async function selectCommits(repo, { count, holdout, at = 'HEAD', legacy 
         else if (st[0] === 'C') files.set(b, 'A');
         else files.set(a, st[0]);
       }
-      const eligible = [...files].filter(([f]) => isEligible(f)).sort().map(([path, status]) => ({ path, status }));
-      if (eligible.length < 2) continue;
+      const all = [...files].filter(([f]) => !isConfig(f)).sort().map(([path, status]) => ({ path, status }));
+      const eligible = all.filter((f) => isEligible(f.path));
+      if (eligible.length < 2) {
+        skip(eligible.length ? 'single file (other changes are lock files, build output or factory config)' : 'only lock files, build output or factory config');
+        continue;
+      }
       if (ns.filter((e) => e.slice(1).some(isEligible)).every((e) => e[0] === 'R100')) {
         skip('rename-only');
         continue;
@@ -187,9 +197,9 @@ export async function selectCommits(repo, { count, holdout, at = 'HEAD', legacy 
         skip('fewer than 2 changed files existed in the parent');
         continue;
       }
-      take = { ...base, files: eligible };
+      take = { ...base, files: all };
     }
-    const paths = take.code_files || take.files.map((f) => f.path);
+    const paths = take.code_files || take.files.map((f) => f.path).filter(isEligible);
     if (!(await git(repo, 'diff', '-w', '--ignore-blank-lines', `${h}^`, h, '--', ...paths)).trim()) {
       skip(legacy ? 'whitespace-only code changes' : 'whitespace-only');
       continue;
@@ -328,7 +338,7 @@ async function replayCommit(repo, c, o, factory) {
     const files = await treeFiles(repo, c.parent);
     const fileSet = new Set(files);
     const changed = c.files.map((f) => f.path).filter((f) => fileSet.has(f));
-    const seeds = hashOrder(changed, `${o.seed}\0${c.h}`).slice(0, o.seeds).sort();
+    const seeds = hashOrder(changed.filter(isEligible), `${o.seed}\0${c.h}`).slice(0, o.seeds).sort();
     const history = (await git(repo, 'log', `-n${HISTORY}`, '--no-merges', '--name-only', '--pretty=format:@@commit', c.parent))
       .split('@@commit')
       .map((x) => [...new Set(x.split('\n').map((f) => f.trim()).filter(Boolean))]);
@@ -345,6 +355,10 @@ async function replayCommit(repo, c, o, factory) {
         random: hashOrder(files.filter((f) => f !== seed), `${o.seed}\0${seed}`),
       };
       if (a.ok && a.mustReview) lists.must_review = a.mustReview;
+      // A learned order whose training commit is not behind the parent has
+      // seen this commit: flagged, and the gate fails the run.
+      const learned = a.ok && a.ranking?.status === 'calibrated';
+      const leak = learned && (await run('git', ['-C', repo, 'merge-base', '--is-ancestor', String(a.ranking.trained_at_commit), c.parent], repo)).code !== 0;
       const inst = {
         commit: c.h,
         seed,
@@ -352,6 +366,7 @@ async function replayCommit(repo, c, o, factory) {
         status: a.ok ? a.status : 'error',
         exit: a.exit,
         abstain: a.ok && a.abstain,
+        ranking: a.ok && a.ranking ? { status: a.ranking.status, ...(learned ? { trained_at_commit: a.ranking.trained_at_commit } : { reason: a.ranking.reason }), ...(leak ? { leak } : {}) } : null,
         ...(a.ok ? {} : { error: a.error }),
         truth: truth.map((file) => ({ file, label: labelOf(file) })),
         ranks: Object.fromEntries(Object.entries(lists).map(([k, l]) => [k, rankIn(l, truth)])),
@@ -411,6 +426,8 @@ function causesAt(instances, k) {
   return c;
 }
 
+const countBy = (xs) => Object.fromEntries([...new Set(xs)].sort().map((x) => [x, xs.filter((y) => y === x).length]));
+
 function summarize(instances, seed) {
   const truth = instances.flatMap((i) => i.truth.map((t, j) => ({ ...t, rank: i.ranks.tool[j] })));
   const missed = truth.filter((t) => t.rank === null);
@@ -436,6 +453,12 @@ function summarize(instances, seed) {
       unread_silent: missed.filter((t) => t.cause === 'unread' && t.silent).length,
       abstained_queries: instances.filter((i) => i.abstain).length,
     },
+    // How each query was ranked; leaked: a learned order trained on this
+    // commit or later.
+    ranking: {
+      ...countBy(instances.map((i) => i.ranking?.status || 'none')),
+      leaked: instances.filter((i) => i.ranking?.leak).length,
+    },
     by_label: {},
   };
   const mr = instances.filter((i) => i.ranks.must_review);
@@ -446,7 +469,7 @@ function summarize(instances, seed) {
   }
   for (const l of [...new Set(truth.map((t) => t.label))].sort()) {
     const ts = truth.filter((t) => t.label === l);
-    s.by_label[l] = { truth: ts.length, at20: round(ts.filter((t) => t.rank !== null && t.rank <= 20).length / ts.length), full: round(ts.filter((t) => t.rank !== null).length / ts.length) };
+    s.by_label[l] = { truth: ts.length, at10: round(ts.filter((t) => t.rank !== null && t.rank <= 10).length / ts.length), at20: round(ts.filter((t) => t.rank !== null && t.rank <= 20).length / ts.length), full: round(ts.filter((t) => t.rank !== null).length / ts.length) };
   }
   return s;
 }
@@ -561,6 +584,8 @@ export function formatReplay(r) {
   for (const [cut, l] of Object.entries(s.lift)) L.push(`Lift ${cut} over the best baseline (${l.over}): ${ci(l)}`);
   for (const [cut, c] of Object.entries(s.miss_causes)) L.push(`Misses ${cut}: ${c.misses} = unread ${c.unread}, ranked-out ${c['ranked-out']}, too-far ${c['too-far']}, added-by-commit ${c['added-by-commit']}, unexplained ${c.unexplained}`);
   const v = s.silent;
+  if (s.ranking.leaked) L.push(`LEAK: ${s.ranking.leaked} quer${s.ranking.leaked === 1 ? 'y was' : 'ies were'} ranked by a model trained on the commit or later; "eval gate" fails this run.`);
+  L.push(`Ranking: ${Object.entries(s.ranking).filter(([k]) => k !== 'leaked').map(([k, v]) => `${k} ${v}`).join(', ')}.`);
   L.push(`Silent misses: ${v.silent} of ${s.truth_files} true files (rate ${f(v.silent_miss_rate)}); unread misses ${v.unread_misses}, silent ${v.unread_silent}; abstained queries ${v.abstained_queries}.`);
   return L.join('\n');
 }

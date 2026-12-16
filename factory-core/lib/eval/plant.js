@@ -2,8 +2,9 @@
 //
 // In a scratch worktree, each plant is a new file holding a real line from
 // the repo (an import, an env read, a route call, an event listener) aimed at
-// a chosen target: `factory impact` on the target must list it. Each decoy
-// holds the same line in a comment or a string and must not be listed.
+// a chosen target: `factory impact` on the target must link it (list it
+// under `impacted`). Each decoy holds the same line in a comment or a string
+// and must not be linked.
 // Plants in Python and Go must come back found or flagged unknown; anything
 // else is a silent miss.
 
@@ -147,9 +148,11 @@ export async function plant(repo, o) {
     if (b.code !== 0) throw new Error(`map build failed in the plant worktree: ${b.stdout.trim().split('\n').pop()}`);
     const answers = new Map();
     for (const q of [...new Set(plants.map((p) => p.query))].sort()) answers.set(q, parseImpact(await factory(wt, 'impact', q, '--json', '--depth', '2'), q));
-    const outcome = (a, p) => (!a.ok ? 'error' : a.list.includes(p.file) ? 'found' : flagged(a, p.file) ? 'unknown' : 'silent-miss');
+    // Judged by map links: with a learned ranker every file of the target's
+    // folder is in the list, plants and decoys alike.
+    const outcome = (a, p) => (!a.ok ? 'error' : a.linked.has(p.file) ? 'found' : flagged(a, p.file) ? 'unknown' : 'silent-miss');
     const P = plants.map(({ content: _, ...p }) => ({ ...p, outcome: outcome(answers.get(p.query), p) }));
-    const D = decoys.map(({ content: _, ...d }) => ({ ...d, linked: answers.get(d.query).ok && answers.get(d.query).list.includes(d.file) }));
+    const D = decoys.map(({ content: _, ...d }) => ({ ...d, linked: answers.get(d.query).ok && answers.get(d.query).linked.has(d.file) }));
     const by = {};
     for (const p of P) {
       const k = (by[p.kind] ||= { n: 0, found: 0, unknown: 0, 'silent-miss': 0, error: 0 });

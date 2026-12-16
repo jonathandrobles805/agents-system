@@ -283,3 +283,68 @@ test('eval gate on replay results: passes against itself, fails on a recall drop
   assert.equal(other.code, 0, 'without a baseline, replay results are not compared');
   assert.equal(runCli(root, ['eval', 'replay', '--bogus', 'x']).code, 1);
 });
+
+test('eval replay records each query\'s ranking and flags a model trained on the commit or later', () => {
+  // Stand-in for an impact that trusts a ranker trained at HEAD.
+  const p = join(out, 'leaky-factory.mjs');
+  writeFileSync(
+    p,
+    `import { spawnSync } from 'node:child_process';
+const args = process.argv.slice(2);
+const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+if (args[0] === 'impact') {
+  const j = JSON.parse(r.stdout);
+  j.ranking = { status: 'calibrated', model: 'lr', trained_at_commit: ${JSON.stringify(h.lock)} };
+  console.log(JSON.stringify(j));
+} else process.stdout.write(r.stdout);
+process.exitCode = r.status;
+`,
+  );
+  const f = join(out, 'leaky.json');
+  const r = runCli(root, ['eval', 'replay', '--corpus', corpus, '--factory', p, '--out', f]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /LEAK: \d+ quer/);
+  const s = JSON.parse(readFileSync(f, 'utf8'));
+  assert.ok(s.instances.every((i) => i.ranking.status === 'calibrated' && i.ranking.leak === true));
+  assert.equal(s.summary.ranking.leaked, s.instances.length);
+  const g = runCli(root, ['eval', 'gate', f]);
+  assert.equal(g.code, 1, g.out);
+  assert.match(g.out, /answer leak/);
+  // Today's impact: recorded as uncalibrated, with its reason, no leak.
+  const plain = JSON.parse(readFileSync(join(out, 'hold.json'), 'utf8'));
+  assert.ok(plain.instances.every((i) => i.ranking.status === 'uncalibrated' && i.ranking.reason));
+  assert.equal(plain.summary.ranking.leaked, 0);
+});
+
+// A lock file changed with two files, then a single-file commit.
+function lockRepo() {
+  const r = makeFixture({ files: { 'package-lock.json': '{"lockfileVersion": 3}\n' } });
+  writeFiles(r, { 'package-lock.json': '{"lockfileVersion": 3, "x": 1}\n', 'src/lib/db.js': 'export const prisma = { v: 1 };\n', 'src/lib/format.js': 'export const fmt = (d) => String(d) + "";\n' });
+  const lock = commit(r, 'bump with lock');
+  writeFiles(r, { 'src/lib/db.js': 'export const prisma = { v: 2 };\n' });
+  const single = commit(r, 'one file');
+  return { r, lock, single };
+}
+const locks = lockRepo();
+
+test('eval select: lists single-file commits as skipped and refuses --holdout outside (0, 1]', () => {
+  for (const bad of ['1.5', '0']) {
+    const r = runCli(locks.r, ['eval', 'select', '--out', join(out, 'bad.json'), '--holdout', bad]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /--holdout must be/);
+  }
+  const f = join(out, 'locks.json');
+  assert.equal(runCli(locks.r, ['eval', 'select', '--out', f, '--holdout', '1']).code, 0);
+  const m = JSON.parse(readFileSync(f, 'utf8'));
+  assert.match(m.skipped.find((s) => s.h === locks.single).why, /single file/);
+});
+
+test('eval replay: truth holds every changed file, lock files labelled generated, never a seed', () => {
+  const f = join(out, 'locks-scores.json');
+  const r = runCli(locks.r, ['eval', 'replay', '--corpus', join(out, 'locks.json'), '--out', f]);
+  assert.equal(r.code, 0, r.out);
+  const s = JSON.parse(readFileSync(f, 'utf8'));
+  assert.deepEqual(s.instances.map((i) => i.seed), ['src/lib/db.js', 'src/lib/format.js']);
+  for (const i of s.instances) assert.deepEqual(i.truth.find((t) => t.file === 'package-lock.json')?.label, 'generated');
+  assert.equal(s.summary.by_label.generated.truth, 2);
+});
