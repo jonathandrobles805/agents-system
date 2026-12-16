@@ -93,7 +93,7 @@ test('impact: an unread file outside the scope or allow-listed that names the ta
   assert.ok(!r.coverage.scope.includes('backend'), 'the files are outside the scope');
   assert.equal(r.status, 'partial');
   assert.deepEqual(r.unknown.mentions.map((m) => m.at), ['src/events/run.rb:1', 'src/lib/client.rb:1']);
-  assert.match(formatImpact(r), /2 other file\(s\) the map could not read name a target's path/);
+  assert.match(formatImpact(r), /2 other file\(s\) name a target's path but have no link to it/);
 });
 
 test('map check --base with a ref that does not resolve fails', (t) => {
@@ -255,4 +255,98 @@ test('map build prints how many files are aliases (in-repo symlinks)', (t) => {
   t.after(() => cleanup(root));
   symlinkSync('a.js', join(root, 'src/b.js'));
   assert.match(runCli(root, ['map', 'build']).out, /1 alias \(symlinks\)/);
+});
+
+// Tester A, round 3 (R1, R2, R5): ways bundlers load code that are not import statements.
+test('map: new URL(literal, import.meta.url) links (a module worker too); a computed one is a dynamic-import', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/w.js': [
+        "export const w = new Worker(new URL('../lib/format.js', import.meta.url), { type: 'module' });",
+        "export const u = new URL(\n  './history.js',\n  import.meta.url,\n);",
+        'export const d = (n) => new URL(`./${n}.js`, import.meta.url);',
+        "export const e = new URL('widget.js', import.meta.url);",
+        '',
+      ].join('\n'),
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.edges.filter((e) => e.from === 'src/ui/w.js').map((e) => `${e.to} ${e.at}`).sort(), ['src/lib/format.js src/ui/w.js:1', 'src/ui/history.js src/ui/w.js:2', 'src/ui/widget.js src/ui/w.js:7']);
+  assert.deepEqual(m.unresolved.filter((u) => u.from === 'src/ui/w.js').map((u) => `${u.kind} ${u.at}`), ['dynamic-import src/ui/w.js:6']);
+});
+
+test('map: import.meta.glob links every file it matches (array, negation, braces, eager); one that matches nothing is unresolved', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/g.js': [
+        "export const a = import.meta.glob('../lib/*.js');",
+        "export const b = import.meta.glob(['../services/*.js', '../events/*.{js,ts}', '!../events/listeners.js'], { eager: true });",
+        "export const c = import.meta.glob('./none/*.js');",
+        'export const d = import.meta.glob(dir);',
+        '',
+      ].join('\n'),
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.edges.filter((e) => e.from === 'src/ui/g.js').map((e) => `${e.to} ${e.at}`).sort(), [
+    'src/events/index.js src/ui/g.js:2',
+    'src/lib/db.js src/ui/g.js:1',
+    'src/lib/format.js src/ui/g.js:1',
+    'src/services/history-service.js src/ui/g.js:2',
+  ]);
+  assert.deepEqual(m.unresolved.filter((u) => u.from === 'src/ui/g.js').map((u) => `${u.kind} ${u.at}`), ['unresolved-import src/ui/g.js:3', 'dynamic-import src/ui/g.js:4']);
+});
+
+test('map: <script src> in a Vue or Svelte file links like an import', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/V.vue': "<template><p>don't</p></template>\n<script src=\"../lib/format.js\"></script>\n",
+      'src/ui/S.svelte': "<script lang=\"ts\" src='./history.js'></script>\n<p>x</p>\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.ok(m.edges.some((e) => e.from === 'src/ui/V.vue' && e.to === 'src/lib/format.js' && e.at === 'src/ui/V.vue:2'));
+  assert.ok(m.edges.some((e) => e.from === 'src/ui/S.svelte' && e.to === 'src/ui/history.js' && e.at === 'src/ui/S.svelte:1'));
+});
+
+// The safety net: a read file that names a target by path with no link in the map.
+test('impact: a read file whose string names the target by path, with no link, makes the answer partial', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/loader.js': "import path from 'node:path';\nexport const p = path.join(__dirname, '../api/history.js');\n",
+      'src/lib/lazy.js': "export const h = () => load('@/api/history');\n",
+      'src/services/run.js': "import { execSync } from 'node:child_process';\nexecSync(`node ${ROOT}/src/api/history.js --once`);\n",
+      'src/events/pieces.js': "export const f = join(ROOT, 'src', 'api', 'history.js');\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/history.js']);
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(r.unknown.mentions.map((m) => `${m.at} ${m.reason}`), [
+    'src/events/pieces.js:1 names the target but has no link',
+    'src/lib/lazy.js:1 names the target but has no link',
+    'src/services/run.js:2 names the target but has no link',
+    'src/ui/loader.js:2 names the target but has no link',
+  ]);
+  assert.match(formatImpact(r), /4 other file\(s\) name a target's path but have no link to it/);
+});
+
+test('impact: a target named only in a comment, a test name, a doc, a route URL or by a linked file stays complete', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/note.js': "// moved from 'src/api/history.js'\nexport const n = 1; # x\n/* see '../api/history.js' */\n",
+      'src/ui/note.test.js': "test('src/api/history.js lists rows', () => {});\n",
+      'docs/notes.md': "Load 'src/api/history.js' by hand.\n",
+      'src/api/other.js': "const h = require('./history');\nexport const x = ['src/api/history.js', h];\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/history.js']);
+  assert.deepEqual(r.unknown.mentions, []);
+  assert.equal(r.status, 'complete');
 });

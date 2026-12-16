@@ -11,6 +11,8 @@ const IMPORT_PATTERNS = [
   /\b(export)\s+(?:type\s+)?([\w*{}\s,$]*?)\s*from\s*(['"])([^'"]+)\3/g,
   /\b(require)\s*\(\s*()(['"])([^'"]+)\3\s*,?\s*\)/g,
   /\b(import)\s*\(\s*()(['"])([^'"]+)\3\s*,?\s*\)/g,
+  // A module worker or asset: new Worker(new URL('./w.js', import.meta.url)).
+  /\bnew\s+(URL)\s*\(\s*()(['"])([^'"]+)\3\s*,\s*import\.meta\.url\s*,?\s*\)/g,
 ];
 export const ID = '[A-Za-z_$][\\w$]*';
 
@@ -59,9 +61,11 @@ export function findImports(code, lineOf) {
       if ((quoted ||= stringSpans(code))(m.index)) continue;
       const kind = own.includes(re) ? 'require' : m[1];
       const names = usedNames(code, kind, m[2].trim(), m.index, m.index + m[0].length);
-      const key = `${m[4]}\0${!names}`;
+      // A URL is relative to the file even without "./".
+      const spec = kind === 'URL' && !/^(?:\.|\/|[a-z][\w+.-]*:)/i.test(m[4]) ? `./${m[4]}` : m[4];
+      const key = `${spec}\0${!names}`;
       const prev = seen.get(key);
-      if (!prev) seen.set(key, { spec: m[4], line: lineOf(m.index), offset: m.index, names });
+      if (!prev) seen.set(key, { spec, line: lineOf(m.index), offset: m.index, names });
       else if (names) prev.names.push(...names);
     }
   }
@@ -72,24 +76,34 @@ export function findImports(code, lineOf) {
 const requireAliases = (code) =>
   [...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:module\s*\.\s*)?createRequire\s*\(/g)].map((m) => m[1]);
 
-// import(x) / require(x) (or a createRequire alias) whose argument is not one
-// whole quoted string (the only form findImports links): a computed path, a
-// literal joined with +, a template.
+// import(x) / require(x) (or a createRequire alias) / new URL(x, import.meta.url)
+// whose argument is not one whole quoted string (the only form findImports
+// links): a computed path, a literal joined with +, a template.
 export function findDynamicImports(code, lineOf) {
   const aliases = requireAliases(code).map((a) => `|(?<![\\w$.])${a.replace(/\$/g, '\\$')}`).join('');
-  const re = new RegExp(`(?:\\b(?:import|require)${aliases})\\s*\\((?!\\s*(?:'[^'\\\\\\n]*'|"[^"\\\\\\n]*")\\s*,?\\s*\\))(?!\\s*\\))`, 'g');
+  const lit = `\\s*(?:'[^'\\\\\\n]*'|"[^"\\\\\\n]*")\\s*`;
+  const re = new RegExp(`(?:\\b(?:import|require)${aliases})\\s*\\((?!${lit},?\\s*\\))(?!\\s*\\))|\\bnew\\s+URL\\s*\\((?!${lit},)(?=(?:[^()]|\\([^()]*\\))*,\\s*import\\.meta\\.url\\s*,?\\s*\\))`, 'g');
   return [...code.matchAll(re)].map((m) => ({ offset: m.index, line: lineOf(m.index) }));
 }
 
-// `/// <reference path="x.d.ts" />` (TypeScript), read from the text before
-// comments are stripped. The path is relative to the file even without "./".
-export function findReferencePaths(raw, lineOf) {
-  return [...raw.matchAll(/^[ \t]*\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*(['"])([^'"]+)\1/gm)].map((m) => ({
-    spec: /^\.{0,2}\//.test(m[2]) ? m[2] : `./${m[2]}`,
-    line: lineOf(m.index),
-    offset: m.index,
-    names: null,
-  }));
+// Vite's import.meta.glob('./dir/*.js') (or an array of patterns, '!' to
+// exclude): { patterns } when every pattern is a quoted literal, else { patterns: null }.
+export function findGlobImports(code, lineOf) {
+  return [...code.matchAll(/\bimport\.meta\.glob(?:Eager)?\s*\(\s*(\[[^\]]*\]|'[^'\n]*'|"[^"\n]*")?/g)].map((m) => {
+    const whole = m[1] && !m[1].replace(/(['"])[^'"\n]*\1|[[\],\s]/g, '');
+    return { patterns: whole ? stringLiterals(m[1]).map((l) => l.value) : null, offset: m.index, line: lineOf(m.index) };
+  });
+}
+
+// `/// <reference path="x.d.ts" />` (TypeScript; relative to the file even
+// without "./") and, in a Vue or Svelte file, `<script src="x">`, read from the
+// text before comments are stripped.
+export function findReferencePaths(raw, lineOf, sfc) {
+  const ref = (m, spec) => ({ spec, line: lineOf(m.index), offset: m.index, names: null });
+  return [
+    ...[...raw.matchAll(/^[ \t]*\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*(['"])([^'"]+)\1/gm)].map((m) => ref(m, /^\.{0,2}\//.test(m[2]) ? m[2] : `./${m[2]}`)),
+    ...(sfc ? [...raw.matchAll(/<script\b[^>]*?\ssrc[ \t]*=[ \t]*(['"])([^'"]+)\1/g)].map((m) => ref(m, m[2])) : []),
+  ];
 }
 
 // ---------- import table (local name -> where it comes from) ----------

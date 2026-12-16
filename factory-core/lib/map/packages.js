@@ -143,20 +143,43 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
   const byName = new Map(packages.filter((p) => p.name).map((p) => [p.name, p]));
   const ownerPackage = (file) => packages.find((p) => p.dir === '' || file.startsWith(p.dir + '/'));
 
-  // TypeScript paths, scoped to the tsconfig's folder.
+  const join2 = (dir, p) => (dir ? posix.join(dir, p) : posix.normalize(p));
+
+  // TypeScript paths, scoped to the tsconfig's folder, with what it inherits
+  // through "extends" (a relative file or a workspace package; one outside the
+  // repository adds nothing). A later config overrides baseUrl and paths; paths
+  // resolve from baseUrl, else from the folder of the config that set them.
+  const configs = new Map(); // file -> { base, pathsDir, paths }
+  const extendsFile = (from, spec) => {
+    let p = spec.startsWith('.') ? posix.join(posix.dirname(from), spec) : null;
+    if (!p) {
+      const pkg = [...byName.values()].find((k) => spec === k.name || spec.startsWith(k.name + '/'));
+      if (!pkg) return null;
+      p = join2(pkg.dir, spec.slice(pkg.name.length + 1) || 'tsconfig.json');
+    }
+    return [p, `${p}.json`].find((c) => fileSet.has(c)) || null;
+  };
+  const tsconfig = (f) => {
+    if (configs.has(f)) return configs.get(f);
+    configs.set(f, {}); // a cycle adds nothing
+    const cfg = readJsonLoose(join(root, f)) || {};
+    const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
+    const out = {};
+    for (const e of [cfg.extends].flat()) if (typeof e === 'string') Object.assign(out, tsconfig(extendsFile(f, e) || f));
+    const co = cfg.compilerOptions || {};
+    if (typeof co.baseUrl === 'string') out.base = join2(dir, co.baseUrl);
+    if (co.paths) Object.assign(out, { paths: co.paths, pathsDir: dir });
+    configs.set(f, out);
+    return out;
+  };
   const tsPaths = [];
   for (const f of files) {
     if (!/(^|\/)tsconfig[^/]*\.json$/.test(f)) continue;
-    const cfg = readJsonLoose(join(root, f));
-    const co = cfg?.compilerOptions;
-    if (!co?.paths) continue;
+    const { paths, base, pathsDir } = tsconfig(f);
     const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
-    const base = posix.join(dir, co.baseUrl || '.');
-    tsPaths.push({ dir, base, paths: co.paths });
+    if (paths) tsPaths.push({ dir, base: base ?? pathsDir, paths });
   }
   tsPaths.sort((a, b) => b.dir.length - a.dir.length);
-
-  const join2 = (dir, p) => (dir ? posix.join(dir, p) : posix.normalize(p));
 
   return function resolve(fromFile, query) {
     const spec = query.replace(/\?.*$/, '');

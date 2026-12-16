@@ -55,6 +55,43 @@ export function pathTerms(file) {
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// git grep -F for any of the words: [{ file, line, text }]. With a long list
+// the tracked tree is searched once and filtered (a spawn per 200 paths would
+// cost more); without git each file is read.
+function grepLines(root, words, files, flags = []) {
+  const out = [];
+  if (!isGitRepo(root)) {
+    for (const f of files) {
+      readText(join(root, f))?.split('\n').forEach((text, i) => {
+        if (words.some((w) => text.includes(w))) out.push({ file: f, line: i + 1, text });
+      });
+    }
+    return out;
+  }
+  const run = (paths) => {
+    const r = spawnSync(
+      'git',
+      ['grep', '-n', '-z', '-I', '-F', '--no-color', ...flags, ...words.flatMap((t) => ['-e', t]), '--', ...paths],
+      { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 },
+    );
+    if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${(r.stderr || '').trim()}`);
+    for (const l of r.stdout.split('\n')) {
+      if (!l) continue;
+      const [file, n, ...rest] = l.split('\0');
+      out.push({ file, line: Number(n), text: rest.join('\0') });
+    }
+  };
+  if (files.length <= 2000) {
+    for (let i = 0; i < files.length; i += 200) run(files.slice(i, i + 200).map((f) => `:(literal)${f}`));
+    return out;
+  }
+  run([]);
+  const keep = new Set(files);
+  return out.filter((h) => keep.has(h.file));
+}
+
+const byFileLine = (a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line);
+
 // Returns [{ file, hit, line }] sorted, one entry per file line. Byte limits only.
 // A path term "api/history" also matches the path built in pieces on one line,
 // File.join(ROOT, 'src', 'api', 'history.js'): git grep finds lines with the
@@ -64,32 +101,90 @@ export function findMentions(root, terms, files) {
   const pairs = terms.filter((t) => /^[^/]+\/[^/]+$/.test(t)).map((t) => t.split('/'));
   const pieces = pairs.map(([a, b]) => `['"]${escape(a)}['"]\\s*,\\s*['"]${escape(b)}(?:\\.[\\w.]+)?['"]`);
   const re = new RegExp([`(?<![A-Za-z0-9_])(?:${terms.map(escape).join('|')})(?![A-Za-z0-9_])`, ...pieces].join('|'));
-  const hitOf = (text) => re.exec(text)?.[0];
   const words = [...new Set([...terms, ...pairs.map((p) => p[1])])];
   const out = [];
-  if (isGitRepo(root)) {
-    for (let i = 0; i < files.length; i += 200) {
-      const chunk = files.slice(i, i + 200);
-      const r = spawnSync(
-        'git',
-        ['grep', '-n', '-z', '-I', '-F', '-w', '--untracked', '--no-color', ...words.flatMap((t) => ['-e', t]), '--', ...chunk.map((f) => `:(literal)${f}`)],
-        { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
-      );
-      if (r.status !== 0 && r.status !== 1) throw new Error(`git grep failed: ${(r.stderr || '').trim()}`);
-      for (const line of r.stdout.split('\n')) {
-        if (!line) continue;
-        const [file, n, ...rest] = line.split('\0');
-        const hit = hitOf(rest.join('\0'));
-        if (hit) out.push({ file, hit, line: Number(n) });
-      }
-    }
-  } else {
-    for (const f of files) {
-      readText(join(root, f))?.split('\n').forEach((l, i) => {
-        const hit = hitOf(l);
-        if (hit) out.push({ file: f, hit, line: i + 1 });
-      });
+  for (const { file, line, text } of grepLines(root, words, files, ['-w', '--untracked'])) {
+    const hit = re.exec(text)?.[0];
+    if (hit) out.push({ file, hit, line });
+  }
+  return out.sort(byFileLine);
+}
+
+// ---------- the safety net: references by path ----------
+// The map links what its extractors know; code also loads code in ways no
+// extractor knows (a loader, a script, a config entry, a bundler feature). As
+// code search backs precise navigation (Sourcegraph's search-based fallback),
+// every code file is searched for string literals that name a target file by
+// path or module name. Cheap fixed strings find the lines (every such literal
+// holds the file's stem after a quote, a slash or a dot); each literal is then
+// resolved like an import: relative to its file, to the root and to likely
+// bases (package folders, src/), through aliases, tsconfig paths and workspace
+// package names, as a Python dotted name, or joined from consecutive quoted
+// pieces. Comments and test names are skipped.
+
+// The quoted strings on one line, up to a comment.
+function lineLiterals(text) {
+  if (/^\s*(?:\*|\/\*|<!--|--\s)/.test(text)) return [];
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
+      out.push({ value: text.slice(i + 1, j), start: i, end: j + 1 });
+      i = j;
+    } else if ((c === '/' && text[i + 1] === '/') || (c === '#' && !/^\s*#\s*(?:include|import)\b/.test(text))) {
+      if (i === 0 || /\s/.test(text[i - 1])) break;
     }
   }
-  return out.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return out;
+}
+const TEST_NAME = /(?:^|[^\w$.])(?:it|test|describe|context|suite|bench|xit|fit|[ts]\.Run)(?:\.\w+)*\s*\(\s*$/;
+
+// [{ file, target, hit, line }] sorted. `resolve` is the map's import resolver;
+// `bases` the folders a bare path may start from ('' is the root; a bare word
+// such as 'useQuery' is a name, not a path, so it needs a '/'); `roots`
+// those a '/' path may start from (the root and package folders).
+export function findPathReferences(root, targets, files, { resolve, bases, roots }) {
+  const stemOf = (t) => {
+    const segs = t.split('/');
+    const stem = segs.at(-1).replace(/\..*$/, '');
+    return INDEX_NAMES.has(stem.toLowerCase()) && segs.length > 1 ? [stem, segs.at(-2)] : [stem];
+  };
+  const wanted = targets.map((t) => ({ t, stems: stemOf(t), py: /\.pyi?$/.test(t), mod: t.replace(/(?:\/__init__)?\.pyi?$/, '') }));
+  const words = [...new Set(wanted.flatMap(({ stems, py }) => stems.flatMap((s) => [`/${s}`, `'${s}`, `"${s}`, `\`${s}`, ...(py ? [`.${s}'`, `.${s}"`, `.${s}:`] : [])])))];
+  if (!words.length || !files.length) return [];
+  const under = (t, b) => !b || t.startsWith(b + '/');
+  // A base holds both files: a path in a package's script or test starts from
+  // that package or the root, never from a sibling package.
+  const names = (from, tok, w) => {
+    const own = (b) => under(w.t, b) && under(from, b);
+    const p = tok.replace(/^.*\}\/?/, '').replace(/(.)[?#].*$/, '$1');
+    if (!p || !w.stems.some((s) => p.includes(s))) return false;
+    if (w.py && /^\w+(?:\.\w+)+(?::[\w.]+)?$/.test(p)) {
+      const m = p.split(':')[0].replace(/\./g, '/');
+      if (w.mod === m || w.mod.endsWith('/' + m)) return true;
+    }
+    const at = (b) => (b ? `${b}/_` : '_');
+    const tries = p.startsWith('.') ? [[from, p]]
+      : p.startsWith('/') ? roots.filter(own).map((b) => [at(b), '.' + p])
+        : [[from, p], ...(p.includes('/') ? bases.filter(own).map((b) => [at(b), './' + p]) : [])];
+    return tries.some(([f, spec]) => resolve(f, spec).includes(w.t));
+  };
+  const out = [];
+  for (const { file, line, text } of grepLines(root, words, files)) {
+    const lits = lineLiterals(text).filter((l) => !TEST_NAME.test(text.slice(0, l.start)));
+    // Consecutive quoted pieces joined: File.join(ROOT, 'src', 'api', 'x.js').
+    const values = lits.map((l) => l.value);
+    for (let i = 0, j; i < lits.length; i = j) {
+      for (j = i + 1; j < lits.length && /^\s*,\s*$/.test(text.slice(lits[j - 1].end, lits[j].start)); j++);
+      if (j - i > 1) values.push(lits.slice(i, j).map((l) => l.value).join('/'));
+    }
+    for (const w of wanted) {
+      if (w.t === file) continue;
+      const hit = values.flatMap((v) => v.split(/[\s=]+/)).find((tok) => names(file, tok, w));
+      if (hit) out.push({ file, target: w.t, hit, line });
+    }
+  }
+  return out.sort(byFileLine);
 }

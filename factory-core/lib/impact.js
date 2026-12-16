@@ -7,11 +7,12 @@
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { matchesAny } from './glob.js';
-import { configPath, listFiles, readJson } from './repo.js';
+import { configPath, readJson } from './repo.js';
 import { readCochange } from './map/cochange.js';
 import { readMap } from './map/build.js';
 import { allowRules, allowedBy, belowSyntactic, countsRow, isCode, reasonText, sortKeys } from './map/coverage.js';
-import { findMentions, mentionTerms, pathTerms } from './mentions.js';
+import { findMentions, findPathReferences, mentionTerms, pathTerms } from './mentions.js';
+import { createResolver } from './map/packages.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
 import { rank } from './rank/model.js';
@@ -84,7 +85,9 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   const { reached, candidates, offer } = graphCandidates(g, targets, depth);
 
   // ----- card rules: "if this changes, also update" -----
-  const allFiles = listFiles(root, tree.ignore);
+  // The map's files are the repo's files outside the ignore patterns (listing
+  // them again costs a git call and a stat per file).
+  const allFiles = Object.keys(map.nodes).filter((id) => map.nodes[id].kind === 'file');
   const cardRules = [];
   const contracts = [];
   for (const t of targets) {
@@ -160,7 +163,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   return {
     targets,
     depth,
-    ...coverageStatus(root, map, tree, targets, ignoredTargets, sections),
+    ...coverageStatus(root, g, tree, targets, ignoredTargets, sections, reached),
     ranking: Object.fromEntries(Object.entries(ranking).filter(([k]) => k !== 'k')),
     must_review: mustReview,
     full: sortKeys(full),
@@ -334,8 +337,10 @@ export function graphCandidates(g, targets, depth) {
 // partial:  anything in between. The lists are then a lower bound.
 // Scope: the sections involved, the sections that consume them (cards), and
 // each target's own package folder.
-function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
-  const { rules } = allowRules(readJson(configPath(root, 'map', 'settings.json')) || {});
+function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reached) {
+  const { map } = g;
+  const settings = readJson(configPath(root, 'map', 'settings.json')) || {};
+  const { rules } = allowRules(settings);
   const files = Object.keys(map.nodes).filter((id) => map.nodes[id].kind === 'file');
 
   const targetSections = [];
@@ -402,10 +407,21 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
   const blind = (n) => (belowSyntactic(n.read) || n.partial) && searchable(n);
   const elsewhere = files.filter((f) => !targets.includes(f) && !near.has(f) && isCode(f) && blind(map.nodes[f]));
   const mention = (m, extra) => ({ file: m.file, read: map.nodes[m.file].read, hit: m.hit, at: `${m.file}:${m.line}`, ...extra });
+  // The safety net: any code file, read or not, whose strings name a target
+  // file by path or module name while the map has no link between the two.
+  const fileTargets = targets.filter((t) => map.nodes[t]?.kind === 'file');
+  const linked = (f, t) => reached.get(f)?.hop === 1 || g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f);
+  const roots = ['', ...manifests];
+  const net = findPathReferences(root, fileTargets, files.filter((f) => isCode(f) && searchable(map.nodes[f])), {
+    resolve: createResolver(root, files, tree.aliases, settings.platform_variants),
+    bases: [...new Set([...roots, ...files.map((f) => ('/' + f).lastIndexOf('/src/')).flatMap((i, k) => (i < 0 ? [] : [files[k].slice(0, i + 3)]))])],
+    roots,
+  }).filter((m) => !linked(m.file, m.target)).map((m) => mention(m, { by_path: true, reason: 'names the target but has no link' }));
+  const seen = new Set(net.map((m) => m.at));
   const mentions = [
     ...findMentions(root, terms, [...near]).map((m) => mention(m)),
     ...findMentions(root, pathWords, elsewhere).map((m) => mention(m, { by_path: true })),
-  ];
+  ].filter((m) => !seen.has(m.at)).concat(net).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : Number(a.at.split(':').pop()) - Number(b.at.split(':').pop())));
   const namedByPath = new Set(mentions.filter((m) => m.by_path).map((m) => m.file)).size;
 
   const packErrors = (map.packs || []).filter((p) => p.status === 'error').map((p) => ({ id: p.id, version: p.version, error: p.error }));
@@ -449,7 +465,7 @@ export function formatImpact(r) {
     const reasons = Object.entries(u.by_reason).map(([k, n]) => `${k} ${n}`).join(', ');
     const why = [
       u.files.length ? `${u.files.length} code file(s) in scope not fully read${reasons ? ` (${reasons})` : ''}` : '',
-      u.named_by_path ? `${u.named_by_path} other file(s) the map could not read name a target's path` : '',
+      u.named_by_path ? `${u.named_by_path} other file(s) name a target's path but have no link to it` : '',
       u.pack_errors.length ? `pack(s) failed: ${u.pack_errors.map((p) => p.id).join(', ')}` : '',
       u.packs_disabled.length ? `pack(s) disabled: ${u.packs_disabled.join(', ')}` : '',
     ].filter(Boolean).join('; ');
@@ -506,7 +522,7 @@ export function formatImpact(r) {
     }
   }
   block('Unresolved callers (could reach the target; the map cannot tell):', u.unresolved_callers, (c) => `  ${c.at}  ${c.kind}${c.detail ? ' ' + c.detail : ''}`, 30);
-  block('Text mentions (search-based, not links):', u.mentions, (m) => `  ${m.at}  "${m.hit}"  (${m.read}${m.by_path ? ', by path' : ''})`, 30);
+  block('Text mentions (search-based, not links):', u.mentions, (m) => `  ${m.at}  "${m.hit}"  (${m.read}${m.by_path ? ', by path' : ''}${m.reason ? `: ${m.reason}` : ''})`, 30);
   block('Packs that failed (their links are unknown):', u.pack_errors, (p) => `  ${p.id}@${p.version}: ${p.error}`);
   return lines.join('\n');
 }
