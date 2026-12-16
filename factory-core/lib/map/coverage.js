@@ -93,7 +93,7 @@ export function languageOf(file) {
   const name = file.slice(file.lastIndexOf('/') + 1);
   const lower = name.toLowerCase();
   if (/^\.env\.(example|sample|template)$/.test(lower)) return { lang: 'env', code: true, extractor: 'core' };
-  if (DOC_NAMES.test(lower)) return { lang: 'text', code: false, extractor: null };
+  if (DOC_NAMES.test(lower) && !EXT[lower.slice(lower.lastIndexOf('.') + 1)]) return { lang: 'text', code: false, extractor: null };
   const named = NAMES[lower.replace(/\..*$/, '')] || (lower.endsWith('.dockerfile') && 'docker');
   if (named) return { lang: named, code: true, extractor: null };
   const dot = lower.lastIndexOf('.');

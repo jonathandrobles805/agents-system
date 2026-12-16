@@ -18,6 +18,11 @@ test('coverage: fixed lists of states, reasons and partial flags', () => {
   assert.ok(PARTIAL_FLAGS.includes('unresolved-import'));
   assert.deepEqual(languageOf('pkg/api/api.go'), { lang: 'go', code: true, extractor: null });
   assert.deepEqual(languageOf('src/a.tsx'), { lang: 'typescript', code: true, extractor: 'core' });
+  // A code file named like a doc file is still code (Version.tsx is not VERSION).
+  assert.deepEqual(languageOf('app/Sidebar/Version.tsx'), { lang: 'typescript', code: true, extractor: 'core' });
+  assert.deepEqual(languageOf('pkg/version.go'), { lang: 'go', code: true, extractor: null });
+  assert.equal(languageOf('VERSION').lang, 'text');
+  assert.equal(languageOf('LICENSE.md').code, false);
   assert.equal(languageOf('README.md').code, false);
   assert.equal(languageOf('weird.xyz').code, true, 'an unknown extension counts as code (fail safe)');
 });

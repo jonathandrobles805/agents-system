@@ -146,7 +146,7 @@ test('eval replay: deterministic, leak-free, with baselines, CIs and miss causes
   assert.equal(causeOf(q('added', 'src/ui/widget.js'), 'src/lib/format.js').cause, 'added-by-commit');
   const py = causeOf(q('unread', 'src/services/history-service.js'), 'src/services/tool.py');
   assert.equal(py.cause, 'unread');
-  assert.equal(py.silent, true, 'today the answer does not flag the python file');
+  assert.equal(py.silent, false, 'the answer flags the unread python file as unknown');
   assert.equal(py.label, 'code');
   assert.equal(causeOf(q('unread', 'src/services/tool.py'), 'src/services/history-service.js').cause, 'unread');
   assert.equal(causeOf(q('far', 'src/lib/chain/a2.js'), 'src/lib/chain/d.js').cause, 'too-far');
@@ -171,7 +171,7 @@ test('eval replay: deterministic, leak-free, with baselines, CIs and miss causes
   assert.equal(full['added-by-commit'], 2);
   assert.ok(full.misses >= 6);
   assert.equal(s.silent.unread_misses, 2);
-  assert.equal(s.silent.unread_silent, 2);
+  assert.equal(s.silent.unread_silent, 0); // flagged unknown by impact (gap 2)
   assert.ok(s.curve.tool.auc >= 0);
 });
 
