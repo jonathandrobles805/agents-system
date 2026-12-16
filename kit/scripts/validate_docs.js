@@ -10,6 +10,7 @@
  *
  * Exit codes: 0 = all valid, 2 = violations (blocks in PreToolUse/SubagentStop; feeds back in PostToolUse), 1 = usage error.
  */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import * as K from "./kitlib.js";
@@ -33,6 +34,11 @@ export const RESEARCH_HEADER = ["question", "slug", "date", "commit"];
  */
 export const SUMMARY_FROM = "2026-11-27";
 const SUMMARY_DATE_FIELD = { progress: "started", review: "date" };
+/**
+ * Goals dated from this day on are run through factory-core's `factory intake check` (rules C1-C8 of
+ * docs/plans/factory-intake-plan.md). Older goals were written before the template had its sections, so no old lane fails.
+ */
+export const INTAKE_FROM = "2026-12-16";
 export const SPEC_HEADER = ["slug", "date", "commit", "risk", "status"];
 /** A lesson's `Enforced by`: one or more of ENFORCERS (parseEnforcedBy), or `text-only` alone. */
 export const ENFORCERS = ["ci", "hook", "lint", "test"];
@@ -321,6 +327,8 @@ export class Validator {
     this.kit = kit;
     /** @type {K.Violation[]} */
     this.v = [];
+    /** What was not checked, and why: printed, never a violation. */
+    this.notices = [];
   }
 
   // ---------- helpers ----------
@@ -737,6 +745,27 @@ export class Validator {
     if (risk && !["normal", "high", "low", "medium"].includes(risk[1])) this.add(p, risk[0], "goal-risk", "risk must be normal, high, low or medium");
     const size = get("size");
     if (size && !["s", "m", "l"].includes(size[1])) this.add(p, size[0], "goal-size", "size must be S, M or L");
+    const date = /^\d{4}-\d{2}-\d{2}/.exec(pyStrip(h.get("date")?.[1] ?? ""));
+    if (!date || date[0] >= INTAKE_FROM) this.intakeCheck(p);
+  }
+
+  /** `factory intake check` on a goal. Without factory-core (no `factory` command, or no factory/ here) it is a notice, never a pass. */
+  intakeCheck(p) {
+    const r = K.isFile(path.join(this.root, "factory", "sections.json"))
+      ? spawnSync("factory", ["--repo", this.root, "intake", "check", p], { cwd: this.root, encoding: "utf8", maxBuffer: 1 << 28 })
+      : null;
+    if (!r || r.error?.code === "ENOENT") {
+      this.notices.push(`${path.relative(this.root, p)}: factory-core is not set up here (no \`factory\` command, or no factory/sections.json): ` +
+        "`factory intake check` did not run, so this goal's facts are not verified");
+      return;
+    }
+    if (r.status === 0) return;
+    const errors = (r.stdout ?? "").split("\n").flatMap((l) => /^error:\s+(.*)$/.exec(l)?.[1] ?? []);
+    for (const e of errors) this.add(p, Number(/^C\d line (\d+)/.exec(e)?.[1] ?? 1), "intake-check", e);
+    if (r.status !== 1 || !errors.length) {
+      const why = r.error?.message ?? `${r.stderr ?? ""}${r.stdout ?? ""}`.trim().split("\n")[0];
+      this.add(p, 1, "intake-check", `factory intake check failed (exit ${r.status}): ${why}`);
+    }
   }
 
   lesson(p, lines) {
@@ -805,7 +834,7 @@ function pyIter(v) {
 
 const USAGE = [
   "usage: validate_docs.js [-h] [--repo REPO] [--commit COMMIT]",
-  "                        [--type {research,spec,review,lesson}] [--changed]",
+  "                        [--type {research,spec,review,lesson,goal}] [--changed]",
   "                        [--hook] [--json]",
   "                        [paths ...]",
 ].join("\n");
@@ -829,7 +858,7 @@ options:
                         cwd)
   --commit COMMIT       resolve citations at this commit instead of the
                         working tree
-  --type {research,spec,review,lesson}
+  --type {research,spec,review,lesson,goal}
                         force document type
   --changed             validate all changed docs per git status
   --hook                read Claude Code hook JSON on stdin
@@ -880,8 +909,9 @@ export function main(argv = process.argv.slice(2)) {
 
   if (a.json) {
     const violations = v.v.map((x) => ({ path: x.path, line: x.line, rule: x.rule, message: x.message }));
-    process.stdout.write(K.jsonDumps({ ok: !v.v.length, violations }, { indent: 2 }) + "\n");
+    process.stdout.write(K.jsonDumps({ ok: !v.v.length, violations, notices: v.notices }, { indent: 2 }) + "\n");
   } else {
+    for (const n of v.notices) process.stderr.write(`validate-docs: notice: ${n}\n`);
     for (const x of v.v) process.stderr.write(String(x) + "\n");
     if (!v.v.length && !a.hook) process.stdout.write(`validate-docs: ${paths.length} file(s) valid\n`);
   }
