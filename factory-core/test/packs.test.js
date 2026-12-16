@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { buildMap, serialize } from '../lib/map/build.js';
 import { PACKS, formatPacks, listPacks, validatePack } from '../lib/map/packs/index.js';
 import { impact } from '../lib/impact.js';
-import { cleanup, makeFixture, runCli, writeFiles } from './helpers.js';
+import { baseSections, cleanup, makeFixture, runCli, writeFiles } from './helpers.js';
 
 // A file-based routing pack: every pages/api/<name>.js file defines route:/api/<name>.
 const examplePack = {
@@ -49,21 +49,8 @@ const files = {
   'src/ui/view.page': 'a view the example pack reads\n',
 };
 const sections = () => {
-  const s = {
-    version: 1,
-    ignore: ['factory/**', '.claude/**'],
-    aliases: { '@/': 'src/' },
-    sections: {
-      ui: { paths: ['src/ui/**', '!**/*.test.*'] },
-      api: { paths: ['src/api/**', 'pages/**', '!**/*.test.*'] },
-      backend: { paths: ['src/services/**', 'src/events/**', 'src/lib/**', '!**/*.test.*'] },
-      data: { paths: ['prisma/**'] },
-      security: { paths: ['src/security/**', '!**/*.test.*'] },
-      platform: { paths: ['.env', '.env.example', 'package.json', '.gitignore'] },
-      quality: { paths: ['**/*.test.*'] },
-      knowledge: { paths: ['docs/**', 'README.md'] },
-    },
-  };
+  const s = baseSections();
+  s.sections.api.paths.push('pages/**');
   return s;
 };
 

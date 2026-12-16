@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createClassifier, parseCheckAttr, workspaceDirs } from '../lib/map/classify.js';
+import { createClassifier, parseCheckAttr, suggestionFor, workspaceDirs } from '../lib/map/classify.js';
 import { buildMap } from '../lib/map/build.js';
-import { cleanup, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
+import { baseSections, cleanup, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
 
 const make = (files, extra = {}) => createClassifier({ files, attrs: new Map(), workspaces: [], ...extra });
 
@@ -16,9 +16,9 @@ test('classify: a folder name alone never skips; it scans and tags suspect-vendo
     assert.equal(r.decision, 'scan', f);
     assert.ok(r.tags.includes('suspect-vendored'), f);
     assert.ok(r.evidence.some((e) => e.rule === 'folder-name'), f);
-    assert.match(r.suggest, /linguist-vendored$/);
+    assert.match(suggestionFor(f), /linguist-vendored$/);
   }
-  assert.equal(c('vendor/lib.js', { head: '' }).suggest, 'vendor/** linguist-vendored');
+  assert.equal(suggestionFor('vendor/lib.js'), 'vendor/** linguist-vendored');
 });
 
 test('classify: ecosystem proof of vendoring skips with reason vendored-proven', () => {
@@ -188,21 +188,11 @@ test('classify in the map: planted skip-evidence fixture', (t) => {
 });
 
 function skipSections() {
-  return {
-    version: 1,
-    ignore: ['factory/**', '.claude/**'],
-    aliases: { '@/': 'src/' },
-    sections: {
-      ui: { paths: ['src/ui/**', '!**/*.test.*'] },
-      api: { paths: ['src/api/**', 'src/build/**', '!**/*.test.*'] },
-      backend: { paths: ['src/services/**', 'src/events/**', 'src/lib/**', 'src/vendor/**', 'src/app.min.js', 'packages/**', 'vendor/**', 'go.mod', '!**/*.test.*'] },
-      data: { paths: ['prisma/**'] },
-      security: { paths: ['src/security/**', '!**/*.test.*'] },
-      platform: { paths: ['.env', '.env.example', 'package.json', '.gitignore', '.gitattributes'] },
-      quality: { paths: ['**/*.test.*'] },
-      knowledge: { paths: ['docs/**', 'README.md'] },
-    },
-  };
+  const s = baseSections();
+  s.sections.api.paths.push('src/build/**');
+  s.sections.backend.paths.push('src/vendor/**', 'src/app.min.js', 'packages/**', 'vendor/**', 'go.mod');
+  s.sections.platform.paths.push('.gitattributes');
+  return s;
 }
 
 test('init: git repos no longer ignore build, dist, out, vendor or __generated__ by default', (t) => {

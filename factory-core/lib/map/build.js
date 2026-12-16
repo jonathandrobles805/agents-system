@@ -26,7 +26,7 @@ import { CODE_EXT, lineIndex, stringSpans, stripComments } from './source.js';
 import { createResolver, mockTargets } from './packages.js';
 import { findKeys } from './keys.js';
 import { CLASSIFIER_VERSION, createClassifier, readAttributes, workspaceDirs } from './classify.js';
-import { HEAD_BYTES, MAX_SCAN_BYTES, buildCoverage, coverageFile, readCoverage, decodeUtf8, isBinary, languageOf, stronger } from './coverage.js';
+import { HEAD_BYTES, MAX_SCAN_BYTES, belowSyntactic, buildCoverage, decodeUtf8, isBinary, languageOf, readText, stronger } from './coverage.js';
 import { PACKS, runPacks } from './packs/index.js';
 import {
   DEFAULT_IGNORED_EVENTS,
@@ -49,7 +49,7 @@ import {
 
 const TEST_PATH = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 // The map's own outputs are never part of the map, or it could never be up to date with itself.
-export const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json', 'factory/map/coverage.json']);
+const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json', 'factory/map/coverage.json']);
 
 // How sure the core scanners are of each kind of link.
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
@@ -60,8 +60,7 @@ function readHead(abs) {
   const fd = openSync(abs, 'r');
   try {
     const buf = Buffer.alloc(HEAD_BYTES);
-    const n = readSync(fd, buf, 0, HEAD_BYTES, 0);
-    return buf.subarray(0, n);
+    return buf.subarray(0, readSync(fd, buf, 0, HEAD_BYTES, 0));
   } finally {
     closeSync(fd);
   }
@@ -82,8 +81,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const files = [];
   const ignoredBy = new Map();
   for (const f of all) {
-    if (tree.ignore.length && matchesAny(f, tree.ignore)) {
-      const pat = tree.ignore.find((p) => !p.startsWith('!') && matchesAny(f, [p]));
+    if (matchesAny(f, tree.ignore)) {
+      const pat = tree.ignore.find((p) => matchesAny(f, [p]));
       if (!ignoredBy.has(pat)) ignoredBy.set(pat, []);
       ignoredBy.get(pat).push(f);
     } else {
@@ -98,11 +97,6 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const add = (from, to, type, at, extra, confidence, producer = 'core') =>
     edges.push({ from, to, type, at, ...(extra || {}), producer, confidence: confidence ?? CORE_CONFIDENCE[type] ?? 1 });
 
-  for (const f of files) {
-    const { section } = classify(tree, f);
-    nodes[f] = { kind: 'file', section: section || null, lang: languageOf(f).lang };
-  }
-
   const resolveAll = createResolver(root, files, tree.aliases, settings.platform_variants);
   const classifier = createClassifier({ files, attrs: readAttributes(root, files), workspaces: workspaceDirs(root, all) });
 
@@ -113,17 +107,19 @@ export function buildAll(root, { packs = PACKS } = {}) {
     nodes[f].reason = reason;
   };
   for (const f of files) {
-    const n = nodes[f];
-    const { extractor } = languageOf(f);
+    const { lang, extractor } = languageOf(f);
+    const n = (nodes[f] = { kind: 'file', section: classify(tree, f).section || null, lang });
     if (isSecretPath(f)) {
       unread(f, 'secret-never-read');
       continue;
     }
     const abs = join(root, f);
-    // Evidence from the path alone (ignore rules, attributes, vendoring proof)
-    // explains a skip better than a size or encoding limit does.
-    const byPath = classifier(f, {});
-    const physical = (reason) => unread(f, byPath.decision === 'skip' ? byPath.reason : reason);
+    // Evidence from the path alone (attributes, vendoring proof) explains a
+    // skip better than a size or encoding limit does.
+    const physical = (reason) => {
+      const byPath = classifier(f, {});
+      unread(f, byPath.decision === 'skip' ? byPath.reason : reason);
+    };
     let st;
     try {
       st = statSync(abs);
@@ -173,10 +169,9 @@ export function buildAll(root, { packs = PACKS } = {}) {
   // An extractor that throws on a file marks it "extractor-error" instead of
   // stopping the build or leaving the file looking scanned.
   // FACTORY_FAULT=extract:<path> plants such a throw (tests only).
-  const fault = (process.env.FACTORY_FAULT || '').startsWith('extract:') ? process.env.FACTORY_FAULT.slice(8) : null;
+  const fault = /^extract:(.*)/.exec(process.env.FACTORY_FAULT || '')?.[1];
   const failed = new Set();
   const guard = (file, fn) => {
-    if (failed.has(file)) return;
     try {
       if (file === fault) throw new Error('planted fault');
       fn();
@@ -190,7 +185,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const parsed = [];
   for (const [f, raw] of texts) {
     if (!CODE_EXT.test(f)) continue;
-    const p = { file: f, code: '', lineOf: () => 1, imports: new Map(), consts: new Map(), routing: { defs: [], uses: [], consumed: new Set() } };
+    const p = { file: f };
     guard(f, () => {
       p.code = stripComments(raw);
       p.lineOf = lineIndex(p.code);
@@ -214,11 +209,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
           if (target !== p.file) add(p.file, target, 'imports', `${p.file}:${imp.line}`);
         }
       }
-      DYNAMIC_IMPORT.lastIndex = 0;
-      let m;
-      while ((m = DYNAMIC_IMPORT.exec(p.code))) {
-        if (quoted(m.index)) continue;
-        unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${p.lineOf(m.index)}`, producer: 'core' });
+      for (const m of p.code.matchAll(DYNAMIC_IMPORT)) {
+        if (!quoted(m.index)) unresolved.push({ from: p.file, kind: 'dynamic-import', at: `${p.file}:${p.lineOf(m.index)}`, producer: 'core' });
       }
     });
   }
@@ -413,24 +405,13 @@ export function buildAll(root, { packs = PACKS } = {}) {
     },
     isNode: (id) => Object.hasOwn(nodes, id),
     isTest: (f) => TEST_PATH.test(f),
-    resolve: (from, spec) => resolveAll(from, spec),
+    resolve: resolveAll,
     // Text of a file, with the same limits as the core scanners. null when the
     // file is unread (secret, too large, binary, not UTF-8, vendored...).
     read(f) {
       if (texts.has(f)) return texts.get(f);
-      if (readCache.has(f)) return readCache.get(f);
-      let out = null;
-      const n = nodes[f];
-      if (n?.kind === 'file' && n.read !== 'unread') {
-        try {
-          const buf = readFileSync(join(root, f));
-          if (buf.length <= MAX_SCAN_BYTES && !isBinary(buf)) out = decodeUtf8(buf);
-        } catch {
-          out = null;
-        }
-      }
-      readCache.set(f, out);
-      return out;
+      if (!readCache.has(f)) readCache.set(f, nodes[f]?.kind === 'file' && nodes[f].read !== 'unread' ? readText(join(root, f)) : null);
+      return readCache.get(f);
     },
     // Comment-stripped JS/TS code (line numbers kept), as the core scanners saw it.
     code: (f) => byFile.get(f)?.code ?? null,
@@ -460,8 +441,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
       if (!stronger(c.read, nodes[f].read)) continue;
       nodes[f].read = c.read;
       nodes[f].extractor = producer;
-      if (c.read === 'precise' || c.read === 'syntactic') delete nodes[f].reason;
-      else nodes[f].reason = c.reason;
+      if (belowSyntactic(c.read)) nodes[f].reason = c.reason;
+      else delete nodes[f].reason;
     }
     unresolved.push(...out.unresolved);
   }
@@ -579,5 +560,3 @@ export function readMap(root) {
   if (!m) throw new Error('No factory/map/map.json yet. Run "factory map build".');
   return m;
 }
-
-export { coverageFile, readCoverage };

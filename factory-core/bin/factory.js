@@ -20,9 +20,8 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { findRoot, readJson } from '../lib/repo.js';
 import { checkSections } from '../lib/sections.js';
 import { checkCards } from '../lib/cards.js';
-import { buildAll, coverageFile, mapFile, mapProblems, readMap, serialize } from '../lib/map/build.js';
-import { coverageProblems } from '../lib/map/coverage.js';
-import { formatSkips, listSkips } from '../lib/map/coverage.js';
+import { buildAll, mapFile, mapProblems, readMap, serialize } from '../lib/map/build.js';
+import { coverageFile, coverageProblems, formatSkips, listSkips } from '../lib/map/coverage.js';
 import { formatPacks, listPacks } from '../lib/map/packs/index.js';
 import { buildCochange } from '../lib/map/cochange.js';
 import { STATUS_EXIT, formatImpact, impact } from '../lib/impact.js';
@@ -166,34 +165,24 @@ const commands = {
     if (sub === 'check') {
       const { map: fresh, coverage } = buildAll(root);
       const errors = [];
-      const text = serialize(fresh);
-      const committed = existsSync(mapFile(root)) ? readFileSync(mapFile(root), 'utf8') : '';
-      if (text !== committed) errors.push('factory/map/map.json is out of date. Run "factory map build" and commit the result.');
-      const covText = serialize(coverage);
-      const covCommitted = existsSync(coverageFile(root)) ? readFileSync(coverageFile(root), 'utf8') : '';
-      if (covText !== covCommitted) errors.push('factory/map/coverage.json is out of date. Run "factory map build" and commit the result.');
+      const committed = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+      for (const [name, path, obj] of [['map.json', mapFile(root), fresh], ['coverage.json', coverageFile(root), coverage]]) {
+        if (serialize(obj) !== committed(path)) errors.push(`factory/map/${name} is out of date. Run "factory map build" and commit the result.`);
+      }
       // The ratchet's baseline: the base branch's coverage.json in CI (--base),
       // otherwise the committed one.
       let baseline = null;
-      if (opt('--base')) {
-        try {
-          baseline = JSON.parse(execFileSync('git', ['show', `${opt('--base')}:factory/map/coverage.json`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-        } catch {
-          console.log(`note: no factory/map/coverage.json at ${opt('--base')}, so the unread-code ratchet has no baseline yet.`);
-        }
-      } else if (covCommitted) {
-        try {
-          baseline = JSON.parse(covCommitted);
-        } catch {
-          baseline = null;
-        }
+      try {
+        baseline = JSON.parse(opt('--base') ? execFileSync('git', ['show', `${opt('--base')}:factory/map/coverage.json`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) : committed(coverageFile(root)));
+      } catch {
+        if (opt('--base')) console.log(`note: no factory/map/coverage.json at ${opt('--base')}, so the unread-code ratchet has no baseline yet.`);
       }
       const settings = readJson(configPath(root, 'map', 'settings.json')) || {};
       errors.push(...mapProblems(fresh), ...coverageProblems(fresh, coverage, baseline, settings));
       return report({ errors }, 'factory/map/map.json and coverage.json are up to date; no code is unread without a reason.');
     }
     if (sub === 'skips') {
-      const r = listSkips(root, readMap(root), { reason: opt('--reason') });
+      const r = listSkips(root, readMap(root), opt('--reason'));
       console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatSkips(r));
       return true;
     }
