@@ -218,6 +218,64 @@ test('xproc: a message pairs on every field it is sent with; a receiver needing 
   assert.ok(!impact(root, ['src/ui/popup.js'], { map: m }).candidates.some((c) => c.file === 'src/bg/other.js'));
 });
 
+// Tester B N1: `{ ...BASE, type }` was named by `type` alone, and the receiver
+// checking both fields was left receiver-only under a "complete" answer.
+test('xproc: a spread of a constant object adds its fields to the message; any other spread leaves it unknown', () => {
+  const root = repo({
+    'src/c.js': "export const BASE = { target: 'bg' };\n",
+    'src/ui.js': "import { BASE } from './c';\nchrome.runtime.sendMessage({ ...BASE, type: 'save' });\n",
+    'src/bg.js': "chrome.runtime.onMessage.addListener((msg) => {\n  if (msg.target === 'bg' && msg.type === 'save') return 1;\n});\n",
+  });
+  const m = build(root);
+  const id = 'channel:message:target=bg&type=save';
+  assert.equal(m.nodes[id].state, 'paired');
+  assert.ok(edge(m, 'src/ui.js', id, 'sends'));
+  const r = impact(root, ['src/bg.js'], { map: m });
+  assert.ok(r.candidates.some((c) => c.file === 'src/ui.js'));
+  writeFiles(root, { 'src/more.js': "export const go = (extra) => chrome.runtime.sendMessage({ ...extra, type: 'save' });\nexport const keep = (extra) => chrome.storage.local.set({ ...extra });\n" });
+  const m2 = build(root);
+  for (const at of ['src/more.js:1', 'src/more.js:2']) assert.deepEqual(unresolvedAt(m2, at).map((u) => u.kind), ['unknown-name'], at);
+  assert.equal(impact(root, ['src/bg.js'], { map: m2 }).status, 'partial');
+});
+
+// Tester B N7: one field checked for several values (`!== a && !== b`, `=== a || === b`).
+test('xproc: a receiver checking one field for several values receives each of them, with the other fields it checks', () => {
+  const root = repo({
+    'src/ui.js': [
+      "chrome.runtime.sendMessage({ type: 'save' });",
+      "chrome.runtime.sendMessage({ type: 'store' });",
+      "chrome.runtime.sendMessage({ target: 'bg', event: 'open' });",
+      "chrome.runtime.sendMessage({ target: 'other', event: 'shut' });",
+    ].join('\n'),
+    'src/bg.js': [
+      'chrome.runtime.onMessage.addListener((msg) => {',
+      "  if (msg.type !== 'save' && msg.type !== 'store') return;",
+      '});',
+      'chrome.runtime.onMessage.addListener((msg) => {',
+      "  if (msg.target === 'bg' && (msg.event === 'open' || msg.event === 'shut')) return 1;",
+      '});',
+    ].join('\n'),
+  });
+  const m = build(root);
+  for (const n of ['type=save', 'type=store', 'event=open&target=bg']) assert.equal(m.nodes[`channel:message:${n}`].state, 'paired', n);
+  assert.ok(!edge(m, 'src/bg.js', 'channel:message:event=shut&target=other'), 'shut is taken only with target bg');
+});
+
+// Tester B minor: two senders on one channel were listed as each other's dependents.
+test('xproc: impact follows a channel from a sender to its receivers and from a receiver to its senders, never sender to sender', () => {
+  const root = repo({
+    'src/a.js': "chrome.runtime.sendMessage({ type: 'x' });\n",
+    'src/c.js': "chrome.runtime.sendMessage({ type: 'x' });\n",
+    'src/b.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.type === 'x' || msg.type === 'y') chrome.tabs.sendMessage(1, { type: 'z' }); });\n",
+    'src/d.js': "chrome.runtime.sendMessage({ type: 'y' });\n",
+    'src/e.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.type === 'z') return 1; });\n",
+  });
+  const m = build(root);
+  const files = (target) => impact(root, [target], { map: m }).candidates.map((c) => c.file).sort();
+  assert.deepEqual(files('src/a.js'), ['src/b.js', 'src/e.js'], 'b relays to e; d only sends to b too');
+  assert.deepEqual(files('src/b.js'), ['src/a.js', 'src/c.js', 'src/d.js', 'src/e.js']);
+});
+
 test('xproc: a typed listener parameter still shows the names it checks', () => {
   const m = build(repo({
     'src/ui.ts': "chrome.runtime.sendMessage({ type: 'wakeup' });\nchrome.runtime.sendMessage({ type: 'wake2' });\n",

@@ -17,6 +17,8 @@ import { readCard, resolveCard, riskTagsFor } from './cards.js';
 import { rank } from './rank/model.js';
 
 const CORE_KINDS = new Set(['file', 'route', 'env', 'table', 'event', 'key', 'consumer']);
+// The two sides of a channel or member: a file on one side depends on the other side only.
+const SIDE = { sends: 'send', connects: 'send', 'writes-key': 'send', calls: 'send', receives: 'recv', accepts: 'recv', 'reads-key': 'recv', defines: 'recv' };
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 export const isTest = (f) => TEST_FILE.test(f);
 const MUST_REVIEW = 50;
@@ -232,10 +234,14 @@ export function graphCandidates(g, targets, depth) {
       hub('defines', 'calls', 'calls');
       // A node a pack adds (channel, member, contract, entry) joins every file
       // linked to it, in both directions: a receiver depends on its senders and
-      // a sender on its receivers.
+      // a sender on its receivers, never a sender on another sender. The walk
+      // keeps its direction: a file reached as a receiver goes on to what it
+      // sends, not back to its own senders (and a sender the other way).
+      const came = SIDE[reached.get(node)?.edge?.type];
       for (const d of outOf(node)) {
         if (CORE_KINDS.has(map.nodes[d.to]?.kind)) continue;
-        const others = into(d.to).filter((c) => c.from !== node);
+        if (came && SIDE[d.type] === came) continue;
+        const others = into(d.to).filter((c) => c.from !== node && !(SIDE[d.type] && SIDE[d.type] === SIDE[c.type]));
         for (const c of others) visit(c.from, hop, `${c.type} ${d.to}`, c, node, 0.9 / fan(others.length) / fan(others.length));
       }
       hub('emits', 'listens', 'listens to');

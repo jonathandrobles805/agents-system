@@ -150,8 +150,8 @@ export function nameOf(S, file, text, depth = 0) {
     const s = S.src(o.file);
     // An enum member, or a key of a constant object (`MESSAGES.READY`).
     let v = s?.enums.get(o.name)?.get(m[2]);
-    const obj = v === undefined && s && new RegExp(`\\b(?:const|let)\\s+${esc(o.name)}\\s*(?::[^=]+)?=\\s*\\{`).exec(s.code);
-    if (obj) v = /^(['"])([^'"]*)\1$/.exec(objectFields(s.code.slice(obj.index + obj[0].length - 1))?.find((f) => f.key === m[2])?.value?.trim().replace(/\s+as\s+const$/, '') || '')?.[2];
+    const obj = v === undefined && constObject(S, file, m[1]);
+    if (obj) v = /^(['"])([^'"]*)\1$/.exec(objectFields(obj.text)?.find((f) => f.key === m[2])?.value?.trim().replace(/\s+as\s+const$/, '') || '')?.[2];
     // A member of a package's enum keeps its text (both sides spell it the
     // same); a local property with no constant value (`event.data`) is not a name.
     if (v === undefined && !o.external) return { dynamic: true };
@@ -179,13 +179,48 @@ function returnedLiterals(s, name) {
   return [...new Set(returns)].sort();
 }
 
-// Top-level `key: value` pairs (and shorthand keys) of an object literal text.
+// The object literal a constant (here or imported) is set to: { file, text }.
+function constObject(S, file, name) {
+  const o = S.origin(file, name);
+  const s = S.src(o.file);
+  const d = s && new RegExp(`\\b(?:const|let)\\s+${esc(o.name)}\\s*(?::[^=]+)?=\\s*\\{`).exec(s.code);
+  return d ? { file: o.file, text: s.code.slice(d.index + d[0].length - 1, matchParen(s.code, d.index + d[0].length - 1) + 1) } : null;
+}
+
+// An object literal's fields with each `...X` of a constant object replaced
+// by X's own fields (a later key wins). Each field keeps the file its value
+// is read in; a spread of anything else is { spread } and has no fields.
+// Null when the text is no object literal.
+export function spreadFields(S, file, text, depth = 0) {
+  const fields = objectFields(text);
+  if (!fields) return null;
+  const out = new Map();
+  for (const f of fields) {
+    const id = f.spread && new RegExp(`^(${ID})$`).exec(f.spread)?.[1];
+    const obj = id && depth < 3 && constObject(S, file, id);
+    const parts = !f.spread ? [{ ...f, file }] : obj ? spreadFields(S, obj.file, obj.text, depth + 1) : [f];
+    for (const p of parts) {
+      const k = p.key ?? `\0${out.size}`;
+      out.delete(k);
+      out.set(k, p);
+    }
+  }
+  return [...out.values()];
+}
+
+// Top-level `key: value` pairs (and shorthand keys) of an object literal
+// text; a spread `...x` is { spread: 'x' }.
 export function objectFields(text) {
   const t = text.trim();
   if (!t.startsWith('{')) return null;
   const out = [];
   const body = t.slice(1, matchParen(t, 0));
   for (const part of splitTop(body)) {
+    const spread = /^\s*\.\.\.([\s\S]+)$/.exec(part.text)?.[1].trim();
+    if (spread) {
+      out.push({ key: null, spread, offset: part.start });
+      continue;
+    }
     const m = new RegExp(`^(?:(['"])([^'"\\n]+)\\1|(${ID})|\\[\\s*([^\\]]+)\\])\\s*(?::\\s*([\\s\\S]*))?$`).exec(part.text.trim());
     if (m) out.push({ key: m[2] ?? m[3] ?? null, computed: m[4] ?? null, value: m[5] ?? m[3] ?? null, offset: part.start + part.text.length - part.text.trimStart().length });
   }

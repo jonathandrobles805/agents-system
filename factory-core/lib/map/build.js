@@ -578,8 +578,13 @@ export function buildAll(root, { packs = PACKS } = {}) {
         for (const u of urls) {
           const at = `${p.file}:${u.line}`;
           const hits = matchRoutes(candidates(u), u).filter((r) => !r.files.has(p.file) && inScope(r, p.file, u));
-          if (hits.length > MAX_TARGETS) {
-            unresolved.push({ from: p.file, kind: 'ambiguous-call', at, candidates: hits.length, detail: `could reach ${hits.length} routes (${u.path}): unknown, check`, producer: 'core' });
+          // From a shared package, a path several apps serve is any one of them.
+          const servers = (r) => (u.mode === 'exact' && !appOf(p.file) && appsOf.get(r.id)?.size) || 1;
+          const reach = hits.reduce((n, r) => n + servers(r), 0);
+          if (u.base && hits.length) {
+            unresolved.push({ from: p.file, kind: 'ambiguous-call', at, candidates: hits.length, detail: `base URL ${u.base} is computed: could reach ${hits.length} route(s) (${u.path}): unknown, check`, producer: 'core' });
+          } else if (reach > MAX_TARGETS || reach > hits.length) {
+            unresolved.push({ from: p.file, kind: 'ambiguous-call', at, candidates: reach, detail: `could reach ${reach} routes (${u.path}${reach > hits.length ? ', served by several apps' : ''}): unknown, check`, producer: 'core' });
           } else for (const r of hits) add(p.file, r.id, 'calls', at, undefined, u.mode === 'suffix' ? 0.7 : 0.9);
         }
       });

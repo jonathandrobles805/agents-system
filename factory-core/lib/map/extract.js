@@ -388,6 +388,7 @@ function urlShape(value) {
 // comes before it (`base + '/x'`, `${server}/x`), so it matches route endings.
 export function findUrlCandidates(code, lineOf, consumed, resolveConst) {
   const out = [];
+  const bases = clientBases(code, resolveConst);
   const re = /(['"])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^\\`])*)`/g;
   let m;
   while ((m = re.exec(code))) {
@@ -396,9 +397,10 @@ export function findUrlCandidates(code, lineOf, consumed, resolveConst) {
     let k = m.index - 1;
     while (k >= 0 && /\s/.test(code[k])) k--;
     const afterPlus = code[k] === '+';
-    // A plain string is a URL only when it starts like one or follows a known
-    // constant: most strings (import paths, words) stop here.
-    if (m[3] === undefined && !afterPlus && m[2][0] !== '/' && !m[2].startsWith('http')) continue;
+    const client = bases.get(m.index);
+    // A plain string is a URL only when it starts like one, follows a known
+    // constant or is a based client's path: most strings (import paths, words) stop here.
+    if (m[3] === undefined && !afterPlus && !client && m[2][0] !== '/' && !m[2].startsWith('http')) continue;
     let n = end;
     while (n < code.length && /\s/.test(code[n])) n++;
     const beforePlus = code[n] === '+';
@@ -442,12 +444,37 @@ export function findUrlCandidates(code, lineOf, consumed, resolveConst) {
       }
     }
     if (beforePlus && text.endsWith('/')) text += ':param';
+    let base;
+    if (client && mode === 'exact' && !text.startsWith('http')) {
+      const path = `/${text.replace(/^\//, '')}`;
+      if (client.base !== undefined) text = client.base.replace(/\/$/, '') + path;
+      else [text, mode, hint, base] = [path, 'suffix', client.computed, client.computed];
+    }
     if (mode === 'suffix' && !text.startsWith('/')) continue;
     const shape = urlShape(text);
     if (!shape) continue;
-    out.push({ ...shape, mode, hint, line: lineOf(m.index) });
+    out.push({ ...shape, mode, hint, line: lineOf(m.index), ...(base ? { base } : {}) });
   }
   return out;
+}
+
+// HTTP clients made with a base URL (`axios.create({ baseURL })`, ky's
+// `prefixUrl`, ofetch's `baseURL`): the offset of the first argument of each
+// call through one -> { base } when the base is known, else { computed }.
+const BASED_CLIENT = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:axios\s*\.\s*create|ky\s*\.\s*(?:create|extend)|ofetch\s*\.\s*create)\s*\(\s*\{/g;
+function clientBases(code, resolveConst) {
+  const at = new Map();
+  if (!/\b(?:axios|ky|ofetch)\s*\.\s*(?:create|extend)\b/.test(code)) return at;
+  for (const m of code.matchAll(BASED_CLIENT)) {
+    const open = m.index + m[0].length - 1;
+    const value = /\b(?:baseURL|baseUrl|prefixUrl)\s*:\s*([^,}\n]+)/.exec(code.slice(open, matchParen(code, open)))?.[1].trim();
+    if (!value) continue;
+    const lit = /^(['"`])([^'"`$]*)\1$/.exec(value)?.[2] ?? (/^[A-Za-z_$][\w$]*$/.test(value) ? resolveConst(value) : null);
+    const client = typeof lit === 'string' ? { base: lit } : { computed: value };
+    const call = new RegExp(`(?<![\\w$.])${m[1].replace(/\$/g, '\\$')}\\s*(?:\\.\\s*(?:get|post|put|patch|delete|head|options)\\s*)?(?:<[^>()]*>\\s*)?\\(\\s*`, 'g');
+    for (const c of code.matchAll(call)) at.set(c.index + c[0].length, client);
+  }
+  return at;
 }
 
 // Bare uses of an imported URL constant: `url: ORDERS_URL`.
