@@ -21,7 +21,7 @@ export default {
     const r = routeOutput(ctx);
     for (const f of ctx.files) {
       const dir = owner(f);
-      const m = dir !== null && !ctx.isTest(f) && ROUTE_FILE.exec(rel(dir, f));
+      const m = dir !== null && ROUTE_FILE.exec(rel(dir, f));
       if (!m) continue;
       const verbs = ctx.code(f) ? exportedVerbs(ctx.code(f), ctx.lineOf(f)) : [];
       if (!verbs.length) r.out.unresolved.push({ from: f, kind: 'unknown-name', at: `${f}:1`, detail: 'route file exports no HTTP verb' });

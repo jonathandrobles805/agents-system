@@ -4,7 +4,10 @@ A pack teaches the map one framework, protocol or language: file-based routes,
 an RPC client, extension messaging, a Go or Python scanner. Its output goes into
 the ONE map (`factory/map/map.json`), next to what the core scanners found.
 
-factory-core ships no packs. The only pack in this repository is the example in
+factory-core ships four route packs on one shared engine (`routes-engine.js`:
+package detection, folder -> route pattern, exported verbs, and linking a call
+behind the ambiguity gate): `nextjs`, `medusa`, `rpc-dotted` and `openapi`.
+Their rules are in the main README ("Route packs"); the contract example is in
 `test/packs.test.js`.
 
 ## Where a pack lives

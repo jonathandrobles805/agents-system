@@ -9,10 +9,24 @@ const VERBS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 // More candidates than this and a call is "unknown, check", never a guess.
 const MAX_TARGETS = 3;
 
+// detect and produce see the same frozen file list, so work done for detect
+// is kept for produce instead of scanning the repository twice.
+const cache = new WeakMap();
+export function once(ctx, key, fn) {
+  if (!cache.has(ctx.files)) cache.set(ctx.files, new Map());
+  const memo = cache.get(ctx.files);
+  if (!memo.has(key)) memo.set(key, fn());
+  return memo.get(key);
+}
+
 // Folders whose package.json depends on one of `deps`: dir -> evidence.
 // `owner(file)` is the folder of the file's nearest package.json, as Node
 // finds it, when that folder is one of them.
 export function packageRoots(ctx, deps) {
+  return once(ctx, `roots:${deps}`, () => findRoots(ctx, deps));
+}
+
+function findRoots(ctx, deps) {
   const dirs = [];
   const roots = new Map();
   for (const f of ctx.files) {
@@ -32,7 +46,7 @@ export function packageRoots(ctx, deps) {
   }
   dirs.sort((a, b) => b.length - a.length);
   const owner = (file) => {
-    const dir = dirs.find((d) => d === '.' || file.startsWith(d + '/'));
+    const dir = dirs.find((d) => d !== '.' && file.startsWith(d + '/')) ?? (dirs.includes('.') ? '.' : null);
     return roots.has(dir) ? dir : null;
   };
   return { roots, owner, rel: (dir, file) => (dir === '.' ? file : file.slice(dir.length + 1)) };

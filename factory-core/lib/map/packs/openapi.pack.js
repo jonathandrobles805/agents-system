@@ -4,13 +4,13 @@
 import { parseYamlDocuments } from '../../init/formats.js';
 import { joinPath, normalizeRoute } from '../extract.js';
 import { lineIndex } from '../source.js';
-import { packageRoots, routeOutput } from './routes-engine.js';
+import { once, packageRoots, routeOutput } from './routes-engine.js';
 
 const SPEC = /^(?:openapi|swagger)\s*:|^\s*"(?:openapi|swagger)"\s*:/m;
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 const CALL = /\.\s*(GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE)\s*\(\s*(['"`])(\/[^'"`]*)\2/g;
 
-const specFiles = (ctx) => ctx.files.filter((f) => /\.(?:json|ya?ml)$/.test(f) && SPEC.test(ctx.read(f) || ''));
+const specFiles = (ctx) => once(ctx, 'openapi', () => ctx.files.filter((f) => /\.(?:json|ya?ml)$/.test(f) && SPEC.test(ctx.read(f) || '')));
 
 export default {
   id: 'openapi',

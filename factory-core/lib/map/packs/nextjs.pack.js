@@ -21,7 +21,7 @@ export default {
     const r = routeOutput(ctx);
     for (const f of ctx.files) {
       const dir = owner(f);
-      if (dir === null || ctx.isTest(f)) continue;
+      if (dir === null) continue;
       const path = rel(dir, f);
       const base = /^next\.config\.[cm]?[jt]s$/.test(path) ? (ctx.code(f) || '').search(/\bbasePath\b/) : -1;
       if (base >= 0) r.out.unresolved.push({ from: f, kind: 'unknown-name', at: `${f}:${ctx.lineOf(f)(base)}`, detail: 'basePath is set: routes of this app are listed without it' });

@@ -66,6 +66,7 @@ const medusaFiles = {
   'shop/src/api/admin/sellers/[id]/route.ts': 'export const GET = async () => {};\n',
   'shop/src/api/admin/sellers/[id]/approve/route.ts': 'export const POST = async () => {};\n',
   'shop/src/messaging/api/store/messages/route.ts': 'export const GET = async () => {};\n',
+  'shop/src/api/admin/notifications/test/route.ts': 'export const POST = async () => {};\n',
   'shop/src/workflows/route.ts': 'export const GET = async () => {};\n',
   'shop/src/api/middlewares.ts': 'export default {};\n',
   'src/ui/sellers.js': [
@@ -82,7 +83,8 @@ test('medusa: src/api/**/route.ts exports become routes; SDK callers link, dangl
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('medusa')] });
   const routes = Object.keys(m.nodes).filter((id) => id.startsWith('route:') && !id.startsWith('route:/api')).sort();
-  assert.deepEqual(routes, ['route:/admin/sellers', 'route:/admin/sellers/:param', 'route:/admin/sellers/:param/approve', 'route:/store/messages']);
+  // A folder named test/ is part of the URL, not a test.
+  assert.deepEqual(routes, ['route:/admin/notifications/test', 'route:/admin/sellers', 'route:/admin/sellers/:param', 'route:/admin/sellers/:param/approve', 'route:/store/messages']);
   assert.deepEqual(m.nodes['route:/admin/sellers'].methods, ['GET', 'POST']);
   assert.equal(defines(m, 'route:/admin/sellers')[0].producer, 'pack:medusa@1');
   assert.deepEqual(calls(m, 'src/ui/sellers.js'), ['route:/admin/sellers', 'route:/admin/sellers/:param']);
@@ -118,6 +120,7 @@ const rpcFiles = {
     '',
   ].join('\n'),
   'server/api/users.ts': 'router.post("users.create", async () => {});\nrouter.post("users.info", async () => {});\nrouter.post("users.list", async () => {});\nexport default router;\n',
+  'server/api/cron.ts': 'router.register("cron.:period", ["get", "post"], h);\nrouter.register("files.redirect", ["get"], h);\nrouter.get(`${id}.logout`, h);\nexport default router;\n',
   'plugins/slack/api.ts': 'router.post("hooks.slack", async () => {});\nrouter.post("hooks.create", async () => {});\nrouter.post("users.create", async () => {});\nexport default router;\n',
   'src/ui/store.ts': [
     'export const list = () => client.post("/documents.list", {});',
@@ -125,6 +128,9 @@ const rpcFiles = {
     'export const info = () => client.post<Res>(',
     '  "/users.info");',
     'export const nope = () => client.post("/documents.nothing");',
+    'export const cron = () => client.post("/cron.daily");',
+    'export const dyn = (path) => client.post(path);',
+    'export const map = (k) => cache.get(k);',
     '',
   ].join('\n'),
 };
@@ -142,12 +148,18 @@ test('rpc-dotted: router.post("a.b") under a mount, client.post("/a.b") callers,
   // Callers link by the RPC name.
   const e = m.edges.find((x) => x.from === 'src/ui/store.ts' && x.to === 'route:/api/documents.list');
   assert.deepEqual([e.at, e.confidence, e.producer], ['src/ui/store.ts:1', 0.8, 'pack:rpc-dotted@1']);
-  assert.deepEqual(calls(m, 'src/ui/store.ts'), ['route:/api/documents.list', 'route:/api/users.info']);
+  assert.deepEqual(calls(m, 'src/ui/store.ts'), ['route:/api/cron.:period', 'route:/api/documents.list', 'route:/api/users.info']);
+  // router.register(name, methods): methods from the list; a name built at runtime is unknown.
+  assert.deepEqual(m.nodes['route:/api/cron.:period'].methods, ['GET', 'POST']);
+  assert.deepEqual(m.nodes['route:/api/files.redirect'].methods, ['GET']);
+  assert.match(unres(m, 'server/api/cron.ts')[0].detail, /built at runtime/);
   // `/${x}.create` fits 4 routes, more than 3: no links, one unknown record.
   const amb = unres(m, 'src/ui/store.ts').find((u) => u.kind === 'ambiguous-call');
   assert.deepEqual([amb.at, amb.candidates], ['src/ui/store.ts:2', 4]);
   assert.match(amb.detail, /could reach 4 routes \(\/\*\.create\): unknown, check/);
   assert.ok(unres(m, 'src/ui/store.ts').some((u) => u.at === 'src/ui/store.ts:5' && /dangling/.test(u.detail)));
+  // A client that calls RPC names elsewhere, given a computed path, is recorded; other .get() calls are not.
+  assert.deepEqual(unres(m, 'src/ui/store.ts').filter((u) => /runtime/.test(u.detail)).map((u) => u.at), ['src/ui/store.ts:7']);
   // Impact on a handler says the ambiguous caller might reach it.
   const text = formatImpact(impact(root, ['server/api/documents.ts'], { map: m }));
   assert.match(text, /COVERAGE: PARTIAL/);
