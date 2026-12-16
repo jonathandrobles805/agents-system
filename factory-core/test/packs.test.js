@@ -54,8 +54,8 @@ const sections = () => {
   return s;
 };
 
-test('packs: factory-core ships no framework packs', () => {
-  assert.deepEqual(PACKS, []);
+test('packs: factory-core ships the tree-sitter language packs and no framework pack', () => {
+  assert.deepEqual(PACKS.map((p) => p.id), ['go', 'python', 'solidity']);
 });
 
 test('packs: the pack contract is validated', () => {
@@ -133,6 +133,6 @@ test('packs: factory packs lists each detected pack with its evidence and counts
   assert.match(text, /1 node\(s\), 1 link\(s\), 1 coverage state\(s\), 1 unresolved/);
   const cli = runCli(root, ['packs']);
   assert.equal(cli.code, 0, cli.out);
-  assert.match(cli.out, /No pack detected \(0 available\)/);
+  assert.match(cli.out, /No pack detected \(3 available\)/);
   assert.deepEqual(JSON.parse(runCli(root, ['packs', '--json']).out), []);
 });

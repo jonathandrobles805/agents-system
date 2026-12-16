@@ -1,0 +1,149 @@
+// The tree-sitter language packs (go, python, solidity): an optional add-on.
+// With it, imports resolve the way each language does; without it, nothing
+// changes: those files stay text-only and impact answers about them are unknown.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { buildMap, serialize } from '../lib/map/build.js';
+import { impact } from '../lib/impact.js';
+import { CLI, cleanup, makeFixture, runCli } from './helpers.js';
+
+const skip = await import('web-tree-sitter').then(() => false, () => 'web-tree-sitter (optional add-on) is not installed');
+const links = (map, from) => [...new Set(map.edges.filter((e) => e.from === from && e.type === 'imports').map((e) => e.to))].sort();
+
+test('go: an import links the files defining the names used; siblings link by package-level names', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'go.mod': 'module example.com/app\n\nrequire example.com/lib v1.0.0\n\nreplace example.com/lib => ./third/lib\n',
+      'go.work': 'go 1.22\n\nuse (\n\t.\n\t./tools\n)\n',
+      'pkg/api/api.go': 'package api\n\nimport (\n\t"example.com/app/pkg/store"\n\tlib "example.com/lib/util"\n\t"example.com/tools/gen"\n\t"fmt"\n\t_ "example.com/app/pkg/plugins"\n)\n\nvar tracer = store.Open()\n\nfunc Register() { fmt.Println(lib.X, gen.Run) }\n',
+      'pkg/api/server.go': 'package api\n\nfunc Serve() { _ = tracer; Register() }\n',
+      'pkg/api/server_test.go': 'package api\n\nfunc TestServe() { Serve() }\n',
+      'pkg/store/open.go': 'package store\n\nfunc Open() int { return 1 }\n',
+      'pkg/store/close.go': 'package store\n\nfunc Close() {}\n',
+      'pkg/plugins/a.go': 'package plugins\n\nfunc init() {}\n',
+      'pkg/plugins/b.go': 'package plugins\n',
+      'pkg/nested/go.mod': 'module example.com/other\n',
+      'pkg/nested/n.go': 'package nested\n\nfunc N() {}\n',
+      'pkg/use/use.go': 'package use\n\nimport (\n\t"example.com/app/pkg/nested"\n\t"example.com/app/pkg/gone"\n)\n\nvar _ = nested.N\n',
+      'third/lib/go.mod': 'module example.com/lib\n',
+      'third/lib/util/u.go': 'package util\n\nvar X = 1\n',
+      'tools/go.mod': 'module example.com/tools\n',
+      'tools/gen/gen.go': 'package gen\n\nfunc Run() {}\n',
+      'svc/go.mod': 'module example.com/svc\n',
+      'svc/vendor/modules.txt': '# example.com/dep v1.0.0\n',
+      'svc/vendor/example.com/dep/d.go': 'package dep\n\nfunc D() {}\n',
+      'svc/main.go': 'package main\n\nimport "example.com/dep"\n\nfunc main() { dep.D() }\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  // store.Open is in open.go only; a local replace and a go.work module resolve; the blank import links its package.
+  assert.deepEqual(links(map, 'pkg/api/api.go'), ['pkg/plugins/a.go', 'pkg/plugins/b.go', 'pkg/store/open.go', 'third/lib/util/u.go', 'tools/gen/gen.go']);
+  assert.deepEqual(links(map, 'pkg/api/server.go'), ['pkg/api/api.go']);
+  assert.deepEqual(links(map, 'pkg/api/server_test.go'), ['pkg/api/server.go']);
+  assert.equal(map.edges.find((e) => e.from === 'pkg/api/server.go').basis, 'same-package');
+  // A directory inside a nested module is not part of the outer module.
+  assert.deepEqual(links(map, 'pkg/use/use.go'), []);
+  assert.deepEqual(
+    map.unresolved.filter((u) => u.from === 'pkg/use/use.go').map((u) => u.detail),
+    ['example.com/app/pkg/nested', 'example.com/app/pkg/gone'],
+  );
+  assert.deepEqual(links(map, 'svc/main.go'), ['svc/vendor/example.com/dep/d.go']);
+  assert.equal(map.nodes['pkg/api/api.go'].read, 'syntactic');
+  assert.equal(map.nodes['pkg/api/api.go'].extractor, 'pack:go@1');
+  assert.match(map.packs.find((p) => p.id === 'go').evidence[0], /\.go file\(s\), parsed with tree-sitter-go@/);
+  assert.equal(serialize(buildMap(root)), serialize(map), 'same code, same map');
+});
+
+test('go: planted new package imported by pkg/api: its impact includes api.go', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'go.mod': 'module example.com/app\n',
+      'pkg/api/api.go': 'package api\n\nimport "example.com/app/pkg/fresh"\n\nfunc Routes() { fresh.Handle() }\n',
+      'pkg/fresh/fresh.go': 'package fresh\n\nfunc Handle() {}\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  assert.ok(impact(root, ['pkg/fresh/fresh.go']).candidates.some((c) => c.file === 'pkg/api/api.go'));
+});
+
+test('a Go file with a syntax error and a .zig file are unread: impact says unknown, check names them', { skip }, (t) => {
+  const root = makeFixture({
+    files: { 'go.mod': 'module example.com/app\n', 'src/api/broken.go': 'package api\n\nfunc Broken( {\n', 'src/api/tool.zig': 'const std = @import("std");\n' },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/broken.go']);
+  assert.equal(r.status, 'unknown');
+  assert.deepEqual(r.unknown.targets, [{ target: 'src/api/broken.go', read: 'unread', reason: 'extractor-error', lang: 'go' }]);
+  assert.equal(impact(root, ['src/api/tool.zig']).status, 'unknown');
+  const check = runCli(root, ['map', 'check']);
+  assert.equal(check.code, 1);
+  assert.match(check.out, /src\/api\/broken\.go {2}\(extractor-error\)/);
+});
+
+test('python: relative imports, packages, src layout, project roots and split namespace packages', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'netbox/manage.py': 'from dcim.models import Device\nimport django\n',
+      'netbox/dcim/__init__.py': '',
+      'netbox/dcim/models/__init__.py': 'from .devices import Device\n',
+      'netbox/dcim/models/devices.py': 'class Device: pass\n',
+      'netbox/dcim/views.py': 'from . import models\nfrom .models import devices, Device\nfrom ..nowhere import missing\nfrom .nothere import x\n',
+      'src/ns/alpha.py': 'A = 1\n',
+      'plugins/ns/beta.py': 'B = 1\n',
+      'plugins/setup.py': '',
+      'app.py': 'from ns import alpha, beta\nimport ns\nimport ns.gamma\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  assert.deepEqual(links(map, 'netbox/manage.py'), ['netbox/dcim/models/__init__.py']);
+  assert.deepEqual(links(map, 'netbox/dcim/models/__init__.py'), ['netbox/dcim/models/devices.py']);
+  assert.deepEqual(links(map, 'netbox/dcim/views.py'), ['netbox/dcim/models/__init__.py', 'netbox/dcim/models/devices.py']);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'netbox/dcim/views.py').map((u) => u.detail), ['..nowhere', '.nothere']);
+  // ns is split across src/ and plugins/ (plugins/ holds setup.py, so it is a root): both portions link.
+  assert.deepEqual(links(map, 'app.py'), ['plugins/ns/beta.py', 'src/ns/alpha.py']);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'app.py').map((u) => u.detail), ['ns.gamma']);
+});
+
+test('solidity: relative paths, the closest remappings, foundry lib, inheritance through imports', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'remappings.txt': '@lib/=shared/\n',
+      'foundry.toml': '[profile.default]\nremappings = ["@oz/=contracts/"]\n',
+      'contracts/Base.sol': 'pragma solidity ^0.8.0;\ncontract Base {}\n',
+      'contracts/Token.sol': 'import "./Mid.sol";\nimport "@oz/Base.sol";\nimport "forge-std/Test.sol";\ncontract Token is Mid, Root {}\n',
+      'contracts/Mid.sol': 'import {Root} from "../shared/Root.sol";\ncontract Mid {}\n',
+      'contracts/Bad.sol': 'import "./Nope.sol";\ncontract Bad is Ghost {}\n',
+      'shared/Root.sol': 'contract Root {}\n',
+      'lib/forge-std/src/Test.sol': 'contract Test {}\n',
+      'pkg/remappings.txt': '@lib/=local/\n',
+      'pkg/local/X.sol': 'contract X {}\n',
+      'pkg/A.sol': 'import "@lib/X.sol";\nimport "@openzeppelin/contracts/token/ERC20.sol";\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  assert.deepEqual(links(map, 'contracts/Token.sol'), ['contracts/Base.sol', 'contracts/Mid.sol', 'lib/forge-std/src/Test.sol', 'shared/Root.sol']);
+  assert.equal(map.edges.find((e) => e.from === 'contracts/Token.sol' && e.to === 'shared/Root.sol').basis, 'inherits');
+  // pkg/remappings.txt is closer than the root one; a package outside git is not "unresolved".
+  assert.deepEqual(links(map, 'pkg/A.sol'), ['pkg/local/X.sol']);
+  assert.ok(!map.unresolved.some((u) => u.from === 'pkg/A.sol'));
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'contracts/Bad.sol').map((u) => [u.kind, u.detail]), [['unresolved-import', './Nope.sol'], ['unknown-name', 'Ghost']]);
+});
+
+test('without the add-on, the packs do not detect and Go files stay text-only', (t) => {
+  const root = makeFixture({ files: { 'go.mod': 'module example.com/app\n', 'main.go': 'package main\n' } });
+  t.after(() => cleanup(root));
+  // A loader hook that makes web-tree-sitter impossible to import.
+  const hook = `data:text/javascript,export async function resolve(s, c, next) { if (s === 'web-tree-sitter') throw new Error('absent'); return next(s, c); }`;
+  const register = `data:text/javascript,import { register } from 'node:module'; register(${JSON.stringify(hook)});`;
+  const r = spawnSync(process.execPath, ['--import', register, CLI, 'map', 'build'], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const map = JSON.parse(runCli(root, ['impact', 'main.go', '--json']).out);
+  assert.equal(map.status, 'unknown');
+  assert.equal(map.unknown.targets[0].reason, 'no-extractor-for-language');
+});

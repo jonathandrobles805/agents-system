@@ -438,7 +438,9 @@ export function buildAll(root, { packs = PACKS } = {}) {
       if (e.type === 'defines' && e.to.startsWith('route:')) indexRoute(e.to.slice(6), e.from);
     }
     for (const [f, c] of Object.entries(out.coverage)) {
-      if (!stronger(c.read, nodes[f].read)) continue;
+      // A language pack that could not parse a file knows more than "no extractor".
+      const truer = belowSyntactic(c.read) && nodes[f].reason === 'no-extractor-for-language';
+      if (!stronger(c.read, nodes[f].read) && !truer) continue;
       nodes[f].read = c.read;
       nodes[f].extractor = producer;
       if (belowSyntactic(c.read)) nodes[f].reason = c.reason;

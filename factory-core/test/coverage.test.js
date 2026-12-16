@@ -25,7 +25,7 @@ test('coverage: fixed lists of states, reasons and partial flags', () => {
 test('coverage: every tracked file gets exactly one state and a reason when below syntactic', (t) => {
   const root = makeFixture({
     files: {
-      'src/services/api.go': 'package api\n// calls /api/history\n',
+      'src/services/api.rb': 'module Api\n# calls /api/history\nend\n',
       'src/lib/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 1, 2]).toString('latin1'),
       'src/lib/huge.js': "export const a = 1;\n" + '//'.padEnd(1100000, 'y') + '\n',
       'src/lib/dyn.js': "export const load = (name) => import(name);\nimport { x } from './missing';\n",
@@ -45,8 +45,8 @@ test('coverage: every tracked file gets exactly one state and a reason when belo
   assert.equal(map.nodes['src/api/history.js'].read, 'syntactic');
   assert.equal(map.nodes['src/api/history.js'].extractor, 'core');
   assert.deepEqual(
-    { read: map.nodes['src/services/api.go'].read, reason: map.nodes['src/services/api.go'].reason, lang: map.nodes['src/services/api.go'].lang },
-    { read: 'text-only', reason: 'no-extractor-for-language', lang: 'go' },
+    { read: map.nodes['src/services/api.rb'].read, reason: map.nodes['src/services/api.rb'].reason, lang: map.nodes['src/services/api.rb'].lang },
+    { read: 'text-only', reason: 'no-extractor-for-language', lang: 'ruby' },
   );
   assert.equal(map.nodes['src/lib/logo.png'].reason, 'binary');
   assert.equal(map.nodes['src/lib/huge.js'].reason, 'too-large');
@@ -61,7 +61,7 @@ test('coverage: every tracked file gets exactly one state and a reason when belo
   // Ignored files are listed, not dropped.
   assert.ok(coverage.ignored.some((g) => g.pattern === 'factory/**' && g.files.includes('factory/sections.json')));
   assert.equal(coverage.by_section.backend['text-only'] >= 1, true);
-  assert.equal(coverage.by_language.go['text-only'], 1);
+  assert.equal(coverage.by_language.ruby['text-only'], 1);
 });
 
 test('coverage: an extractor that throws marks the file extractor-error, and check fails', (t) => {
@@ -95,7 +95,7 @@ test('coverage: build writes coverage.json, deterministic, never lists its own o
 const goFixture = () =>
   makeFixture({
     files: {
-      'src/api/legacy.go': 'package api\n\n// Serves /api/history; reads the history table.\nfunc History() {}\n',
+      'src/api/legacy.rb': 'module Api\n\n# Serves /api/history; reads the history table.\ndef history; end\nend\n',
     },
   });
 
@@ -115,17 +115,17 @@ test('impact: a target that was not read is unknown (exit 4), never "no dependen
   const root = goFixture();
   t.after(() => cleanup(root));
   runCli(root, ['map', 'build']);
-  const r = impact(root, ['src/api/legacy.go']);
+  const r = impact(root, ['src/api/legacy.rb']);
   assert.equal(r.status, 'unknown');
-  assert.deepEqual(r.unknown.targets, [{ target: 'src/api/legacy.go', read: 'text-only', reason: 'no-extractor-for-language', lang: 'go' }]);
+  assert.deepEqual(r.unknown.targets, [{ target: 'src/api/legacy.rb', read: 'text-only', reason: 'no-extractor-for-language', lang: 'ruby' }]);
   const text = formatImpact(r);
-  assert.match(text, /UNKNOWN: src\/api\/legacy\.go was not read \(no-extractor-for-language: go\)/);
+  assert.match(text, /UNKNOWN: src\/api\/legacy\.rb was not read \(no-extractor-for-language: ruby\)/);
   assert.doesNotMatch(text, /^\s*nothing found\s*$/m, 'never a bare "nothing found"');
   assert.match(text, /nothing found among read files/);
-  const cli = runCli(root, ['impact', 'src/api/legacy.go']);
+  const cli = runCli(root, ['impact', 'src/api/legacy.rb']);
   assert.equal(cli.code, 4, cli.out);
-  assert.equal(runCli(root, ['impact', 'src/api/legacy.go', '--allow-partial']).code, 0);
-  const json = JSON.parse(runCli(root, ['impact', 'src/api/legacy.go', '--json']).out);
+  assert.equal(runCli(root, ['impact', 'src/api/legacy.rb', '--allow-partial']).code, 0);
+  const json = JSON.parse(runCli(root, ['impact', 'src/api/legacy.rb', '--json']).out);
   assert.equal(json.status, 'unknown');
 });
 
@@ -135,9 +135,9 @@ test('impact: unread code nearby makes the answer partial (exit 3), with text me
   runCli(root, ['map', 'build']);
   const r = impact(root, ['route:/api/history']);
   assert.equal(r.status, 'partial');
-  assert.ok(r.unknown.files.some((f) => f.file === 'src/api/legacy.go' && f.reason === 'no-extractor-for-language' && f.section === 'api'));
-  assert.ok(r.unknown.mentions.some((m) => m.file === 'src/api/legacy.go' && m.hit === '/api/history' && m.at === 'src/api/legacy.go:3' && m.read === 'text-only'));
-  assert.ok(!r.candidates.some((c) => c.file === 'src/api/legacy.go'), 'mentions never become candidates');
+  assert.ok(r.unknown.files.some((f) => f.file === 'src/api/legacy.rb' && f.reason === 'no-extractor-for-language' && f.section === 'api'));
+  assert.ok(r.unknown.mentions.some((m) => m.file === 'src/api/legacy.rb' && m.hit === '/api/history' && m.at === 'src/api/legacy.rb:3' && m.read === 'text-only'));
+  assert.ok(!r.candidates.some((c) => c.file === 'src/api/legacy.rb'), 'mentions never become candidates');
   assert.equal(r.unknown.by_reason['no-extractor-for-language'], 1);
   assert.match(formatImpact(r), /COVERAGE: PARTIAL/);
   assert.match(formatImpact(r), /Text mentions \(search-based, not links\)/);
@@ -148,7 +148,7 @@ test('impact: unread code nearby makes the answer partial (exit 3), with text me
 test('impact: allow-listed unread code does not make an answer partial', (t) => {
   const root = goFixture();
   t.after(() => cleanup(root));
-  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['**/*.go'], reason: 'Go side is checked by go vet in CI' }] } } });
+  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['**/*.rb'], reason: 'Ruby side is checked by rubocop in CI' }] } } });
   runCli(root, ['map', 'build']);
   assert.equal(impact(root, ['route:/api/history']).status, 'complete');
 });
@@ -185,16 +185,16 @@ test('check: unread code in a section without a written reason fails; an allow e
   runCli(root, ['map', 'build']);
   const bad = runCli(root, ['map', 'check']);
   assert.equal(bad.code, 1, bad.out);
-  assert.match(bad.out, /api: 1 code file\(s\) not read and no reason written \(no-extractor-for-language: go 1\)/);
-  assert.match(bad.out, /src\/api\/legacy\.go/);
+  assert.match(bad.out, /api: 1 code file\(s\) not read and no reason written \(no-extractor-for-language: ruby 1\)/);
+  assert.match(bad.out, /src\/api\/legacy\.rb/);
 
-  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/api/*.go'] }] } } });
+  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/api/*.rb'] }] } } });
   runCli(root, ['map', 'build']);
   const noReason = runCli(root, ['map', 'check']);
   assert.equal(noReason.code, 1);
   assert.match(noReason.out, /coverage\.allow\[0\] needs a "reason"/);
 
-  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/api/*.go'], reason: 'checked by go vet' }] } } });
+  writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/api/*.rb'], reason: 'checked by rubocop' }] } } });
   runCli(root, ['map', 'build']);
   const ok = runCli(root, ['map', 'check']);
   assert.equal(ok.code, 0, ok.out);

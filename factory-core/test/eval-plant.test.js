@@ -20,7 +20,7 @@ const root = makeFixture({
 });
 const out = tempDir('plant-out-');
 
-test('eval plant: plants are found, comment decoys never link, unread plants are silent today', () => {
+test('eval plant: plants are found, comment decoys never link, Python and Go plants are never silent', async () => {
   const f1 = join(out, 'p1.json');
   const f2 = join(out, 'p2.json');
   const r = runCli(root, ['eval', 'plant', '--seed', '7', '--per-kind', '3', '--out', f1]);
@@ -42,18 +42,19 @@ test('eval plant: plants are found, comment decoys never link, unread plants are
   for (const d of p.decoys.filter((x) => x.variant !== 'string')) assert.equal(d.linked, false, JSON.stringify(d));
   assert.ok(p.decoys.some((d) => d.variant === 'string'));
 
-  // Python and Go are not read today: no candidate and no "unknown" flag.
-  const unread = p.plants.filter((x) => x.lang !== 'js');
-  assert.deepEqual([...new Set(unread.map((x) => x.kind))].sort(), ['go-import', 'python-import']);
-  for (const x of unread) assert.equal(x.outcome, 'silent-miss');
+  // Python and Go: found with the tree-sitter add-on, flagged unknown without it.
+  const expected = await import('web-tree-sitter').then(() => 'found', () => 'unknown');
+  const other = p.plants.filter((x) => x.lang !== 'js');
+  assert.deepEqual([...new Set(other.map((x) => x.kind))].sort(), ['go-import', 'python-import']);
+  for (const x of other) assert.equal(x.outcome, expected, JSON.stringify(x));
   const go = p.plants.find((x) => x.kind === 'go-import');
   assert.equal(go.target, 'src/services/go/api/api.go');
   assert.equal(go.line, 'import _ "example.com/svc/api"');
 
   const g = runCli(root, ['eval', 'gate', f1]);
   assert.equal(g.code, 1, g.out);
-  assert.match(g.out, /silent miss on unread plant python-import-000/);
-  assert.match(g.out, /silent miss on unread plant go-import-000/);
+  assert.doesNotMatch(g.out, /silent miss/);
+  assert.match(g.out, /decoy import-002 \(string\) linked/);
 });
 
 test('eval plant: an impact that flags unread files as unknown passes the gate', () => {
