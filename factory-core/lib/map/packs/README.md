@@ -59,12 +59,15 @@ applies (`package.json:dependencies.next`, `go.mod`). It is shown by
 | `edges` | A frozen snapshot of the core links found before packs ran (route callers are linked after packs). |
 | `isNode(id)` | Whether an id is in the core map. |
 | `isTest(file)` | Whether the path is a test file. |
-| `resolve(from, spec)` | The core import resolver: relative paths, workspace packages, `exports`/`imports`, tsconfig paths, aliases, platform variants. Returns files. |
+| `imports(file)` | For a JS/TS file the core scanned: its import table, local name -> `{ spec, imported }` (`imported` is `'default'`, `'*'` or the exported name; names from `import type` add `type: true`). `null` otherwise. Read it instead of parsing imports again. |
+| `resolve(from, spec)` | The core import resolver: relative paths, workspace packages, `exports`/`imports`, tsconfig paths, aliases, platform variants. Returns files. Each answer is worked out once and shared with the core, so call it freely; don't cache it yourself. |
 | `settings` | `factory/map/settings.json`. Read your own options from `settings.packs.<id>`. |
 | `evidence` | In `produce` only: what `detect` returned. |
 
 Every pack gets the same core view; packs never see each other's output. So the
-order packs run in (always sorted by id) can't change the map.
+order packs run in (always sorted by id) can't change the map. The view is
+read-only: `resolve` answers and import entries are frozen (writing to one
+throws, so the pack fails with `status: "error"`); never add to a table.
 
 ### Output rules
 

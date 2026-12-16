@@ -27,12 +27,12 @@ export function packageRoots(ctx, deps) {
 }
 
 function findRoots(ctx, deps) {
-  const dirs = [];
+  const dirs = new Set();
   const roots = new Map();
   for (const f of ctx.files) {
     if (posix.basename(f) !== 'package.json') continue;
     const dir = posix.dirname(f);
-    dirs.push(dir);
+    dirs.add(dir);
     let pkg;
     try {
       pkg = JSON.parse(ctx.read(f) || '{}');
@@ -44,9 +44,10 @@ function findRoots(ctx, deps) {
       if (dep && !roots.has(dir)) roots.set(dir, `${f}:${field}.${dep}`);
     }
   }
-  dirs.sort((a, b) => b.length - a.length);
+  // Up from the file's folder, as Node looks: called for every file, so never a scan of all folders.
   const owner = (file) => {
-    const dir = dirs.find((d) => d !== '.' && file.startsWith(d + '/')) ?? (dirs.includes('.') ? '.' : null);
+    let dir = file;
+    while ((dir = posix.dirname(dir)) !== '.' && !dirs.has(dir));
     return roots.has(dir) ? dir : null;
   };
   return { roots, owner, rel: (dir, file) => (dir === '.' ? file : file.slice(dir.length + 1)) };

@@ -3,7 +3,7 @@
 // enum member holds, and which names are parameters (a name passed in from a
 // caller, not known at this site).
 
-import { findStringConstants, importTable, matchParen } from '../../extract.js';
+import { findStringConstants, matchParen } from '../../extract.js';
 
 const RESERVED = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'function', 'typeof', 'await', 'new']);
 const ID = '[A-Za-z_$][\\w$]*';
@@ -19,8 +19,6 @@ export function sources(ctx, importsOf) {
       // Each view is built on first use: most files are only searched, never resolved.
       const lazy = {};
       const once = (k, fn) => () => (k in lazy ? lazy[k] : (lazy[k] = fn()));
-      // Type-only imports name contracts, so they count here.
-      const imports = once('imports', () => importTable(code.includes('import type') ? code.replace(/\bimport\s+type\s+/g, 'import ') : code));
       const reexports = once('reexports', () => [...code.matchAll(/\bexport\s+(?:type\s+)?(?:\{([^}]*)\}|\*)\s*from\s*(['"])([^'"]+)\2/g)].map((m) => {
         const names = new Map();
         for (const part of (m[1] ?? '').split(',')) {
@@ -33,8 +31,9 @@ export function sources(ctx, importsOf) {
       const consts = once('consts', () => findStringConstants(code));
       const params = once('params', () => paramNames(code));
       s = {
-        file, code, lineOf: ctx.lineOf(file),
-        get imports() { return imports(); }, get reexports() { return reexports(); }, get enums() { return enums(); },
+        // The core's import table; its type-only imports name contracts, so they count here.
+        file, code, lineOf: ctx.lineOf(file), imports: ctx.imports(file),
+        get reexports() { return reexports(); }, get enums() { return enums(); },
         get consts() { return consts(); }, get params() { return params(); },
       };
     }
@@ -49,13 +48,11 @@ export function sources(ctx, importsOf) {
     if (!memo.has(key)) memo.set(key, fn(file, name, depth));
     return memo.get(key);
   };
-  const resolved = new Map();
-  const resolve = (file, spec) => resolved.get(`${file}\0${spec}`) || resolved.set(`${file}\0${spec}`, ctx.resolve(file, spec)).get(`${file}\0${spec}`);
   const origin = keep(new Map(), (file, name, depth) => {
     const s = src(file);
     const imp = s?.imports.get(name);
     if (!imp || depth > 5) return { file, name };
-    for (const t of resolve(file, imp.spec)) if (src(t)) return exportOrigin(t, imp.imported, depth + 1);
+    for (const t of ctx.resolve(file, imp.spec)) if (src(t)) return exportOrigin(t, imp.imported, depth + 1);
     return { file, name, external: imp.spec };
   });
   const exportOrigin = keep(new Map(), (file, exported, depth) => {
@@ -64,7 +61,7 @@ export function sources(ctx, importsOf) {
     for (const r of s.reexports) {
       const orig = r.star ? exported : r.names.get(exported);
       if (orig === undefined || (r.star && exported === 'default')) continue;
-      for (const t of resolve(file, r.spec)) {
+      for (const t of ctx.resolve(file, r.spec)) {
         if (!src(t)) continue;
         const o = exportOrigin(t, orig, depth + 1);
         if (!r.star || declares(o.file, o.name)) return o;

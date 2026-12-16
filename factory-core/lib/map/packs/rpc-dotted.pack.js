@@ -2,7 +2,7 @@
 // router.post("documents.list"), the app calls client.post("/documents.list")
 // relative to its API base. Routes get the prefix of the mount that serves them.
 import { posix } from 'node:path';
-import { importTable, joinPath } from '../extract.js';
+import { joinPath } from '../extract.js';
 import { once, routeOutput } from './routes-engine.js';
 
 const NAME = '[A-Za-z][\\w-]*(?:\\.[A-Za-z][\\w-]*)+';
@@ -11,6 +11,8 @@ const ROUTER = /^(?:app|router|\w*Router)$/;
 // router.post("a.b"), router.register("a.b", ["get", "post"]); a name may hold a
 // parameter ("cron.:period").
 const DEF = /\b(?:app|router|\w*Router)\s*\.\s*(get|post|put|patch|delete|all|register)\s*\(\s*(['"`])([\w.${}:-]+)\2(?:\s*,\s*\[([^\]]*)\])?/g;
+// What every DEF match holds, found far faster: most files have none.
+const DEF_HINT = /\.\s*(?:get|post|put|patch|delete|all|register)\s*\(\s*['"`]/;
 const FILE_NAME = /\.(?:txt|html?|json|xml|js|css|ico|png|svg|map|webmanifest)$/;
 const MOUNT = /(?:\bmount|\.\s*use)\s*\(\s*(['"])(\/[^'"]*)\1\s*,\s*([A-Za-z_$][\w$]*)/g;
 const CALL = /\b([\w$]+)\s*\.\s*(?:get|post|put|patch|delete)\s*(?:<[^()]*>)?\s*\(\s*(['"`])((?:\/[\w.${}-]+)+)\2/g;
@@ -26,7 +28,7 @@ function findDefinitions(ctx) {
   const defs = [];
   for (const f of ctx.files) {
     const code = ctx.code(f);
-    if (!code || ctx.isTest(f)) continue;
+    if (!code || ctx.isTest(f) || !DEF_HINT.test(code)) continue;
     for (const m of code.matchAll(DEF)) {
       const [, verb, , name, list] = m;
       if (!WHOLE_NAME.test(plain(name)) || FILE_NAME.test(name)) continue;
@@ -44,9 +46,8 @@ function prefixes(ctx) {
   for (const f of ctx.files) {
     const code = ctx.code(f);
     if (!code || ctx.isTest(f) || !/\b(?:mount|use)\s*\(/.test(code)) continue;
-    const imports = importTable(code);
     for (const m of code.matchAll(MOUNT)) {
-      const imp = imports.get(m[3]);
+      const imp = ctx.imports(f).get(m[3]);
       for (const target of imp ? ctx.resolve(f, imp.spec) : []) mounts.push({ from: f, dir: posix.dirname(target), prefix: m[2] });
     }
   }

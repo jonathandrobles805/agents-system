@@ -10,7 +10,21 @@ const SPEC = /^(?:openapi|swagger)\s*:|^\s*"(?:openapi|swagger)"\s*:/m;
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 const CALL = /\.\s*(GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE)\s*\(\s*(['"`])(\/[^'"`]*)\2/g;
 
-const specFiles = (ctx) => once(ctx, 'openapi', () => ctx.files.filter((f) => /\.(?:json|ya?ml)$/.test(f) && SPEC.test(ctx.read(f) || '')));
+// The word test first: most data files never name either, and SPEC is slow on big ones.
+const isSpec = (text) => /openapi|swagger/.test(text) && SPEC.test(text);
+const specFiles = (ctx) => once(ctx, 'openapi', () => ctx.files.filter((f) => /\.(?:json|ya?ml)$/.test(f) && isSpec(ctx.read(f) || '')));
+
+// Offset of the line that starts the path's key, or 0. Searched from the
+// path's first mention (less the spaces and quotes before it), not from the
+// top: specs run to megabytes with hundreds of paths.
+function keyAt(text, path) {
+  let from = text.indexOf(path);
+  if (from < 0) return 0;
+  while (from > 0 && /[\s"']/.test(text[from - 1])) from--;
+  const re = new RegExp(`^\\s*["']?${path.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')}["']?\\s*:`, 'gm');
+  re.lastIndex = from;
+  return re.exec(text)?.index ?? 0;
+}
 
 export default {
   id: 'openapi',
@@ -38,8 +52,7 @@ export default {
       const lineOf = lineIndex(text);
       for (const [path, item] of Object.entries(doc.paths)) {
         const route = `route:${normalizeRoute(joinPath(base, path.replace(/\{[^}]+\}/g, ':p')))}`;
-        const key = path.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
-        const line = lineOf(Math.max(0, text.search(new RegExp(`^\\s*["']?${key}["']?\\s*:`, 'm'))));
+        const line = lineOf(keyAt(text, path));
         for (const method of METHODS.filter((x) => item?.[x]).map((x) => x.toUpperCase())) {
           const contract = `contract:openapi:${f}#${method} ${path}`;
           r.out.nodes[contract] = { kind: 'contract', method, route };

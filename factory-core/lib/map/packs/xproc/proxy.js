@@ -158,7 +158,8 @@ function routerMembers(S, file, open, prefix, out, depth) {
 function confirm(S, files, k) {
   for (const f of files) {
     const s = S.src(f);
-    if (!s.code.includes(k.of === 'class' ? 'method' : 'andler')) continue;
+    // What each pattern must hold, found far faster than the pattern itself.
+    if (k.of === 'class' ? !/method\s*\]/.test(s.code) : !s.code.includes('andler')) continue;
     const re = k.of === 'class'
       ? new RegExp(`\\(?(${ID})(?:\\s+as\\s+\\w+\\))?\\s*\\[\\s*(?:${ID}\\??\\.)*method\\s*\\]`, 'g')
       : new RegExp(`\\b(?:new\\s+)?[\\w$]*[hH]andler\\s*\\(\\s*(${ID})\\b`, 'g');

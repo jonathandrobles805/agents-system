@@ -100,7 +100,16 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const add = (from, to, type, at, extra, confidence, producer = 'core') =>
     edges.push({ from, to, type, at, ...(extra || {}), producer, confidence: confidence ?? CORE_CONFIDENCE[type] ?? 1 });
 
-  const resolveAll = createResolver(root, files, tree.aliases, settings.platform_variants);
+  // The passes and the packs ask the same (file, path) questions over and over
+  // (each import, mount and URL constant), so each is resolved once. Frozen: a
+  // pack can never change the core's answer.
+  const resolveSpec = createResolver(root, files, tree.aliases, settings.platform_variants);
+  const resolved = new Map(); // from -> spec -> files
+  const resolveAll = (from, spec) => {
+    const byFrom = resolved.get(from) || resolved.set(from, new Map()).get(from);
+    if (!byFrom.has(spec)) byFrom.set(spec, Object.freeze(resolveSpec(from, spec)));
+    return byFrom.get(spec);
+  };
   const classifier = createClassifier({ files, attrs: readAttributes(root, files), workspaces: workspaceDirs(root, all) });
 
   // ----- First pass: one read state per file. -----
@@ -202,7 +211,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const exportsOf = new Map();
   for (const p of live()) {
     guard(p.file, () => {
-      p.imports = importTable(p.code);
+      p.allImports = importTable(p.code);
+      p.imports = new Map([...p.allImports].filter(([, i]) => !i.type));
       exportsOf.set(p.file, exportRecord(p.code, p.imports));
     });
   }
@@ -459,6 +469,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     // Comment-stripped JS/TS code (line numbers kept), as the core scanners saw it.
     code: (f) => byFile.get(f)?.code ?? null,
     lineOf: (f) => byFile.get(f)?.lineOf ?? null,
+    imports: (f) => byFile.get(f)?.allImports ?? null,
   };
   const { report: packReport, outputs } = runPacks(packs, ctx, settings);
   for (const { pack, producer, out } of outputs) {
@@ -497,6 +508,14 @@ export function buildAll(root, { packs = PACKS } = {}) {
   // A catch-all route ("*") would match every URL, so callers are never linked to it.
   const routeList = [...routeIndex.values()].filter((r) => r.segs.length && !r.segs.includes('*'));
   if (routeList.length) {
+    // An exact URL only fits a route with as many segments whose first one is
+    // the same or a parameter, so it is tested against those alone.
+    const exact = Map.groupBy(routeList, (r) => `${r.segs.length}/${r.segs[0]}`);
+    const candidates = (u) => {
+      if (u.mode !== 'exact') return routeList;
+      const same = exact.get(`${u.segs.length}/${u.segs[0]}`) || [];
+      return u.segs[0] === ':param' ? same : [...same, ...(exact.get(`${u.segs.length}/:param`) || [])];
+    };
     const constOf = (file, name, depth = 0) => {
       const p = byFile.get(file);
       if (!p || depth > 3) return null;
@@ -523,7 +542,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
           ...findConstantUses(p.code, p.lineOf, imported),
         ];
         for (const u of urls) {
-          for (const r of matchRoutes(routeList, u)) {
+          for (const r of matchRoutes(candidates(u), u)) {
             if (r.files.has(p.file)) continue;
             add(p.file, r.id, 'calls', `${p.file}:${u.line}`, undefined, u.mode === 'suffix' ? 0.7 : 0.9);
           }
