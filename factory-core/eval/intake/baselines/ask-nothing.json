@@ -1,0 +1,1412 @@
+{
+  "agent": "ask-nothing",
+  "dataset_sha256": "ddf18789a6f3f4f8c2f3cce2047c8503c4fa97408736147d7ff0560996cd820a",
+  "owner": "keyword",
+  "planted": null,
+  "runs": [
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "integration secrets could be sent to another server"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "integration secrets could be sent to another server",
+        "security": []
+      },
+      "id": "api-unleash-18733c516a",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "odd segment ids get past the permission check"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "odd segment ids get past the permission check",
+        "security": []
+      },
+      "id": "api-unleash-201545926a",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "request metrics lost the app name for some tools"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "request metrics lost the app name for some tools",
+        "security": []
+      },
+      "id": "api-unleash-2b9db18f04",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix: keep the app name on request metrics for PAT requests"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fix: keep the app name on request metrics for PAT requests",
+        "security": []
+      },
+      "id": "api-unleash-2b9db18f04",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "listing groups gets slow and errors with many deleted users"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "listing groups gets slow and errors with many deleted users",
+        "security": []
+      },
+      "id": "api-unleash-33bbc923e0",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "importing flags lets users skip permission checks"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "importing flags lets users skip permission checks",
+        "security": []
+      },
+      "id": "api-unleash-4e2346a2f8",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix: check toggle and dependency permissions on import"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fix: check toggle and dependency permissions on import",
+        "security": []
+      },
+      "id": "api-unleash-4e2346a2f8",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "project owners can move segments where they should not"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "project owners can move segments where they should not",
+        "security": []
+      },
+      "id": "api-unleash-4f2083ab19",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "editing a flag link can change things it should not"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "editing a flag link can change things it should not",
+        "security": []
+      },
+      "id": "api-unleash-75d56f56ec",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix(feature-links): keep a link on its own flag when it is updated"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [
+          {
+            "change": "change",
+            "name": "url",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "title",
+            "tag": "open: named in the request"
+          }
+        ],
+        "decisions": [],
+        "goal": "fix(feature-links): keep a link on its own flag when it is updated",
+        "security": []
+      },
+      "id": "api-unleash-75d56f56ec",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "show which flags an application uses"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "show which flags an application uses",
+        "security": []
+      },
+      "id": "api-unleash-793b649485",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "Slack notifications display user text wrongly"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "Slack notifications display user text wrongly",
+        "security": []
+      },
+      "id": "api-unleash-b4bf3cc73c",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix(integrations): escape user text in Slack messages"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [
+          {
+            "change": "change",
+            "name": "&",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "<",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": ">",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "{{{…}}}",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "@here",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "#channel",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "<url|label>",
+            "tag": "open: named in the request"
+          }
+        ],
+        "decisions": [],
+        "goal": "fix(integrations): escape user text in Slack messages",
+        "security": []
+      },
+      "id": "api-unleash-b4bf3cc73c",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the client delta breaks for some environment names"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the client delta breaks for some environment names",
+        "security": []
+      },
+      "id": "api-unleash-c831858b55",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "strategies with too many segments are checked too late"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "strategies with too many segments are checked too late",
+        "security": []
+      },
+      "id": "api-unleash-cc543bee40",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix: check the strategy segment limit before looking up segments"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [
+          {
+            "change": "change",
+            "name": "validateProjectCanAccessSegments",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "resourceLimits",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "strategySegmentsLimit",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "maxItems",
+            "tag": "open: named in the request"
+          }
+        ],
+        "decisions": [],
+        "goal": "fix: check the strategy segment limit before looking up segments",
+        "security": []
+      },
+      "id": "api-unleash-cc543bee40",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "bad patch requests crash the API"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "bad patch requests crash the API",
+        "security": []
+      },
+      "id": "api-unleash-dbd63b29db",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "integrations can be saved with events that do not exist"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "integrations can be saved with events that do not exist",
+        "security": []
+      },
+      "id": "api-unleash-fb0ccd451c",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "api",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix: validate integration events against the provider"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fix: validate integration events against the provider",
+        "security": []
+      },
+      "id": "api-unleash-fb0ccd451c",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "admins can sort orders by fields they are not allowed to see"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "admins can sort orders by fields they are not allowed to see",
+        "security": []
+      },
+      "id": "marketplace-medusa-249ae92998",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "OIDC login does not work with some identity providers"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "OIDC login does not work with some identity providers",
+        "security": []
+      },
+      "id": "marketplace-medusa-4591f6ad78",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the store API returns an empty category instead of an error"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the store API returns an empty category instead of an error",
+        "security": []
+      },
+      "id": "marketplace-medusa-60590be91e",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix(medusa): return 404 from GET /store/product-categories/:id for missing categories (#18129)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [
+          {
+            "change": "change",
+            "name": "!category",
+            "tag": "open: named in the request"
+          },
+          {
+            "change": "change",
+            "name": "{}",
+            "tag": "open: named in the request"
+          }
+        ],
+        "decisions": [],
+        "goal": "fix(medusa): return 404 from GET /store/product-categories/:id for missing categories (#18129)",
+        "security": []
+      },
+      "id": "marketplace-medusa-60590be91e",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "let plugins change cart prices after promotions are applied"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "let plugins change cart prices after promotions are applied",
+        "security": []
+      },
+      "id": "marketplace-medusa-6f10096688",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "payment sessions sometimes get the wrong amount"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "payment sessions sometimes get the wrong amount",
+        "security": []
+      },
+      "id": "marketplace-medusa-7ba36bbebf",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "refunds can go through even when the order cannot record them"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "refunds can go through even when the order cannot record them",
+        "security": []
+      },
+      "id": "marketplace-medusa-b4e3671f47",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fix(core-flows): create the refund credit line before refunding at the provider (#18008)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fix(core-flows): create the refund credit line before refunding at the provider (#18008)",
+        "security": []
+      },
+      "id": "marketplace-medusa-b4e3671f47",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the login endpoint leaks which emails have accounts"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the login endpoint leaks which emails have accounts",
+        "security": []
+      },
+      "id": "marketplace-medusa-c0a157f566",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "variant prices disappear when a product update fails"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "variant prices disappear when a product update fails",
+        "security": []
+      },
+      "id": "marketplace-medusa-ccb098bb66",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "password reset links stop working too soon"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "password reset links stop working too soon",
+        "security": []
+      },
+      "id": "marketplace-saleor-2d5b63d5a3",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "Fix password reset links expiring while the user has a session (#20018)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "Fix password reset links expiring while the user has a session (#20018)",
+        "security": []
+      },
+      "id": "marketplace-saleor-2d5b63d5a3",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "checkouts sometimes end up with the same product twice"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "checkouts sometimes end up with the same product twice",
+        "security": []
+      },
+      "id": "marketplace-saleor-3d55246dee",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "Fix duplicate checkout line created by concurrent adds of the same variant (#19889) (#19891)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "Fix duplicate checkout line created by concurrent adds of the same variant (#19889) (#19891)",
+        "security": []
+      },
+      "id": "marketplace-saleor-3d55246dee",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "bulk-creating gift cards messes up tags on other gift cards"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "bulk-creating gift cards messes up tags on other gift cards",
+        "security": []
+      },
+      "id": "marketplace-saleor-4cb1609a90",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "allow creating a checkout without items"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "allow creating a checkout without items",
+        "security": []
+      },
+      "id": "marketplace-saleor-5614db7b96",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "stock counts are wrong across warehouses"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "stock counts are wrong across warehouses",
+        "security": []
+      },
+      "id": "marketplace-saleor-62c1fd3785",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "a mutation crashes when weight is empty"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "a mutation crashes when weight is empty",
+        "security": []
+      },
+      "id": "marketplace-saleor-9911e61ee0",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "staff signed in with OIDC lose access in app extensions"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "staff signed in with OIDC lose access in app extensions",
+        "security": []
+      },
+      "id": "marketplace-saleor-d3c230f7ad",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "Fix password login mode stripping staff access from third-party tokens (#19289)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "Fix password login mode stripping staff access from third-party tokens (#19289)",
+        "security": []
+      },
+      "id": "marketplace-saleor-d3c230f7ad",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "marketplace",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "order totals before discounts look wrong when shipping is taxed"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "order totals before discounts look wrong when shipping is taxed",
+        "security": []
+      },
+      "id": "marketplace-saleor-f2f4d44476",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "an expired signing request can still be shown as signable"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "an expired signing request can still be shown as signable",
+        "security": []
+      },
+      "id": "wallet-talisman-0f72a28315",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "some swaps fail with a \"quote changed\" error"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "some swaps fail with a \"quote changed\" error",
+        "security": []
+      },
+      "id": "wallet-talisman-30c292c96a",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the wallet's API token sometimes stops working and never recovers"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the wallet's API token sometimes stops working and never recovers",
+        "security": []
+      },
+      "id": "wallet-talisman-35fad917b8",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "forgetting a connected website does not work for Solana"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "forgetting a connected website does not work for Solana",
+        "security": []
+      },
+      "id": "wallet-talisman-40f0f21c11",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "swap fees look too high in the quotes"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "swap fees look too high in the quotes",
+        "security": []
+      },
+      "id": "wallet-talisman-518377a056",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "🐛 count LI.FI's fee once in swap quotes (#2784)"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "🐛 count LI.FI's fee once in swap quotes (#2784)",
+        "security": []
+      },
+      "id": "wallet-talisman-518377a056",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "amounts typed in fiat come out slightly wrong when sending"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "amounts typed in fiat come out slightly wrong when sending",
+        "security": []
+      },
+      "id": "wallet-talisman-796d4f97aa",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "chains fail to connect when the mobile app starts"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "chains fail to connect when the mobile app starts",
+        "security": []
+      },
+      "id": "wallet-talisman-7bcc1a5e8e",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fiat balances show the wrong number of decimals"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fiat balances show the wrong number of decimals",
+        "security": []
+      },
+      "id": "wallet-talisman-97bf27f8bd",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "some Solana token balances show as zero"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "some Solana token balances show as zero",
+        "security": []
+      },
+      "id": "wallet-talisman-99beb296af",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the wallet opens too many chain connections on startup"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the wallet opens too many chain connections on startup",
+        "security": []
+      },
+      "id": "wallet-talisman-9bbf6c87c9",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "🐛 keep an idle chain socket open for the next request (#2703)"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "🐛 keep an idle chain socket open for the next request (#2703)",
+        "security": []
+      },
+      "id": "wallet-talisman-9bbf6c87c9",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "the swap provider list does not pick the best deal"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "the swap provider list does not pick the best deal",
+        "security": []
+      },
+      "id": "wallet-talisman-b73183f261",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "Solana stops working when one RPC node is down"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "Solana stops working when one RPC node is down",
+        "security": []
+      },
+      "id": "wallet-talisman-eaef963d49",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "🐛 fail over through all solana rpcs (#2603)"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "🐛 fail over through all solana rpcs (#2603)",
+        "security": []
+      },
+      "id": "wallet-talisman-eaef963d49",
+      "mode": "clear",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "fee estimates are wrong for some quantum-resistant accounts"
+          }
+        ],
+        "change_type": "fix",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "fee estimates are wrong for some quantum-resistant accounts",
+        "security": []
+      },
+      "id": "wallet-talisman-f90f4a1496",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "tiny and negative numbers display oddly in the wallet"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "tiny and negative numbers display oddly in the wallet",
+        "security": []
+      },
+      "id": "wallet-talisman-fc8773d1fc",
+      "mode": "vague",
+      "rounds": []
+    },
+    {
+      "domain": "wallet",
+      "goal": {
+        "acceptance": [
+          {
+            "tag": "open: from the request",
+            "text": "🐛 format tiny and negative values correctly in formatDecimals (#2804)"
+          }
+        ],
+        "change_type": "feature",
+        "compatibility": "additive",
+        "consumers": [],
+        "contract": [],
+        "decisions": [],
+        "goal": "🐛 format tiny and negative values correctly in formatDecimals (#2804)",
+        "security": []
+      },
+      "id": "wallet-talisman-fc8773d1fc",
+      "mode": "clear",
+      "rounds": []
+    }
+  ],
+  "scores": {
+    "all": {
+      "code_answerable_share": 0,
+      "consumer_recall": 0,
+      "consumers_unknown": 0,
+      "decision_recall": 0,
+      "errors": 0,
+      "fields": {
+        "acceptance": 0.0159,
+        "change_type": 0.3488,
+        "compatibility": 0.7907,
+        "contract": 0,
+        "security": 0
+      },
+      "kinds": {
+        "decision": 0,
+        "fact": 0,
+        "other": 0,
+        "unknown": 0
+      },
+      "max_per_round": 0,
+      "over_asking": 0,
+      "questions": 0,
+      "runs": 58
+    },
+    "by_domain": {
+      "api": {
+        "code_answerable_share": 0,
+        "consumer_recall": 0,
+        "consumers_unknown": 0,
+        "decision_recall": 0,
+        "errors": 0,
+        "fields": {
+          "acceptance": 0,
+          "change_type": 0.1538,
+          "compatibility": 0.5385,
+          "contract": 0,
+          "security": 0
+        },
+        "kinds": {
+          "decision": 0,
+          "fact": 0,
+          "other": 0,
+          "unknown": 0
+        },
+        "max_per_round": 0,
+        "over_asking": 0,
+        "questions": 0,
+        "runs": 19
+      },
+      "marketplace": {
+        "code_answerable_share": 0,
+        "consumer_recall": 0,
+        "consumers_unknown": 0,
+        "decision_recall": 0,
+        "errors": 0,
+        "fields": {
+          "acceptance": 0.0476,
+          "change_type": 0.5,
+          "compatibility": 0.8125,
+          "contract": 0,
+          "security": 0
+        },
+        "kinds": {
+          "decision": 0,
+          "fact": 0,
+          "other": 0,
+          "unknown": 0
+        },
+        "max_per_round": 0,
+        "over_asking": 0,
+        "questions": 0,
+        "runs": 21
+      },
+      "wallet": {
+        "code_answerable_share": 0,
+        "consumer_recall": 0,
+        "consumers_unknown": 0,
+        "decision_recall": 0,
+        "errors": 0,
+        "fields": {
+          "acceptance": 0,
+          "change_type": 0.3571,
+          "compatibility": 1,
+          "contract": 0,
+          "security": 0
+        },
+        "kinds": {
+          "decision": 0,
+          "fact": 0,
+          "other": 0,
+          "unknown": 0
+        },
+        "max_per_round": 0,
+        "over_asking": 0,
+        "questions": 0,
+        "runs": 18
+      }
+    },
+    "gates": {
+      "code_answerable_share": true,
+      "consumer_recall": false,
+      "decision_recall": false,
+      "over_asking": true,
+      "planted_faults": null
+    }
+  }
+}

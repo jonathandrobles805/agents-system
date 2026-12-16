@@ -15,7 +15,7 @@
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
-//   factory eval <subcommand>        measure impact: select | replay | plant | sample | score | scip-check | gate
+//   factory eval <subcommand>        measure impact: select | replay | plant | sample | score | scip-check | gate; measure intake: intake
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';

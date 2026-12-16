@@ -146,7 +146,7 @@ const FORMATTING = /^(style|chore\(fmt\)|chore: (format|fmt|lint))|\b(oxfmt|pret
 const LEGACY_CODE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const isLegacyCode = (f) => LEGACY_CODE.test(f) && !/(^|\/)(dist|build|out|coverage|node_modules|@types|\.yarn)\/|\.d\.ts$|\.generated\.|\.min\.js$|(^|\/)(yarn\.lock|package-lock\.json|pnpm-lock\.yaml)$/.test(f);
 
-const hashManifest = ({ sha256: _, ...rest }) => sha256(JSON.stringify(sortKeys(rest)));
+export const hashManifest = ({ sha256: _, ...rest }) => sha256(JSON.stringify(sortKeys(rest)));
 
 export async function selectCommits(repo, { count, holdout, at = 'HEAD', legacy = false, config = null }) {
   const head = (await git(repo, 'rev-parse', at)).trim();
