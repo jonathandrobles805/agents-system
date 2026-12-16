@@ -12,6 +12,9 @@
 //   factory packs                    the framework packs detected, their evidence and counts  [--json]
 //   factory impact <target...>       ask the map what a change touches  [--depth N] [--json] [--allow-partial]
 //                                    exit 0 complete, 3 partial, 4 unknown, 1 error
+//   factory intake facts <names...>  the facts intake needs for the names a request mentions: map ids,
+//                                    consumers, risk tags, contract rows, compatibility  [--change C] [--json]
+//                                    C: add:<name> | remove:<name> | rename:<a>:<b> | type:<name>:<type>
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
@@ -43,6 +46,7 @@ const FLAGS = {
   map: { '--base': 'REF', '--reason': 'R', '--json': false },
   packs: { '--json': false },
   impact: { '--depth': 'N', '--json': false, '--allow-partial': false },
+  intake: { '--change': 'C', '--json': false },
   rank: {},
   'scope-check': { '--base': 'REF' },
   check: { '--base': 'REF' },
@@ -268,6 +272,15 @@ const commands = {
     // Silence is never "safe": a partial or unknown answer exits non-zero
     // unless the caller says it can handle one.
     return flag('--allow-partial') ? 0 : STATUS_EXIT[r.status];
+  },
+
+  async intake() {
+    const names = argv.slice(2);
+    if (argv[1] !== 'facts' || (!names.length && !opt('--change'))) usageError('usage: factory intake facts <names...> [--change C] [--json]');
+    const { facts, formatFacts } = await import('../lib/intake/facts.js');
+    const r = facts(root, names, { change: opt('--change') });
+    console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatFacts(r));
+    return true;
   },
 
   async rank() {

@@ -19,6 +19,7 @@ factory impact src/api/index.js    # ask the map what a change to this file touc
 factory rank train                 # learn the order of impact's list from this repo's history
 factory map skips                  # every file the map did not scan, and why
 factory packs                      # the framework packs detected, with their evidence
+factory intake facts AddonService  # what intake needs for a name: ids, consumers, risk, contract
 ```
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
@@ -518,6 +519,19 @@ Today's scores (the uncalibrated order, and the ranker's graph-score feature):
 Through barrels: a file that imports a name through a barrel counts as a direct importer of the file that defines it. A barrel edge is followed one step from the start (changing a barrel lists everyone who imports from it) but never further. A name the map could not follow counts at half weight. Files reached **only** through a barrel edge (they import other names from it) stay in the list marked `"weak": true` (`[weak: only through a barrel]` in the text) and, uncalibrated, always come after every other candidate, so the full list still holds everything. Scores are sorted at full precision (the JSON keeps it); only the text output rounds.
 
 Step 3 reviews `must_review` first and uses `full` as the checklist.
+
+---
+
+## Intake facts
+
+`factory intake facts <names...> [--change C] [--json]` prints, from the map and the code, the facts an intake needs for the names a request mentions (Step 1, `docs/plans/factory-intake-plan.md`). No agent, no network; the same answer every run. Every fact ends in the goal file's tag, `[verified: path:line]` or `[verified: factory <command>]`, ready to paste into `goal.md`.
+
+- **Matched ids.** Each name is matched by the first rule that finds anything: an exact map id (`route:/api/history`, `GET /api/history`, a file path), a path suffix (`services/history.ts`), a map node's name (`HISTORY_TTL` → `env:HISTORY_TTL`, a channel's message type), a workspace package or alias, a top-level declaration (TS/JS, Python, Go, GraphQL, Solidity; imports and local variables do not count), a file stem (`AddonService` → `addon-service.ts`), then a field, method or member. Test files never match. More than one id from that rule is **AMBIGUOUS**: all are listed with `[open: which of these is meant?]` and none is used. No match is **UNMATCHED** (`[open: … new, or another name?]`).
+- **Consumers.** One `factory impact` on the matched ids: the in-repo files it links, with reason and line; outside consumers from `factory/map/consumers.json` (with their line there, including consumers that use a file directly). A partial or unknown answer lists what impact could not read as `[open: confirm …]` items.
+- **Risk tags** of the reached sections, from the cards (impact's `risk_tags`).
+- **Contract rows** for each name found in code: how it is declared, the declared type, nullable (`?`, `null`, `undefined`, `Optional`, `None`, a Go pointer/slice/map, a GraphQL type without `!`; `-` when no type is declared) and a literal example, each at `path:line`. Matched files come first; at most 30 rows per name, then a count.
+- **Compatibility** of one proposed change, by the plan's rule table: `add:<name>` additive (a new required input is breaking: say so), `remove:<name>`, `rename:<a>:<b>` and `type:<name>:<type>` breaking (`none` when the declared type already is that type). A breaking change lists the in-repo consumers that use the name itself and every outside consumer to confirm; an ambiguous or unmatched name breaks an unknown set, never none. Adding a name that already exists, or renaming onto one, is noted.
+- Code files the map could not read are not searched; their count is printed.
 
 ---
 
