@@ -10,7 +10,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { listFiles } from './repo.js';
+import { isGitRepo, listFiles } from './repo.js';
 import { matchesAny } from './glob.js';
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
@@ -38,6 +38,17 @@ export const DEFAULT_IGNORE = [
   'pnpm-lock.yaml',
   'yarn.lock',
 ];
+
+// Folder names alone are no proof that code is not the team's own (gap 4):
+// Mercur's seller app lives in packages/vendor, Grafana's build tooling in
+// pkg/build. In a git repository, untracked build output is already left out
+// by .gitignore, and the map's classifier skips only on evidence. So these
+// are ignored only when there is no git to tell tracked from generated.
+export const FOLDER_NAME_IGNORES = ['**/dist/**', '**/build/**', '**/out/**', '**/vendor/**', '**/__generated__/**'];
+
+export function defaultIgnore(root) {
+  return isGitRepo(root) ? DEFAULT_IGNORE.filter((p) => !FOLDER_NAME_IGNORES.includes(p)) : DEFAULT_IGNORE;
+}
 
 const SECTION_ORDER = ['ui', 'api', 'backend', 'data', 'security', 'platform', 'quality', 'knowledge'];
 
@@ -356,7 +367,8 @@ export function init(root, { force = false } = {}) {
   const log = [];
   // factory/ and .claude/ are always platform (added in proposeSections), so
   // they are not scanned: a ".claude/hooks" folder must not be read as UI hooks.
-  const files = listFiles(root, DEFAULT_IGNORE).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
+  const ignore = defaultIgnore(root);
+  const files = listFiles(root, ignore).filter((f) => !f.startsWith('factory/') && !f.startsWith('.claude/'));
   const packages = detectPackages(root, files);
   const { paths, unassigned } = proposeSections(files, { packages });
   if (packages.length) log.push(`Found ${packages.length} workspace package(s); each is proposed as a whole folder.`);
@@ -374,7 +386,7 @@ export function init(root, { force = false } = {}) {
 
   write('factory/sections.json', {
     version: 1,
-    ignore: DEFAULT_IGNORE,
+    ignore,
     risk_tags: DEFAULT_RISK_TAGS,
     aliases: {},
     sections: Object.fromEntries(SECTION_ORDER.map((s) => [s, { description: DESCRIPTIONS[s], paths: paths[s] }])),

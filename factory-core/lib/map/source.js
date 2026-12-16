@@ -109,3 +109,23 @@ export function stringLiterals(code) {
   }
   return found;
 }
+
+// Start and end offsets of every string literal, sorted. Used to tell an
+// import statement from import-looking text inside a string.
+export function stringSpans(code) {
+  const spans = [];
+  const re = /(['"])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^\\`])*)`/g;
+  let m;
+  while ((m = re.exec(code))) spans.push([m.index, m.index + m[0].length]);
+  return (offset) => {
+    let lo = 0;
+    let hi = spans.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid][1] <= offset) lo = mid + 1;
+      else if (spans[mid][0] > offset) hi = mid - 1;
+      else return true;
+    }
+    return false;
+  };
+}
