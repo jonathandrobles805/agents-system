@@ -24,6 +24,7 @@ import { isSecretPath } from '../scope.js';
 import { classify, loadSections } from '../sections.js';
 import { CODE_EXT, lineIndex, stringSpans, stripComments } from './source.js';
 import { createResolver, mockTargets } from './packages.js';
+import { createExportResolver, exportRecord } from './exports.js';
 import { findKeys } from './keys.js';
 import { CLASSIFIER_VERSION, createClassifier, readAttributes, workspaceDirs } from './classify.js';
 import { HEAD_BYTES, MAX_SCAN_BYTES, belowSyntactic, buildCoverage, decodeUtf8, isBinary, languageOf, readText, stronger } from './coverage.js';
@@ -53,6 +54,8 @@ const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json'
 
 // How sure the core scanners are of each kind of link.
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
+// How surely a named import's link was resolved, surest first.
+const RES_ORDER = ['exact', 'namespace', 'ambiguous', 'syntactic-fallback'];
 // Non-literal import(x) / require(x): the target can't be named.
 const DYNAMIC_IMPORT = /\b(?:import|require)\s*\(\s*(?!['"\s)]|`[^`$]*`)/g;
 
@@ -194,19 +197,58 @@ export function buildAll(root, { packs = PACKS } = {}) {
   }
   const live = () => parsed.filter((p) => !failed.has(p.file));
 
+  // What each file exports, so a named import is linked to the file that
+  // defines the name, not only to the barrel it was imported through.
+  const exportsOf = new Map();
+  for (const p of live()) {
+    guard(p.file, () => {
+      p.imports = importTable(p.code);
+      exportsOf.set(p.file, exportRecord(p.code, p.imports));
+    });
+  }
+  const resolveExport = createExportResolver((f) => (failed.has(f) ? undefined : exportsOf.get(f)), resolveAll);
+
   // Imports. A computed path, or a relative path that names no file, is
   // recorded as unresolved: the file is then "partial", never complete.
+  // A named import gets one link per defining file ({ res, and names and via
+  // when it went through a barrel or was not followed exactly});
+  // the link to a barrel that only passes the names on stays, marked weak. A
+  // name that cannot be followed links to the barrel itself, with the reason.
   for (const p of live()) {
     guard(p.file, () => {
       let inString = null; // built only when needed
       const quoted = (offset) => (inString ||= stringSpans(p.code))(offset);
       for (const imp of findImports(p.code, p.lineOf)) {
-        const targets = resolveAll(p.file, imp.spec);
-        if (!targets.length && imp.spec.startsWith('.') && !quoted(imp.offset)) {
+        const found = resolveAll(p.file, imp.spec);
+        if (!found.length && imp.spec.startsWith('.') && !quoted(imp.offset)) {
           unresolved.push({ from: p.file, kind: 'unresolved-import', at: `${p.file}:${imp.line}`, detail: imp.spec, producer: 'core' });
         }
-        for (const target of targets) {
-          if (target !== p.file) add(p.file, target, 'imports', `${p.file}:${imp.line}`);
+        const targets = found.filter((t) => t !== p.file).sort();
+        const at = `${p.file}:${imp.line}`;
+        if (!imp.names) {
+          for (const t of targets) add(p.file, t, 'imports', at);
+          continue;
+        }
+        const links = new Map(); // defining file -> { names, res, via, reason }
+        for (const t of targets) {
+          for (const name of imp.names) {
+            const r = resolveExport(t, name);
+            for (const [file, d] of r.defs || [[t, { res: 'syntactic-fallback', via: [], reason: r.fallback }]]) {
+              const l = links.get(file);
+              if (!l) links.set(file, { names: [name], ...d });
+              else {
+                l.names.push(name);
+                if (RES_ORDER.indexOf(d.res) < RES_ORDER.indexOf(l.res)) Object.assign(l, { res: d.res, via: d.via, reason: d.reason });
+              }
+            }
+          }
+        }
+        for (const t of targets) if (!links.has(t)) add(p.file, t, 'imports', at, { weak: true });
+        for (const [file, l] of links) {
+          if (file === p.file) continue;
+          // A plain import of the file that defines the names needs no detail.
+          const plain = l.res === 'exact' && !l.via.length;
+          add(p.file, file, 'imports', at, plain ? { res: l.res } : { names: [...new Set(l.names)].sort(), res: l.res, ...(l.via.length ? { via: l.via } : {}), ...(l.reason ? { reason: l.reason } : {}) });
         }
       }
       for (const m of p.code.matchAll(DYNAMIC_IMPORT)) {
@@ -215,6 +257,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
     });
   }
 
+  exportsOf.clear(); // only the import links need it
+
   // Manual mocks stand in for the real module and must change with it.
   for (const [mock, real] of mockTargets(files)) add(mock, real, 'mocks', `${mock}:1`);
 
@@ -222,7 +266,6 @@ export function buildAll(root, { packs = PACKS } = {}) {
   // Each file: its routers, the routes they define, and what they mount where.
   for (const p of live()) {
     guard(p.file, () => {
-      p.imports = importTable(p.code);
       p.consts = findStringConstants(p.code);
       p.routing = findRouting(p.code, p.lineOf);
     });

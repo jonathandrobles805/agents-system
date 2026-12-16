@@ -4,24 +4,61 @@
 import { stringLiterals } from './source.js';
 
 // ---------- imports ----------
+// Groups: 1 keyword, 2 the binding clause (empty when there is none), 4 the path.
 const IMPORT_PATTERNS = [
-  /\bimport\s+(?:type\s+)?[\w*{}\s,$]*?\s*from\s*(['"])([^'"]+)\1/g,
-  /\bimport\s*(['"])([^'"]+)\1/g,
-  /\bexport\s+(?:type\s+)?[\w*{}\s,$]*?\s*from\s*(['"])([^'"]+)\1/g,
-  /\brequire\s*\(\s*(['"])([^'"]+)\1\s*\)/g,
-  /\bimport\s*\(\s*(['"])([^'"]+)\1\s*\)/g,
+  /\b(import)\s+(?:type\s+)?([\w*{}\s,$]*?)\s*from\s*(['"])([^'"]+)\3/g,
+  /\b(import)\s*()(['"])([^'"]+)\3/g,
+  /\b(export)\s+(?:type\s+)?([\w*{}\s,$]*?)\s*from\s*(['"])([^'"]+)\3/g,
+  /\b(require)\s*\(\s*()(['"])([^'"]+)\3\s*\)/g,
+  /\b(import)\s*\(\s*()(['"])([^'"]+)\3\s*\)/g,
 ];
+export const ID = '[A-Za-z_$][\\w$]*';
 
+// The exported names one import or re-export statement uses, or null when it
+// uses the whole module (`import 'x'`, `import()`, `export * from`, a bare
+// require, a namespace passed around as a value).
+function usedNames(code, kind, clause, at, end) {
+  if (kind === 'require') {
+    const d = /(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*$/.exec(code.slice(Math.max(0, at - 300), at));
+    return d ? d[1].split(',').map((p) => p.split(':')[0].trim()).filter(Boolean) : null;
+  }
+  if (!clause) return null;
+  const names = [];
+  const braces = /\{([^}]*)\}/.exec(clause);
+  for (const part of braces ? braces[1].split(',') : []) {
+    const orig = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0].trim();
+    if (orig) names.push(orig);
+  }
+  const rest = clause.replace(/\{[^}]*\}/, '');
+  if (kind === 'export') return braces ? names : null;
+  if (new RegExp(`^\\s*${ID}\\s*(?:,|$)`).test(rest)) names.push('default');
+  const ns = new RegExp(`\\*\\s*as\\s+(${ID})`).exec(rest)?.[1];
+  if (ns) {
+    // Knip's rule: `ns.x` uses x; any other use of ns uses everything.
+    for (const m of code.matchAll(new RegExp(`(?<![\\w$.])${ns.replace(/\$/g, '\\$')}(?![\\w$])(\\s*\\.\\s*(${ID}))?`, 'g'))) {
+      if (m.index >= at && m.index < end) continue; // the import statement itself
+      if (!m[2]) return null;
+      names.push(m[2]);
+    }
+  }
+  return names;
+}
+
+// One entry per imported path: its first line, and the names used from it
+// across every statement (null: the whole module).
 export function findImports(code, lineOf) {
   const seen = new Map();
   for (const re of IMPORT_PATTERNS) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(code))) {
-      if (!seen.has(m[2])) seen.set(m[2], { line: lineOf(m.index), offset: m.index });
+      const names = usedNames(code, m[1], m[2].trim(), m.index, m.index + m[0].length);
+      const prev = seen.get(m[4]);
+      if (!prev) seen.set(m[4], { spec: m[4], line: lineOf(m.index), offset: m.index, names });
+      else prev.names = prev.names && names && [...prev.names, ...names];
     }
   }
-  return [...seen].map(([spec, { line, offset }]) => ({ spec, line, offset }));
+  return [...seen.values()].map((i) => ({ ...i, names: i.names && [...new Set(i.names)].sort() }));
 }
 
 // ---------- import table (local name -> where it comes from) ----------
