@@ -165,13 +165,144 @@ test('xproc: a messaging wrapper is looked through; its framing and generic name
     'src/ui/a.ts': "import { messenger } from '../index';\nmessenger.send('ping', 1);\nmessenger.send('message', 2);\n",
     'src/bg/b.ts': "import { messenger as m } from '../index';\nm.reply('ping', async () => 'pong');\nm.reply('message', async () => 1);\n",
   }));
-  assert.equal(m.nodes['channel:message:ping'].state, 'paired');
-  assert.ok(edge(m, 'src/ui/a.ts', 'channel:message:ping', 'sends'));
-  assert.ok(edge(m, 'src/bg/b.ts', 'channel:message:ping', 'receives'));
-  assert.ok(!Object.keys(m.nodes).some((id) => /^channel:message:topic=/.test(id)), 'the wrapper\'s own topic field is framing');
-  assert.equal(m.nodes['channel:message:message'].state, 'ambiguous');
-  assert.ok(!m.edges.some((e) => e.to === 'channel:message:message'));
+  assert.equal(m.nodes['channel:message:topic=ping'].state, 'paired');
+  assert.ok(edge(m, 'src/ui/a.ts', 'channel:message:topic=ping', 'sends'));
+  assert.ok(edge(m, 'src/bg/b.ts', 'channel:message:topic=ping', 'receives'));
+  assert.ok(!m.unresolved.some((u) => u.from === 'src/messenger.ts'), 'the wrapper\'s own sites are framing');
+  assert.equal(m.nodes['channel:message:topic=message'].state, 'ambiguous');
+  assert.ok(!m.edges.some((e) => e.to === 'channel:message:topic=message'));
   assert.ok(m.unresolved.some((u) => u.at === 'src/ui/a.ts:3' && u.kind === 'ambiguous-call'));
+});
+
+test('xproc: a wrapper call carries the field the wrapper puts its name under (object, class and function wrappers)', () => {
+  const root = repo({
+    'src/m.js': "export const messenger = { send(topic) { return chrome.runtime.sendMessage({ topic }); } };\n",
+    'src/c.js': 'export class Messenger { send(topic) { return chrome.runtime.sendMessage({ topic }); } }\n',
+    'src/f.js': "export function sendRuntimeMessage(message) { return chrome.runtime.sendMessage(message); }\nexport function unused(type) { chrome.runtime.sendMessage({ type }); }\n",
+    'src/use.js': [
+      "import { messenger } from './m';",
+      "import { Messenger } from './c';",
+      "import { sendRuntimeMessage } from './f';",
+      "messenger.send('save');",
+      'const m = new Messenger();',
+      "m.send('load');",
+      "sendRuntimeMessage({ type: 'ticker' });",
+    ].join('\n'),
+    'src/bg.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.topic === 'save' || msg.topic === 'load' || msg.type === 'ticker') return 1; });\n",
+  });
+  const m = build(root);
+  for (const [name, line] of [['topic=save', 4], ['topic=load', 6], ['type=ticker', 7]]) {
+    assert.equal(m.nodes[`channel:message:${name}`].state, 'paired', name);
+    assert.equal(edge(m, 'src/use.js', `channel:message:${name}`, 'sends').at, `src/use.js:${line}`);
+  }
+  assert.ok(!Object.keys(m.nodes).some((id) => /^channel:message:(save|load)$/.test(id)), 'a name never loses its field');
+  assert.deepEqual(unresolvedAt(m, 'src/f.js:2').map((u) => u.kind), ['unknown-name'], 'an unused wrapper stays reported');
+  const r = impact(root, ['src/bg.js'], { map: m });
+  assert.ok(r.candidates.some((c) => c.file === 'src/use.js'));
+});
+
+test('xproc: a message pairs on every field it is sent with; a receiver needing another value is not joined', () => {
+  const root = repo({
+    'src/ui/popup.js': "chrome.runtime.sendMessage({ target: 'bg', event: 'alpha' });\n",
+    'src/bg/index.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.target === 'bg' && msg.event === 'alpha') return 1; });\n",
+    'src/bg/other.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.target === 'bg' && msg.event === 'beta') return 1; });\n",
+    'src/bg/router.js': "chrome.runtime.onMessage.addListener((msg) => {\n  if (msg.target !== 'bg') return;\n  switch (msg.event) { case 'alpha': return 2; }\n});\n",
+    'src/bg/any.js': "chrome.runtime.onMessage.addListener((msg) => { if (msg.target === 'bg') return 3; });\n",
+  });
+  const m = build(root);
+  const id = 'channel:message:event=alpha&target=bg';
+  assert.equal(m.nodes[id].state, 'paired');
+  for (const f of ['src/bg/index.js', 'src/bg/router.js', 'src/bg/any.js']) assert.ok(edge(m, f, id, 'receives'), f);
+  assert.ok(!m.edges.some((e) => e.from === 'src/bg/other.js' && e.to === id));
+  assert.equal(m.nodes['channel:message:event=beta&target=bg'].state, 'receiver-only');
+  assert.ok(!impact(root, ['src/ui/popup.js'], { map: m }).candidates.some((c) => c.file === 'src/bg/other.js'));
+});
+
+test('xproc: a typed listener parameter still shows the names it checks', () => {
+  const m = build(repo({
+    'src/ui.ts': "chrome.runtime.sendMessage({ type: 'wakeup' });\nchrome.runtime.sendMessage({ type: 'wake2' });\n",
+    'src/bg.ts': [
+      'chrome.runtime.onMessage.addListener((message: { type: string }, _, sendResponse) => {',
+      "  if (message.type === 'wakeup') { sendResponse(1); }",
+      '});',
+      'chrome.runtime.onMessage.addListener(function (msg: {',
+      '  type?: string;',
+      '}) {',
+      "  if (msg.type === 'wake2') return 1;",
+      '});',
+    ].join('\n'),
+  }));
+  assert.equal(m.nodes['channel:message:type=wakeup'].state, 'paired');
+  assert.equal(m.nodes['channel:message:type=wake2'].state, 'paired');
+});
+
+test('xproc: port messages pair per port name and the fields they carry; an unknown port is reported', () => {
+  const m = build(repo({
+    'src/ui/popup.js': "const port = chrome.runtime.connect({ name: 'popup' });\nport.postMessage({ method: 'getAccounts' });\n",
+    'src/ui/send.js': 'export function send(connectedPort, message) { connectedPort.postMessage({ message }); }\n',
+    'src/bg/index.js': [
+      'chrome.runtime.onConnect.addListener((port) => {',
+      "  if (port.name === 'popup') {",
+      "    port.onMessage.addListener((m) => { if (m.method === 'getAccounts') port.postMessage({ ok: 1 }); });",
+      '  }',
+      "  if (port.name === 'live') port.onMessage.addListener((m) => { if (m.method === 'getAccounts') return; });",
+      '});',
+    ].join('\n'),
+  }));
+  const id = 'channel:port-message:method=getAccounts&port=popup';
+  assert.equal(m.nodes[id].state, 'paired');
+  assert.ok(edge(m, 'src/ui/popup.js', id, 'sends'));
+  assert.equal(edge(m, 'src/bg/index.js', id, 'receives').at, 'src/bg/index.js:3');
+  assert.ok(!m.edges.some((e) => e.at === 'src/bg/index.js:5' && e.to === id), 'another port is another channel');
+  assert.deepEqual(unresolvedAt(m, 'src/ui/send.js:1').map((u) => u.kind), ['unknown-name']);
+});
+
+test('xproc: storage and runtime calls on any extension API object count', () => {
+  const m = build(repo({
+    'src/bg/c.js': "class C { lock() { this.extension.storage.session.set({ isFirst: false }); } }\nbrowserApi.runtime.sendMessage({ type: 'x' });\n",
+    'src/ui/r.ts': "browserApi.storage.session.get('isFirst');\nchrome?.runtime?.onMessage?.addListener((m) => { if (m.type === 'x') return; });\n",
+  }));
+  assert.equal(m.nodes['channel:storage:isFirst'].state, 'paired');
+  assert.ok(edge(m, 'src/bg/c.js', 'channel:storage:isFirst', 'writes-key'));
+  assert.equal(m.nodes['channel:message:type=x'].state, 'paired');
+});
+
+test('xproc: manifests in a manifest folder are found; entries resolve from an ancestor folder, a unique page of that name and html includes', () => {
+  const root = repo({
+    'manifest.json': 'not a manifest',
+    'app/manifest/v3/_base.json': { manifest_version: 3, background: { service_worker: 'service-worker.ts' }, action: { default_popup: 'popup.html' }, content_scripts: [{ js: ['scripts/contentscript.js'] }] },
+    'app/manifest/v3/chrome.json': { side_panel: { default_path: 'sidepanel.html' }, options_page: 'home.html' },
+    'app/service-worker.ts': 'export const a = 1;\n',
+    'app/scripts/contentscript.js': 'export const a = 1;\n',
+    'app/scripts/ui.ts': 'export const a = 1;\n',
+    'app/html/ui/popup.html': '<body><%~ include("html/partials/body.html") %></body>\n',
+    'app/html/partials/body.html': '<script src="../../scripts/ui.ts" defer></script>\n',
+    'app/html/a/home.html': '<p></p>\n',
+    'app/html/b/home.html': '<p></p>\n',
+  });
+  const m = build(root);
+  assert.deepEqual(xproc.detect({ files: ['app/manifest/v3/_base.json'], read: () => '{"manifest_version":3}' }), ['app/manifest/v3/_base.json:manifest_version']);
+  const runs = (f, id) => assert.ok(edge(m, f, id, 'runs-in'), `${f} runs in ${id}`);
+  runs('app/service-worker.ts', 'entry:background:service-worker.ts');
+  runs('app/scripts/contentscript.js', 'entry:content:scripts/contentscript.js');
+  runs('app/html/ui/popup.html', 'entry:popup:popup.html');
+  runs('app/scripts/ui.ts', 'entry:popup:popup.html');
+  assert.ok(m.unresolved.some((u) => u.from === 'app/manifest/v3/chrome.json' && /sidepanel\.html/.test(u.detail)), 'an overlay entry with no source is reported');
+  assert.ok(m.unresolved.some((u) => /home\.html.*2 files/.test(u.detail)), 'two pages of that name are reported, not guessed');
+});
+
+test('xproc: calls by name through a module-level dispatcher are reported on both sides, never silent', () => {
+  const root = repo({
+    'ui/conn.ts': 'let background;\nexport function submitRequestToBackground(method, args = []) {\n  return background[method](...args);\n}\n',
+    'ui/actions.ts': "import { submitRequestToBackground } from './conn';\nexport const a = () => submitRequestToBackground('setSwapsTokens', [1]);\n",
+    'app/rpc.js': 'export function createHandler(api) {\n  return (data) => api[data.method](...data.params);\n}\n',
+  });
+  const m = build(root);
+  assert.equal(m.nodes['channel:rpc:setSwapsTokens'].state, 'unknown');
+  assert.ok(unresolvedAt(m, 'ui/actions.ts:2').some((u) => u.kind === 'unknown-name' && /setSwapsTokens/.test(u.detail)));
+  assert.deepEqual(unresolvedAt(m, 'app/rpc.js:2').map((u) => u.kind), ['unknown-name'], 'the dispatcher takes any name');
+  assert.ok(!m.unresolved.some((u) => u.from === 'ui/conn.ts'), 'the wrapper\'s own call is framing');
+  assert.equal(impact(root, ['ui/actions.ts'], { map: m }).status, 'partial');
 });
 
 const PROXY_FILES = {
