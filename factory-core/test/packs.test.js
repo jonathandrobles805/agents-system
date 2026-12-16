@@ -55,7 +55,7 @@ const sections = () => {
 };
 
 test('packs: every shipped pack is valid', () => {
-  assert.deepEqual(PACKS.map((p) => p.id), ['medusa', 'nextjs', 'openapi', 'rpc-dotted', 'xproc']);
+  assert.deepEqual(PACKS.map((p) => p.id), ['go', 'medusa', 'nextjs', 'openapi', 'python', 'rpc-dotted', 'solidity', 'xproc']);
   for (const p of PACKS) assert.deepEqual(validatePack(p), []);
 });
 

@@ -27,7 +27,7 @@ function historyRepo() {
     'src/lib/chain/b2.js': "import { a2 } from './a2';\nexport const b2 = a2;\n",
     'src/lib/chain/c.js': "import { b2 } from './b2';\nexport const c = b2;\n",
     'src/lib/chain/d.js': "import { c } from './c';\nexport const d = c;\n",
-    'src/services/tool.py': 'def tool():\n    return 1\n',
+    'src/services/tool.rb': 'def tool\n  1\nend\n',
   });
   h.add = commit(root, 'add libraries'); // only new files: not selectable
   for (let i = 1; i <= 4; i++) {
@@ -43,9 +43,9 @@ function historyRepo() {
   h.added = commit(root, 'widget starts using format'); // the link is created by the commit
   writeFiles(root, {
     'src/services/history-service.js': readFileSync(join(root, 'src/services/history-service.js'), 'utf8') + '// v2\nexport const v = 2;\n',
-    'src/services/tool.py': 'def tool():\n    return 2\n',
+    'src/services/tool.rb': 'def tool\n  2\nend\n',
   });
-  h.unread = commit(root, 'service and its python tool');
+  h.unread = commit(root, 'service and its ruby tool');
   writeFiles(root, { 'src/lib/chain/a2.js': 'export const a2 = 2;\n', 'src/lib/chain/d.js': "import { c } from './c';\nexport const d = c + 1;\n" });
   h.far = commit(root, 'chain ends change');
   writeFiles(root, { 'src/lib/a.js': 'export const a  =  9;\n\n', 'src/lib/b.js': 'export  const b = 9;\n' });
@@ -97,7 +97,7 @@ test('eval select: frozen, time-ordered commit list with the selection rules', (
   assert.match(m.sha256, /^[0-9a-f]{64}$/);
   // Truth covers every language.
   const unread = m.commits.find((c) => c.h === h.unread);
-  assert.deepEqual(unread.files.map((f) => f.path), ['src/services/history-service.js', 'src/services/tool.py']);
+  assert.deepEqual(unread.files.map((f) => f.path), ['src/services/history-service.js', 'src/services/tool.rb']);
 });
 
 test('eval replay: refuses a manifest edited after freezing', () => {
@@ -144,11 +144,11 @@ test('eval replay: deterministic, leak-free, with baselines, CIs and miss causes
   // Miss causes.
   assert.equal(causeOf(q('added', 'src/lib/format.js'), 'src/ui/widget.js').cause, 'added-by-commit');
   assert.equal(causeOf(q('added', 'src/ui/widget.js'), 'src/lib/format.js').cause, 'added-by-commit');
-  const py = causeOf(q('unread', 'src/services/history-service.js'), 'src/services/tool.py');
+  const py = causeOf(q('unread', 'src/services/history-service.js'), 'src/services/tool.rb');
   assert.equal(py.cause, 'unread');
-  assert.equal(py.silent, false, 'the answer flags the unread python file as unknown');
+  assert.equal(py.silent, false, 'the answer flags the unread ruby file');
   assert.equal(py.label, 'code');
-  assert.equal(causeOf(q('unread', 'src/services/tool.py'), 'src/services/history-service.js').cause, 'unread');
+  assert.equal(causeOf(q('unread', 'src/services/tool.rb'), 'src/services/history-service.js').cause, 'unread');
   assert.equal(causeOf(q('far', 'src/lib/chain/a2.js'), 'src/lib/chain/d.js').cause, 'too-far');
   assert.equal(causeOf(q('far', 'src/lib/chain/d.js'), 'src/lib/chain/a2.js').cause, 'unexplained');
 
@@ -171,7 +171,7 @@ test('eval replay: deterministic, leak-free, with baselines, CIs and miss causes
   assert.equal(full['added-by-commit'], 2);
   assert.ok(full.misses >= 6);
   assert.equal(s.silent.unread_misses, 2);
-  assert.equal(s.silent.unread_silent, 0); // flagged unknown by impact (gap 2)
+  assert.equal(s.silent.unread_silent, 0, 'unread misses are flagged, never silent');
   assert.ok(s.curve.tool.auc >= 0);
 });
 
@@ -196,14 +196,14 @@ if (args[0] !== 'impact') {
   process.exit(r.status);
 }
 const target = args[1];
-if (target.endsWith('.py')) {
-  console.log(JSON.stringify({ status: 'unknown', targets: [target], candidates: [], unknown: { files: [target], by_reason: { 'no_extractor:python': 1 } } }));
+if (target.endsWith('.rb')) {
+  console.log(JSON.stringify({ status: 'unknown', targets: [target], candidates: [], unknown: { files: [target], by_reason: { 'no_extractor:ruby': 1 } } }));
   process.exitCode = 4;
 } else {
   const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
   const j = JSON.parse(r.stdout);
   j.status = 'partial';
-  j.unknown = { mentions: [{ file: 'src/services/tool.py', read: 'text-only', at: 'src/services/tool.py:1' }] };
+  j.unknown = { mentions: [{ file: 'src/services/tool.rb', read: 'text-only', at: 'src/services/tool.rb:1' }] };
   j.must_review = j.candidates.slice(0, 3);
   console.log(JSON.stringify(j));
   process.exitCode = 3;
@@ -224,10 +224,10 @@ test('eval replay reads the coverage contract: status, unknown, must_review, exi
   const svc = s.instances.find((i) => i.commit === h.unread && i.seed === 'src/services/history-service.js');
   assert.equal(svc.status, 'partial');
   assert.equal(svc.exit, 3);
-  const py = svc.truth.find((t) => t.file === 'src/services/tool.py');
+  const py = svc.truth.find((t) => t.file === 'src/services/tool.rb');
   assert.equal(py.cause, 'unread', 'probed: impact on the file answers unknown');
   assert.equal(py.silent, false, 'named in unknown.mentions, so not silent');
-  const tool = s.instances.find((i) => i.commit === h.unread && i.seed === 'src/services/tool.py');
+  const tool = s.instances.find((i) => i.commit === h.unread && i.seed === 'src/services/tool.rb');
   assert.equal(tool.status, 'unknown');
   assert.equal(tool.abstain, true);
   assert.equal(tool.truth[0].silent, false);
@@ -240,7 +240,7 @@ test('eval replay --legacy reproduces the testers\' v4 method', () => {
   const lc = join(out, 'legacy-corpus.json');
   assert.equal(runCli(root, ['eval', 'select', '--legacy', '--out', lc]).code, 0);
   const m = JSON.parse(readFileSync(lc, 'utf8'));
-  // Legacy truth is JS/TS only: the python commit has one code file, so it is not eligible.
+  // Legacy truth is JS/TS only: the ruby commit has one code file, so it is not eligible.
   assert.ok(!m.commits.some((c) => c.h === h.unread));
   assert.ok(m.commits.some((c) => c.h === h.far));
   const f = join(out, 'legacy.json');

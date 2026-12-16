@@ -4,7 +4,7 @@
 
 This is Step 0 of the software factory: the one-time setup. It records how the platform is divided into sections, the rules for each section, and how every file connects to every other file. Steps 1–4 (intake, triage, impact, plan) don't read the codebase directly. They ask this foundation. Everything here is scripts and plain JSON files. No agent builds or guesses any of it.
 
-It runs on Node 22 or newer and has no npm dependencies.
+It runs on Node 22 or newer and has no npm dependencies. Reading Go, Python and Solidity is an optional add-on (`npm install` in factory-core pulls its `optionalDependencies`; see "Language packs" below).
 
 ## Quick start
 
@@ -249,7 +249,7 @@ Every file the map covers gets one **read state** on its node, so a file the map
 |---|---|
 | `precise` | A compiler-grade index covered it (reserved for an imported index; none ships yet). |
 | `syntactic` | A scanner ran on it: the core scanners above (`"extractor": "core"`) or a pack (`"extractor": "pack:<id>@<v>"`). |
-| `text-only` | No scanner reads it, but it is valid text, so it can be searched. Every Go, Python, shell... file today. |
+| `text-only` | No scanner reads it, but it is valid text, so it can be searched. Shell, Ruby, Java... files today, and Go, Python and Solidity without the add-on. |
 | `unread` | Nothing read it. |
 
 Below `syntactic`, the node has a `reason` from a fixed list: `no-extractor-for-language` (with `lang`), `too-large` (over 1 MB), `binary` (a NUL byte in the first 8 KB), `unreadable`, `invalid-utf8`, `extractor-error` (a scanner threw on it), `ignored-by-pattern`, `vendored-proven`, `minified`, `compiled`, `disabled-by-attribute`, `secret-never-read` (real `.env` files and keys are never opened), `not-a-regular-file`.
@@ -275,7 +275,7 @@ Every decision is stored on the node as `evidence: [{ rule, detail }]`. `factory
 
 ### Packs: frameworks and languages
 
-A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. factory-core ships five packs: four route packs and `xproc` (both below); the contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
+A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. factory-core ships eight packs: three language packs (an optional add-on), four route packs and `xproc` (all below); the contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
 
 **Route packs** (shipped). Each finds its framework through the nearest `package.json` that depends on it:
 
@@ -305,6 +305,18 @@ Detected by a browser-extension `manifest*.json` (with `manifest_version`) or an
 - **Every channel and member has a `state`**: `paired`, `sender-only` (possibly dead: `wallet.switchSceneAccount()` with no such method), `receiver-only`, `unknown` (no other side found, but a dynamic name on the same transport could be it) or `ambiguous` (a generic name such as `message`, or more than 25 receivers: listed in `unresolved` as `ambiguous-call`, not linked).
 - **Wrappers are looked through**: a first-party messenger whose raw calls take the name from a parameter (`send(topic) { chrome.runtime.sendMessage({ topic }) }`) is found, and its callers (`messenger.send('ping')`, `m.reply('ping', ...)`) become the sites. The wrapper's own framing is never a channel name.
 - **Impact goes both ways**: a sender's impact lists the receivers and a receiver's lists the senders. `factory impact member:WalletController.approveToken` lists only the callers of that method. A receiver on a transport with dynamic names gets `N dynamic <transport> name(s) may reach here` under "Unresolved callers", so its answer is `partial`.
+
+#### Language packs (optional add-on)
+
+`go`, `python` and `solidity` parse files with [tree-sitter](https://tree-sitter.github.io/) (WASM, through `web-tree-sitter`). The parser and grammars are `optionalDependencies` (all MIT): web-tree-sitter 0.27.3, tree-sitter-go 0.25.0, tree-sitter-python 0.25.0, tree-sitter-solidity 1.2.13. Without them nothing changes: those files stay `text-only` and impact answers about them are `unknown`.
+
+| Pack | Links | Resolved like |
+|---|---|---|
+| `go` | an import links the files of the package that define the names used (`pkg.Name`; blank and dot imports link the whole package); files of one package link to siblings that define the package-level names they use (`"basis": "same-package"`, confidence 0.8) | the go command: longest module path among the file's module, `go.work` `use` and local `replace`; a nested module is not part of the outer one; `vendor/` when `vendor/modules.txt` proves it |
+| `python` | each `import` / `from ... import` to the module or package file | the import system: roots are the repo root, folders with `pyproject.toml`/`setup.py`/`setup.cfg`, their `src/`, and the parent of each top-level package; every portion of a namespace package; leading dots relative |
+| `solidity` | each `import`, plus `is Base` to the file defining Base through the imports (`"basis": "inherits"`) | solc with Foundry/Hardhat files: relative paths, the closest `remappings.txt` or `foundry.toml` `remappings` (longest prefix), then the project folder, `lib/` and `node_modules/` |
+
+A file that does not parse is `unread` with `extractor-error`, so impact says `unknown` for it. A first-party import that names nothing is listed as `unresolved-import`; standard-library and third-party imports are outside the repository and are not listed. Large file sets are parsed in worker threads; the map does not depend on how many.
 
 ### Links no script can see
 

@@ -1,0 +1,116 @@
+// Python: imports, read with tree-sitter-python (optional add-on).
+//
+// Resolution follows the import system: a dotted name is `a/b.py` or
+// `a/b/__init__.py` under a source root; a directory without `__init__.py` is a
+// namespace package whose portions may sit under several roots, so every
+// portion found is linked. Roots: the repository root, every folder with
+// pyproject.toml, setup.py or setup.cfg, the `src/` inside any root, and the
+// parent of every top-level package (a folder with `__init__.py` whose parent
+// has none), which covers layouts such as NetBox's `netbox/`. Leading dots are
+// relative to the importing file's package. `from a import b` links the module
+// `a.b` when there is one, otherwise `a` itself (b is a name defined in it).
+// A name whose first part exists in the repository but does not resolve is
+// unresolved; anything else is outside the repository.
+
+import { posix } from 'node:path';
+import { detectFiles, grammar, lineOf, parseAll } from '../tree-sitter.js';
+
+export const g = await grammar('tree-sitter-python', import.meta.url);
+const query = g?.query(`
+(import_statement name: [(dotted_name) @module (aliased_import name: (dotted_name) @module)])
+(import_from_statement module_name: (_) @from)
+`);
+
+const pyFiles = (ctx) => ctx.files.filter((f) => /\.pyi?$/.test(f));
+const dirOf = (f) => (f.includes('/') ? posix.dirname(f) : '');
+const join = (...parts) => parts.filter(Boolean).join('/');
+
+export function extract(root) {
+  const out = [];
+  for (const { node } of query.captures(root)) {
+    if (node.parent.type === 'import_from_statement') {
+      const names = node.parent.childrenForFieldName('name').map((n) => (n.childForFieldName('name') || n).text);
+      out.push({ module: node.text, names, line: lineOf(node) });
+    } else out.push({ module: node.text, names: null, line: lineOf(node) });
+  }
+  return out;
+}
+
+function project(ctx) {
+  const files = new Set(pyFiles(ctx));
+  const dirs = new Set(); // every folder holding Python code, at any depth
+  const roots = new Set(['']);
+  for (const f of files) {
+    for (let d = dirOf(f); d && !dirs.has(d); d = dirOf(d)) dirs.add(d);
+    if (posix.basename(f) === '__init__.py') {
+      const parent = dirOf(dirOf(f));
+      if (!files.has(join(parent, '__init__.py'))) roots.add(parent);
+    }
+  }
+  for (const f of ctx.files) {
+    if (/(^|\/)(pyproject\.toml|setup\.py|setup\.cfg)$/.test(f)) roots.add(dirOf(f));
+  }
+  for (const r of [...roots]) if (dirs.has(join(r, 'src'))) roots.add(join(r, 'src'));
+  // -> { file } for a module or regular package, { namespace } for a folder, or null.
+  const module = (base, parts) => {
+    const p = join(base, ...parts);
+    const pkg = [join(p, '__init__.py'), join(p, '__init__.pyi')];
+    const candidates = parts.length ? [`${p}.py`, pkg[0], `${p}.pyi`, pkg[1]] : pkg;
+    const file = candidates.find((c) => files.has(c));
+    return file ? { file } : !p || dirs.has(p) ? { namespace: true } : null;
+  };
+  // The files one import statement names, and whether it resolved at all (a
+  // plain `import ns` of a namespace package resolves to no file).
+  const targets = (bases, parts, names) => {
+    const out = new Set();
+    let found = false;
+    for (const base of bases) {
+      const mod = module(base, parts);
+      if (!mod) continue;
+      if (!names?.length) {
+        found = true;
+        if (mod.file) out.add(mod.file);
+      }
+      for (const name of names || []) {
+        const file = module(base, [...parts, name])?.file || mod.file;
+        if (file) out.add(file);
+      }
+    }
+    return { out, found: found || out.size > 0 };
+  };
+  return function resolve(from, imp) {
+    const dots = /^\.*/.exec(imp.module)[0].length;
+    const parts = imp.module.slice(dots).split('.').filter(Boolean);
+    let bases = roots;
+    if (dots) {
+      let base = dirOf(from);
+      for (let i = 1; i < dots; i++) base = dirOf(base);
+      bases = [base];
+    }
+    const { out, found } = targets(bases, parts, imp.names);
+    if (found) return { files: out };
+    return dots || [...roots].some((r) => module(r, parts.slice(0, 1))) ? { missing: true } : null;
+  };
+}
+
+export default {
+  id: 'python',
+  version: 1,
+  detect: (ctx) => detectFiles(g, pyFiles(ctx), '.py'),
+  produce(ctx) {
+    const { coverage, data } = parseAll(ctx, g, pyFiles(ctx), extract);
+    const resolve = project(ctx);
+    const edges = [];
+    const unresolved = [];
+    for (const [f, imports] of data) {
+      for (const imp of imports) {
+        const r = resolve(f, imp);
+        if (r?.missing) unresolved.push({ from: f, kind: 'unresolved-import', at: `${f}:${imp.line}`, detail: imp.module });
+        for (const t of [...(r?.files || [])].sort()) {
+          if (t !== f) edges.push({ from: f, to: t, type: 'imports', at: `${f}:${imp.line}`, confidence: 1 });
+        }
+      }
+    }
+    return { edges, coverage, unresolved };
+  },
+};

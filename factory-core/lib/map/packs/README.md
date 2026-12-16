@@ -4,11 +4,13 @@ A pack teaches the map one framework, protocol or language: file-based routes,
 an RPC client, extension messaging, a Go or Python scanner. Its output goes into
 the ONE map (`factory/map/map.json`), next to what the core scanners found.
 
-factory-core ships five packs. Four route packs share one engine
+factory-core ships eight packs. Four route packs share one engine
 (`routes-engine.js`: package detection, folder -> route pattern, exported verbs,
 and linking a call behind the ambiguity gate): `nextjs`, `medusa`, `rpc-dotted`
 and `openapi`. `xproc/` links separately running parts (extension entries,
-messages, ports, storage keys, proxied methods). Their rules are in the main
+messages, ports, storage keys, proxied methods). `go/`, `python/` and
+`solidity/` parse with tree-sitter through `tree-sitter.js` (the optional
+add-on: without web-tree-sitter they never detect). Their rules are in the main
 README; the contract example is in `test/packs.test.js`.
 
 ## Where a pack lives
@@ -80,7 +82,10 @@ order packs run in (always sorted by id) can't change the map.
 - **coverage**: file -> `{ read, reason }`. `read` is `precise`, `syntactic`,
   `text-only` or `unread`; below `syntactic` needs a `reason` from the fixed list
   in `../coverage.js`. The strongest state wins (a Go pack that reads `.go` files
-  sets them to `syntactic`); the node's `extractor` becomes your producer.
+  sets them to `syntactic`); the node's `extractor` becomes your producer. One
+  exception: a below-syntactic state with a reason replaces
+  `no-extractor-for-language`, so a language pack can mark a file it could not
+  parse `unread` with `extractor-error`.
 - **impact**: a node of a kind the core does not know (`channel:`, `member:`)
   joins every file linked to it, in both directions, so a sender's impact
   lists its receivers and a receiver's its senders. Such a node can also be

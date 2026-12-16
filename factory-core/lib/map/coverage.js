@@ -60,8 +60,10 @@ export const PARTIAL_FLAGS = [
 // ---------- languages ----------
 // A closed table. `code: false` only for formats that cannot hold links the map
 // follows (docs, data, styles, assets). An unknown extension counts as code,
-// so a new language shows up as unread instead of looking safe.
+// so a new language shows up as unread instead of looking safe. The tables have
+// no prototype, so a file named constructor.svg never reads Object.prototype.
 const EXT = {
+  __proto__: null,
   // core extractor
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
@@ -86,7 +88,7 @@ const NOT_CODE_EXT = new Set([
   'example', 'sample', 'template', 'editorconfig', 'gitignore', 'gitattributes', 'npmrc', 'nvmrc',
   'dockerignore', 'prettierignore', 'eslintignore', 'browserslistrc', 'gitkeep', 'keep', 'pem', 'key',
 ]);
-const NAMES = { dockerfile: 'docker', makefile: 'make', gemfile: 'ruby', rakefile: 'ruby', jenkinsfile: 'groovy', vagrantfile: 'ruby', justfile: 'just' };
+const NAMES = { __proto__: null, dockerfile: 'docker', makefile: 'make', gemfile: 'ruby', rakefile: 'ruby', jenkinsfile: 'groovy', vagrantfile: 'ruby', justfile: 'just' };
 const DOC_NAMES = /^(license|licence|copying|notice|authors|contributors|changelog|readme|codeowners|owners|procfile|version|go\.mod|go\.sum|go\.work|go\.work\.sum|cargo\.lock)(\..*)?$/;
 
 export function languageOf(file) {
