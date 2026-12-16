@@ -2,15 +2,16 @@
 // (routes, mounts, callers, env, SQL, Prisma, skipped files).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { buildMap } from '../lib/map/build.js';
 import { findEnv, findSqlTables, findTableUses, findPrismaModels, findRouting } from '../lib/map/extract.js';
 import { lineIndex, stripComments } from '../lib/map/source.js';
+import { tempDir } from './helpers.js';
 
 function repo(files) {
-  const root = mkdtempSync(join(tmpdir(), 'v3scan-'));
+  const root = tempDir('v3scan-');
   const all = {
     'factory/sections.json': JSON.stringify({ version: 1, sections: { app: { paths: ['**'] } } }),
     ...files,

@@ -2,17 +2,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createResolver, stripJsonc } from '../lib/map/packages.js';
 import { validateSections } from '../lib/sections.js';
+import { tempDir } from './helpers.js';
 
 const HOOK = new URL('../hooks/scope-guard.js', import.meta.url).pathname;
 const CLI = new URL('../bin/factory.js', import.meta.url).pathname;
 
 function repo(files) {
-  const root = mkdtempSync(join(tmpdir(), 'v4-'));
+  const root = tempDir('v4-');
   for (const [f, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     writeFileSync(join(root, f), typeof body === 'string' ? body : JSON.stringify(body));
@@ -35,7 +36,7 @@ test('N2: JSONC stripping leaves strings alone', () => {
 
 test('N3: auth.service.ts is not a platform variant of auth', () => {
   const files = ['src/auth.ts', 'src/auth.service.ts', 'src/auth.controller.ts', 'src/store.ts', 'src/store.web.ts', 'src/main.ts'];
-  const resolve = createResolver(mkdtempSync(join(tmpdir(), 'v4-')), files);
+  const resolve = createResolver(tempDir('v4-'), files);
   assert.deepEqual(resolve('src/main.ts', './auth'), ['src/auth.ts']);
   assert.deepEqual(resolve('src/main.ts', './store').sort(), ['src/store.ts', 'src/store.web.ts']);
 });

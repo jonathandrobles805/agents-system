@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { createResolver, mockTargets } from '../lib/map/packages.js';
+import { tempDir } from './helpers.js';
 
 function repo(files) {
-  const root = mkdtempSync(join(tmpdir(), 'pkg-'));
+  const root = tempDir('pkg-');
   for (const [f, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     writeFileSync(join(root, f), typeof body === 'string' ? body : JSON.stringify(body));

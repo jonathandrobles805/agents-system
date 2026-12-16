@@ -3,14 +3,15 @@
 // vendored/generated code in the default ignore list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { init, DEFAULT_IGNORE, proposeSections, packageSection } from '../lib/init.js';
 import { checkSections } from '../lib/sections.js';
+import { tempDir } from './helpers.js';
 
 function repo(files) {
-  const root = mkdtempSync(join(tmpdir(), 'v3init-'));
+  const root = tempDir('v3init-');
   for (const [f, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     writeFileSync(join(root, f), typeof body === 'string' ? body : JSON.stringify(body));

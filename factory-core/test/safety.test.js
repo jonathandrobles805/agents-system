@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, execSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkWrite, isSecretPath } from '../lib/scope.js';
 import { checkCards } from '../lib/cards.js';
+import { tempDir } from './helpers.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'bin', 'factory.js');
@@ -22,7 +23,7 @@ function git(root, ...args) {
 const card = (id, extra = {}) => ({ section: id, owner_agent: `${id}-agent`, purpose: 'p', skills: [], verify: ['npm test'], ...extra });
 
 function makeRepo({ sections, files = {}, cards, useGit = true }) {
-  const root = mkdtempSync(join(tmpdir(), 'v3-'));
+  const root = tempDir('v3-');
   const all = {
     'factory/sections.json': JSON.stringify({ version: 1, sections }),
     ...Object.fromEntries(Object.keys(sections).map((id) => [`factory/cards/${id}.json`, JSON.stringify(card(id))])),
@@ -99,7 +100,7 @@ test('hook: tools that do not write are allowed', () => {
 });
 
 test('hook: an internal failure blocks (no sections.json), and --section needs a value', () => {
-  const root = mkdtempSync(join(tmpdir(), 'v3-empty-'));
+  const root = tempDir('v3-empty-');
   writeFileSync(join(root, 'a.js'), '1');
   assert.equal(hook(root, write(root, 'a.js'), ['--allow-factory']).code, 2);
   const repo = makeRepo({ sections: BASIC, files: BASIC_FILES });
@@ -157,7 +158,7 @@ test('symlinks: the real path must pass every rule too', () => {
   // a new file in a new folder under the link is resolved too
   assert.equal(checkWrite(root, 'src/ui/link/deep/new.js', { section: 'ui' }).allowed, false);
   // a link that leaves the repository
-  const outsideDir = mkdtempSync(join(tmpdir(), 'v3-out-'));
+  const outsideDir = tempDir('v3-out-');
   symlinkSync(outsideDir, join(root, 'src/ui/out'));
   const o = checkWrite(root, 'src/ui/out/x.js', { section: 'ui' });
   assert.equal(o.allowed, false);

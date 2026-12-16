@@ -5,6 +5,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Every temporary folder a test creates lives under one folder per test
+// process, removed when the process exits, so test runs leave nothing behind.
+const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'factory-test-'));
+process.on('exit', () => rmSync(TEMP_ROOT, { recursive: true, force: true }));
+export function tempDir(prefix = 'tmp-') {
+  return mkdtempSync(join(TEMP_ROOT, prefix));
+}
+
 export const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CLI = join(PKG, 'bin', 'factory.js');
 export const HOOK = join(PKG, 'hooks', 'scope-guard.js');
@@ -152,7 +160,7 @@ export function sourceFiles() {
 }
 
 export function makeFixture({ sections = baseSections(), cards = baseCards(), files = {}, map = true } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-fixture-')));
+  const root = realpathSync(tempDir('fixture-'));
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.email', 'test@example.com');
   git(root, 'config', 'user.name', 'Test');

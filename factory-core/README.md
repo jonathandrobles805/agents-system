@@ -398,3 +398,10 @@ Step 3 can take the top of the list first and stop when candidates stop holding 
 - **Only JavaScript and TypeScript code is scanned today** (`.js .jsx .ts .tsx .mjs .cjs .vue .svelte`), plus `.prisma`, `.sql` and example env files.
 - **Route callers are matched by path, not HTTP method.** A string that happens to look like a known route path counts as a caller. A false link costs a little review time; a missed link costs a bug.
 - **Real `.env` files are never read, by design.** They hold secrets. Only `.env.example`, `.env.sample` and `.env.template` are read.
+
+## Evaluation and plan
+
+- `eval/`: how factory-core is measured, and the independent testers' reports.
+- `../docs/research/factory-core-impact-map-gaps.md`: what fails today, why, and how large engineering organizations close each gap.
+- `../docs/decisions/0020-factory-core-impact-map.md`: the design decision that follows from it.
+- `../docs/plans/factory-core-plan.md`: the ordered steps, and the proof each step must pass.
