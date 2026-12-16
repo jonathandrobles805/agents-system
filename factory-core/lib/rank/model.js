@@ -15,7 +15,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { buildAll } from '../map/build.js';
-import { belowSyntactic } from '../map/coverage.js';
+import { belowSyntactic, isCode } from '../map/coverage.js';
 import { configPath, readJson } from '../repo.js';
 import { addWorktree, installConfig, removeWorktree } from '../eval/replay.js';
 import { hashOrder, round, sha256, sortKeys } from '../eval/stats.js';
@@ -78,7 +78,8 @@ const FEATURES = [
   ['candidate_test', () => 'a test file'],
   ['seed_test', () => 'the changed file is a test'],
   ['same_extension', () => 'same file type'],
-  ['unread', () => 'not read by the map'],
+  ['not_code', () => 'not code (docs, data, config)'],
+  ['unread_code', () => 'code the map does not read'],
 ];
 const SCHEMA = 'sha256:' + sha256(JSON.stringify([FEATURES.map((f) => f[0]), WINDOW, MAX_FILES, DEPTH]));
 
@@ -100,7 +101,8 @@ function features(c, seed, h, nodes, now) {
     c.conf, c.pack, Math.log1p(c.links), c.weak ? 1 : 0,
     Math.log1p(n), ns ? n / ns : 0, nc ? n / nc : 0, Math.log1p(nc), Math.log1p(days), jaccard(h.authors(seed).keys(), h.authors(f).keys()),
     same ? 1 : 0, Math.log1p(a.length + b.length - 2 * p), p, jaccard(words(seed), words(f)),
-    isTest(f) ? 1 : 0, isTest(seed) ? 1 : 0, posix.extname(f) === posix.extname(seed) ? 1 : 0, belowSyntactic(nodes[f]?.read) ? 1 : 0,
+    isTest(f) ? 1 : 0, isTest(seed) ? 1 : 0, posix.extname(f) === posix.extname(seed) ? 1 : 0,
+    isCode(f) ? 0 : 1, isCode(f) && belowSyntactic(nodes[f]?.read) ? 1 : 0,
   ];
   return { x, k: { c, n, ns, nc, days, same } };
 }
@@ -135,7 +137,8 @@ function extendPool(g, seed, h, offer) {
 export function collect(g, commits, start, end, onQuery) {
   const h = historyWindow();
   const nodes = g.map.nodes;
-  for (let i = Math.max(0, start - WINDOW); i < end; i++) {
+  const from = Math.max(0, start - WINDOW);
+  for (let i = from; i < end; i++) {
     const c = commits[i];
     const changed = c.files.length <= MAX_FILES ? c.files.filter((f) => nodes[f]?.kind === 'file') : [];
     if (i >= start && changed.length >= 2) {
@@ -154,7 +157,7 @@ export function collect(g, commits, start, end, onQuery) {
       }
     }
     h.add(c);
-    if (i >= WINDOW) h.remove(commits[i - WINDOW]);
+    if (i - WINDOW >= from) h.remove(commits[i - WINDOW]);
   }
 }
 

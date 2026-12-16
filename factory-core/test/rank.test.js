@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import { buildMap, serialize } from '../lib/map/build.js';
 import { formatImpact, impact, indexMap } from '../lib/impact.js';
-import { readHistory } from '../lib/rank/history.js';
+import { WINDOW, readHistory } from '../lib/rank/history.js';
 import { calibrate, collect, fit } from '../lib/rank/model.js';
 import { hashOrder } from '../lib/eval/stats.js';
 import { commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
@@ -90,6 +90,15 @@ test('rank: the features of a commit do not change when later history is cut off
   const full = rowsAt(root, h);
   assert.ok(full.length && full[0].rows.length);
   assert.deepEqual(rowsAt(cut, h), full);
+  // Deep into a long history the window still holds exactly the WINDOW commits before.
+  const lg = indexMap({ version: 2, nodes: { 'a.ts': { kind: 'file' }, 'b.ts': { kind: 'file' }, 'c.ts': { kind: 'file' } }, edges: [] });
+  const long = Array.from({ length: WINDOW + 300 }, (_, i) => ({ h: `h${i}`, t: i * 3600, author: `x${i % 3}`, files: i % 3 ? ['a.ts', 'b.ts'] : ['a.ts', 'c.ts'] }));
+  const at = (cs, i) => {
+    const qs = [];
+    collect(lg, cs, i, i + 1, (q) => qs.push(q));
+    return qs;
+  };
+  assert.deepEqual(at(long, WINDOW + 250), at(long.slice(250), WINDOW));
 });
 
 test('rank: trained on shuffled labels, held-out recall falls from 1 to chance', () => {
