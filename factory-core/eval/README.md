@@ -57,6 +57,9 @@ factory eval gate scores.json plants.json precision.json --against baseline-scor
 | `reports/2026-12-15-acceptance-v4.md` | README promises, link precision and robustness on RealWorld, ProShop and Actual |
 | `reports/2026-12-15-benchmark-v4.md` | Five public projects of different kinds (wallet extension, Solidity + TS, marketplace, Python, a 26,000-file Go + TS repo): coverage, precision, scale |
 | `reports/2026-12-15-replay-v4.md` | History replay on Actual (original and held-out commits) and on Outline (unseen) |
+| `reports/2026-12-16-independent-A.md` | v5, never silently safe, skipping, setup, Go/Python/Solidity: saleor, gitea, Uniswap v4-core, k6, temporalio/ui + built traps. First test and three re-tests |
+| `reports/2026-12-16-independent-B.md` | v5 links (barrels, route packs, cross-process): MetaMask, polkadot-js, stretchly, b2b-starter-medusa, cal.com, TanStack/query. First test, two re-tests, a regression check |
+| `reports/2026-12-16-independent-C.md` | v5 harness and learned ranker: documenso and safe-wallet-web with full history, recall checked by the tester's own script. First test, two re-tests, a regression check |
 
 Reports are copied verbatim. They cover public repositories only. Private projects are measured the same way, but their reports stay out of this public repository.
 

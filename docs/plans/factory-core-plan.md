@@ -1,6 +1,26 @@
 # factory-core plan: nine solutions in three waves, from "precise where it reads" to "works on any project"
 
-Date: 2026-12-15 · Status: proposed · Decision: 0020 (amended 2026-12-15) · Evidence: `docs/research/factory-core-impact-map-gaps.md` and the nine gap records `docs/research/factory-core-gap-<N>-*.md`
+Date: 2026-12-15 · Status: built (v5, 2026-12-16), open items below · Decision: 0020 (amended 2026-12-15) · Evidence: `docs/research/factory-core-impact-map-gaps.md` and the nine gap records `docs/research/factory-core-gap-<N>-*.md`
+
+## Status, 2026-12-16 (v5)
+
+All nine steps are built (295 tests). Three independent testers who did not write the code tested them on public repositories never used during development, then re-tested after each of four fix rounds. Their reports: `factory-core/eval/reports/2026-12-16-independent-{A,B,C}.md`.
+
+| Area | Verdict (last re-test) | Measured |
+|---|---|---|
+| Links: barrels, route packs, cross-process (2.1, 2.3, 2.4) | ready, with known gaps | Precision on 50-link samples: cal.com 49/50, MetaMask 50/50, b2b-starter-medusa 49/50, TanStack barrels 3,779/3,779; MetaMask sender→receiver pairs 16/16 real; 0 false "complete" in 19 attempts |
+| Harness and ranker (1.4, 3.1) | ready | The tester's own replay matches `eval replay` with 0 mismatches on 305 queries; top 10 beats the whole same-folder list on safe-wallet-web (+0.108, CI above 0); predicted top-20 recall within ±5 points on both repos; `p` calibration error 0.10 → 0.02; leaks, edited files and missing queries fail the gate |
+| Skipping, setup, Go/Python/Solidity (1.3, 2.2, 2.5) | ready | Python 99–100% of real importers linked (saleor), Go 12,998/12,999 (gitea), Solidity 657/657 (v4-core); review lists ≤ 20 lines; `init --force` keeps hand edits |
+| Never silently safe (1.2) | last re-test before round 4: not ready; round 4 not yet re-tested | Round 3 added a safety net: any tracked code or config file that names a target by path or module name without a link makes the answer partial. 0 false partials in 40 random answers; caught 6 of 11 new loaders, and round 4 linked 4 of the other 5 |
+
+**Gates not met (kept open, not hidden):**
+- 2.1 barrels: candidates on Actual leaf seeds down 59.5% (gate ≥ 70%; Grafana 79.7%).
+- 2.2 languages: Grafana with Go ~26 s and ~805 MB on 2 cores (gates ≤ 30 s on 4 cores, ≤ 600 MB); tree-sitter-go 0.25 cannot parse Go 1.26 `new(expr)` (documented).
+- 2.3 routes: packs add ~17% build time on Mercur (gate ≤ 10%; Grafana +8.8%, Rabby +17% pass).
+- 2.4 cross-process: channels paired on MetaMask 5% (gate ≥ 80%) — its `submitRequestToBackground` handlers live in `@metamask` packages outside the repo, and polkadot-js's `case` handlers are three calls from the port; both are reported `unknown`, never silent.
+- 3.1 ranker: on documenso the top 10 beats the whole same-folder list only without lock files in the truth (−0.006 lower bound with them); top 10 ≥ before + 0.08 fails on safe-wallet-web (+0.054).
+- Known limits: a Python module name built from a constant (`APP + ".core"`); a path split across lines or built from variables in another language; cal.com's runtime-set axios base; the older text-mention list is noisy on common words (about 1,700 entries for `prisma` on cal.com; it never changes the answer).
+- Next: tester A re-tests round 4; then the open gates above, in this order: MetaMask pairing through messenger handlers, barrel weighting of type-only imports, route caller-pass speed, ranker features.
 
 ## Where it stands (v4)
 

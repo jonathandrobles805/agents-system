@@ -403,8 +403,10 @@ The output has no timestamp and is sorted, so the same code always gives exactly
 > |---|---|---|---|---|---|
 > | Actual | 22% [18, 28] | 9% | 9% | 32% (26 files) | 29% / 30% |
 > | Outline | 21% [15, 29] | 12% | 11% | 16% (28 files) | 45% / 34% |
+> | documenso, never used in development (independent tester) | 27% [17, 41] | 15% | 16% | 16% (19.5 files) | 38% / 34% |
+> | safe-wallet-web, never used in development (independent tester) | 25% [20, 32] | 19% | 19% | 14% (12 files) | 33% / 30% |
 >
-> The top 10 beats the 10 nearest same-folder files on both, but not yet the whole same-folder list, and on Outline the claim was 11 points too high (a few translation-sync commits carry a large share of its held-out files). Use `must_review` first and `full` as the checklist.
+> The top 10 beats the 10 nearest same-folder files everywhere. It beats the whole same-folder list with a 95% interval above zero on safe-wallet-web; on documenso the interval just touches zero (−0.006), and on Actual and Outline it does not beat it yet. On Outline the claim was 11 points too high (a few translation-sync commits carry a large share of its held-out files); on the two unseen repositories it was within 5 points. Use `must_review` first and `full` as the checklist.
 
 ```
 factory impact src/api/history.js
