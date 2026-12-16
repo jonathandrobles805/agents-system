@@ -1,5 +1,5 @@
 // The regression gate: a list of failures, empty when every rule holds.
-// - replay: any query ranked by a model trained on its commit or later; the
+// - replay: 0 queries measured; any query ranked by a model trained on its commit or later; the
 //   paired recall@10/@20 change against the baseline results has a 95% CI
 //   lower bound below -tolerance (legacy: the pooled drop);
 // - precision: a sampled link type below 95%, or sampled links unlabelled;
@@ -10,12 +10,19 @@ import { pairedDiff, round } from './stats.js';
 
 const MIN_PRECISION = 0.95;
 
+// Queries a replay (or legacy) results file measured: 0 proves nothing.
+export const measured = (data) => (data.kind === 'legacy' ? data.summary.scored : data.summary.instances);
+
 export function gate(files, against, tolerance) {
   const fail = [];
   const ok = [];
   const sign = (x) => (x >= 0 ? '+' : '') + x.toFixed(3);
   for (const { name, data } of files) {
     if (data.kind === 'replay' || data.kind === 'legacy') {
+      if (!measured(data)) {
+        fail.push(`${name}: 0 queries measured, nothing to judge`);
+        continue;
+      }
       if (data.summary.ranking?.leaked) fail.push(`${name}: ${data.summary.ranking.leaked} quer(ies) ranked by a model trained on the commit or later (answer leak)`);
       if (!against) {
         ok.push(`${name}: no --against baseline, recall not compared`);

@@ -585,7 +585,8 @@ export function formatReplay(r) {
   for (const [cut, c] of Object.entries(s.miss_causes)) L.push(`Misses ${cut}: ${c.misses} = unread ${c.unread}, ranked-out ${c['ranked-out']}, too-far ${c['too-far']}, added-by-commit ${c['added-by-commit']}, unexplained ${c.unexplained}`);
   const v = s.silent;
   if (s.ranking.leaked) L.push(`LEAK: ${s.ranking.leaked} quer${s.ranking.leaked === 1 ? 'y was' : 'ies were'} ranked by a model trained on the commit or later; "eval gate" fails this run.`);
-  L.push(`Ranking: ${Object.entries(s.ranking).filter(([k]) => k !== 'leaked').map(([k, v]) => `${k} ${v}`).join(', ')}.`);
+  const ranked = Object.entries(s.ranking).filter(([k]) => k !== 'leaked');
+  if (ranked.length) L.push(`Ranking: ${ranked.map(([k, v]) => `${k} ${v}`).join(', ')}.`);
   L.push(`Silent misses: ${v.silent} of ${s.truth_files} true files (rate ${f(v.silent_miss_rate)}); unread misses ${v.unread_misses}, silent ${v.unread_silent}; abstained queries ${v.abstained_queries}.`);
   return L.join('\n');
 }

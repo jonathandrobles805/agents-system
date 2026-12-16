@@ -7,7 +7,7 @@ import { formatImpact, impact, indexMap } from '../lib/impact.js';
 import { WINDOW, readHistory } from '../lib/rank/history.js';
 import { calibrate, collect, fit, probability } from '../lib/rank/model.js';
 import { plant } from '../lib/eval/plant.js';
-import { hashOrder } from '../lib/eval/stats.js';
+import { hashOrder, sha256, sortKeys } from '../lib/eval/stats.js';
 import { commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
 
 // 200 commits, one a day: b/ files change in fixed pairs (p0 with p6, ...),
@@ -236,4 +236,43 @@ test('rank train: p is calibrated on the held-out commits (Platt), so p reads as
     }
   });
   assert.ok(Math.abs(p / n - y / n) < 0.05, `mean p ${p / n} vs changed ${y / n}`);
+});
+
+// Writes an edited ranker.json, returns impact's ranking, restores the file.
+function rankingWith(edit, reseal) {
+  const { root, bytes } = trained();
+  const path = join(root, 'factory/map/ranker.json');
+  const m = JSON.parse(bytes);
+  edit(m);
+  // The README's formula: sha256 of the sorted-key JSON of every other field.
+  if (reseal) m.integrity = 'sha256:' + sha256(JSON.stringify(sortKeys({ ...m, integrity: undefined })));
+  try {
+    writeFileSync(path, JSON.stringify(m));
+    return impact(root, ['a/x.ts']).ranking;
+  } finally {
+    writeFileSync(path, bytes);
+  }
+}
+
+test('rank: a ranker.json that parses but lacks a field is uncalibrated, never a crash', () => {
+  for (const [field, edit] of [['platt', (m) => delete m.platt], ['features', (m) => m.features.pop()], ['budget', (m) => (m.budget.k = 'x')]]) {
+    const r = rankingWith(edit, true);
+    assert.equal(r.status, 'uncalibrated', field);
+    assert.match(r.reason, new RegExp(`malformed.*${field}`));
+  }
+});
+
+test('rank: a ranker.json edited after training is uncalibrated (integrity hash)', () => {
+  const edits = [
+    (m) => (m.recall_at['20'] = 0.99),
+    (m) => (m.platt = { a: 5, b: 3 }),
+    (m) => m.features.forEach((f) => (f.weight = -f.weight)),
+    (m) => delete m.platt,
+  ];
+  for (const edit of edits) {
+    const r = rankingWith(edit, false);
+    assert.equal(r.status, 'uncalibrated');
+    assert.equal(r.reason, 'factory/map/ranker.json was edited after training (run "factory rank train")');
+  }
+  assert.equal(rankingWith(() => {}, false).status, 'calibrated');
 });
