@@ -61,6 +61,7 @@ factory eval gate scores.json plants.json precision.json --against baseline-scor
 | `reports/2026-12-16-independent-A.md` | v5, never silently safe, skipping, setup, Go/Python/Solidity: saleor, gitea, Uniswap v4-core, k6, temporalio/ui + built traps. First test and three re-tests |
 | `reports/2026-12-16-independent-B.md` | v5 links (barrels, route packs, cross-process): MetaMask, polkadot-js, stretchly, b2b-starter-medusa, cal.com, TanStack/query. First test, two re-tests, a regression check |
 | `reports/2026-12-16-independent-C.md` | v5 harness and learned ranker: documenso and safe-wallet-web with full history, recall checked by the tester's own script. First test, two re-tests, a regression check |
+| `reports/2026-12-16-intake-real-run-1.md` | Step 1 intake: the /zi-start skill followed by agents on 12 dataset items (Talisman, Medusa, Saleor, Unleash), a simulated owner, scored by an independent tester. Fails 3 of 5 gates; 40% of recorded decisions unsupported |
 
 Reports are copied verbatim. They cover public repositories only. Private projects are measured the same way, but their reports stay out of this public repository.
 
