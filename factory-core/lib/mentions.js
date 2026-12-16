@@ -4,7 +4,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { join, posix } from 'node:path';
-import { isGitRepo } from './repo.js';
+import { CONFIG_DIR, isGitRepo } from './repo.js';
 import { readText } from './map/coverage.js';
 
 const INDEX_NAMES = new Set(['index', 'main', 'mod', 'init', '__init__', 'lib', 'app', 'route', 'routes', 'page']);
@@ -58,7 +58,11 @@ export const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // git grep -F for any of the words: [{ file, line, text }]. With a long list
 // the tracked tree is searched once and filtered (a spawn per 200 paths would
 // cost more); without git each file is read.
-function grepLines(root, words, files, flags = []) {
+// The map's own outputs (factory/map/*.json) name every file: never search them.
+const OWN = `${CONFIG_DIR}/map/`;
+
+function grepLines(root, words, all, flags = []) {
+  const files = all.filter((f) => !f.startsWith(OWN));
   const out = [];
   if (!isGitRepo(root)) {
     for (const f of files) {
@@ -85,7 +89,7 @@ function grepLines(root, words, files, flags = []) {
     for (let i = 0; i < files.length; i += 200) run(files.slice(i, i + 200).map((f) => `:(literal)${f}`));
     return out;
   }
-  run([]);
+  run([`:(exclude)${OWN}`]);
   const keep = new Set(files);
   return out.filter((h) => keep.has(h.file));
 }

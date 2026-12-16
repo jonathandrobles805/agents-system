@@ -556,3 +556,19 @@ test("map: webpack's require.context(dir, recursive, regex) links every file it 
   ]);
   assert.deepEqual(m.unresolved.filter((u) => u.from === 'src/ui/ctx.js').map((u) => `${u.kind} ${u.at}`), ['dynamic-import src/ui/ctx.js:3']);
 });
+
+// Found by the intake facts builder on Medusa: in a repo of more than 2,000 files the
+// text search ran over untracked files too, and read the 60 MB factory/map/map.json.
+test("mentions: the factory's own generated map files are never searched", async () => {
+  const { findMentions } = await import('../lib/mentions.js');
+  const files = { 'src/a.js': "const t = 'needle';\n" };
+  for (let i = 0; i < 2001; i++) files[`pad/f${i}.js`] = 'export {};\n';
+  const root = makeFixture({ files });
+  try {
+    mkdirSync(join(root, 'factory/map'), { recursive: true });
+    writeFileSync(join(root, 'factory/map/map.json'), `{"x":"needle"}\n`);
+    writeFileSync(join(root, 'factory/map/coverage.json'), `{"x":"needle"}\n`);
+    const hits = findMentions(root, ['needle'], [...Object.keys(files), 'factory/map/map.json', 'factory/map/coverage.json']);
+    assert.deepEqual(hits.map((h) => h.file), ['src/a.js']);
+  } finally { cleanup(root); }
+});
