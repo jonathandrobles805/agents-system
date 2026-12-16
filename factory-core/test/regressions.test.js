@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createResolver, stripJsonc } from '../lib/map/packages.js';
+import { stripComments } from '../lib/map/source.js';
 import { validateSections } from '../lib/sections.js';
 import { tempDir } from './helpers.js';
 
@@ -80,3 +81,23 @@ test('impact: ./path with --repo resolves against the repository', () => {
   const out = JSON.parse(r.stdout);
   assert.ok(out.candidates.some((c) => c.file === 'src/a.mts'), '.mts import is scanned and linked');
 });
+
+// Found by the cross-process pack on Rabby.
+test("import from './' and '..' resolves to the folder's index file", () => {
+  const files = ['src/a/index.ts', 'src/a/b.ts', 'src/a/c/d.ts'];
+  const resolve = createResolver(tempDir('rel-'), files);
+  assert.deepEqual(resolve('src/a/b.ts', './'), ['src/a/index.ts']);
+  assert.deepEqual(resolve('src/a/c/d.ts', '..'), ['src/a/index.ts']);
+  assert.deepEqual(resolve('src/a/c/d.ts', '../'), ['src/a/index.ts']);
+});
+
+test('// inside a regex literal is not a comment', () => {
+  const src = "const re = /https?:\\/\\//;\nfoo(); // real comment\n";
+  const out = stripComments(src);
+  assert.match(out, /foo\(\);/);
+  assert.doesNotMatch(out, /real comment/);
+  assert.equal(out.length, src.length);
+  const src2 = "const u = s.replace(/\\/\\//g, '/'); call('x');";
+  assert.match(stripComments(src2), /call\('x'\)/);
+});
+

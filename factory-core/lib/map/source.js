@@ -26,6 +26,8 @@ export function stripComments(src) {
       const stop = end === -1 ? n : end + 2;
       blank(i, stop);
       i = stop;
+    } else if (c === '/' && regexCanStart(src, i)) {
+      i = skipRegex(src, i + 1);
     } else if (c === "'" || c === '"') {
       i++;
       while (i < n && src[i] !== c && src[i] !== '\n') i += src[i] === '\\' ? 2 : 1;
@@ -129,3 +131,31 @@ export function stringSpans(code) {
     return false;
   };
 }
+
+// A '/' starts a regex literal (not division) after an operator, an opening
+// bracket, a comma or one of these keywords. Without this, '//' inside
+// /https?:\/\// would be read as a comment.
+const REGEX_AFTER_WORD = /(?:^|[^\w$])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
+function regexCanStart(src, i) {
+  let k = i - 1;
+  while (k >= 0 && /\s/.test(src[k])) k--;
+  if (k < 0) return true;
+  if ('(,=:[!&|?{};+-*%<>~^'.includes(src[k])) return true;
+  return REGEX_AFTER_WORD.test(src.slice(Math.max(0, k - 10), k + 1));
+}
+
+function skipRegex(src, i) {
+  let inClass = false;
+  while (i < src.length && src[i] !== '\n') {
+    const ch = src[i];
+    if (ch === '\\') i += 2;
+    else {
+      if (ch === '[') inClass = true;
+      else if (ch === ']') inClass = false;
+      else if (ch === '/' && !inClass) return i + 1;
+      i++;
+    }
+  }
+  return i;
+}
+

@@ -113,7 +113,7 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
   // Exact file for a path without extension, plus its platform variants.
   const files_for = (base) => {
     const out = new Set();
-    const clean = posix.normalize(base).replace(/^\.\//, '');
+    const clean = posix.normalize(base).replace(/^\.\//, '').replace(/\/+$/, '');
     if (fileSet.has(clean)) out.add(clean);
     const stem = clean.replace(/\.(?:[cm]?[jt]sx?)$/, '');
     for (const ext of EXT) if (fileSet.has(stem + ext)) out.add(stem + ext);
