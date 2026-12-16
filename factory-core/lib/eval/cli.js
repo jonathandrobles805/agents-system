@@ -1,8 +1,9 @@
 // `factory eval <subcommand>`.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
-import { dirname, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readJson } from '../repo.js';
 import { readMap } from '../map/build.js';
 import { formatReplay, loadCorpus, replay, selectCommits } from './replay.js';
@@ -11,6 +12,8 @@ import { sample, score } from './audit.js';
 import { scipCheck } from './scip.js';
 import { gate, measured } from './gate.js';
 import { sortKeys } from './stats.js';
+import { git } from './replay.js';
+import { BASELINES, DOMAINS, candidates, claudeOwner, draft, freeze, keywordOwner, loadDataset, plant as plantGoals, runCheck, runIntake, scoreRuns } from './intake.js';
 
 export const EVAL_FLAGS = {
   '--out': true,
@@ -34,6 +37,14 @@ export const EVAL_FLAGS = {
   '--tolerance': true,
   '--run-log': true,
   '--at': true,
+  '--domain': true,
+  '--in': true,
+  '--clones': true,
+  '--dataset': true,
+  '--agent': true,
+  '--owner': true,
+  '--check': true,
+  '--plants': true,
 };
 
 const USAGE = `usage: factory eval <subcommand>
@@ -44,7 +55,11 @@ const USAGE = `usage: factory eval <subcommand>
   sample      --labels audit.jsonl [--per-type 60] [--seed 777] [--misses scores.json]
   score       --labels audit.jsonl [--out precision.json]
   scip-check  --scip index.scip [--out scip.json]
-  gate        <results.json ...> [--against baseline.json] [--tolerance 0.02]`;
+  gate        <results.json ...> [--against baseline.json] [--tolerance 0.02]
+  intake draft   --domain wallet|marketplace|api --out drafts.json [--count 40]     (run in a clone)
+  intake freeze  --in items.json --clones DIR --out dataset.json
+  intake run     --dataset dataset.json --agent ask-nothing|ask-everything|<module.js> [--owner keyword|claude]
+                 [--check CMD] [--plants DIR] [--out results.json]`;
 
 function write(path, data) {
   mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -134,8 +149,65 @@ export async function runEval(args, opts, root) {
       console.log(r.fail.length ? `Gate failed: ${r.fail.length} problem(s).` : 'Gate passed.');
       return !r.fail.length;
     }
+    case 'intake':
+      return intake(args[1], opts, root, { str, need, num });
     default:
       fail(args[0] ? `unknown eval subcommand "${args[0]}"\n${USAGE}` : USAGE);
+  }
+}
+
+async function intake(sub, opts, root, { str, need, num }) {
+  switch (sub) {
+    case 'draft': {
+      const domain = need('--domain');
+      if (!DOMAINS.includes(domain)) fail(`--domain must be one of ${DOMAINS.join(', ')}`);
+      const url = await git(root, 'remote', 'get-url', 'origin');
+      const drafts = (await candidates(root, { count: num('--count', 40, 1) })).map((c) => draft(c, { domain, url }));
+      write(need('--out'), drafts);
+      console.log(`Wrote ${opts['--out']}: ${drafts.length} draft item(s). Fill vague, decisions, acceptance, labels and made from each PR, then freeze.`);
+      return true;
+    }
+    case 'freeze': {
+      const items = readResults(need('--in'));
+      const dir = resolve(need('--clones'));
+      const clones = Object.fromEntries(items.map((i) => [i.repo, join(dir, basename(i.repo))]).filter(([, p]) => existsSync(p)));
+      const ds = await freeze(items, clones);
+      write(need('--out'), ds);
+      for (const [d, c] of Object.entries(ds.counts)) console.log(`${d}: ${c.items} item(s), ${c.clear} clear`);
+      for (const i of ds.items) {
+        const r = i.expected.reach;
+        if (r.error) console.log(`unknown reach: ${i.id} (${r.error})`);
+        if (r.missing_tests?.length) console.log(`acceptance test not in the merge commit: ${i.id} ${r.missing_tests.join(', ')}`);
+        if (r.unresolved?.length) console.log(`contract name not found at the base: ${i.id} ${r.unresolved.join(', ')}`);
+      }
+      console.log(`sha256 ${ds.sha256}`);
+      return true;
+    }
+    case 'run': {
+      const ds = loadDataset(resolve(need('--dataset')));
+      const name = need('--agent');
+      const agent = BASELINES[name] ?? (await import(pathToFileURL(resolve(name)).href)).default;
+      if (typeof agent !== 'function') fail(`--agent ${name}: not a baseline (${Object.keys(BASELINES).join(', ')}) nor a module whose default export is a function`);
+      const ownerName = str('--owner', 'keyword');
+      const owner = { keyword: keywordOwner, claude: (it) => claudeOwner(it) }[ownerName] ?? fail('--owner must be keyword or claude');
+      const runs = await runIntake(ds, agent, owner);
+      let planted = null;
+      if (str('--check')) {
+        const dir = str('--plants') ? resolve(str('--plants')) : mkdtempSync(join(tmpdir(), 'factory-intake-'));
+        mkdirSync(dir, { recursive: true });
+        planted = runCheck(resolve(str('--check')), ds.items.flatMap((it) => plantGoals(it).map((p) => ({ ...p, id: it.id }))), dir);
+        if (!str('--plants')) rmSync(dir, { recursive: true, force: true });
+      }
+      const scores = scoreRuns(ds, runs, planted);
+      if (opts['--out']) write(opts['--out'], { agent: name, owner: ownerName, dataset_sha256: ds.sha256, runs, scores, planted });
+      for (const [k, m] of [['all', scores.all], ...Object.entries(scores.by_domain)]) {
+        console.log(`${k}: ${m.questions} questions over ${m.runs} run(s), code-answerable ${m.code_answerable_share}, decision recall ${m.decision_recall}, consumer recall ${m.consumer_recall} (${m.consumers_unknown} unknown), over-asking ${m.over_asking}, fields ${JSON.stringify(m.fields)}`);
+      }
+      console.log(`gates: ${Object.entries(scores.gates).map(([g, v]) => `${g} ${v === null ? 'not measured' : v ? 'pass' : 'FAIL'}`).join(', ')}`);
+      return true;
+    }
+    default:
+      fail(`"eval intake" needs draft, freeze or run\n${USAGE}`);
   }
 }
 

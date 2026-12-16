@@ -584,7 +584,7 @@ Step 3 reviews `must_review` first and uses `full` as the checklist.
 
 ## Evaluation and plan
 
-- `eval/`: how factory-core is measured (`factory eval`: replay, plants, precision audits, SCIP check, gate), and the independent testers' reports.
+- `eval/`: how factory-core is measured (`factory eval`: replay, plants, precision audits, SCIP check, gate), and the independent testers' reports. `eval/intake/`: the intake eval (`factory eval intake draft | freeze | run`): a frozen dataset of vague requests from merged pull requests, a simulated owner, and the floor two baselines set.
 - `../docs/research/factory-core-impact-map-gaps.md`: what fails today, why, and how large engineering organizations close each gap.
 - `../docs/decisions/0020-factory-core-impact-map.md`: the design decision that follows from it.
 - `../docs/plans/factory-core-plan.md`: the ordered steps, and the proof each step must pass.

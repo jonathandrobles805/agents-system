@@ -1,0 +1,3394 @@
+[
+  {
+    "base": "2cccc6b8890ed47e6b4c1b3629efd6ac5923be9c",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a rotating account is not registered yet, the fee estimate shall use key generation 0.",
+          "literal": "generation 0",
+          "test": "packages/sapi/src/helpers/bittensorPq.test.ts::uses generation 0 for a rotating account that is not registered yet"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getFakeSignedTransaction",
+          "change": "change"
+        },
+        {
+          "name": "getBittensorPqFeeEstimateProof",
+          "change": "change"
+        },
+        {
+          "name": "isBittensorPqRotatingProfile",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "signing",
+          "question": "Which key generation should the stand-in proof of a rotating account carry?",
+          "answer": "The generation its next transaction signs with, read from chain; generation 0 when the account is not registered yet.",
+          "match": [
+            "generation",
+            "rotat"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "chain-network",
+          "question": "Should the key generation be read from chain for every transaction, or only for fee estimates?",
+          "answer": "Only for fee estimates.",
+          "match": [
+            "only (for )?fee estimate",
+            "every transaction",
+            "read .*(from|on) (the )?chain"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/pq-rotating-fee-generation.md",
+        "packages/sapi/src/helpers/bittensorPq.ts",
+        "packages/sapi/src/helpers/getFeeEstimate.ts"
+      ],
+      "seeds": [
+        "packages/sapi/src/helpers/getFeeEstimate.ts"
+      ],
+      "tests": [
+        "packages/sapi/src/helpers/bittensorPq.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-f90f4a1496",
+    "labels": [
+      "signing",
+      "chain-network"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "f90f4a1496fd2b1548a64e3535ebf7a5af43e1b1",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 Accurate fee estimates for rotating quantum-resistant accounts (#2847)\n\n* 🐛 estimate rotating quantum-resistant fees with the current key generation\n\n* ♻️ read the key generation only for fee estimates",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2847",
+      "https://github.com/TalismanSociety/talisman/commit/f90f4a1496fd2b1548a64e3535ebf7a5af43e1b1"
+    ],
+    "title": "🐛 Accurate fee estimates for rotating quantum-resistant accounts (#2847)",
+    "vague": "fee estimates are wrong for some quantum-resistant accounts"
+  },
+  {
+    "base": "30c292c96af670949665dade38f6e8c0392a76f0",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If the server has lost the install, then the wallet shall register again at most once per acquisition and then back off.",
+          "literal": "at most once",
+          "test": "apps/extension/src/core/domains/gandalf/__tests__/accessToken.spec.ts::registers again at most once per acquisition, then backs off"
+        },
+        {
+          "text": "If the server rejects a skewed timestamp, then the wallet shall sign with the server's clock and keep it.",
+          "literal": "server's clock",
+          "test": "apps/extension/src/core/domains/gandalf/__tests__/accessToken.spec.ts::signs with the server's clock after a timestamp rejection and keeps it"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getAccessToken",
+          "change": "change"
+        },
+        {
+          "name": "replaceLostRegistration",
+          "change": "add"
+        },
+        {
+          "name": "replaces_lost_install",
+          "change": "add"
+        },
+        {
+          "name": "registrations$",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "auth-method",
+          "question": "When the server no longer knows the install, should the wallet register again, and how often?",
+          "answer": "Register again at most once per token acquisition, then back off.",
+          "match": [
+            "regist",
+            "lost install",
+            "install.*(lost|unknown|forgot)"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "replay-nonce",
+          "question": "When the server rejects the timestamp, whose clock does the wallet sign with?",
+          "answer": "The server's clock, kept for later requests; retry once per acquisition, then back off.",
+          "match": [
+            "clock",
+            "timestamp",
+            "time (shift|skew)"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "personal-data",
+          "question": "Should analytics record that an install was registered again?",
+          "answer": "Yes: a replaces_lost_install flag on the registration event, unlinked from the user.",
+          "match": [
+            "analytic",
+            "track",
+            "telemetry",
+            "event"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/common/analytics/events/performance.ts",
+        "apps/extension/src/common/analytics/properties.ts",
+        "apps/extension/src/core/background.ts",
+        "apps/extension/src/core/domains/gandalf/accessToken.ts",
+        "apps/extension/src/core/domains/gandalf/client.ts",
+        "apps/extension/src/core/domains/gandalf/registration.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/core/domains/gandalf/accessToken.ts"
+      ],
+      "tests": [
+        "apps/extension/src/core/domains/gandalf/__tests__/accessToken.spec.ts",
+        "apps/extension/src/core/domains/gandalf/__tests__/client.spec.ts"
+      ]
+    },
+    "id": "wallet-talisman-35fad917b8",
+    "labels": [
+      "auth-method",
+      "replay-nonce",
+      "personal-data"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "35fad917b8b4f46bbf9793b40b2dbf0c4a131e60",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 Recover API tokens when the server loses the install or the clock is off (#2824)\n\n* ✅ cover gandalf token 401 recovery\n\n* 🐛 recover gandalf tokens from lost installs and skewed clocks\n\n* ✅ pin coded lost install and combined recovery\n\n* ✅ await each gandalf backoff attempt in recovery tests\n\n* ✅ pin failed re-registration and cap fake token requests",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2824",
+      "https://github.com/TalismanSociety/talisman/commit/35fad917b8b4f46bbf9793b40b2dbf0c4a131e60"
+    ],
+    "title": "🐛 Recover API tokens when the server loses the install or the clock is off (#2824)",
+    "vague": "the wallet's API token sometimes stops working and never recovers"
+  },
+  {
+    "base": "2d4fdc3cab86e0f49286f22324c5ed79d7670c74",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the amount is just below a round number, the request to the provider shall round it down, never up.",
+          "literal": "never up",
+          "test": "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/stealthex-swap-module.spec.ts::rounds an amount just below a round number down, never up"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "planckToNumberRoundedDown",
+          "change": "add"
+        },
+        {
+          "name": "assertDepositAmountWithinInput",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "amount-precision",
+          "question": "When the amount sent to a swap provider cannot be held exactly as a number, round up, down or to nearest?",
+          "answer": "Never round up: round down to digits a number holds exactly (15 significant digits).",
+          "match": [
+            "round",
+            "precision",
+            "decimals",
+            "exact"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/provider-transaction-guards.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/simpleswap-swap-module.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/stealthex-swap-module.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/provider-transaction-guards.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/provider-transaction-guards.spec.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/simpleswap-swap-module.spec.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/stealthex-swap-module.spec.ts"
+      ]
+    },
+    "id": "wallet-talisman-30c292c96a",
+    "labels": [
+      "amount-precision"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "30c292c96af670949665dade38f6e8c0392a76f0",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 Fix \"Quote changed\" on StealthEX and SimpleSwap swaps (#2827)\n\n* 🐛 never round swap deposit amounts up\n\n* ✅ cover the amount sent to swap providers\n\n* 🐛 keep swap amounts a number holds exactly",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2827",
+      "https://github.com/TalismanSociety/talisman/commit/30c292c96af670949665dade38f6e8c0392a76f0"
+    ],
+    "title": "🐛 Fix \"Quote changed\" on StealthEX and SimpleSwap swaps (#2827)",
+    "vague": "some swaps fail with a \"quote changed\" error"
+  },
+  {
+    "base": "03aabfee425aeba056ee179940f7bc015634f554",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a LI.FI quote is read, the module shall price LI.FI's gas estimate at the network's live gas price.",
+          "literal": "live gas price",
+          "test": "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-multi-step-routes.spec.ts::prices LI.FI's gas estimate at the network's live gas price"
+        },
+        {
+          "text": "If the network's gas price cannot be read, then the module shall keep LI.FI's gas cost.",
+          "literal": "keeps LI.FI's gas cost",
+          "test": "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-multi-step-routes.spec.ts::keeps LI.FI's gas cost when the network's gas price cannot be read"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getFeesPaidOnTop",
+          "change": "add"
+        },
+        {
+          "name": "Best Rate",
+          "change": "remove"
+        },
+        {
+          "name": "Tx. Fees",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "fees",
+          "question": "What should providers be ranked by?",
+          "answer": "By value left after the fees paid on top (network and provider fees), not by rate alone.",
+          "match": [
+            "rank",
+            "sort",
+            "order",
+            "best"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "chain-network",
+          "question": "Which gas price should LI.FI's gas be priced at?",
+          "answer": "The network's live gas price, bounded by a deadline; keep LI.FI's figure when the read fails, stalls or the quote is cancelled.",
+          "match": [
+            "gas price",
+            "gas"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "fees",
+          "question": "What should the picker show per provider, and how is the badge named?",
+          "answer": "Show \"Tx. Fees\" (the network fee in fiat) and a \"Best\" badge instead of \"Best Rate\".",
+          "match": [
+            "badge",
+            "label",
+            "show",
+            "display",
+            "see"
+          ]
+        }
+      ],
+      "files": [
+        ".claude/skills/verify/features/swap.md",
+        "apps/extension/src/ui/domains/Swap/components/SwapProviderPickerButton.tsx",
+        "apps/extension/src/ui/domains/Swap/components/SwapProviderPickerModal.tsx",
+        "apps/extension/src/ui/domains/Swap/hooks/quote-sorting.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/common.swap-module.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/lifi-swap-module.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/ui/domains/Swap/hooks/quote-sorting.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-multi-step-routes.spec.ts"
+      ]
+    },
+    "id": "wallet-talisman-b73183f261",
+    "labels": [
+      "fees",
+      "chain-network"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "b73183f2615a0148b6a7855310b3ab44e3454514",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 Swap: rank providers by value after fees and show their network fee (#2819)\n\n* ✅ test LI.FI gas priced at the live gas price\n\n* 🐛 price LI.FI gas at the live gas price\n\n* 💄 show fees paid on top and a Best Value badge in the swap provider picker\n\n* ✅ test LI.FI gas price deadline, native-only repricing and later-leg reserve\n\n* 🐛 bound the LI.FI gas price read and keep LI.FI's gas as the later-leg reserve\n\n* ✅ test a fractional LI.FI gas estimate\n\n* 🐛 reprice only whole LI.FI gas estimates\n\n* 💄 show the value left after fees in the swap provider picker\n\n* 💄 show the network fee instead of the value after fees in the swap provider picker\n\n* 🐛 give up on the swap gas price when the network lookup stalls or the quote is cancelled\n\n* 📝 update the swap verify recipe for the Best badge and network fee\n\n* 💄 label the swap provider fee column Fees\n\n* 💄 label the swap provider fee column Tx. Fees",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2819",
+      "https://github.com/TalismanSociety/talisman/commit/b73183f2615a0148b6a7855310b3ab44e3454514"
+    ],
+    "title": "🐛 Swap: rank providers by value after fees and show their network fee (#2819)",
+    "vague": "the swap provider list does not pick the best deal"
+  },
+  {
+    "base": "f2c317a2b8b7b1e3843b5438e346a3823f237571",
+    "clear": true,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When formatDecimals(\"0.0000001\", 6) is called, it shall return \"< 0.000001\".",
+          "literal": "< 0.000001",
+          "test": "packages/util/src/formatDecimals.test.ts::shows a value below its smallest digit at the precision it was asked for"
+        },
+        {
+          "text": "When formatDecimals(-0.5966) is called, it shall format it as its positive value with a minus sign.",
+          "literal": "minus sign",
+          "test": "packages/util/src/formatDecimals.test.ts::formats a negative value as its positive value with a minus sign"
+        },
+        {
+          "text": "When a negative zero is formatted, it shall read \"0\".",
+          "literal": "zero",
+          "test": "packages/util/src/formatDecimals.test.ts::formats zero without a sign"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "formatDecimals",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "amount-precision",
+          "question": "How should a value below the smallest digit read?",
+          "answer": "As \"< \" plus the smallest value at the call's own digits: formatDecimals(\"0.0000001\", 6) is \"< 0.000001\"; below zero \"> -0.0001\".",
+          "match": [
+            "smallest",
+            "below",
+            "tiny",
+            "small value"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "amount-precision",
+          "question": "How should a negative value be formatted?",
+          "answer": "As its positive value with a minus sign; the sign is not a digit; a negative zero reads \"0\".",
+          "match": [
+            "negative",
+            "minus",
+            "sign"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "amount-precision",
+          "question": "Truncate or round the last digit?",
+          "answer": "Round half away from zero (bignumber default), and say so in the docs.",
+          "match": [
+            "round",
+            "truncat"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/format-decimals-min-marker.md",
+        "packages/util/src/formatDecimals.ts"
+      ],
+      "seeds": [
+        "packages/util/src/formatDecimals.ts"
+      ],
+      "tests": [
+        "packages/util/src/formatDecimals.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-fc8773d1fc",
+    "labels": [
+      "amount-precision"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "fc8773d1fc22fb4556a1cd09f95eccdc40293225",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 format tiny and negative values correctly in formatDecimals (#2804)\n\n* 🐛 util: show formatDecimals' smallest value at the call's precision\n\nA value below its smallest digit read \"< < 0.0001\" whenever more than\nfour digits were asked for: the \"< min\" branch formatted the minimum\nwith the default four digits, which is itself below that, so it came\nback marked a second time. formatDecimals(\"0.0000001\", 6) now reads\n\"< 0.000001\", and at 12 digits, as Tokens asks for a token without\ndecimals, \"< 0.000000000001\".\n\nThe minimum is formatted with the call's digits, options and locale.\n\n* 🐛 util: format a negative value as its positive value with a minus sign\n\nformatDecimals counted the minus sign as an integer digit and gave\nevery negative value the extra significant digit meant for values\nbelow 1, so negatives lost or gained digits: -0.5966 read \"-0.6\",\n-1.23456 \"-1.23\", -1234.56 \"-1,240\" and -12345 \"-12.3K\". A negative\nvalue closer to zero than the last digit read \"-0\".\n\nThe digits are counted on the absolute value, a value closer to zero\nthan the last digit below zero reads \"> -0.0001\", and a negative zero\nreads \"0\". Positive values format as before.\n\nThe comments said the value is truncated and never rounded up. It is\nrounded half away from zero, bignumber's default; the comments and the\nnames now say so.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2804",
+      "https://github.com/TalismanSociety/talisman/commit/fc8773d1fc22fb4556a1cd09f95eccdc40293225"
+    ],
+    "title": "🐛 format tiny and negative values correctly in formatDecimals (#2804)",
+    "vague": "tiny and negative numbers display oddly in the wallet"
+  },
+  {
+    "base": "3290b2aaa549df92990018da09223dd4393a8b9f",
+    "clear": true,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a LI.FI route charges the Talisman fee, the quote shall list LI.FI's fee, which holds it, once.",
+          "literal": "once",
+          "test": "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-multi-step-routes.spec.ts::lists LI.FI's fee, which holds the Talisman fee, once"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "stepFees",
+          "change": "change"
+        },
+        {
+          "name": "TALISMAN_FEE_NAME",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "fees",
+          "question": "Should the Talisman integrator fee be its own fee line or part of LI.FI's fee entry?",
+          "answer": "Part of LI.FI's entry, which takes the Talisman fee's name when the quote charges it; no separate line.",
+          "match": [
+            "(own|separate) (fee )?line",
+            "fee (line|entry)",
+            "count.*(once|twice)",
+            "integrator"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "fees",
+          "question": "Where does the user see the Talisman fee?",
+          "answer": "Under \"Other Fees\" on the confirm screen.",
+          "match": [
+            "other fees",
+            "confirm screen",
+            "see",
+            "show"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/lifi-swap-module.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/lifi-swap-module.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-multi-step-routes.spec.ts",
+        "apps/extension/src/ui/domains/Swap/swap-modules/__tests__/lifi-transaction-guards.spec.ts"
+      ]
+    },
+    "id": "wallet-talisman-518377a056",
+    "labels": [
+      "fees"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "518377a0561b5fcff5ccf31cbd4905209de85db3",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 count LI.FI's fee once in swap quotes (#2784)\n\nA LI.FI route requested with the Talisman integrator fee already holds\nthat fee: LI.FI returns one \"LIFI Fixed Fee\" entry whose percentage is\nits own 0.25% plus the fee passed, split per recipient in feeSplit. The\nmodule added a \"Talisman Fee\" line on top, computed as 0.25% plus the\nTalisman fee, so the provider list counted the same fee twice.\n\nWhen the quote charges the Talisman fee, LI.FI's entry now takes the\nTalisman fee's name instead, so the confirm screen still lists it under\n\"Other Fees\" and the quote's fee total counts it once.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2784",
+      "https://github.com/TalismanSociety/talisman/commit/518377a0561b5fcff5ccf31cbd4905209de85db3"
+    ],
+    "title": "🐛 count LI.FI's fee once in swap quotes (#2784)",
+    "vague": "swap fees look too high in the quotes"
+  },
+  {
+    "base": "bd18aa553f685c9ec7685e53cc1843b4857647c9",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When formatCurrency formats bitcoin, ether and tao, it shall show 6, 5 and 4 decimals.",
+          "literal": "6, 5 and 4",
+          "test": "packages/util/src/formatCurrency.test.ts::shows bitcoin, ether and tao to 6, 5 and 4 decimals unless the caller sets digits or compacts"
+        },
+        {
+          "text": "When getCurrencyFractionDigits is called, it shall give the decimals of the currency's smallest unit.",
+          "literal": "smallest unit",
+          "test": "packages/util/src/formatCurrency.test.ts::gives the decimals of each currency's smallest unit"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getCurrencyFractionDigits",
+          "change": "add"
+        },
+        {
+          "name": "formatCurrency",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "amount-precision",
+          "question": "How many decimals should balances in bitcoin, ether, tao and rupiah show?",
+          "answer": "Bitcoin 6, ether 5, tao 4, rupiah 0; other currencies their smallest unit.",
+          "match": [
+            "decimal",
+            "digits",
+            "precision",
+            "bitcoin",
+            "rupiah"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "amount-precision",
+          "question": "What should a balance below the smallest unit show?",
+          "answer": "The \"<\" prefix and the smallest unit, also on animated balances.",
+          "match": [
+            "smallest unit",
+            "below",
+            "tiny"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/fiat-currency-decimals.md",
+        "apps/extension/src/ui/domains/Asset/Fiat.tsx",
+        "packages/util/src/formatCurrency.ts"
+      ],
+      "seeds": [
+        "packages/util/src/formatCurrency.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/domains/Asset/__tests__/Fiat.test.tsx",
+        "packages/util/src/formatCurrency.test.ts",
+        "packages/util/src/formatPrice.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-97bf27f8bd",
+    "labels": [
+      "amount-precision"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "97bf27f8bdcf531a4376e592c83c194f850f3b9f",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 show fiat balances with their currency's decimals (#2763)\n\n* ✨ add getCurrencyFractionDigits and show bitcoin to 6 decimals\n\n* 🐛 show fiat balances with their currency's decimals\n\n* 🐛 keep the < prefix on animated balances below the smallest unit\n\n* 🐛 show the rupiah without decimals in every browser\n\n* 🐛 cap fiat balances at their currency's decimals\n\n* ✨ show ether and tao to 5 and 4 decimals",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2763",
+      "https://github.com/TalismanSociety/talisman/commit/97bf27f8bdcf531a4376e592c83c194f850f3b9f"
+    ],
+    "title": "🐛 show fiat balances with their currency's decimals (#2763)",
+    "vague": "fiat balances show the wrong number of decimals"
+  },
+  {
+    "base": "063f1534f07818a075d41ed825b221286d261be1",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a token has 18 decimals, fiatToPlancks shall convert exactly.",
+          "literal": "18 decimals",
+          "test": "apps/extension/src/ui/util/fiatToPlancks.test.ts::converts exactly for tokens with 18 decimals"
+        },
+        {
+          "text": "If the amount is infinite, then fiatToPlancks shall return null.",
+          "literal": "null",
+          "test": "apps/extension/src/ui/util/fiatToPlancks.test.ts::returns null when the amount is infinite"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "fiatToPlancks",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "amount-precision",
+          "question": "At what precision should a fiat amount convert to token units?",
+          "answer": "Exact decimal arithmetic at the token's full decimals, not a float rounded to decimals/3.",
+          "match": [
+            "precision",
+            "decimal",
+            "exact",
+            "float",
+            "round"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "amount-precision",
+          "question": "Which screens take the fix?",
+          "answer": "Send, Bond and Swap.",
+          "match": [
+            "screen",
+            "which (forms|flows|places)",
+            "send.*(bond|swap)",
+            "scope"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/ui/domains/SendFunds/SendFundsAmountForm/AmountEdit.tsx",
+        "apps/extension/src/ui/domains/Staking/Bond/BondForm.tsx",
+        "apps/extension/src/ui/domains/Swap/components/InputFromAmount.tsx",
+        "apps/extension/src/ui/util/fiatToPlancks.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/ui/util/fiatToPlancks.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/domains/Swap/__tests__/InputFromAmount.test.tsx",
+        "apps/extension/src/ui/util/fiatToPlancks.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-796d4f97aa",
+    "labels": [
+      "amount-precision"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "796d4f97aa270496e173c2a9bb5ebb242fb34cc1",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 Convert fiat amounts at full precision in Send, Bond and Swap (#2641)\n\n* 🐛 Convert fiat amounts at full precision in Send, Bond and Swap\n\n* 🐛 Convert fiat to plancks with exact decimal arithmetic",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2641",
+      "https://github.com/TalismanSociety/talisman/commit/796d4f97aa270496e173c2a9bb5ebb242fb34cc1"
+    ],
+    "title": "🐛 Convert fiat amounts at full precision in Send, Bond and Swap (#2641)",
+    "vague": "amounts typed in fiat come out slightly wrong when sending"
+  },
+  {
+    "base": "a400d623993178b8203248984cf1d9303815f52b",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When an address holds a mint in several token accounts, the balance shall be their sum in any order.",
+          "literal": "sum",
+          "test": "packages/balances/src/modules/sol-token2022/fetchBalances.test.ts::sums every token account of a mint, whatever order they come in"
+        },
+        {
+          "text": "When a balance is outside the associated token account, it shall be reported as locked.",
+          "literal": "locked",
+          "test": "packages/balances/src/modules/sol-token2022/fetchBalances.test.ts::locks what is outside the associated token account"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "fetchBalances",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "chain-network",
+          "question": "When an address holds a mint in several token accounts, what is its balance?",
+          "answer": "The sum of every account of the mint.",
+          "match": [
+            "sum",
+            "several (token )?accounts",
+            "more than one"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "amount-precision",
+          "question": "Is a balance outside the associated token account, or in a frozen one, spendable?",
+          "answer": "No: report it as locked, since transfers only spend from the associated account.",
+          "match": [
+            "lock",
+            "frozen",
+            "spendable",
+            "associated"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/sol-token2022-sum-token-accounts.md",
+        "packages/balances/src/modules/sol-token2022/fetchBalances.ts"
+      ],
+      "seeds": [
+        "packages/balances/src/modules/sol-token2022/fetchBalances.ts"
+      ],
+      "tests": [
+        "packages/balances/src/modules/sol-token2022/fetchBalances.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-99beb296af",
+    "labels": [
+      "chain-network"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "99beb296af6f91109a57356eef65ae42fd5abd7e",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 sum every token account of a token-2022 mint (#2707)\n\nThe sol-token2022 module returned one balance per token account. An\naddress can hold a mint in more than one token account, and the\nbalances were keyed by token and address, so the last account listed\nwon. When that was an empty one, the token showed no balance at all.\n\nThe module now sums the accounts per mint, like sol-spl, and reports\nwhat is outside the associated token account, or in a frozen one, as\nlocked, since transfers only spend from the associated account.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2707",
+      "https://github.com/TalismanSociety/talisman/commit/99beb296af6f91109a57356eef65ae42fd5abd7e"
+    ],
+    "title": "🐛 sum every token account of a token-2022 mint (#2707)",
+    "vague": "some Solana token balances show as zero"
+  },
+  {
+    "base": "0367860f7257a9f38eaeaac330ac916610008192",
+    "clear": true,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a request finishes and a subscription follows, the connector shall reuse the same socket.",
+          "literal": "socket",
+          "test": "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts::keeps the socket of a finished request for the subscription that follows it"
+        },
+        {
+          "text": "When reset() is called while a socket is idle, the connector shall close it at once.",
+          "literal": "at once",
+          "test": "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts::closes the socket at once on reset, even while idle"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "ChainConnectorDot",
+          "change": "change"
+        },
+        {
+          "name": "IDLE_CLOSE_DELAY",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "chain-network",
+          "question": "How long should an unused socket stay open?",
+          "answer": "30 seconds; a request or subscription in that window takes it over.",
+          "match": [
+            "how long",
+            "idle",
+            "stay open",
+            "seconds",
+            "timeout"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "chain-network",
+          "question": "Should reset() still close the socket at once?",
+          "answer": "Yes, even while idle.",
+          "match": [
+            "reset"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/chain-connectors-idle-close.md",
+        "packages/chain-connectors/src/dot/ChainConnectorDot.ts"
+      ],
+      "seeds": [
+        "packages/chain-connectors/src/dot/ChainConnectorDot.ts"
+      ],
+      "tests": [
+        "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-9bbf6c87c9",
+    "labels": [
+      "chain-network"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "9bbf6c87c9031639b701f3b14593285d7e2f3abc",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 keep an idle chain socket open for the next request (#2703)\n\nChainConnectorDot closed a chain's socket as soon as its last user\nreleased it. Balances read a chain's runtime version before subscribing\nto its storage, so on every startup each chain's first socket closed\nafter that one request and the subscription opened another.\n\nA socket nobody uses now stays open for 30 seconds, and a request or\nsubscription in that window takes it over. reset() still closes it at\nonce. An unsubscribe always reaches the server, since the socket can\noutlive its last user.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2703",
+      "https://github.com/TalismanSociety/talisman/commit/9bbf6c87c9031639b701f3b14593285d7e2f3abc"
+    ],
+    "title": "🐛 keep an idle chain socket open for the next request (#2703)",
+    "vague": "the wallet opens too many chain connections on startup"
+  },
+  {
+    "base": "9c4764bcac7f51f6c20daa0d95d8cd8f20c0da21",
+    "clear": true,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When an RPC is down, the transport shall fail over to the next RPC.",
+          "literal": "next rpc",
+          "test": "packages/chain-connectors/src/sol/getSolRpc.test.ts::fails over to the next rpc when one is down"
+        },
+        {
+          "text": "If the RPC returns a JSON-RPC error, then the transport shall return it without trying another RPC.",
+          "literal": "JSON-RPC",
+          "test": "packages/chain-connectors/src/sol/getSolRpc.test.ts::returns JSON-RPC errors without trying another rpc"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getSolTransport",
+          "change": "change"
+        },
+        {
+          "name": "onRpcSuccess",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "chain-network",
+          "question": "On which errors should the transport move to the next RPC?",
+          "answer": "Connection, timeout and HTTP errors; JSON-RPC errors are returned without trying another RPC.",
+          "match": [
+            "which errors",
+            "fail ?over",
+            "next rpc",
+            "json-rpc"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "chain-network",
+          "question": "Which RPC should the next request start at?",
+          "answer": "The RPC that answered last.",
+          "match": [
+            "start",
+            "prefer",
+            "answered last",
+            "order"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "replay-nonce",
+          "question": "Can a transaction be resent after a failure that may have processed it?",
+          "answer": "Yes, but resent without preflight.",
+          "match": [
+            "resen",
+            "preflight",
+            "duplicate",
+            "twice"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/chain-connectors-sol-rpc-failover.md",
+        "packages/chain-connectors/README.md",
+        "packages/chain-connectors/src/sol/getSolRpc.ts"
+      ],
+      "seeds": [
+        "packages/chain-connectors/src/sol/getSolRpc.ts"
+      ],
+      "tests": [
+        "packages/chain-connectors/src/sol/getSolRpc.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-eaef963d49",
+    "labels": [
+      "chain-network",
+      "replay-nonce"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "eaef963d493bf53a41f4ace8da833f4f58f9effe",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 fail over through all solana rpcs (#2603)\n\ngetSolTransport used only rpcs[0], so a dead first RPC broke every Solana request, balances included. The transport now tries each RPC in turn on connection, timeout and HTTP errors, sends the next request to the RPC that answered last, and reports that RPC through an optional onRpcSuccess callback.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2603",
+      "https://github.com/TalismanSociety/talisman/commit/eaef963d493bf53a41f4ace8da833f4f58f9effe"
+    ],
+    "title": "🐛 fail over through all solana rpcs (#2603)",
+    "vague": "Solana stops working when one RPC node is down"
+  },
+  {
+    "base": "f6d7411da09ad2350651db7c7e803b14374490c9",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When no connection timeout is given, ChainConnectorDot shall leave polkadot-api's default in place.",
+          "literal": "default",
+          "test": "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts::leaves polkadot-api's default in place unless one is given"
+        },
+        {
+          "text": "When a connection timeout is given, ChainConnectorDot shall pass it to the provider.",
+          "literal": "connection timeout",
+          "test": "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts::passes the given connection timeout to the provider"
+        }
+      ],
+      "change_type": "feature",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "ChainConnectorDotOptions",
+          "change": "add"
+        },
+        {
+          "name": "connectionTimeout",
+          "change": "add"
+        },
+        {
+          "name": "ChainConnectorDot",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "chain-network",
+          "question": "Should the connection timeout change for everyone, or be an option the caller sets?",
+          "answer": "An optional connectionTimeout the caller sets; without one, polkadot-api's 5 seconds stays.",
+          "match": [
+            "option",
+            "configur",
+            "default",
+            "everyone",
+            "caller"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/chain-connectors-connection-timeout.md",
+        "packages/chain-connectors/src/dot/ChainConnectorDot.ts"
+      ],
+      "seeds": [
+        "packages/chain-connectors/src/dot/ChainConnectorDot.ts"
+      ],
+      "tests": [
+        "packages/chain-connectors/src/dot/ChainConnectorDot.test.ts"
+      ]
+    },
+    "id": "wallet-talisman-7bcc1a5e8e",
+    "labels": [
+      "chain-network"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "7bcc1a5e8e753e66398ba122640c719bc2b3a3fd",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "✨ let ChainConnectorDot callers set the connection timeout (#2705)\n\npolkadot-api's ws-provider gives a new socket 5 seconds to open, then\ncloses it and tries the next endpoint. In the mobile app's balances\nwebview every chain's first socket took 2.9 to over 5 seconds to open\nwhile the app was starting, against about one second once it settled,\nso the providers failed over at startup with nothing wrong at the\nendpoints. ChainConnectorDot now takes a connectionTimeout to pass to\nthe provider; without one the default stays.",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2705",
+      "https://github.com/TalismanSociety/talisman/commit/7bcc1a5e8e753e66398ba122640c719bc2b3a3fd"
+    ],
+    "title": "✨ let ChainConnectorDot callers set the connection timeout (#2705)",
+    "vague": "chains fail to connect when the mobile app starts"
+  },
+  {
+    "base": "84baed75b551cdb314efae9a438980b2da485274",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When all Polkadot sites are forgotten, the store shall keep the Talisman web app.",
+          "literal": "Talisman web app",
+          "test": "apps/extension/src/core/domains/sitesAuthorised/__tests__/store.spec.ts::forgetting all Polkadot sites keeps the Talisman web app"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "SitesAuthorizedStore",
+          "change": "change"
+        },
+        {
+          "name": "forgetSite",
+          "change": "change"
+        },
+        {
+          "name": "solAddresses",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "When a site is forgotten for one provider, what happens to its connections on the other providers?",
+          "answer": "Only that provider's keys are removed; the site is deleted when no provider is left.",
+          "match": [
+            "other provider",
+            "only (that|one) provider",
+            "ethereum",
+            "polkadot"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "Does \"forget all Polkadot sites\" also forget the Talisman web app?",
+          "answer": "No: the Talisman web app stays connected.",
+          "match": [
+            "talisman web ?app",
+            "forget all",
+            "disconnect all"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/core/domains/sitesAuthorised/store.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/core/domains/sitesAuthorised/store.ts"
+      ],
+      "tests": [
+        "apps/extension/src/core/domains/sitesAuthorised/__tests__/store.spec.ts"
+      ]
+    },
+    "id": "wallet-talisman-40f0f21c11",
+    "labels": [
+      "roles-permissions"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "40f0f21c119a0af71211e5f2324bccea3d263d0d",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 forget and disconnect Solana sites (#2623)\n\n* ✅ sites store tests for all providers\n\n* 🐛 forget and disconnect Solana sites\n\n* 🔥 unused knipignore tag",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2623",
+      "https://github.com/TalismanSociety/talisman/commit/40f0f21c119a0af71211e5f2324bccea3d263d0d"
+    ],
+    "title": "🐛 forget and disconnect Solana sites (#2623)",
+    "vague": "forgetting a connected website does not work for Solana"
+  },
+  {
+    "base": "173bffba1afe96ade1813ce01cff0c143a89d161",
+    "clear": false,
+    "domain": "wallet",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the expiry timer fires before the deadline, the hook shall withhold the payload.",
+          "literal": "withhold",
+          "test": "apps/extension/src/ui/hooks/sapi/useSignerPayloadQuery.test.tsx::withholds the payload when its expiry timer fires before the deadline"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "useSignerPayloadQuery",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "signing",
+          "question": "When the expiry timer fires before the deadline, should the payload still be shown?",
+          "answer": "No: withhold the payload until the deadline has really passed and mark it expired then.",
+          "match": [
+            "expir",
+            "deadline",
+            "timer",
+            "withh"
+          ]
+        }
+      ],
+      "files": [
+        "apps/extension/src/ui/hooks/sapi/useSignerPayloadQuery.ts"
+      ],
+      "seeds": [
+        "apps/extension/src/ui/hooks/sapi/useSignerPayloadQuery.ts"
+      ],
+      "tests": [
+        "apps/extension/src/ui/hooks/sapi/useSignerPayloadQuery.test.tsx"
+      ]
+    },
+    "id": "wallet-talisman-0f72a28315",
+    "labels": [
+      "signing"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "0f72a28315862d2367982a30568074be3e121b0c",
+    "repo": "https://github.com/TalismanSociety/talisman",
+    "request": "🐛 withhold the payload when its expiry timer fires early (#2610)\n\n* 🐛 re-arm the payload expiry timer when it fires early\n\n* ♻️ mark the payload expired when its timer fires",
+    "source": [
+      "https://github.com/TalismanSociety/talisman/pull/2610",
+      "https://github.com/TalismanSociety/talisman/commit/0f72a28315862d2367982a30568074be3e121b0c"
+    ],
+    "title": "🐛 withhold the payload when its expiry timer fires early (#2610)",
+    "vague": "an expired signing request can still be shown as signable"
+  },
+  {
+    "base": "79937704b7132da71d1bb969f913fbfd22539109",
+    "clear": true,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When GET /store/product-categories/:id names a category that does not exist, the API shall respond 404.",
+          "literal": "404",
+          "test": "integration-tests/http/__tests__/product-category/store/product-category.spec.ts::returns 404 when the category does not exist"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "GET /store/product-categories/:id",
+          "change": "change"
+        },
+        {
+          "name": "product_category",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "outside-consumer-break",
+          "question": "Missing, inactive and internal categories return 200 {} today; should they become 404, which storefronts may notice?",
+          "answer": "Yes: 404 for missing, inactive or internal categories.",
+          "match": [
+            "404",
+            "not found",
+            "status",
+            "inactive",
+            "internal",
+            "breaking"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/store-product-category-not-found.md",
+        "packages/medusa/src/api/store/product-categories/[id]/route.ts"
+      ],
+      "seeds": [
+        "packages/medusa/src/api/store/product-categories/[id]/route.ts"
+      ],
+      "tests": [
+        "integration-tests/http/__tests__/product-category/store/product-category.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-60590be91e",
+    "labels": [
+      "outside-consumer-break",
+      "partner-contract"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "60590be91e1be75aea36fd071ac8e68d83e68906",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(medusa): return 404 from GET /store/product-categories/:id for missing categories (#18129)\n\nquery.graph always returns an array, so the `!category` guard never fired\nand the route responded 200 with `{}` for a missing, inactive, or internal\ncategory. Check the first result instead.\n\nFixes #18101",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18129",
+      "https://github.com/medusajs/medusa/commit/60590be91e1be75aea36fd071ac8e68d83e68906"
+    ],
+    "title": "fix(medusa): return 404 from GET /store/product-categories/:id for missing categories (#18129)",
+    "vague": "the store API returns an empty category instead of an error"
+  },
+  {
+    "base": "8248a94e820755d7d6f1e6eb11290c12bbb3db84",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a payment session is created while the cart changes, the session shall carry the amount set while the cart was locked.",
+          "literal": "locked",
+          "test": "integration-tests/http/__tests__/payment-collection/store/replace-payment-session.spec.ts::creates the session with the amount set while the cart was locked"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "createPaymentSessionsWorkflow",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "money-movement",
+          "question": "How should a payment session be kept from a stale amount when the cart changes at the same time?",
+          "answer": "Hold the cart's lock while reading the amount and creating the session; no-op for order payment collections.",
+          "match": [
+            "lock",
+            "concurren",
+            "stale",
+            "race",
+            "same time"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "money-movement",
+          "question": "Should completing a cart with a session below its total be refused?",
+          "answer": "Yes.",
+          "match": [
+            "below (its |the )?total",
+            "refuse",
+            "complet"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/lock-cart-create-payment-sessions.md",
+        "packages/core/core-flows/src/payment-collection/workflows/create-payment-session.ts"
+      ],
+      "seeds": [
+        "packages/core/core-flows/src/payment-collection/workflows/create-payment-session.ts"
+      ],
+      "tests": [
+        "integration-tests/http/__tests__/payment-collection/store/replace-payment-session.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-7ba36bbebf",
+    "labels": [
+      "money-movement"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "7ba36bbebf41796518a6c047d287bc2416e7ec7e",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(core-flows): lock the cart while creating payment sessions (#18195)\n\n* fix(core-flows): refuse completing a cart with a payment session below its total\n\n* Lock cart on payment session creation\n\n* use one transform",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18195",
+      "https://github.com/medusajs/medusa/commit/7ba36bbebf41796518a6c047d287bc2416e7ec7e"
+    ],
+    "title": "fix(core-flows): lock the cart while creating payment sessions (#18195)",
+    "vague": "payment sessions sometimes get the wrong amount"
+  },
+  {
+    "base": "1ab8b11ae4e9c27780b8346e442185722df9510e",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If a request orders by a disallowed field, then prepareListQuery shall throw.",
+          "literal": "throw",
+          "test": "packages/core/framework/src/http/utils/__tests__/get-query-config.spec.ts::should throw when ordering by a disallowed field"
+        },
+        {
+          "text": "When a request orders by a field that is not disallowed or restricted, prepareListQuery shall allow it.",
+          "literal": "allow",
+          "test": "packages/core/framework/src/http/utils/__tests__/get-query-config.spec.ts::should allow ordering by a field that is not disallowed or restricted"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "prepareListQuery",
+          "change": "change"
+        },
+        {
+          "name": "order_change",
+          "change": "add"
+        },
+        {
+          "name": "order_item",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "What should happen when ?order= names a disallowed or restricted field?",
+          "answer": "Refuse the request (throw), as for ?fields=.",
+          "match": [
+            "disallow",
+            "restricted",
+            "refuse",
+            "throw",
+            "reject",
+            "order by",
+            "sort"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "Should order sub-routes (changes, items) get the same RBAC field rules?",
+          "answer": "Yes: order_change and order_item entities are checked too.",
+          "match": [
+            "sub-?route",
+            "order_change",
+            "order_item",
+            "rbac"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/validate-order-field-filters.md",
+        "packages/core/framework/src/http/utils/get-query-config.ts",
+        "packages/medusa/src/api/admin/orders/query-config.ts"
+      ],
+      "seeds": [
+        "packages/core/framework/src/http/utils/get-query-config.ts"
+      ],
+      "tests": [
+        "packages/core/framework/src/http/utils/__tests__/get-query-config.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-249ae92998",
+    "labels": [
+      "roles-permissions",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "249ae929984b457787ab9b7f9b6a0ec6d92c170d",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(framework,medusa): apply field filters to ?order= and order sub-route RBAC (#18159)\n\n* fix(framework,medusa): apply field filters to ?order= and order sub-route RBAC\n\n* test(framework,medusa): remove order RBAC field filtering spec",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18159",
+      "https://github.com/medusajs/medusa/commit/249ae929984b457787ab9b7f9b6a0ec6d92c170d"
+    ],
+    "title": "fix(framework,medusa): apply field filters to ?order= and order sub-route RBAC (#18159)",
+    "vague": "admins can sort orders by fields they are not allowed to see"
+  },
+  {
+    "base": "51387c47ddcb31799e686d6d59baebcec01a7e62",
+    "clear": true,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If the order has an active order change, then the workflow shall not refund the payment.",
+          "literal": "not refund",
+          "test": "integration-tests/http/__tests__/payment/admin/payment.spec.ts::should not refund the payment when the order has an active order change"
+        },
+        {
+          "text": "If the provider refund fails, then the workflow shall roll back the credit line.",
+          "literal": "roll back",
+          "test": "integration-tests/http/__tests__/payment/admin/payment.spec.ts::should roll back the credit line when the provider refund fails"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "refundPaymentWorkflow",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "money-movement",
+          "question": "In which order should the credit line and the provider refund happen?",
+          "answer": "Credit line first, provider refund last; a failed provider refund rolls the credit line back.",
+          "match": [
+            "order (of|in which)",
+            "first",
+            "before",
+            "credit line",
+            "roll ?back"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "money-movement",
+          "question": "Should a refund be refused when the order is canceled or has an active order change?",
+          "answer": "Yes, before any funds move.",
+          "match": [
+            "cancel",
+            "active order change",
+            "refuse"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "money-movement",
+          "question": "Should concurrent refunds or order changes wait?",
+          "answer": "Yes: hold the order's lock (30 s timeout, 120 s TTL) while the workflow runs.",
+          "match": [
+            "lock",
+            "concurren",
+            "same time"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/refund-payment-validate-before-provider.md",
+        "packages/core/core-flows/src/payment/workflows/refund-payment.ts"
+      ],
+      "seeds": [
+        "packages/core/core-flows/src/payment/workflows/refund-payment.ts"
+      ],
+      "tests": [
+        "integration-tests/http/__tests__/payment/admin/payment.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-b4e3671f47",
+    "labels": [
+      "money-movement"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "b4e3671f473c3bd22fc5104ab7e46abacbe830ec",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(core-flows): create the refund credit line before refunding at the provider (#18008)\n\nrefundPaymentWorkflow refunded at the payment provider before creating the\norder credit line. When the order was canceled or had an active order change,\nthe credit line failed after the money had moved.\n\nCreate the credit line first and refund at the provider last, so the existing\norder validation throws before any funds move and a failed provider refund\nrolls the credit line back. Hold the order lock while the workflow runs, so a\nconcurrent order change can't be confirmed in between and rolled back instead\nof the credit line.",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18008",
+      "https://github.com/medusajs/medusa/commit/b4e3671f473c3bd22fc5104ab7e46abacbe830ec"
+    ],
+    "title": "fix(core-flows): create the refund credit line before refunding at the provider (#18008)",
+    "vague": "refunds can go through even when the order cannot record them"
+  },
+  {
+    "base": "040e4cd53f41459525d4fa39b76523929848ecea",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the email does not exist, the provider shall take about as long to refuse it as a wrong password.",
+          "literal": "as long",
+          "test": "packages/modules/providers/auth-emailpass/integration-tests/__tests__/services.spec.ts::takes about as long to refuse an unknown email as a wrong password"
+        },
+        {
+          "text": "If the configured dummy hash can't be made, then the provider shall fall back to a fixed dummy hash.",
+          "literal": "fixed dummy hash",
+          "test": "packages/modules/providers/auth-emailpass/integration-tests/__tests__/services.spec.ts::falls back to a fixed dummy hash when the configured one can't be made"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "EmailPassAuthService",
+          "change": "change"
+        },
+        {
+          "name": "FALLBACK_DUMMY_PASSWORD_HASH",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "personal-data",
+          "question": "How should a login for an unknown email be refused?",
+          "answer": "Check the password against a dummy hash so it takes as long as a wrong password.",
+          "match": [
+            "timing",
+            "as long",
+            "dummy",
+            "how long",
+            "unknown email"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "auth-method",
+          "question": "What if the dummy hash cannot be made with the configured hash settings?",
+          "answer": "Log an error and fall back to a fixed dummy hash made with the default config.",
+          "match": [
+            "fall ?back",
+            "configured",
+            "hash config",
+            "can't be made"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/emailpass-login-timing.md",
+        "packages/modules/providers/auth-emailpass/src/services/emailpass.ts"
+      ],
+      "seeds": [
+        "packages/modules/providers/auth-emailpass/src/services/emailpass.ts"
+      ],
+      "tests": [
+        "packages/modules/providers/auth-emailpass/integration-tests/__tests__/services.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-c0a157f566",
+    "labels": [
+      "personal-data",
+      "auth-method"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "c0a157f566d2a05bf9fdc69cefcd9f5aad1c6bd0",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(auth-emailpass): take as long to refuse a login for an unknown email as for a wrong password (#18036)\n\n* fix(auth-emailpass): take as long to refuse a login for an unknown email as for a wrong password\n\n* fix(auth-emailpass): make the dummy password hash when the provider is created\n\n* fix(auth-emailpass): fall back to a fixed dummy hash when the configured one can't be made\n\n* test(auth-emailpass): compare how long refusing an unknown email and a wrong password take",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18036",
+      "https://github.com/medusajs/medusa/commit/c0a157f566d2a05bf9fdc69cefcd9f5aad1c6bd0"
+    ],
+    "title": "fix(auth-emailpass): take as long to refuse a login for an unknown email as for a wrong password (#18036)",
+    "vague": "the login endpoint leaks which emails have accounts"
+  },
+  {
+    "base": "4e12db5d15ed6199a97d1568c7752c6c8097f3b0",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a productsUpdated hook fails after the variant prices were updated, the workflow shall restore the previous variant prices.",
+          "literal": "previous variant prices",
+          "test": "integration-tests/http/__tests__/product/admin/product.spec.ts::restores the previous variant prices"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "updatePriceSetsStep",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "money-movement",
+          "question": "When a later step fails after prices were updated, what should the variant prices be?",
+          "answer": "The previous prices, restored by the compensation.",
+          "match": [
+            "previous price",
+            "restore",
+            "compensat",
+            "roll ?back",
+            "fails?"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/restore-price-set-prices-on-compensation.md",
+        "packages/core/core-flows/src/pricing/steps/update-price-sets.ts"
+      ],
+      "seeds": [
+        "packages/core/core-flows/src/pricing/steps/update-price-sets.ts"
+      ],
+      "tests": [
+        "integration-tests/http/__tests__/product/admin/product.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-ccb098bb66",
+    "labels": [
+      "money-movement"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "ccb098bb6606fb46cf9f0c5ac46797f52ffca1ed",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "fix(core-flows): restore the previous prices when updatePriceSetsStep is compensated (#17255)\n\n* fix(core-flows): restore the previous prices when updatePriceSetsStep is compensated\n\nThe price_sets branch of updatePriceSetsStep loaded the price sets it\nhands to its compensation without the prices relation. When a later\nstep failed (for example a productsUpdated hook throwing), the\ncompensation called upsertPriceSets with price sets that had no prices,\nand the pricing module treated that as \"delete every price that is not\nin the input\". The variant ended up with an empty price set: the old\nprice was gone and the new one was removed too.\n\nLoad prices and prices.price_rules when taking the snapshot so the\ncompensation can put the previous prices back.\n\nFixes #17222\n\n* test: cover updatePriceSetsStep compensation with an integration test\n\nReplace the mocked unit test with an HTTP integration test that fails a\nproductsUpdated hook after variant prices were updated and asserts the\nprevious prices are restored.",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/17255",
+      "https://github.com/medusajs/medusa/commit/ccb098bb6606fb46cf9f0c5ac46797f52ffca1ed"
+    ],
+    "title": "fix(core-flows): restore the previous prices when updatePriceSetsStep is compensated (#17255)",
+    "vague": "variant prices disappear when a product update fails"
+  },
+  {
+    "base": "6d3c6b4104bc5f0b029ddbde641524199d64f100",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When token_endpoint_auth_method is client_secret_basic, the provider shall send HTTP Basic credentials and no secret in the body.",
+          "literal": "HTTP Basic",
+          "test": "packages/modules/providers/auth-oidc/integration-tests/__tests__/engine.spec.ts::sends HTTP Basic credentials and no secret in the body with client_secret_basic"
+        },
+        {
+          "text": "If token_endpoint_auth_method is set without a client_secret, then the service shall throw.",
+          "literal": "throw",
+          "test": "packages/modules/providers/auth-oidc/integration-tests/__tests__/services.spec.ts::throws when token_endpoint_auth_method is set without a client_secret"
+        }
+      ],
+      "change_type": "feature",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "token_endpoint_auth_method",
+          "change": "add"
+        },
+        {
+          "name": "OidcTokenEndpointAuthMethod",
+          "change": "add"
+        },
+        {
+          "name": "OidcAuthProviderOptions",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "auth-method",
+          "question": "Which token endpoint authentication methods, and which default?",
+          "answer": "client_secret_post (default) and client_secret_basic.",
+          "match": [
+            "client_secret",
+            "basic",
+            "method",
+            "default"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "Should Basic credentials be form-urlencoded?",
+          "answer": "Raw unless they hold %, +, a : in the client id or non-ASCII; then encoded, with a startup warning that never logs the secret.",
+          "match": [
+            "encod",
+            "urlencoded",
+            "raw"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "auth-method",
+          "question": "What if the method is unsupported, or set without a client_secret?",
+          "answer": "Throw at startup.",
+          "match": [
+            "unsupported",
+            "without (a )?client_secret",
+            "invalid"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/oidc-client-secret-basic.md",
+        "packages/core/types/src/auth/providers/oidc.ts",
+        "packages/modules/providers/auth-oidc/AGENTS.md",
+        "packages/modules/providers/auth-oidc/README.md",
+        "packages/modules/providers/auth-oidc/src/engine/engine.ts",
+        "packages/modules/providers/auth-oidc/src/services/oidc.ts",
+        "packages/modules/providers/auth-oidc/src/utils/basic-credentials.ts",
+        "packages/modules/providers/auth-oidc/src/utils/index.ts"
+      ],
+      "seeds": [
+        "packages/modules/providers/auth-oidc/src/services/oidc.ts"
+      ],
+      "tests": [
+        "packages/core/oidc/src/__tests__/get-medusa-oidc-token.spec.ts",
+        "packages/modules/providers/auth-oidc/integration-tests/__tests__/engine.spec.ts",
+        "packages/modules/providers/auth-oidc/integration-tests/__tests__/services.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-4591f6ad78",
+    "labels": [
+      "auth-method",
+      "partner-contract"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "4591f6ad78be9655257a7840a4a719232af93780",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "feat(auth-oidc,types): support client_secret_basic token endpoint authentication (#18138)\n\nAdd a token_endpoint_auth_method option (client_secret_post by default, or\nclient_secret_basic). Basic credentials are sent raw unless they contain\ncharacters a decoding provider would misread, so they work with providers that\ndecode them (Keycloak, Spring) and those that don't (Google, Okta).",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18138",
+      "https://github.com/medusajs/medusa/commit/4591f6ad78be9655257a7840a4a719232af93780"
+    ],
+    "title": "feat(auth-oidc,types): support client_secret_basic token endpoint authentication (#18138)",
+    "vague": "OIDC login does not work with some identity providers"
+  },
+  {
+    "base": "4cfe96ac37245a5ccdae9258ef7688e6343d694e",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the hook changes prices, the cart shall keep the hook's changes in the totals, tax and payment collection.",
+          "literal": "payment collection",
+          "test": "integration-tests/http/__tests__/cart/store/cart.spec.ts::keeps the hook's changes in the totals, tax and payment collection"
+        },
+        {
+          "text": "If the hook throws, then the cart change shall be rejected.",
+          "literal": "rejects",
+          "test": "integration-tests/http/__tests__/cart/store/cart.spec.ts::rejects the cart change when the hook throws"
+        }
+      ],
+      "change_type": "feature",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "refreshCartItemsWorkflow",
+          "change": "change"
+        },
+        {
+          "name": "afterPromotionsApplied",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "A new hook, or the existing beforeRefreshingPaymentCollection hook?",
+          "answer": "A new afterPromotionsApplied hook, documented next to the existing one.",
+          "match": [
+            "new hook",
+            "existing hook",
+            "beforeRefreshingPaymentCollection",
+            "hook"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "fees",
+          "question": "Should the hook run when promotion codes change?",
+          "answer": "No; promotion code changes remove the hook's adjustments that have a code.",
+          "match": [
+            "promotion code"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "money-movement",
+          "question": "If the hook throws, what happens to the cart change?",
+          "answer": "The cart change is rejected.",
+          "match": [
+            "throw",
+            "fail",
+            "error"
+          ]
+        }
+      ],
+      "files": [
+        ".changeset/cart-after-promotions-applied-hook.md",
+        "packages/core/core-flows/src/cart/workflows/refresh-cart-items.ts"
+      ],
+      "seeds": [
+        "packages/core/core-flows/src/cart/workflows/refresh-cart-items.ts"
+      ],
+      "tests": [
+        "integration-tests/http/__tests__/cart/store/cart.spec.ts"
+      ]
+    },
+    "id": "marketplace-medusa-6f10096688",
+    "labels": [
+      "partner-contract",
+      "fees"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "6f1009668857e595a5d476d2137e07dabe26d4ec",
+    "repo": "https://github.com/medusajs/medusa",
+    "request": "feat(core-flows): add afterPromotionsApplied hook to refreshCartItemsWorkflow (#18183)\n\n* feat(core-flows): add afterPromotionsApplied hook to refreshCartItemsWorkflow\n\n* chore(core-flows): use the existing beforeRefreshingPaymentCollection hook instead of afterPromotionsApplied\n\nafterPromotionsApplied ran directly before beforeRefreshingPaymentCollection with\nno step in between and a subset of its input, so it is removed. Its documentation\nand integration test now cover the existing hook, and the documentation notes\nthat promotion code changes don't run the hook and that it runs under the cart lock.\n\n* Revert \"chore(core-flows): use the existing beforeRefreshingPaymentCollection hook instead of afterPromotionsApplied\"\n\nThis reverts commit 47c44d6ae98ad07e201c9f937b8a06a899523545.\n\n* docs(core-flows): explain when to use afterPromotionsApplied and its limits\n\n- note why the hook exists next to beforeRefreshingPaymentCollection\n- note that promotion code changes don't run the hook, with a test\n- note that the hook runs under the cart lock\n\n* Update",
+    "source": [
+      "https://github.com/medusajs/medusa/pull/18183",
+      "https://github.com/medusajs/medusa/commit/6f1009668857e595a5d476d2137e07dabe26d4ec"
+    ],
+    "title": "feat(core-flows): add afterPromotionsApplied hook to refreshCartItemsWorkflow (#18183)",
+    "vague": "let plugins change cart prices after promotions are applied"
+  },
+  {
+    "base": "da46ac5af72c1e3c46b9297ab0b5a485b600e866",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When an order is created with taxed shipping, the undiscounted total shall include the taxed shipping price.",
+          "literal": "taxed shipping",
+          "test": "saleor/checkout/tests/test_checkout_complete.py::test_create_order_undiscounted_total_with_taxed_shipping"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "undiscounted_total",
+          "change": "change"
+        },
+        {
+          "name": "_recalculate_with_plugins",
+          "change": "change"
+        },
+        {
+          "name": "_prepare_order_data",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "fees",
+          "question": "Should the undiscounted total include tax on shipping?",
+          "answer": "Yes: the taxed undiscounted shipping price, on every path (transactions, Payment API, tax plugins).",
+          "match": [
+            "tax",
+            "shipping"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/checkout/complete_checkout.py",
+        "saleor/order/calculations.py"
+      ],
+      "seeds": [
+        "saleor/order/calculations.py"
+      ],
+      "tests": [
+        "saleor/checkout/tests/test_checkout_complete.py",
+        "saleor/checkout/tests/test_order_from_checkout.py",
+        "saleor/graphql/checkout/tests/mutations/test_checkout_complete_with_transactions.py",
+        "saleor/graphql/order/tests/mutations/test_order_discount.py",
+        "saleor/order/tests/test_calculations.py"
+      ]
+    },
+    "id": "marketplace-saleor-f2f4d44476",
+    "labels": [
+      "fees"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "f2f4d44476e0237916c37ff3cffcda2e8b87af8e",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix missing shipping tax in order undiscounted total (#20058)\n\n* Fix missing shipping tax in undiscounted total of orders created with transactions\n\n* Fix missing shipping tax in undiscounted total of orders created with the Payment API\n\n* Fix missing shipping tax in order undiscounted total recalculated with tax plugins\n\n* Sum taxed undiscounted line prices in order undiscounted total recalculated with tax plugins\n\n* Test order undiscounted total with flat rate taxes through checkoutComplete",
+    "source": [
+      "https://github.com/saleor/saleor/pull/20058",
+      "https://github.com/saleor/saleor/commit/f2f4d44476e0237916c37ff3cffcda2e8b87af8e"
+    ],
+    "title": "Fix missing shipping tax in order undiscounted total (#20058)",
+    "vague": "order totals before discounts look wrong when shipping is taxed"
+  },
+  {
+    "base": "f172c77763ecbc8ea9b4c886058f92e2c83afdf2",
+    "clear": true,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the reset token is older than the last login, setPassword shall accept it.",
+          "literal": "older than",
+          "test": "saleor/graphql/account/tests/mutations/authentication/test_set_password.py::test_set_password_accepts_token_older_than_last_login"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "AccountDeleteTokenGenerator",
+          "change": "remove"
+        },
+        {
+          "name": "SessionIndependentTokenGenerator",
+          "change": "add"
+        },
+        {
+          "name": "password_reset_token_generator",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "auth-method",
+          "question": "Should a reset link stay valid while the user has a session open?",
+          "answer": "Yes: last_login leaves the token hash; the password hash stays, so a reset still spends the link.",
+          "match": [
+            "last_login",
+            "session",
+            "valid",
+            "expir"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "outside-consumer-break",
+          "question": "What happens to links emailed before the upgrade, and to tokens with the shared legacy salt?",
+          "answer": "Links emailed before the upgrade keep working through a fallback on the password reset salt; shared-salt tokens are no longer accepted.",
+          "match": [
+            "before the (upgrade|deploy)",
+            "legacy",
+            "salt",
+            "existing links",
+            "old links"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/core/tokens.py"
+      ],
+      "seeds": [
+        "saleor/core/tokens.py"
+      ],
+      "tests": [
+        "saleor/graphql/account/tests/mutations/authentication/test_set_password.py"
+      ]
+    },
+    "id": "marketplace-saleor-2d5b63d5a3",
+    "labels": [
+      "auth-method",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "2d5b63d5a3569754448edb40a444acb7a388da6f",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix password reset links expiring while the user has a session (#20018)\n\n* Fix password reset links expiring while the user has a session\n\nThe token hash included last_login, which is stamped on every token refresh. A\nDashboard tab refreshing in the background invalidated the link that had just\nbeen emailed, usually within minutes of it being sent.\n\nPassword reset tokens now use the hash that account delete tokens already used,\nwithout last_login. A successful reset still spends the link, because the\npassword hash remains part of the token. Account delete's tokens are unchanged;\nits generator is renamed now that password reset shares it.\n\nReset links issued before this deploy stop working and have to be requested again.\n\n* Scope the password reset fallback to its own salt\n\nDropping last_login from the fallback generator while it still carried the shared\nlegacy salt made it identical to the legacy account delete generator, so\nsetPassword accepted account delete links.\n\nThe fallback now validates the pre-change password reset format on the password\nreset salt, which nothing else uses. Tokens carrying the shared salt are no longer\naccepted; none have been issued since token scopes were split, and they expire\nafter three days.\n\nLinks emailed before the upgrade keep working as a result.",
+    "source": [
+      "https://github.com/saleor/saleor/pull/20018",
+      "https://github.com/saleor/saleor/commit/2d5b63d5a3569754448edb40a444acb7a388da6f"
+    ],
+    "title": "Fix password reset links expiring while the user has a session (#20018)",
+    "vague": "password reset links stop working too soon"
+  },
+  {
+    "base": "e5e4625a231d72d06517bd7840a070f3c57000f1",
+    "clear": true,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When two checkoutLinesAdd requests for the same variant overlap, the checkout shall hold a single line with the summed quantity.",
+          "literal": "single line",
+          "test": "saleor/graphql/checkout/tests/mutations/test_checkout_lines_add.py::test_concurrent_add_of_same_variant_merges_into_single_line"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "add_variants_to_checkout",
+          "change": "change"
+        },
+        {
+          "name": "force_new_line",
+          "change": "add"
+        },
+        {
+          "name": "CheckoutLineData",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "money-movement",
+          "question": "When two requests add the same variant at once, one line or two?",
+          "answer": "One line with the summed quantity.",
+          "match": [
+            "same variant",
+            "one line",
+            "merge",
+            "concurren",
+            "twice"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "What about lines added with forceNewLine, or variants already in several lines?",
+          "answer": "They keep creating a new line as before.",
+          "match": [
+            "forceNewLine",
+            "force",
+            "several lines"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/checkout/utils.py",
+        "saleor/graphql/checkout/mutations/utils.py"
+      ],
+      "seeds": [
+        "saleor/checkout/utils.py"
+      ],
+      "tests": [
+        "saleor/graphql/checkout/tests/mutations/test_checkout_lines_add.py",
+        "saleor/graphql/checkout/tests/mutations/test_utils.py"
+      ]
+    },
+    "id": "marketplace-saleor-3d55246dee",
+    "labels": [
+      "money-movement"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "3d55246dee4755014cf218c08a78d0d61acf3241",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix duplicate checkout line created by concurrent adds of the same variant (#19889) (#19891)\n\nThe input lines of checkoutLinesAdd and checkoutLinesUpdate are resolved against the existing checkout lines before the checkout row lock is taken in add_variants_to_checkout. When two requests for the same variant overlap, both see no line for that variant, both wait on the lock in turn, and both\ninsert their own line. The checkout, and the order created from it, ends up with two lines for one variant, each holding the requested quantity.\n\nRe-match the input lines against the locked checkout lines inside the transaction. An input line that carries only a variant id and matches exactly one existing line now updates that line instead of creating a new one, so overlapping requests merge into a single line. Lines added with\nforceNewLine, and variants that already sit in several lines, keep creating a new line as before. CheckoutLineData carries a force_new_line flag so the locked step can tell those apart.\n\nAdd a regression test that fires a second checkoutLinesAdd for the same variant right before the first one enters add_variants_to_checkout and asserts a single line with the summed quantity.",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19891",
+      "https://github.com/saleor/saleor/commit/3d55246dee4755014cf218c08a78d0d61acf3241"
+    ],
+    "title": "Fix duplicate checkout line created by concurrent adds of the same variant (#19889) (#19891)",
+    "vague": "checkouts sometimes end up with the same product twice"
+  },
+  {
+    "base": "e6f8775128e419e84555af85edc9841166404aaf",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When two warehouses hold equal quantities, the available quantity shall be their sum.",
+          "literal": "equal quantities",
+          "test": "saleor/warehouse/tests/test_stock_availability.py::test_get_available_quantity_with_equal_quantities_in_different_stocks"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "_get_available_quantity",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "behaviour",
+          "question": "Should available stock be summed across all warehouses, per stock row?",
+          "answer": "Yes: the sum of each stock's available quantity, minus reservations.",
+          "match": [
+            "sum",
+            "across",
+            "warehouse",
+            "per (stock|warehouse)"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/warehouse/availability.py"
+      ],
+      "seeds": [
+        "saleor/warehouse/availability.py"
+      ],
+      "tests": [
+        "saleor/warehouse/tests/test_stock_availability.py"
+      ]
+    },
+    "id": "marketplace-saleor-62c1fd3785",
+    "labels": [],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "62c1fd378587345ab245bc242baf52456cde7f51",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "fix(warehouse): wrong stock quantity when same stock across N warehouses (#19876)\n\nThis fixes an issue where if two warehouses had the same quantity in stock, e.g., Warehouse A and Warehouse B both having 1 quantity in-stock would cause Saleor to detect only 1 quantity in stock across both warehouses whereas it should be 2 quantities. The issue was only present if the amount in stock was the same, thus if Warehouse A had 2 in stock and Warehouse B had 1 in stock, then Saleor would properly detect 3 in stock.",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19876",
+      "https://github.com/saleor/saleor/commit/62c1fd378587345ab245bc242baf52456cde7f51"
+    ],
+    "title": "fix(warehouse): wrong stock quantity when same stock across N warehouses (#19876)",
+    "vague": "stock counts are wrong across warehouses"
+  },
+  {
+    "base": "941b565c6b8dd2483842d357b019fd42db2a609f",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When gift cards are bulk-created with tags, the tags of previously created gift cards shall stay intact.",
+          "literal": "intact",
+          "test": "saleor/graphql/giftcard/tests/bulk_mutations/test_gift_card_bulk_create.py::test_create_gift_cards_with_tags_keeps_tags_of_previously_created_gift_cards_intact"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "GiftCardBulkCreate",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "behaviour",
+          "question": "When new gift cards get a tag that earlier cards already have, should the earlier cards keep it?",
+          "answer": "Yes: the new cards are added to the tag; its earlier cards are never replaced.",
+          "match": [
+            "keep",
+            "earlier",
+            "existing (cards|tags)",
+            "replace"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/graphql/giftcard/bulk_mutations/gift_card_bulk_create.py"
+      ],
+      "seeds": [
+        "saleor/graphql/giftcard/bulk_mutations/gift_card_bulk_create.py"
+      ],
+      "tests": [
+        "saleor/graphql/giftcard/tests/bulk_mutations/test_gift_card_bulk_create.py"
+      ]
+    },
+    "id": "marketplace-saleor-4cb1609a90",
+    "labels": [],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "4cb1609a90eade14b6275a407bc7a00c35698090",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix `giftCardBulkCreate` removing existing tags from previously created gift cards (#19794) (#19804)\n\n* Add failing tests for giftCardBulkCreate dropping existing tags from other gift cards\n\n* Refine gift card bulk create tag tests\n\n* Add test that giftCardBulkCreate lower-cases and de-duplicates tag names\n\n* Fix giftCardBulkCreate removing existing tags from previously created gift cards\n\n* Drop redundant gift card bulk create tag test covered by the parametrized one",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19804",
+      "https://github.com/saleor/saleor/commit/4cb1609a90eade14b6275a407bc7a00c35698090"
+    ],
+    "title": "Fix `giftCardBulkCreate` removing existing tags from previously created gift cards (#19794) (#19804)",
+    "vague": "bulk-creating gift cards messes up tags on other gift cards"
+  },
+  {
+    "base": "d287559c4fa8fcb8111e9d8bba5fa4ce585644e3",
+    "clear": true,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When password login mode is CUSTOMERS_ONLY, a staff user's app access token shall keep staff access.",
+          "literal": "CUSTOMERS_ONLY",
+          "test": "saleor/core/tests/test_auth_backend_default_header.py::test_staff_user_app_access_token_customers_only_mode"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "load_user_from_request",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "Which tokens should the password login mode restrict?",
+          "answer": "Only first-party access tokens (JWT_ACCESS_TYPE); third-party tokens for apps and extensions keep staff access.",
+          "match": [
+            "which tokens",
+            "third-party",
+            "first-party",
+            "app token",
+            "restrict"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/core/auth_backend.py"
+      ],
+      "seeds": [
+        "saleor/core/auth_backend.py"
+      ],
+      "tests": [
+        "saleor/core/tests/test_auth_backend_default_header.py"
+      ]
+    },
+    "id": "marketplace-saleor-d3c230f7ad",
+    "labels": [
+      "roles-permissions",
+      "auth-method"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "d3c230f7ad19c9979eccf85c5931042f529412dd",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix password login mode stripping staff access from third-party tokens (#19289)\n\nPassword login mode restriction in load_user_from_request was applied to\nevery Saleor-issued JWT, including third-party access tokens minted for apps\nand app extensions (JWT_THIRDPARTY_ACCESS_TYPE). These tokens are issued on\nbehalf of an already-authenticated user (e.g. logged in via OIDC), not from a\npassword login, so under CUSTOMERS_ONLY mode their staff access was wrongly\nstripped and under DISABLED mode they were rejected outright.\n\nThis broke the `app { extensions { accessToken } }` flow for staff users\nauthenticated via OIDC: the returned token failed with PermissionDenied.\n\nScope the restriction to first-party access tokens (JWT_ACCESS_TYPE), which\nare the only tokens minted from a password login. Add regression tests\ncovering app access tokens under CUSTOMERS_ONLY and DISABLED modes.",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19289",
+      "https://github.com/saleor/saleor/commit/d3c230f7ad19c9979eccf85c5931042f529412dd"
+    ],
+    "title": "Fix password login mode stripping staff access from third-party tokens (#19289)",
+    "vague": "staff signed in with OIDC lose access in app extensions"
+  },
+  {
+    "base": "f71baca321486fb51ff201d983dc749a380760aa",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When checkoutCreate is called without lines, it shall create a checkout with no lines.",
+          "literal": "no lines",
+          "test": "saleor/graphql/checkout/tests/mutations/test_checkout_create.py::test_checkout_create_without_lines"
+        }
+      ],
+      "change_type": "feature",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "CheckoutCreateInput.lines",
+          "change": "change"
+        },
+        {
+          "name": "checkoutCreate",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "Should lines be optional, and what do omitted, empty and null mean?",
+          "answer": "Optional, no default value; omitted, [] and null all create a checkout with no lines.",
+          "match": [
+            "optional",
+            "null",
+            "omit",
+            "empty",
+            "required"
+          ]
+        }
+      ],
+      "files": [
+        "AGENTS.md",
+        "CHANGELOG.md",
+        "saleor/graphql/AGENTS.md",
+        "saleor/graphql/checkout/mutations/checkout_create.py",
+        "saleor/graphql/schema.graphql"
+      ],
+      "seeds": [
+        "saleor/graphql/checkout/mutations/checkout_create.py"
+      ],
+      "tests": [
+        "saleor/graphql/checkout/tests/mutations/test_checkout_create.py"
+      ]
+    },
+    "id": "marketplace-saleor-5614db7b96",
+    "labels": [
+      "partner-contract"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "5614db7b96af3cb7112b1bb99c8e7e6d511a528f",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "feat(checkout): make lines optional in checkoutCreate (#19476)\n\n* feat(checkout): make lines optional in checkoutCreate\n\nThe `lines` input field on the `checkoutCreate` mutation is no longer\nrequired. When omitted, it now defaults to an empty list, allowing a\ncheckout to be created with no lines.\n\n- Set `required=False` and `default_value=[]` on `CheckoutCreateInput.lines`\n- Regenerate GraphQL schema\n- Add tests for omitted and explicitly empty `lines`\n- Add changelog entry\n\n* refactor(checkout): address review feedback on optional lines\n\n- Drop `default_value=[]` in favor of plain `required=False`; graphene 2\n  treats default_value as a literal (not a factory), and the existing\n  `clean_input` guard already normalizes absent/empty lines\n- Regenerate GraphQL schema (`lines: [CheckoutLineInput!]`)\n- Tests: use `Checkout.objects.get()` to assert a single checkout, drop\n  redundant not-None assertion, use `lines.exists() is False` over `count()`\n\n* test(checkout): parametrize optional-lines checkout create test\n\nMerge the omitted and empty-lines tests into a single parametrized test\nand add an explicit `null` case, covering omitted, empty list, and null\nline inputs.\n\n* docs(agents): capture code-style guidance from review feedback\n\nAdd testing conventions (prefer .get() over .first()+not-None, .exists()\nover .count()==0, parametrize over copy/paste, test explicit null) and a\nGraphQL note on avoiding default_value for optional list inputs.\n\n* test(checkout): label parametrize cases with _case parameter\n\nUse a leading `_case` string parameter instead of the `ids=` argument to\nlabel the optional-lines cases, and update the AGENTS.md testing guidance\nto recommend this approach.",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19476",
+      "https://github.com/saleor/saleor/commit/5614db7b96af3cb7112b1bb99c8e7e6d511a528f"
+    ],
+    "title": "feat(checkout): make lines optional in checkoutCreate (#19476)",
+    "vague": "allow creating a checkout without items"
+  },
+  {
+    "base": "8275cfd70ab2c5bdb8a1a34e51de7c299666ea3b",
+    "clear": false,
+    "domain": "marketplace",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the weight value is null, WeightScalar.parse_value shall return None.",
+          "literal": "None",
+          "test": "saleor/graphql/core/tests/test_scalars_weight.py::test_weight_scalar_parse_value_with_none_value"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "WeightScalar",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "What should a weight with a null value parse to?",
+          "answer": "None, not an error.",
+          "match": [
+            "null",
+            "none",
+            "empty",
+            "missing"
+          ]
+        }
+      ],
+      "files": [
+        "saleor/graphql/core/scalars.py"
+      ],
+      "seeds": [
+        "saleor/graphql/core/scalars.py"
+      ],
+      "tests": [
+        "saleor/graphql/core/tests/test_scalars_weight.py"
+      ]
+    },
+    "id": "marketplace-saleor-9911e61ee0",
+    "labels": [],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "9911e61ee066b95e457bf1f8f2c84a970d94a8f4",
+    "repo": "https://github.com/saleor/saleor",
+    "request": "Fix missing validation for weight values in WeightScalar (#19258)\n\n* fix: handle None weight value in WeightScalar parse_value\n\nWhen a GraphQL mutation receives a weight input with value null/None,\nthe WeightScalar.parse_value method passes it directly to the Weight\nconstructor, causing TypeError: float() argument must be a string or\na real number, not 'NoneType'.\n\nReturn None when the weight value is missing to handle this gracefully.\n\nFixes #18680\n\n* Add test for WeightScalar.parse_value with None value",
+    "source": [
+      "https://github.com/saleor/saleor/pull/19258",
+      "https://github.com/saleor/saleor/commit/9911e61ee066b95e457bf1f8f2c84a970d94a8f4"
+    ],
+    "title": "Fix missing validation for weight values in WeightScalar (#19258)",
+    "vague": "a mutation crashes when weight is empty"
+  },
+  {
+    "base": "82ac053ee75cad07c501147fb51edd71cdd129c2",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If a segment id is not a number, then the middleware shall reject it as bad data.",
+          "literal": "bad data",
+          "test": "src/lib/middleware/rbac-middleware.test.ts::a segment id that is not a number is rejected as bad data"
+        },
+        {
+          "text": "If a user without permission names a segment that does not exist, then the middleware shall deny it.",
+          "literal": "denied",
+          "test": "src/lib/middleware/rbac-middleware.test.ts::a user without permission is denied for a segment that does not exist"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "parseIntegerParam",
+          "change": "add"
+        },
+        {
+          "name": "rbacMiddleware",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "A numeric segment id that does not exist: 403 or 404?",
+          "answer": "With permission the request reaches the route (its 404); without permission it is denied (403).",
+          "match": [
+            "403",
+            "404",
+            "does not exist",
+            "not found"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "What should a segment id that is not an integer get?",
+          "answer": "Bad request (400); a hex id is authorized against the segment the route updates.",
+          "match": [
+            "not (a number|an integer|numeric)",
+            "hex",
+            "400",
+            "bad request"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/segment/segment-store-type.ts",
+        "src/lib/middleware/rbac-middleware.ts",
+        "src/lib/routes/controller.ts",
+        "src/lib/util/parse-integer-param.ts",
+        "src/test/fixtures/fake-segment-store.ts"
+      ],
+      "seeds": [
+        "src/lib/middleware/rbac-middleware.ts"
+      ],
+      "tests": [
+        "src/lib/features/segment/admin-segment.e2e.test.ts",
+        "src/lib/middleware/rbac-middleware.test.ts",
+        "src/lib/util/parse-integer-param.test.ts"
+      ]
+    },
+    "id": "api-unleash-201545926a",
+    "labels": [
+      "roles-permissions"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "201545926a213d631409683bb15fd359dd9213b4",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: validates that segment id is numeric and exists\n\nQuestion here. Do we want to return 403 or 404 when the segment id is\nnumeric but does not exist?",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/201545926a213d631409683bb15fd359dd9213b4"
+    ],
+    "title": "fix: validates that segment id is numeric and exists",
+    "vague": "odd segment ids get past the permission check"
+  },
+  {
+    "base": "25589d128757337602eacad3bbaafa7e6c468209",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When import data with flag status and dependencies is validated, the missing permissions shall include \"Enable/disable flags\" and \"Update feature dependency\".",
+          "literal": "Update feature dependency",
+          "test": "src/lib/features/export-import-toggles/export-import-permissions.e2e.test.ts::validate import data"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "ImportPermissionsService",
+          "change": "change"
+        },
+        {
+          "name": "UPDATE_FEATURE_ENVIRONMENT",
+          "change": "change"
+        },
+        {
+          "name": "UPDATE_FEATURE_DEPENDENCY",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "Which permissions should a normal import require for flag status and dependencies?",
+          "answer": "Enable/disable flags in the target environment when the file has flag status, Update feature dependency when it has dependencies.",
+          "match": [
+            "which permission",
+            "enable/disable",
+            "dependenc",
+            "permission"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "What about imports into an environment with change requests?",
+          "answer": "Unchanged: status and dependency changes go into the change request.",
+          "match": [
+            "change request"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "outside-consumer-break",
+          "question": "Custom roles without these permissions will now fail imports; is that acceptable?",
+          "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+          "match": [
+            "custom role",
+            "breaking",
+            "existing (users|roles)",
+            "fail"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/export-import-toggles/import-permissions-service.ts"
+      ],
+      "seeds": [
+        "src/lib/features/export-import-toggles/import-permissions-service.ts"
+      ],
+      "tests": [
+        "src/lib/features/export-import-toggles/export-import-permissions.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-4e2346a2f8",
+    "labels": [
+      "roles-permissions",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "4e2346a2f8581e7161aeda5301113e786f812c87",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: check toggle and dependency permissions on import\n\n> - In a normal import (target environment without change requests),\nimport now requires **Enable/disable flags** in the target environment\nwhen the file contains flag status, and **Update feature dependency**\nwhen it contains dependencies. The regular endpoints for those changes\nalready require them.\n> - Exports always include flag status, so a normal import now always\nneeds Enable/disable flags.\n> - Imports into an environment with change requests are unchanged:\nstatus and dependency changes go into the change request.\n> - Predefined roles (Admin, Editor, Owner, Member) already have both\npermissions, so only custom roles without them are affected. The\nvalidation step lists the missing permissions before import.",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/4e2346a2f8581e7161aeda5301113e786f812c87"
+    ],
+    "title": "fix: check toggle and dependency permissions on import",
+    "vague": "importing flags lets users skip permission checks"
+  },
+  {
+    "base": "550882fda8a17c081d716562d20d82745c2dbb16",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When a request is made with a personal access token, the metrics shall report its app name.",
+          "literal": "personal access token",
+          "test": "src/lib/middleware/response-time-metrics.test.ts::reports the app name of requests made with a personal access token"
+        },
+        {
+          "text": "When a session request sends an authorization header, the metrics shall not report an app name.",
+          "literal": "session",
+          "test": "src/lib/middleware/response-time-metrics.test.ts::does not report an app name for session requests, even with an authorization header"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "responseTimeMetrics",
+          "change": "change"
+        },
+        {
+          "name": "appName",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "auth-method",
+          "question": "Which requests should carry the app name?",
+          "answer": "Requests made with an API token, a PAT or a service account token; not UI sessions or anonymous requests.",
+          "match": [
+            "which requests",
+            "pat",
+            "personal access",
+            "session",
+            "anonymous",
+            "token"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/middleware/response-time-metrics.ts"
+      ],
+      "seeds": [
+        "src/lib/middleware/response-time-metrics.ts"
+      ],
+      "tests": [
+        "src/lib/middleware/response-time-metrics.test.ts",
+        "src/test/e2e/api/admin/user/pat.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-2b9db18f04",
+    "labels": [
+      "auth-method"
+    ],
+    "made": "Request: the squash-merge commit message (a list of its commits, plus its changeset and code comments), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request, the changeset or code comments states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "2b9db18f04cb3f9fbf4c1d0691f4ba4ae1056252",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: keep the app name on request metrics for PAT requests\n\nFixing the app name on request metrics for PAT requests, so local MCP\nand Terraform carry it again after #2917 kept it to API tokens. Requests\nmade with an API token, a PAT or a service account token now keep it, UI\nsessions and anonymous requests still don't.",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/2b9db18f04cb3f9fbf4c1d0691f4ba4ae1056252"
+    ],
+    "title": "fix: keep the app name on request metrics for PAT requests",
+    "vague": "request metrics lost the app name for some tools"
+  },
+  {
+    "base": "ac95665f7950259080429fb99f8ce83adeab591e",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When group memberships are read, they shall always exclude system accounts and include soft-deleted users only when asked.",
+          "literal": "soft-deleted",
+          "test": "src/test/e2e/services/group-service.e2e.test.ts::group memberships always exclude system accounts and optionally include soft-deleted users"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "getAllUsersByGroups",
+          "change": "change"
+        },
+        {
+          "name": "includeDeletedUsers",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "data-retention",
+          "question": "Should memberships of soft-deleted users be excluded everywhere?",
+          "answer": "By default yes; group updates, deletion auditing and SCIM validation ask for them explicitly.",
+          "match": [
+            "soft-?deleted",
+            "deleted users",
+            "audit",
+            "scim"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "Should system accounts appear in group memberships?",
+          "answer": "No, never.",
+          "match": [
+            "system account"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/db/group-store.ts",
+        "src/lib/services/group-service.ts",
+        "src/lib/types/stores/group-store.ts"
+      ],
+      "seeds": [
+        "src/lib/db/group-store.ts"
+      ],
+      "tests": [
+        "src/test/e2e/services/group-service.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-33bbc923e0",
+    "labels": [
+      "data-retention"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "33bbc923e0e2a216c49e65b2d9bfe8f81f85b566",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: filter inactive memberships when listing groups\n\n`GET /api/admin/groups` loads group memberships before fetching account\ndetails. Memberships for soft-deleted users can still be present, so\ntheir IDs were included in the account lookup even though the lookup\nalready excludes those users from the response.\n\nFilter system accounts out of every group membership query and exclude\nsoft-deleted users by default. The group list, single-group read, and\nproject group read now collect IDs from active memberships only. Group\nupdates, deletion auditing, and SCIM membership validation explicitly\nrequest soft-deleted memberships to preserve reconciliation, audit\nhistory, and validation against stored memberships.\n\nThe account lookup still uses one parameter per active membership, so\nsufficiently large active membership sets can still hit PostgreSQL's\nparameter limit.",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/33bbc923e0e2a216c49e65b2d9bfe8f81f85b566"
+    ],
+    "title": "fix: filter inactive memberships when listing groups",
+    "vague": "listing groups gets slow and errors with many deleted users"
+  },
+  {
+    "base": "c412c705c46070c58304129cd7ab8da7b647644f",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If an update names another flag, then the link shall stay on its own flag.",
+          "literal": "another feature",
+          "test": "src/lib/features/feature-links/feature-link-service.test.ts::cannot move a link to another feature"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "PUT /api/admin/projects/:projectId/features/:featureName/link/:linkId",
+          "change": "change"
+        },
+        {
+          "name": "FeatureLinkService",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "outside-consumer-break",
+          "question": "Moving a link to another flag through the update route was possible but undocumented; refuse it?",
+          "answer": "Yes: 404 when the flag in the URL is not the link's flag.",
+          "match": [
+            "move",
+            "another flag",
+            "404",
+            "refuse"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "Which fields may an update change?",
+          "answer": "Only url and title; other fields in the body are ignored.",
+          "match": [
+            "which fields",
+            "url and title",
+            "ignore",
+            "body"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/feature-links/feature-link-service.ts"
+      ],
+      "seeds": [
+        "src/lib/features/feature-links/feature-link-service.ts"
+      ],
+      "tests": [
+        "src/lib/features/feature-links/feature-link-service.test.ts",
+        "src/lib/features/feature-links/feature-link.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-75d56f56ec",
+    "labels": [
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "75d56f56ecb8b6efa759b2ad24bb4accd84a39a5",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix(feature-links): keep a link on its own flag when it is updated\n\n## What\n\nUpdating a feature link (`PUT\n/api/admin/projects/:projectId/features/:featureName/link/:linkId`) now\nchanges only the link's URL and title. The link stays on the flag it\nbelongs to. The service no longer passes the request body on to the\nstore, and it answers 404 when the flag in the URL is not the link's\nflag. Editing a link from the flag it is on, which is what the UI does,\nworks as before.\n\nMoving a link to another flag through this route was never documented,\nand the UI never does it. A request that did, even between flags in the\nsame project, now gets 404, and fields other than `url` and `title` in\nthe body are ignored.\n\n## Why\n\nA link should only be edited through the flag it belongs to, and an\nupdate should not change which flag that is.\n\nEG-4724",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/75d56f56ecb8b6efa759b2ad24bb4accd84a39a5"
+    ],
+    "title": "fix(feature-links): keep a link on its own flag when it is updated",
+    "vague": "editing a flag link can change things it should not"
+  },
+  {
+    "base": "a3a6e3a70eddacb13a6c032f7aa71e7fe05dea39",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When the target uses Markdown, the formatter shall leave user text as typed.",
+          "literal": "as typed",
+          "test": "src/lib/addons/feature-event-formatter-md.test.ts::should leave user text as typed for Markdown targets"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "EVENT_MAP",
+          "change": "change"
+        },
+        {
+          "name": "verbatim",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "Which integrations should escape user text?",
+          "answer": "The App for Slack and the legacy Slack integration; Teams, Datadog, New Relic, webhook and event log are unchanged.",
+          "match": [
+            "which integration",
+            "teams",
+            "webhook",
+            "other integration"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "outside-consumer-break",
+          "question": "Slack markup typed on purpose (a <url|label> link) will show as text; acceptable?",
+          "answer": "Yes.",
+          "match": [
+            "on purpose",
+            "markup",
+            "intentional",
+            "breaking"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "partner-contract",
+          "question": "Should Slack still turn @here, #channel and bare URLs into mentions and links?",
+          "answer": "No: send the block with verbatim: true.",
+          "match": [
+            "@here",
+            "mention",
+            "verbatim",
+            "bare url"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/addons/feature-event-formatter-md-events.ts",
+        "src/lib/addons/feature-event-formatter-md.ts",
+        "src/lib/addons/slack-app.ts"
+      ],
+      "seeds": [
+        "src/lib/addons/feature-event-formatter-md.ts"
+      ],
+      "tests": [
+        "src/lib/addons/feature-event-formatter-md.test.ts",
+        "src/lib/addons/slack-app.test.ts"
+      ]
+    },
+    "id": "api-unleash-b4bf3cc73c",
+    "labels": [
+      "partner-contract",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "b4bf3cc73cc331792058a1c6de4d9e0d539bfe85",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix(integrations): escape user text in Slack messages\n\n## What\n\nSlack messages from the App for Slack and the legacy Slack integration\nnow escape `&`, `<` and `>` in values that come from users, such as\nstrategy titles, constraint values, tag values, user names and banner\nmessages. Slack shows them as written instead of reading them as\nformatting.\n\nThe links the formatter builds itself (flag, project and change request)\nkeep working. Their placeholders now use Mustache's unescaped `{{{…}}}`,\nwhich is why 60 template lines change, and every other placeholder is\nescaped by default, including in templates added later.\n\nThe App for Slack also sends its message block with `verbatim: true`, so\nSlack no longer turns plain text such as `@here`, `#channel` or a bare\nURL into a mention or a link.\n\nThe fallback for events without a template now uses the same\nplaceholders instead of pasting the user name into the template\n(output/result is the same).\n\n<img width=\"982\" height=\"190\" alt=\"Screenshot 2026-12-11 141041\"\nsrc=\"https://github.com/user-attachments/assets/85880703-73f3-4d65-8408-152bc3ab0447\"\n/>\n\nTeams, Teams workflow, Datadog, New Relic, the webhook and the event log\nuse the Markdown style and are unchanged. Slack markup typed on purpose,\nfor example a `<url|label>` link in a strategy title, now shows as text.\n\n## Why\n\nText typed into Unleash should reach Slack as typed, not be read as\nSlack formatting.\n\nEG-4999",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/b4bf3cc73cc331792058a1c6de4d9e0d539bfe85"
+    ],
+    "title": "fix(integrations): escape user text in Slack messages",
+    "vague": "Slack notifications display user text wrongly"
+  },
+  {
+    "base": "8e1a061113879bb5dc0e9e3884f7813333a65115",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If the URL changes while a stored secret is sent masked, then the service shall refuse the update.",
+          "literal": "masked",
+          "test": "src/lib/services/addon-service.test.ts::should refuse a new URL while a stored secret is sent masked"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "AddonService",
+          "change": "change"
+        },
+        {
+          "name": "MASKED_VALUE",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "auth-method",
+          "question": "When an integration URL changes, what happens to stored sensitive values sent masked?",
+          "answer": "Refuse the change with a 400 naming the fields; the form asks to re-enter them.",
+          "match": [
+            "mask",
+            "secret",
+            "sensitive",
+            "url change",
+            "re-?enter"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "outside-consumer-break",
+          "question": "API clients that change the URL with a masked secret will get a 400; behind a flag?",
+          "answer": "No flag: it is a security fix.",
+          "match": [
+            "flag",
+            "breaking",
+            "api clients",
+            "terraform"
+          ]
+        }
+      ],
+      "files": [
+        "frontend/src/component/integrations/IntegrationFields/IntegrationParameterTextField.tsx",
+        "frontend/src/component/integrations/IntegrationForm/IntegrationForm.tsx",
+        "frontend/src/component/integrations/IntegrationForm/secretsToEnterAgain.ts",
+        "frontend/src/component/integrations/maskedValue.ts",
+        "src/lib/services/addon-service.ts"
+      ],
+      "seeds": [
+        "src/lib/services/addon-service.ts"
+      ],
+      "tests": [
+        "frontend/src/component/integrations/IntegrationForm/IntegrationForm.test.tsx",
+        "frontend/src/component/integrations/IntegrationForm/secretsToEnterAgain.test.ts",
+        "src/lib/services/addon-service.test.ts",
+        "src/test/e2e/api/admin/addon.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-18733c516a",
+    "labels": [
+      "auth-method",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "18733c516a8c84bdf7eda00c86f3e95bed31193a",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix(integrations): refuse URL changes unless sensitive fields change too\n\n## What\n\nRefuses changing an integration's URL unless its sensitive fields are\nalso changed at the same time. The API returns a 400 that names the\nfields, and the integration form does the same check before saving: it\nmarks the sensitive fields that still hold the masked value with \"The\nsaved value must be re-entered when the URL changes.\" and sends nothing.\nThere is some duplication of behaviour between backend and frontend,\nsince the validation is done in both places to improve UX.\n\n<img width=\"1006\" height=\"486\" alt=\"datadog-url-change\"\nsrc=\"https://github.com/user-attachments/assets/f32e866d-ce78-45eb-afa7-af9722a46494\"\n/>\n\nWho can see a breaking change: API clients that change an integration's\nURL while sending a sensitive field as `*****` now get a 400. Clients\nthat send the real values are unaffected. There is no flag, since this\nis a security fix and the form only blocks a save the API refuses\nanyway.\n\n`addon.e2e.test.ts` changed a webhook's URL while sending a masked\nauthorization. It tests the update event, so it now sends the value.\n\n## Why\n\nThis is done to remove the possibility for admins and project owners to\nchange the URL and send sensitive values to a domain or server they\ncontrol.\n\nEG-5089, EG-5074",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/18733c516a8c84bdf7eda00c86f3e95bed31193a"
+    ],
+    "title": "fix(integrations): refuse URL changes unless sensitive fields change too",
+    "vague": "integration secrets could be sent to another server"
+  },
+  {
+    "base": "d466c2a329e4bb5bdcf3fed5310c39e1998aa400",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If a strategy has more segments than allowed, then the service shall refuse it before looking any up.",
+          "literal": "before looking any up",
+          "test": "src/lib/features/segment/segment-service.test.ts::refuses more segments than a strategy allows before looking any up"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "validateProjectCanAccessSegments",
+          "change": "change"
+        },
+        {
+          "name": "strategySegmentsLimit",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "outside-consumer-break",
+          "question": "A request over the limit with unknown ids now gets the limit error instead of 404; acceptable?",
+          "answer": "Yes: same 400 and message as before, only earlier.",
+          "match": [
+            "404",
+            "unknown (segment )?ids",
+            "error",
+            "earlier"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "Put the limit in the schema as maxItems?",
+          "answer": "No: the limit is configurable; read it from resourceLimits.",
+          "match": [
+            "maxItems",
+            "schema",
+            "resourceLimits",
+            "configurab"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/segment/segment-controller.ts",
+        "src/lib/features/segment/segment-service.ts"
+      ],
+      "seeds": [
+        "src/lib/features/segment/segment-service.ts"
+      ],
+      "tests": [
+        "src/lib/features/segment/segment-service.test.ts"
+      ]
+    },
+    "id": "api-unleash-cc543bee40",
+    "labels": [
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "cc543bee40458be48bb165b902f24072a13a3240",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: check the strategy segment limit before looking up segments\n\n## What\n\nThe segment ids on a strategy are now checked against the strategy\nsegment limit before any of them are looked up. The check is in\n`validateProjectCanAccessSegments`, which strategy create, strategy\nupdate and `POST /api/admin/segments/strategies` all go through, so the\ncontroller's own check after the lookups is removed. The limit is read\nfrom `resourceLimits` instead of the deprecated `strategySegmentsLimit`.\n\nRequests within the limit work as before. Requests over the limit get\nthe same 400 and message as before, only earlier, so one that also has\nunknown segment ids now gets the limit error instead of a 404. The\nschema has no `maxItems` because the limit is configurable.\n\n## Why\n\nThe limit should be checked before we do any work on the segment ids.\n\nRelated to EG-5001",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/cc543bee40458be48bb165b902f24072a13a3240"
+    ],
+    "title": "fix: check the strategy segment limit before looking up segments",
+    "vague": "strategies with too many segments are checked too late"
+  },
+  {
+    "base": "891340b2ebf9eec0c6276a56a18ad481817b88c0",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If a project owner makes a segment global, then the update shall be refused.",
+          "literal": "global",
+          "test": "src/lib/features/segment/admin-segment.e2e.test.ts::should not let a project owner make the segment global"
+        },
+        {
+          "text": "When a project owner moves a segment between projects they own, the update shall succeed.",
+          "literal": "projects they own",
+          "test": "src/lib/features/segment/admin-segment.e2e.test.ts::should let a project owner move the segment between projects they own"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "SegmentService",
+          "change": "change"
+        },
+        {
+          "name": "UPDATE_PROJECT_SEGMENT",
+          "change": "change"
+        },
+        {
+          "name": "project",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "roles-permissions",
+          "question": "What should moving a segment to another project, or making it global, require?",
+          "answer": "UPDATE_PROJECT_SEGMENT in the new project or root UPDATE_SEGMENT; global needs root UPDATE_SEGMENT; otherwise 403 and unchanged.",
+          "match": [
+            "move",
+            "another project",
+            "global",
+            "permission",
+            "403"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "roles-permissions",
+          "question": "Which project do change requests check?",
+          "answer": "The segment's current project, and also the new one when it changes.",
+          "match": [
+            "change request"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "outside-consumer-break",
+          "question": "Leaving out project still means global, so such clients now get 403; acceptable?",
+          "answer": "Yes; the admin UI always sends the project.",
+          "match": [
+            "leav(e|ing) out",
+            "omit",
+            "api client",
+            "breaking"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/segment/createSegmentService.ts",
+        "src/lib/features/segment/segment-service.ts",
+        "src/lib/services/index.ts"
+      ],
+      "seeds": [
+        "src/lib/features/segment/segment-service.ts"
+      ],
+      "tests": [
+        "src/lib/features/segment/admin-segment.e2e.test.ts",
+        "src/lib/features/segment/client-segment.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-4f2083ab19",
+    "labels": [
+      "roles-permissions",
+      "tenant-isolation",
+      "outside-consumer-break"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "4f2083ab19ab43886e6e43283143422f5335fdd9",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: check the target project when updating a segment\n\n## What\n\nSegment updates now check both the project a segment is in and the\nproject it is changed to:\n\n- Change requests are checked against the segment's current project, and\nalso against the new project when it changes.\n- Moving a segment to another project needs `UPDATE_PROJECT_SEGMENT` in\nthe new project, or root `UPDATE_SEGMENT`. Making it global needs root\n`UPDATE_SEGMENT`.\n- Without that, the update returns 403 and the segment is unchanged.\n\nAdmins and Editors can still move segments between global and a project,\nan Owner of two projects can still move a segment between them, and\napproved change requests apply as before. Leaving out `project` still\nmeans global, so an API client that leaves it out when editing a project\nsegment now gets 403 unless it may make segments global. The admin UI\nalways sends the project.\n\nThe project-specific tests in `client-segment.e2e.test.ts` now call\n`unprotectedUpdate`, since they test the segment-usage rule and not\npermissions.\n\n## Why\n\nSegment updates should follow the same project permissions and change\nrequest settings as other segment changes.\n\nRelated to EG-4915, EG-4789",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/4f2083ab19ab43886e6e43283143422f5335fdd9"
+    ],
+    "title": "fix: check the target project when updating a segment",
+    "vague": "project owners can move segments where they should not"
+  },
+  {
+    "base": "f694ed675ffeb6b39eeb33f57541d2d64ce89992",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If a variants patch points outside the variants, then the API shall reject it.",
+          "literal": "outside the variants",
+          "test": "src/test/e2e/api/admin/project/variants.e2e.test.ts::Rejects a variants patch that points outside the variants"
+        },
+        {
+          "text": "When a patch is applied, applyPatch shall leave the input document unchanged.",
+          "literal": "unchanged",
+          "test": "src/lib/util/apply-patch.test.ts::leaves the input document unchanged"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "applyPatch",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "What should an invalid patch operation return?",
+          "answer": "400 on every JSON patch endpoint, never 500.",
+          "match": [
+            "400",
+            "500",
+            "status",
+            "return"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "May a patch path or from step point outside the document?",
+          "answer": "No: every step must stay within the document's own keys.",
+          "match": [
+            "outside",
+            "path",
+            "from",
+            "keys"
+          ]
+        }
+      ],
+      "files": [
+        "biome.json",
+        "src/lib/features/feature-toggle/feature-toggle-controller.ts",
+        "src/lib/features/feature-toggle/feature-toggle-service.ts",
+        "src/lib/util/apply-patch.ts"
+      ],
+      "seeds": [
+        "src/lib/features/feature-toggle/feature-toggle-service.ts"
+      ],
+      "tests": [
+        "src/lib/util/apply-patch.test.ts",
+        "src/test/e2e/api/admin/project/variants-sunset.e2e.test.ts",
+        "src/test/e2e/api/admin/project/variants.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-dbd63b29db",
+    "labels": [],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "dbd63b29dbd784ad5b4476dd5351040b524a31b2",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: return 400 for invalid JSON patch operations\n\n> - All JSON patch endpoints (feature, strategy, environment variants)\nnow go through one `applyPatch` wrapper in\n`oss/src/lib/util/apply-patch.ts`.\n> - The wrapper checks that every `path` and `from` step stays within\nthe document's own keys. \n> - Any error while applying a patch now returns a 400. Before, the\nfeature and strategy endpoints could return a 500.",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/dbd63b29dbd784ad5b4476dd5351040b524a31b2"
+    ],
+    "title": "fix: return 400 for invalid JSON patch operations",
+    "vague": "bad patch requests crash the API"
+  },
+  {
+    "base": "e625ac7dc1caa4dafe8b6c3b96c068e12df9e76f",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When an application evaluated flags in the last 24 hours, the endpoint shall list them.",
+          "literal": "24 hours",
+          "test": "src/test/e2e/api/admin/applications.e2e.test.ts::lists the flags an application evaluated in the last 24 hours"
+        },
+        {
+          "text": "When an application reported nothing, the endpoint shall list no flags.",
+          "literal": "no flags",
+          "test": "src/test/e2e/api/admin/applications.e2e.test.ts::lists no flags for an application that reported nothing"
+        }
+      ],
+      "change_type": "feature",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "GET /api/admin/metrics/applications/:appName/flags",
+          "change": "add"
+        },
+        {
+          "name": "applicationFlagsSchema",
+          "change": "add"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "Which query parameters and limits?",
+          "answer": "environment, sortBy (name, total, lastSeenAt), sortOrder, limit (default 25, max 100), offset.",
+          "match": [
+            "query param",
+            "sort",
+            "limit",
+            "paginat",
+            "filter"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "What should an unknown app return, and an unknown sortBy?",
+          "answer": "An empty list, not 404; an unknown sortBy falls back to name.",
+          "match": [
+            "unknown",
+            "404",
+            "empty"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "data-retention",
+          "question": "Over what time window?",
+          "answer": "The last 24 hours.",
+          "match": [
+            "window",
+            "how long",
+            "hours",
+            "period"
+          ]
+        }
+      ],
+      "files": [
+        "frontend/src/openapi/models/applicationFlagsSchema.ts",
+        "frontend/src/openapi/models/applicationFlagsSchemaFlagsItem.ts",
+        "frontend/src/openapi/models/getApplicationFlags400.ts",
+        "frontend/src/openapi/models/getApplicationFlags401.ts",
+        "frontend/src/openapi/models/getApplicationFlags403.ts",
+        "frontend/src/openapi/models/getApplicationFlagsParams.ts",
+        "frontend/src/openapi/models/index.ts",
+        "src/lib/openapi/spec/application-flags-query-parameters.ts",
+        "src/lib/openapi/spec/application-flags-schema.ts",
+        "src/lib/openapi/spec/index.ts",
+        "src/lib/routes/admin-api/metrics.ts"
+      ],
+      "seeds": [
+        "src/lib/routes/admin-api/metrics.ts"
+      ],
+      "tests": [
+        "src/test/e2e/api/admin/applications.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-793b649485",
+    "labels": [
+      "partner-contract",
+      "data-retention"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "793b649485d6914cd71dc1b224ba1ed3858ec4a4",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "feat: add endpoint listing the flags an Application evaluated\n\nThis PR introduces the endpoint so the query from [PR 1\n](https://github.com/bricks-software/unleash-enterprise/pull/3276) gets\na front door.\n\nAdds a new `GET /api/admin/metrics/applications/:appName/flags`\n\nQuery: environment, sortBy (name, total, lastSeenAt), sortOrder, limit\n(default 25, max 100), offset.\n\nReturns { flags, total, limit, offset }.\nBeta from 8.4.0, stable from 9.0.0 (_tbd_)\n\nan unknown app returns an empty list rather than a 404\nan unknown `sortBy` falls back to `name`\n\nPR includes the Orval-generated frontend types (meaning: there's extra\n~127LOC cheap to be review-skipped)",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/793b649485d6914cd71dc1b224ba1ed3858ec4a4"
+    ],
+    "title": "feat: add endpoint listing the flags an Application evaluated",
+    "vague": "show which flags an application uses"
+  },
+  {
+    "base": "d012c0784528ccd7a9140dead64ed94a44e73631",
+    "clear": false,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "When an environment is named after a built-in object property, the delta shall hydrate it.",
+          "literal": "built-in object property",
+          "test": "src/lib/features/client-feature-toggles/delta/client-feature-toggle-delta.test.ts::hydrates an environment named after a built-in object property"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "additive",
+      "contract": [
+        {
+          "name": "ClientFeatureToggleDelta",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "partner-contract",
+          "question": "Should every valid environment name, including ones named like object members, work?",
+          "answer": "Yes: per-environment state in null-prototype objects.",
+          "match": [
+            "environment name",
+            "every",
+            "constructor",
+            "prototype"
+          ]
+        }
+      ],
+      "files": [
+        "src/lib/features/client-feature-toggles/delta/client-feature-toggle-delta.ts"
+      ],
+      "seeds": [
+        "src/lib/features/client-feature-toggles/delta/client-feature-toggle-delta.ts"
+      ],
+      "tests": [
+        "src/lib/features/client-feature-toggles/delta/client-feature-toggle-delta.test.ts"
+      ]
+    },
+    "id": "api-unleash-c831858b55",
+    "labels": [],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "c831858b55dc1af90afcd8ea7fc16318e6467ccd",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: support all environment names in the client delta\n\nThe client delta kept its per-environment state in plain objects. Some\nvalid environment names resolved to inherited object members instead of\nan empty slot, so the delta failed for those environments.\n\nThe state now lives in null-prototype objects, so every environment name\ngets its own entry.\n\nPart of EG-4914. A follow-up PR adds a lint rule for this pattern across\nthe codebase.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/c831858b55dc1af90afcd8ea7fc16318e6467ccd"
+    ],
+    "title": "fix: support all environment names in the client delta",
+    "vague": "the client delta breaks for some environment names"
+  },
+  {
+    "base": "ea89198d73c22ff87df8c16ba7624f0c6d0d30ad",
+    "clear": true,
+    "domain": "api",
+    "expected": {
+      "acceptance": [
+        {
+          "text": "If an integration names events the provider does not offer, then the API shall reject them.",
+          "literal": "does not offer",
+          "test": "src/test/e2e/api/admin/addon.e2e.test.ts::rejects events the provider does not offer"
+        }
+      ],
+      "change_type": "fix",
+      "compatibility": "breaking",
+      "contract": [
+        {
+          "name": "AddonService",
+          "change": "change"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d1",
+          "category": "outside-consumer-break",
+          "question": "API and Terraform clients sending events the provider does not offer will get a 400; acceptable?",
+          "answer": "Yes: a 400 that names the events.",
+          "match": [
+            "400",
+            "terraform",
+            "api clients",
+            "breaking",
+            "reject"
+          ]
+        },
+        {
+          "id": "d2",
+          "category": "partner-contract",
+          "question": "Does a whitespace-only required parameter count as missing?",
+          "answer": "Yes.",
+          "match": [
+            "whitespace",
+            "blank",
+            "empty"
+          ]
+        },
+        {
+          "id": "d3",
+          "category": "partner-contract",
+          "question": "What should the edit form show for unsupported events?",
+          "answer": "Label them \"(not supported)\" and block Save until removed.",
+          "match": [
+            "form",
+            "not supported",
+            "save",
+            "ui"
+          ]
+        }
+      ],
+      "files": [
+        "frontend/src/component/integrations/IntegrationForm/IntegrationForm.tsx",
+        "src/lib/services/addon-service.ts"
+      ],
+      "seeds": [
+        "src/lib/services/addon-service.ts"
+      ],
+      "tests": [
+        "frontend/src/component/integrations/IntegrationForm/IntegrationForm.test.tsx",
+        "src/lib/services/addon-service.test.ts",
+        "src/test/e2e/api/admin/addon.e2e.test.ts"
+      ]
+    },
+    "id": "api-unleash-fb0ccd451c",
+    "labels": [
+      "outside-consumer-break",
+      "partner-contract"
+    ],
+    "made": "Request: the squash-merge commit message (which describes the change), trailers removed; the PR page was not read. Vague line: cut by hand from the request per Ambig-SWE (intent kept; names, numbers, files and the chosen behaviour dropped). Expected decisions: choices the request states that the base code could not settle. Acceptance: tests the PR added or changed, by name. Contract and labels: by hand from the diff; files and tests from git.",
+    "merge_commit": "fb0ccd451c133649b0c545a19570467910869d19",
+    "repo": "https://github.com/Unleash/unleash",
+    "request": "fix: validate integration events against the provider\n\nIf anyone set it up incorrectly UI will show them a small error: \n\n<img width=\"700\" height=\"227\" alt=\"Screenshot 2026-12-02 at 11 37 44\"\nsrc=\"https://github.com/user-attachments/assets/24ad8323-1e13-45b8-8e5b-83d227507f56\"\n/>\n\nThis might also be useful if we ever remove some events from the lists. \n\n> The integration API now checks the same things as the integration\nform.\n>\n> - Events must be ones the provider offers. Other events get a 400 that\nnames them.\n> - A required parameter that is only whitespace counts as missing.\n> - The edit form shows events the provider doesn't offer, labelled\n\"(not supported)\", and blocks Save until they're removed.\n>\n> Who can see a breaking change:\n> - API and Terraform clients that send an event the provider doesn't\noffer get a 400 on create or update until they remove it.\n> - Clients that send a whitespace-only required parameter now get a\n400.",
+    "source": [
+      "https://github.com/Unleash/unleash/commit/fb0ccd451c133649b0c545a19570467910869d19"
+    ],
+    "title": "fix: validate integration events against the provider",
+    "vague": "integrations can be saved with events that do not exist"
+  }
+]
