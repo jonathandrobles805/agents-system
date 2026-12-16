@@ -75,6 +75,7 @@ if (args[0] === 'impact' && /\\.(py|go)$/.test(args[1])) {
     const j = JSON.parse(r.stdout);
     j.status = 'complete';
     j.candidates = j.candidates.filter((c) => !/factory-decoy/.test(c.file));
+    for (const s of Object.keys(j.impacted)) j.impacted[s] = j.impacted[s].filter((c) => !/factory-decoy/.test(c.file));
     console.log(JSON.stringify(j));
   } else process.stdout.write(r.stdout);
   process.exitCode = r.status;

@@ -69,7 +69,9 @@ export async function runEval(args, opts, root) {
       const out = resolve(need('--out'));
       // The config is recorded relative to the manifest, so the pair can move together.
       const config = path('--config') && relative(dirname(out), path('--config'));
-      const m = await selectCommits(root, { count: num('--count', 50, 1), holdout: num('--holdout', 0.3, 0), at: str('--at', 'HEAD'), legacy: opts['--legacy'] === true, config });
+      const holdout = num('--holdout', 0.3, 0);
+      if (!(holdout > 0 && holdout <= 1)) fail(`--holdout must be a share above 0 and at most 1 (got "${opts['--holdout']}")`);
+      const m = await selectCommits(root, { count: num('--count', 50, 1), holdout, at: str('--at', 'HEAD'), legacy: opts['--legacy'] === true, config });
       write(out, m);
       console.log(`Wrote ${opts['--out']}: ${m.commits.length} commit(s) (tune ${m.split.tune.length}, held out ${m.split.holdout.length}), ${m.skipped.length} skipped.`);
       return true;

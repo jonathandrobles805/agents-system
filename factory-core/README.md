@@ -482,9 +482,9 @@ These are **candidates**, each with the reason and the line behind it. Deciding 
 
 **Two tiers.** Everything above goes into one ranked list, then:
 
-- `must_review`: at most 50 files, each with `explain`, its top 3 reasons. Card rules, direct declared links and tested-by links (the test named after the changed file, or the code a changed test tests) are always in it, marked `pinned`; only more than 50 pins can make it longer. The rest is the top k of the ranking.
+- `must_review`: at most 50 files, each with `explain`, its top 3 reasons. Card rules, direct declared links and tested-by links (the test named after the changed file, or the code a changed test tests) are always in it, marked `pinned` (a card rule's `explain` starts with the rule and its why); only more than 50 pins can make it longer. The rest is the top k of the ranking.
 - `full`: every candidate, grouped by section, with its rank. Nothing is dropped. The text output prints it all.
-- `candidates`: the same list in rank order, `{ file, score, p, why[] }` (`p` only when the ranking is learned).
+- `candidates`: the same list in rank order, `{ file, score, p, why[] }` (`p` only when the ranking is learned: the model's score mapped by a Platt scaling fitted on the held-out commits, so it estimates the chance the file changes too).
 - `ranking`: `{ status, reason | model, trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder }`.
 
 **The learned ranking (`factory rank train`).** A logistic regression per repository, trained on its own history; no dependencies.
@@ -492,12 +492,12 @@ These are **candidates**, each with the reason and the line behind it. Deciding 
 - It takes the newest 1,000 non-merge commits of 2 to 30 files. Each changed file (up to 5 per commit) is a seed in turn, and the commit's other files are what the ranking should have put first.
 - Candidates are the graph's candidates plus the seed's same-folder files plus files that changed with it at least twice (otherwise nothing could beat "look in the same folder").
 - Features: graph score, hop, link type (imports, imported, named link, sibling, declared or tested), producer (pack), link confidence, barrel-only; co-change count and both confidences, churn, days since the last change and shared authors, all from the 1,000 commits **before** the commit scored; same folder, folder distance, common prefix, shared path words; test or not, same extension, docs/data, unread code. Author emails are only used in memory.
-- The newest 20% is held out, scored with the map built just before it. `ranker.json` keeps the model and the held-out recall at k = 1 to 50 with a 95% interval, and the same-folder yardstick. must_review takes the smallest k that reached 50% recall on the held-out commits, at most 50.
+- The newest 20% is held out, scored with the map built just before it. `ranker.json` keeps the model, the held-out recall at k = 1, 2, 3, 5, 10, 20, 30 and 50 (a 95% interval at 10 and 20), the same-folder yardstick and the Platt scaling of `p`. must_review takes the smallest k that reached 50% recall on the held-out commits, at most 50.
 - It says, for example: `In this repo, on 104 held-out commits the top 20 contained 46% of the files that changed (95% CI 33%-59%) (top 10: 31%; same folder: 17% with 27 files).`
 - The same commit always gives the same bytes: fixed iteration count, rows in history order, seeds and negatives picked by hash, no randomness, numbers rounded to 1e-6.
 - Re-run it on a schedule, like `map cochange`.
 
-**Uncalibrated.** With no `ranker.json`, one written as uncalibrated (a shallow clone, fewer than 150 usable commits), another feature schema or map version, HEAD more than 2,000 commits past training or a training commit not in the history, or no file among the targets, the answer says `"status": "uncalibrated"` with the reason, makes no recall claim and keeps today's order below; must_review is then the pins and the top 20.
+**Uncalibrated.** With no `ranker.json`, one written as uncalibrated (a shallow clone, fewer than 150 usable commits, held-out scores that do not rise with the share of files that changed), another feature schema or map version, HEAD more than 2,000 commits past training or a training commit that is not an ancestor of HEAD (`trained on commits not in this history`: a model trained later has seen the answers), or no file among the targets, the answer says `"status": "uncalibrated"` with the reason, makes no recall claim and keeps today's order below; must_review is then the pins and the top 20.
 
 Today's scores (the uncalibrated order, and the ranker's graph-score feature):
 
