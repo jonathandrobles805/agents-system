@@ -125,6 +125,8 @@ Prediction is not evidence. Mark what you expect but have not seen `[inferred]`,
 ```
 kit platform reasoning --repo .
 ```
+When it passes, it prints the Short answers table, which is what the owner sees. Write that table last, from the finished decisions.
+
 It checks that this is complete and matches the draft: at least two options, a second step, a cost, real citations, a decision for every need in trouble. It cannot tell whether the thinking is good, so read it once more as the owner would. Approval is refused without it.
 
 A recommendation changes nothing. The rules describe the system as it is; a bigger change goes through `/zi-architecture` after the owner says yes.
@@ -163,9 +165,9 @@ kit platform validate --repo .
 ```
 Fix every problem and run it again until it passes. It also lists code that already breaks a drafted rule.
 
-Then show the owner the thinking first, in the conversation itself: the In short section, the diagram as plain text (boxes and arrows, since a terminal does not draw mermaid), and for each decision one line each for what, why, what follows from it, and what it costs. Point to `REASONING.md` for the rest.
+Then show the owner the **Short answers table and nothing else**, exactly as the command printed it, and ask for the one thing in its last row. No diagram, no list of decisions, no file to read. When they ask "why" or "show me more", answer that one question in the same style: one question, one short answer. `REASONING.md` is the record behind it; offer it only when they ask for it.
 
-Then show, in this order: what does not fit or is strained; the needs in priority order; each rule with its why and whether a script or a reviewer enforces it; the existing violations; the open questions. Ask which to change, edit the draft, validate again, and repeat until they have no more changes.
+Before approval, go through the rest in the same style, a few rows at a time: what does not fit or is strained; the needs in priority order; each rule with its why and whether a script or a reviewer enforces it; the existing violations; the open questions. Ask which to change, edit the draft, validate again, and repeat until they have no more changes.
 
 For existing violations the owner chooses: fix them first, or accept them as a baseline. Accepted ones stay listed and may only shrink; every new one is blocked.
 

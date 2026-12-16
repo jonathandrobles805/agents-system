@@ -8,9 +8,24 @@
 <!-- Written by /zi-platform for a person who is not a developer, next to the draft. It shows the thinking behind it, so that
      nobody has to guess why. Evidence tags as in PLATFORM.md; what you expect but did not see is [inferred]. -->
 
-## In short
+## Short answers
 
-{{five sentences at most: what this product is, whether its structure suits it, the one thing to change first, what it costs to leave it, what the owner must decide}}
+<!-- The only part the owner is shown. One short answer each, 18 words at most, in words a ten-year-old knows. No file
+     names, codes or technical terms. Everything below is the record behind it. -->
+
+| Question | Answer |
+|---|---|
+| What is this project? | {{what it is, in everyday words}} |
+| Is it built well? | {{yes, mostly, or no}} |
+| What is good? | {{what to keep}} |
+| What is bad? | {{the worst problem}} |
+| Is that serious? | {{yes or no, and why}} |
+| What is the proof? | {{seen in the code, measured, or told by the owner; say if it was not tested}} |
+| What is the fix? | {{the fix}} |
+| What else needs fixing? | {{the next problems, or nothing}} |
+| What must agents follow? | {{the most important rule}} |
+| What do we not know? | {{what is missing}} |
+| What do you need to do? | {{the one thing the owner decides}} |
 
 ## What kind of product this is
 
@@ -48,10 +63,12 @@ flowchart TD
 ## Decisions
 
 <!-- One block per choice that shapes the system, the good ones already made included. Keeping things as they are is always one
-     of the options, written `keep … as it is`. "Then" is second-order thinking: what the choice causes, and what that causes next, with -> between steps. -->
+     of the options, written `keep … as it is`. "Then" is second-order thinking: what the choice causes, and what that causes next, with -> between steps,
+     16 words at most each. An option has 14 at most. -->
 
 ### D1. {{the choice, as a question}}
 
+- In plain words: {{what is at stake and what you advise, for somebody who has never seen code, 35 words at most}}
 - Serves: N1
 - Options: {{keep … as it is}}; {{another}}; {{another}}
 - Chosen: {{one of the options, word for word}}
@@ -86,7 +103,7 @@ flowchart TD
 
 | Question | Answer | Answered by | Evidence |
 |---|---|---|---|
-| {{question}} | {{answer}} | {{who}} | {{evidence}} |
+| {{question, as you would ask the owner}} | {{answer}} | {{who}} | {{evidence}} |
 
 ## Checklist
 

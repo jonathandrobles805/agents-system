@@ -397,8 +397,28 @@ const CHECKLIST = [
   'Every lasting fact has one source of truth', 'Every action that cannot be undone is checked before it happens', 'Doing the same thing twice does no harm',
   "One user cannot reach another's data", 'A database change can run while people use the system', 'When an outside service fails, the user is told the truth', 'The data can be restored, and somebody has tried it',
 ];
+/** What the owner is shown, and nothing else: one question, one short answer. */
+const SHORT = ['What is this project?', 'Is it built well?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'];
 const ANSWERED_BY = ['code', 'measurement', 'owner', 'research', 'nobody yet'];
-const DECISION_FIELDS = ['Serves', 'Options', 'Chosen', 'Why', 'Then', 'Gets worse', 'At 10 times the size', 'To undo it', 'Would change my mind', 'Evidence'];
+const DECISION_FIELDS = ['In plain words', 'Serves', 'Options', 'Chosen', 'Why', 'Then', 'Gets worse', 'At 10 times the size', 'To undo it', 'Would change my mind', 'Evidence'];
+
+/** Text without its evidence tags and code marks, for a person. */
+const untag = (t) => String(t ?? '').replace(/\s*\[(?:verified|measured|human|docs|unknown|inferred|system|proposed)\b(?:[^\][]|\[[^\][]*\])*\]/g, '').replace(/[`*]/g, '').trim();
+
+/** The `### D1. question` blocks with their fields; a field may go on over indented lines. */
+function decisionsOf(sections, twice = () => {}) {
+  const decided = new Map();
+  let current = null;
+  for (const [line, t] of sections.get('decisions')?.lines ?? []) {
+    const h = /^###\s+(D\d+)\.\s+(\S.*)$/.exec(t);
+    if (h) { if (decided.has(h[1])) twice(line, h[1]); current = { line, question: h[2].trim(), fields: new Map(), last: null }; decided.set(h[1], current); continue; }
+    const b = current && /^-\s+([A-Z][^:]*):\s*(.*)$/.exec(t);
+    if (b) { current.fields.set(b[1], b[2].trim()); current.last = b[1]; }
+    else if (current?.last && /^\s+\S/.test(t)) current.fields.set(current.last, `${current.fields.get(current.last)} ${t.trim()}`);
+    else if (t.trim()) current && (current.last = null);
+  }
+  return decided;
+}
 
 /**
  * Whether the reasoning is complete and hangs together with the platform file it explains. It can prove that a second
@@ -409,11 +429,14 @@ export function reasoningProblems(root, lines, platformLines) {
   const sections = K.parseSections(doc);
   const { needs, rules } = parsePlatform(platformLines);
   const out = [...unfilled(doc), ...missingHeader(doc, ['Project', 'Date', 'Commit', 'Product type']),
-    ...missingSections(sections, ['In short', 'What kind of product this is', 'The system today', 'The system recommended', 'Decisions', 'Interactions', 'Questions answered', 'Checklist', 'Least sure of'].map((x) => x.toLowerCase()))];
+    ...missingSections(sections, ['Short answers', 'What kind of product this is', 'The system today', 'The system recommended', 'Decisions', 'Interactions', 'Questions answered', 'Checklist', 'Least sure of'].map((x) => x.toLowerCase()))];
   const add = (line, msg) => out.push(problem(line, 'reasoning', msg));
   const start = (n) => sections.get(n.toLowerCase())?.start ?? 1;
   const rows = (n) => sections.get(n.toLowerCase())?.tableRows() ?? [];
   const cited = (line, cell) => { if (/\[(?:verified|measured|human)\b/.test(cell)) out.push(...evidenceProblems(root, line, cell.replace(/\[(?:docs|inferred|unknown|system)\b[^\]]*\]/g, ''))); };
+  // the owner reads this: short, or it will not be read
+  const words = (t) => untag(t).split(/\s+/).filter(Boolean).length;
+  const brief = (line, what, t, max) => { if (t && words(t) > max) add(line, `${what} has ${words(t)} words; ${max} at most`); };
   const tagged = (cell) => /\[(?:verified|measured|human|docs|unknown|inferred)\b/.test(cell);
   const complete = (section, names, size) => {
     const seen = rows(section);
@@ -425,6 +448,10 @@ export function reasoningProblems(root, lines, platformLines) {
     return seen.filter(([, c]) => c.length === size);
   };
 
+  for (const [line, c] of complete('Short answers', SHORT, 2)) {
+    brief(line, `'${c[0]}'`, c[1], 18);
+    if (/\[(?:verified|measured|docs|human|inferred)\b|\b[DNP]\d+\b|`/.test(c[1])) add(line, `'${c[0]}': everyday words only, no tags, codes or file names`);
+  }
   for (const [line, c] of complete('What kind of product this is', TRAITS, 4)) {
     if (!TRAITS.includes(c[0])) continue;
     if (!tagged(c[2])) add(line, `${c[0]}: say where this was seen, or [unknown]`);
@@ -440,16 +467,7 @@ export function reasoningProblems(root, lines, platformLines) {
     if (!same && !/```mermaid\s*\n\s*(?:flowchart|graph|sequenceDiagram|C4\w+)\b[\s\S]*?(?:-->|---|->>|-\.->|==>|Rel\()[\s\S]*?```/.test(text)) add(sec.start, `${n}: draw it in a mermaid block with at least one connection`);
   }
 
-  const decided = new Map();
-  let current = null;
-  for (const [line, t] of sections.get('decisions')?.lines ?? []) {
-    const h = /^###\s+(D\d+)\.\s+\S/.exec(t);
-    if (h) { if (decided.has(h[1])) add(line, `${h[1]} is used twice`); current = { line, fields: new Map(), last: null }; decided.set(h[1], current); continue; }
-    const b = current && /^-\s+([A-Z][^:]*):\s*(.*)$/.exec(t);
-    if (b) { current.fields.set(b[1], b[2].trim()); current.last = b[1]; }
-    else if (current?.last && /^\s+\S/.test(t)) current.fields.set(current.last, `${current.fields.get(current.last)} ${t.trim()}`);
-    else if (t.trim()) current && (current.last = null);
-  }
+  const decided = decisionsOf(sections, (line, id) => add(line, `${id} is used twice`));
   if (sections.has('decisions') && !decided.size) add(start('Decisions'), "Decisions needs at least one '### D1. <question>' block");
   for (const [id, d] of decided) {
     const f = (n) => d.fields.get(n) ?? '';
@@ -457,6 +475,9 @@ export function reasoningProblems(root, lines, platformLines) {
     const options = f('Options').split(';').map((x) => clean(bare(x))).filter(Boolean);
     if (f('Options') && options.length < 2) add(d.line, `${id}: Options needs two or more, separated by ';'`);
     if (f('Options') && !options.some((x) => /\b(?:as (?:it|they) (?:is|are)|as today|no change|do nothing)\b/.test(x))) add(d.line, `${id}: one option must be keeping things as they are; write it as 'keep … as it is'`);
+    brief(d.line, `${id}: In plain words`, f('In plain words'), 35);
+    for (const o of f('Options').split(';')) brief(d.line, `${id}: the option '${o.trim().slice(0, 30)}…'`, o, 14);
+    for (const t of f('Then').split(/->|→/)) brief(d.line, `${id}: the step '${t.trim().slice(0, 30)}…'`, t, 16);
     if (f('Chosen') && options.length && !options.includes(clean(bare(f('Chosen'))))) add(d.line, `${id}: Chosen must repeat one of the options word for word`);
     if (f('Then') && f('Then').split(/->|→/).filter((x) => x.trim()).length < 3) add(d.line, `${id}: Then stops at the first effect; write the choice -> what it causes -> what that causes next`);
     if (/^(?:none|nothing|n\/a|no downside)\b/i.test(f('Gets worse'))) add(d.line, `${id}: every choice costs something; say what gets worse`);
@@ -1355,7 +1376,10 @@ export function main(argv = process.argv.slice(2)) {
     const about = exists(root, DRAFT) ? DRAFT : PLATFORM;
     for (const f of [REASONING, about]) if (!exists(root, f)) return refuse(`${f} does not exist`);
     const gaps = reasoningProblems(root, K.readLines(path.join(root, REASONING)), K.readLines(path.join(root, about)));
-    return gaps.length ? refuse([...show(REASONING, gaps), `${gaps.length} problem(s)`], 2) : say(`platform: ${REASONING} is complete and matches ${about}`);
+    if (gaps.length) return refuse([...show(REASONING, gaps), `${gaps.length} problem(s)`], 2);
+    const answers = K.parseSections(K.stripHtmlComments(K.readLines(path.join(root, REASONING)))).get('short answers').tableRows();
+    say(['| Question | Answer |', '|---|---|', ...answers.map(([, c]) => `| **${c[0]}** | ${c[1]} |`)].join('\n'));
+    return say(`platform: ${REASONING} is complete and matches ${about}. Show the owner only the table above.`);
   }
   if (a.cmd === 'validate') {
     const rel = a.path ?? (exists(root, DRAFT) ? DRAFT : PLATFORM);

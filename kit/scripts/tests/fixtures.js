@@ -128,9 +128,11 @@ export function reasoningFor(draft, { evidence = '[verified: package.json:1]' } 
 - Commit: abc1234
 - Product type: ticket shop
 
-## In short
+## Short answers
 
-One seller, one database. Keep it.
+| Question | Answer |
+|---|---|
+${['What is this project?', 'Is it built well?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'].map((q) => row(q, 'One short answer')).join('\n')}
 
 ## What kind of product this is
 
@@ -155,6 +157,7 @@ flowchart TD
 
 ### D1. Where do orders live?
 
+- In plain words: Orders stay in one place, so none is half saved.
 - Serves: ${[...new Set(needs)].join(', ')}
 - Options: keep one database as it is; split orders into a service
 - Chosen: keep one database as it is

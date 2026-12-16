@@ -871,3 +871,15 @@ test('found on a marketplace and a wallet: bracketed paths, n/a, a disguised sta
   put(root, P.DRAFT, draft);
   assert.match(cli(root, 'validate').stdout, /for the owner to confirm: N1 rest only on files/);
 });
+
+test('the owner sees one table of short answers, in everyday words', (t) => {
+  const root = project(t);
+  put(root, P.DRAFT, platformDoc());
+  const r = cli(root, 'reasoning');
+  assert.ok(r.returncode === 0 && /\| \*\*What is bad\?\*\* \| One short answer \|/.test(r.stdout), r.stderr);
+  const good = reasoningFor(platformDoc());
+  const msgs = (answer) => P.reasoningProblems(root, good.replace('| What is bad? | One short answer |', answer).split('\n'), platformDoc().split('\n')).map((x) => x.message).join('\n');
+  assert.match(msgs(`| What is bad? | ${'word '.repeat(19)}|`), /has 19 words; 18 at most/);
+  assert.match(msgs('| What is bad? | D1 is not done |'), /everyday words only/);
+  assert.match(msgs(''), /no row for 'What is bad\?'/);
+});
