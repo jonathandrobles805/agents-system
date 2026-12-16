@@ -93,6 +93,24 @@ test('packs: output is merged into the one map with producer and confidence on e
   assert.ok(r.candidates.some((c) => c.file === 'src/ui/orders.js'));
 });
 
+test('packs: read the import tables and resolved paths the core already has, and cannot change them', (t) => {
+  const root = makeFixture({ files: { ...files, 'src/ui/types.ts': 'export type Order = { id: string };\n', 'src/ui/view.ts': "import type { Order } from './types';\nimport { load } from './orders.js';\nexport const v: Order = load();\n" }, sections: sections() });
+  t.after(() => cleanup(root));
+  let seen;
+  const reader = {
+    id: 'reader',
+    detect: () => ['always'],
+    produce(ctx) {
+      seen = Object.fromEntries(ctx.imports('src/ui/view.ts'));
+      ctx.resolve('src/ui/view.ts', './types').push('src/ui/orders.js');
+      return {};
+    },
+  };
+  const m = buildMap(root, { packs: [reader] });
+  assert.equal(m.packs[0].status, 'error', 'a pack that writes to the core view fails safe');
+  assert.deepEqual(seen, { Order: { spec: './types', imported: 'Order', type: true }, load: { spec: './orders.js', imported: 'load' } });
+});
+
 test('packs: run in a fixed order, so the order they are given in does not matter', (t) => {
   const root = makeFixture({ files, sections: sections() });
   t.after(() => cleanup(root));

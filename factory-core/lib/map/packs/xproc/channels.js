@@ -83,9 +83,10 @@ function rawSites(S, file) {
   const s = S.src(file);
   const out = [];
   if (!ANY_HINT.test(s.code)) return out;
+  const present = new Set(HINTS.filter((h) => s.code.includes(h))); // each word looked up once, not once per row
   const quoted = stringSpans(s.code); // API names quoted in a string are text, not calls
   for (const row of RAW) {
-    if (!s.code.includes(row.hint)) continue;
+    if (!present.has(row.hint)) continue;
     row.re.lastIndex = 0;
     let m;
     while ((m = row.re.exec(s.code))) {

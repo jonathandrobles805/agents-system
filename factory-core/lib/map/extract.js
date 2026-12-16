@@ -64,42 +64,42 @@ export function findImports(code, lineOf) {
 // ---------- import table (local name -> where it comes from) ----------
 // `imported` is the exported name: 'default', '*' (namespace / CommonJS module)
 // or a named export. Used to follow mounts and URL constants across files.
+// Names from `import type` statements carry `type: true`: they never hold a
+// value, but they name contracts (packs read them). Entries are frozen:
+// packs share them with the core.
 export function importTable(code) {
   const map = new Map();
+  const put = (local, entry) => map.set(local, Object.freeze(entry));
   let m;
-  const full = /\bimport\s+(?!type\b)([^'";]*?)\s+from\s*(['"])([^'"]+)\2/g;
+  const full = /\bimport\s+(?:(type)\s+)?(?!type\b)([^'";]*?)\s+from\s*(['"])([^'"]+)\3/g;
   while ((m = full.exec(code))) {
-    const clause = m[1].trim();
-    const spec = m[3];
+    const clause = m[2].trim();
+    const spec = m[4];
+    const set = (local, imported) => put(local, m[1] ? { spec, imported, type: true } : { spec, imported });
     const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
-    if (ns) map.set(ns[1], { spec, imported: '*' });
+    if (ns) set(ns[1], '*');
     const def = /^([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause);
-    if (def) map.set(def[1], { spec, imported: 'default' });
+    if (def) set(def[1], 'default');
     const named = /\{([^}]*)\}/.exec(clause);
     if (named) {
       for (const part of named[1].split(',')) {
         const p = part.trim().replace(/^type\s+/, '');
         if (!p) continue;
         const [orig, local] = p.split(/\s+as\s+/).map((x) => x.trim());
-        map.set(local || orig, { spec, imported: orig });
+        set(local || orig, orig);
       }
     }
   }
   const req = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*(['"])([^'"]+)\2\s*\)/g;
-  while ((m = req.exec(code))) map.set(m[1], { spec: m[3], imported: '*' });
+  while ((m = req.exec(code))) put(m[1], { spec: m[3], imported: '*' });
   const reqd = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\s*\(\s*(['"])([^'"]+)\2\s*\)/g;
   while ((m = reqd.exec(code))) {
     for (const part of m[1].split(',')) {
       const [orig, local] = part.split(':').map((x) => x.trim());
-      if (orig) map.set(local || orig, { spec: m[3], imported: orig });
+      if (orig) put(local || orig, { spec: m[3], imported: orig });
     }
   }
   return map;
-}
-
-// Kept for callers that only need local name -> module path.
-export function importBindings(code) {
-  return new Map([...importTable(code)].map(([k, v]) => [k, v.spec]));
 }
 
 // String constants a file declares: `export const ORDERS_URL = '/api/orders'`.
@@ -336,6 +336,7 @@ const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?$/;
 
 // Turns a URL-looking value into { segs, literal } or null.
 function urlShape(value) {
+  if (value[0] !== '/' && !value.startsWith('http')) return null; // most strings: decided before any splitting
   let v = value.split('?')[0].split('#')[0];
   const abs = /^https?:\/\/([^/]+)/.exec(v);
   if (abs) {
@@ -366,6 +367,9 @@ export function findUrlCandidates(code, lineOf, consumed, resolveConst) {
     let k = m.index - 1;
     while (k >= 0 && /\s/.test(code[k])) k--;
     const afterPlus = code[k] === '+';
+    // A plain string is a URL only when it starts like one or follows a known
+    // constant: most strings (import paths, words) stop here.
+    if (m[3] === undefined && !afterPlus && m[2][0] !== '/' && !m[2].startsWith('http')) continue;
     let n = end;
     while (n < code.length && /\s/.test(code[n])) n++;
     const beforePlus = code[n] === '+';
