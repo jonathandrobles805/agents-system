@@ -24,7 +24,7 @@ You are the planner. You write the spec the implementer will be held to. If the 
 ## Read first, in this order
 1. `ROADMAP.md` — confirm the feature is queued. For the WIP limit run `kit lane wip --repo .`, which derives it from `.claude/kit.json` and counts the lanes actually in flight; if the limit is reached, stop and say so. Do not take the limit from prose in `ROADMAP.md`: the enforced number lives in `kit.json`.
 2. `docs/research/INDEX.md` and every research file for this topic.
-3. `ARCHITECTURE.md`, `DESIGN.md`, `LESSONS.md` (top section is debt; respect it in the spec).
+3. `ARCHITECTURE.md`, `DESIGN.md`, `LESSONS.md` (top section is debt; respect it in the spec). Run `kit platform rules --repo .` too: when rules exist, the approach stays inside every one, and each rule the spec touches gets its own Architecture checklist line (`- [x] P1: how`), the ones marked `review` above all, because no script catches those.
 4. Every other spec in `docs/specs/` with status building or waiting-approval. Note their file lists.
 
 ## Write `docs/specs/<slug>.md` from the spec template

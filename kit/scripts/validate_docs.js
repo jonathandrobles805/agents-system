@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * validate-docs: reject research files, specs, review reports, and lessons that make
+ * validate-docs: reject research files, specs, review reports, lessons, research briefs, platform files and decision records that make
  * untagged or unresolvable claims. See docs/KIT-SPEC.md section 5.
  *
  * Usage:
@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as K from "./kitlib.js";
+import * as P from "./platform.js";
 import { ArgumentParser } from "./args.js";
 
 export const REQUIRED = {
@@ -301,6 +302,8 @@ export function detectType(p, work = 'docs/specs') {
   const name = s === "." || s === "/" ? "" : s.slice(s.lastIndexOf("/") + 1);
   if (name === "LESSONS.md") return "lesson";
   if (s.includes("/docs/goals/") || s.startsWith("docs/goals/")) return name.toUpperCase() === "PROJECT.MD" ? null : "goal";
+  if (/(^|\/)docs\/research\/briefs\/[^/]+\.md$/.test(s)) return "brief"; // before research: a brief is a research question, not a result
+  if (/(^|\/)docs\/platform\/PLATFORM[^/]*\.md$/.test(s)) return "platform";
   if (s.includes("/docs/research/") || s.startsWith("docs/research/")) {
     return name.toUpperCase() === "INDEX.MD" ? null : "research";
   }
@@ -319,6 +322,8 @@ export class Validator {
     this.root = root;
     this.commit = commit;
     this.kit = kit;
+    /** What this change is compared with: an approval made since then is part of the change (platform.js). */
+    this.base = "HEAD";
     /** @type {K.Violation[]} */
     this.v = [];
   }
@@ -490,6 +495,28 @@ export class Validator {
     }
     const fnd = sections.get("findings");
     if (fnd && !fnd.bullets().length) this.add(p, fnd.start, "empty-findings", "Findings has no bullets");
+    // with approved platform rules: the brief it answers and the rules each option was checked against (platform.js)
+    this.addProblems(p, P.researchProblems(this.root, clean, this.base));
+  }
+
+  /** Problems found by platform.js, which owns the rules of the platform documents: [{ line, rule, message }]. */
+  addProblems(p, problems) {
+    for (const x of problems) this.add(p, x.line || 1, x.rule, x.message);
+  }
+
+  /** docs/platform/PLATFORM.md or its draft. */
+  platform(p, lines) {
+    this.addProblems(p, P.platformDocProblems(this.root, lines));
+  }
+
+  /** A research brief, docs/research/briefs/<slug>.md. */
+  brief(p, lines) {
+    this.addProblems(p, P.briefProblems(this.root, lines, path.basename(p, ".md"), this.base));
+  }
+
+  /** A decision record: nothing is required until the project has approved platform rules. */
+  decision(p, lines) {
+    this.addProblems(p, P.decisionProblems(this.root, lines));
   }
 
   /**
@@ -774,7 +801,8 @@ export class Validator {
   }
 
   run(p, kind = null) {
-    kind = kind || detectType(p, K.workRoot(this.root));
+    // the decisions folder is the project's own (kit.json paths.decisions), so it is asked here, not in detectType
+    kind = kind || detectType(p, K.workRoot(this.root)) || (P.isDecisionRecord(this.root, K.relTo(this.root, p)) ? "decision" : null);
     if (kind === null) return;
     if (!K.isFile(p)) {
       this.add(p, 1, "missing-file", "file not found");
@@ -804,8 +832,9 @@ function pyIter(v) {
 // ---------------------------------------------------------------------------
 
 const USAGE = [
-  "usage: validate_docs.js [-h] [--repo REPO] [--commit COMMIT]",
-  "                        [--type {research,spec,review,lesson}] [--changed]",
+  "usage: validate_docs.js [-h] [--repo REPO] [--commit COMMIT] [--base BASE]",
+  "                        [--type {research,spec,review,lesson,goal,brief,platform,decision}]",
+  "                        [--changed]",
   "                        [--hook] [--json]",
   "                        [paths ...]",
 ].join("\n");
@@ -829,7 +858,8 @@ options:
                         cwd)
   --commit COMMIT       resolve citations at this commit instead of the
                         working tree
-  --type {research,spec,review,lesson}
+  --base BASE           the commit this change starts from (default: HEAD)
+  --type {research,spec,review,lesson,goal,brief,platform,decision}
                         force document type
   --changed             validate all changed docs per git status
   --hook                read Claude Code hook JSON on stdin
@@ -842,7 +872,8 @@ export function main(argv = process.argv.slice(2)) {
   ap.addArgument("paths", { nargs: "*" });
   ap.addArgument("--repo", { help: "repository root (default: detect from first path or cwd)" });
   ap.addArgument("--commit", { help: "resolve citations at this commit instead of the working tree" });
-  ap.addArgument("--type", { choices: ["research", "spec", "review", "lesson", "goal"], help: "force document type" });
+  ap.addArgument("--base", { help: "the commit this change starts from (default: HEAD)" });
+  ap.addArgument("--type", { choices: ["research", "spec", "review", "lesson", "goal", "brief", "platform", "decision"], help: "force document type" });
   ap.addArgument("--changed", { action: "store_true", help: "validate all changed docs per git status" });
   ap.addArgument("--hook", { action: "store_true", help: "read Claude Code hook JSON on stdin" });
   ap.addArgument("--json", { action: "store_true", help: "machine-readable output" });
@@ -874,6 +905,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   const v = new Validator(root, a.commit, K.loadKitJson(root));
+  if (a.base) v.base = a.base;
   for (const p of paths) {
     v.run(K.realResolve(path.isAbsolute(p) ? p : path.join(root, p)), a.type);
   }

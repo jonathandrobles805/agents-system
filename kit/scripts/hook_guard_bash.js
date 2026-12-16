@@ -9,7 +9,9 @@
 //   merging a PR directly (gh pr merge, gh api PUT …/merge, GraphQL mergePullRequest): lane.js merge waits for CI,
 //   an approving review (gh pr review --approve / -a) and the API forms of reviews, branch merges, branch protection and
 //   rulesets (the floor's deny rules name the same, hardening plan Step 2),
-//   and the owner's decisions through `kit` (merge, resume-all, bootstrap) in any form the permission ask rule misses.
+//   writing the approved platform rules or their locks through the shell (platform.js PROTECTED), and git commit while
+//   the code breaks an approved platform rule,
+//   and the owner's decisions through `kit` (merge, resume-all, bootstrap, platform approve) in any form the permission ask rule misses.
 // From a lane agent (a subagent, or a lane started by `kit lane launch`): the kit commands a lane never runs (advance,
 //   gate, start, merge, ...; kit/hooks/settings.lane.json deny), which the orchestrator in the main session keeps.
 // In a lane additionally: git worktree remove/prune, git branch -D, checkout/switch to another branch.
@@ -19,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as K from './kitlib.js';
+import * as P from './platform.js';
 import { recordBefore } from './shell_changes.js';
 
 // The patterns were written for Python's re, where \s and \b are Unicode-aware; JS's are not, so they are spelled out.
@@ -247,7 +250,7 @@ export function withoutHeredocBodies(line) {
 // what may stand before the program in a simple command: assignments, the wrappers Claude Code strips (and env/exec),
 // their options and the plain values those options take
 const BEFORE_PROGRAM = /^(!|\{|if|then|else|elif|do|while|until|[A-Za-z_][A-Za-z0-9_]*=.*|timeout|time|nice|nohup|stdbuf|command|builtin|noglob|xargs|env|exec|-.*|[0-9.]+[smhd]?|[A-Z]+)$/;
-const DECISIONS = [['bootstrap'], ['lane', 'merge'], ['lane', 'resume-all'], ['lane', 'signoff'], ['lane', 'resolve']];
+const DECISIONS = [['bootstrap'], ['lane', 'merge'], ['lane', 'resume-all'], ['lane', 'signoff'], ['lane', 'resolve'], ['platform', 'approve']];
 
 /**
  * Why a line runs a kit command in a form Claude Code's ask rules (`Bash(kit lane merge *)`, …) might not match, or
@@ -262,6 +265,11 @@ const DECISIONS = [['bootstrap'], ['lane', 'merge'], ['lane', 'resume-all'], ['l
 export function kitDecisionDisguised(line, depth = 0) {
   line = withoutHeredocBodies(line);
   for (const words of shellCommands(line)) {
+    const v = words.map((w) => w.value);
+    if (v.some((w, i) => path.basename(w) === 'platform.js' && v[i + 1] === 'approve')) return "the owner's decision (kit platform approve) run through its script; write it plainly as `kit platform approve …`";
+    const sh = v.findIndex((w) => /^(?:.*\/)?(?:ba|z|da)?sh$/.test(w));
+    const c = sh >= 0 && v.slice(0, sh).every((w) => BEFORE_PROGRAM.test(w)) ? v.findIndex((w, i) => i > sh && /^-[a-z]*c$/.test(w)) : -1;
+    if (c >= 0 && laneDeniedKit(v[c + 1] ?? '', [['platform', 'approve']])) return "the owner's decision (kit platform approve) run inside another shell; write it plainly as `kit platform approve …`";
     const k = words.findIndex((w, i) => (w.value === 'kit' || w.raw === 'kit') && words.slice(0, i).every((x) => BEFORE_PROGRAM.test(x.value)));
     if (k < 0) continue;
     const plainWord = (w, re) => w !== undefined && w.raw === w.value && re.test(w.value);
@@ -276,6 +284,7 @@ export function kitDecisionDisguised(line, depth = 0) {
     // internals instead); `kit lane check --help` already passes, since the subcommand word is plain
     if (script.value === 'lane' && sub !== undefined && plainWord(sub, /^(-h|--help)$/)) continue;
     if (script.value === 'lane' && sub !== undefined && !plainWord(sub, /^[a-z][a-z0-9-]*$/)) return `a kit lane subcommand written in a computed or quoted form (${sub.raw}); write it plainly as \`kit lane <subcommand> …\``;
+    if (script.value === 'platform' && sub !== undefined && !plainWord(sub, /^(-h|--help|[a-z][a-z0-9-]*)$/)) return `a kit platform subcommand written in a computed or quoted form (${sub.raw}); write it plainly as \`kit platform <subcommand> …\``;
     const decision = DECISIONS.find((d) => d.every((x, i) => words[k + 1 + i]?.value === x));
     if (decision) {
       const want = ['kit', ...decision].join(' ');
@@ -370,6 +379,159 @@ export function branchDeleteProblem(cmd, root, cwd, lane) {
   return null;
 }
 
+/** The simple commands of a line with the folder each runs in, following plain `cd` words; `$(…)` bodies included. */
+function placedCommands(line, cwd, depth = 0) {
+  const out = [];
+  const text = withoutHeredocBodies(line);
+  let dir = cwd;
+  for (const words of shellCommands(text)) {
+    const v = words.map((w) => w.value);
+    const at = v.findIndex((w) => !BEFORE_PROGRAM.test(w));
+    if (at < 0) continue;
+    if (v[at] === 'cd') { if (v[at + 1]) dir = path.resolve(dir, v[at + 1]); continue; }
+    out.push({ dir, program: path.basename(v[at]), args: v.slice(at + 1) });
+  }
+  if (depth < 4) for (const body of substitutionBodies(text)) out.push(...placedCommands(body, cwd, depth + 1));
+  return out;
+}
+
+const REDIRECT_TARGET = new RegExp(`>>?\\|?${S}*(?:"([^"]+)"|'([^']+)'|([^${WS}|;&<>()'"]+))`, 'gu');
+
+/**
+ * Why a line writes one of the files only `kit platform` writes (platform.js PROTECTED), or null: a redirection onto
+ * it, or tee, sed -i, perl -i, cp, mv, rm, ln, install, truncate, dd, git rm or git mv that names it, its folder or
+ * the folder it would land in. Reading one, or copying it elsewhere (the draft starts as a copy), stays allowed. A
+ * guardrail for the plain forms: a script that writes the file is not seen; CI compares the rules with their lock.
+ */
+export function platformWrite(cmd, cwd, depth = 0) {
+  const top = (dir) => K.realResolve(K.projectRoot(dir));
+  const hit = (dir, arg, { folder = false } = {}) => {
+    const target = K.realResolve(path.resolve(dir, arg)).toLowerCase();
+    return P.PROTECTED.find((f) => {
+      const file = path.join(top(dir), f).toLowerCase();
+      return target === file || (folder && inside(file, target));
+    });
+  };
+  const said = (f) => `writing ${f}, which only kit platform writes; change a rule through /zi-platform`;
+  const text = withoutHeredocBodies(cmd);
+  const placed = placedCommands(cmd, cwd);
+  const dirs = [...new Set([cwd, ...placed.map((c) => c.dir)])];
+  // a `>` inside quotes (a commit message, a pull request body) is text, not a redirection
+  const bareText = text.replace(/\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, (s) => ' '.repeat(s.length));
+  for (const m of text.matchAll(REDIRECT_TARGET)) {
+    if (bareText[m.index] !== '>') continue;
+    for (const dir of dirs) {
+      const f = hit(dir, m[1] ?? m[2] ?? m[3]);
+      if (f) return said(f);
+    }
+  }
+  for (let { dir, program, args } of placed) {
+    if (/^(?:ba|z|da)?sh$/.test(program) && depth < 4) {
+      const c = args.findIndex((a) => /^-[a-z]*c$/.test(a));
+      const why = c >= 0 && args[c + 1] ? platformWrite(args[c + 1], dir, depth + 1) : null;
+      if (why) return why;
+    }
+    if (program === 'git') {
+      while (args[0] === '-C') { dir = path.resolve(dir, args[1] ?? '.'); args = args.slice(2); }
+      if (args[0] !== 'rm' && args[0] !== 'mv') continue;
+      [program, ...args] = args;
+    }
+    if (args[0] === '-t' || /^--target-directory=/.test(args[0] ?? '')) { // cp -t DIR FILE…
+      args = args[0] === '-t' ? [...args.slice(2), args[1] ?? '.'] : [...args.slice(1), args[0].split('=')[1]];
+    }
+    if (['rm', 'mv'].includes(program)) args = args.flatMap((a) => (/[*?[]/.test(a) ? P.PROTECTED.filter((f) => K.fnmatch(path.join(top(dir), f), K.realResolve(path.resolve(dir, path.dirname(a))) + '/' + path.basename(a))).map((f) => path.join(top(dir), f)).concat(a) : [a]));
+    const plain = args.filter((a) => !a.startsWith('-'));
+    let targets = [];
+    if (program === 'tee' || program === 'truncate') targets = plain;
+    else if ((program === 'sed' || program === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) targets = plain;
+    else if (program === 'dd') targets = args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3));
+    else if (program === 'rm' || program === 'mv') {
+      for (const a of plain) { const f = hit(dir, a, { folder: true }); if (f && (program === 'rm' || a !== plain.at(-1))) return said(f); }
+    }
+    if (['cp', 'mv', 'ln', 'install'].includes(program) && plain.length > 1) {
+      const to = plain.at(-1);
+      targets = [to, ...plain.slice(0, -1).map((a) => path.join(to, path.basename(a)))];
+    }
+    for (const t of targets) { const f = hit(dir, t); if (f) return said(f); }
+  }
+  if (depth < 4) for (const body of substitutionBodies(text)) {
+    const why = platformWrite(body, cwd, depth + 1);
+    if (why) return why;
+  }
+  return null;
+}
+
+/** In a commit's files: every changed file git already tracks (`commit -a`, `add -u`). */
+const TRACKED = Symbol('tracked');
+
+/** The folders `git commit` runs in, in this line (`git -C <dir> commit`, `cd <dir> && git commit`), and its flags. */
+export function gitCommits(cmd, cwd) {
+  const out = [];
+  // what `git add` earlier in the line stages: paths, TRACKED for every changed file git already knows, or null for
+  // everything (also when the names are computed, so they cannot be read here)
+  let added = [];
+  const pathsIn = (words, at) => words.filter((a) => a !== '--' && !a.startsWith('-')).map((a) => path.resolve(at, a));
+  const computed = (words) => words.some((a) => /[${}`]|^:/.test(a));
+  for (const { dir, program, args } of placedCommands(cmd, cwd)) {
+    if (program !== 'git') continue;
+    let at = dir;
+    let i = 0;
+    for (; i < args.length && args[i].startsWith('-'); i++) {
+      if (args[i] === '-C') at = path.resolve(at, args[++i] ?? '.');
+      else if (args[i] === '-c' || args[i] === '--git-dir' || args[i] === '--work-tree') i++;
+    }
+    if (args[i] === 'add' || args[i] === 'stage') {
+      const words = args.slice(i + 1);
+      const paths = pathsIn(words, at);
+      const known = words.some((a) => a === '--update' || /^-[a-zA-Z]*u/.test(a));
+      if (computed(words) || (!paths.length && !known)) added = null; // `add -A docs` stages docs only
+      else if (added) added = [...added, ...paths, ...(known && !paths.length ? [TRACKED] : [])];
+    }
+    if (args[i] !== 'commit') continue;
+    let skips = false;
+    let files = added;
+    const named = []; // paths on the commit itself
+    const rest = args.slice(i + 1);
+    for (let j = 0; j < rest.length && rest[j] !== '--'; j++) {
+      if (rest[j] === '--no-verify') skips = true;
+      if (rest[j] === '--all') files &&= [...files, TRACKED];
+      if (!rest[j].startsWith('-')) named.push(rest[j]);
+      const short = /^-([a-zA-Z]+)/.exec(rest[j]);
+      if (!short) { if (/^--(message|file|author|date|template|fixup|squash|reuse-message|reedit-message|trailer|cleanup)$/.test(rest[j])) j++; continue; }
+      if (/^[^mFCctSu]*[ap]/.test(short[1])) files &&= [...files, TRACKED];
+      const value = short[1].search(/[mFCctSu]/); // from here on the cluster is an option's value
+      if ((value < 0 ? short[1] : short[1].slice(0, value)).includes('n')) skips = true;
+      if (value >= 0 && value === short[1].length - 1 && /[mFCct]/.test(short[1][value])) j++;
+    }
+    if (rest.includes('--')) named.push(...rest.slice(rest.indexOf('--') + 1));
+    if (computed(named)) files = null;
+    else files &&= [...files, ...pathsIn(named, at)];
+    out.push({ dir: at, moved: at !== cwd, skips, files });
+  }
+  return out;
+}
+
+/** Why a commit in `root` must wait: the approved platform rules were changed by hand, or the code breaks one. */
+export function platformCommitProblem(root, files = null) {
+  const broken = P.integrityProblems(root);
+  if (broken.length) return `the approved platform rules do not match their lock: ${broken.join('; ')}`;
+  let { violations } = P.checkCode(root);
+  if (!violations.length) return null;
+  if (files) {
+    // only what this commit takes: the index, and the paths `git add` names in the same line
+    const list = files.includes(TRACKED) ? ['ls-files', '-z'] : ['diff', '--cached', '--name-only', '-z'];
+    const staged = new Set(gitText(list, root).split('\0'));
+    const paths = files.filter((f) => f !== TRACKED);
+    violations = violations.filter((v) => {
+      const file = path.join(root, v.file);
+      return staged.has(v.file) || !fs.existsSync(file) || paths.some((f) => inside(file, K.realResolve(f)) || (/[*?[]/.test(f) && K.fnmatch(file, f)));
+    });
+    if (!violations.length) return null;
+  }
+  const shown = violations.slice(0, 10).map(P.showHit);
+  return `the code breaks an approved platform rule: ${shown.join('; ')}${violations.length > 10 ? `; and ${violations.length - 10} more` : ''}. Fix the code first, in a command of its own, then commit; a rule changes only through /zi-platform`;
+}
+
 export function rmTargetsOk(cmd, root, cwd) {
   for (const m of cmd.matchAll(RM_RF)) {
     for (let tok of m[2].split(WHITESPACE)) {
@@ -461,6 +623,8 @@ export function main() {
     if (own) return deny(`${own} from a lane agent; only the orchestrator (the main session, outside the lane) moves, gates, starts or merges a lane`);
   }
   if (lane) for (const [re, why] of LANE_RULES) if (re.test(cmd)) return deny(why);
+  const platform = platformWrite(cmd, cwd);
+  if (platform) return deny(platform);
   const branchDel = branchDeleteProblem(cmd, root, cwd, lane);
   if (branchDel) return deny(branchDel);
   const bad = rmTargetsOk(cmd, root, cwd);
@@ -475,6 +639,13 @@ export function main() {
   if (GIT_COMMIT.test(cmd)) {
     const hits = stagedSecrets(cwd);
     if (hits.length) return deny('staged files look like secrets: ' + hits.join('; '));
+  }
+  const commits = gitCommits(cmd, cwd);
+  if (commits.some((c) => c.skips)) return deny('git commit -n / --no-verify skips hooks');
+  // a subagent reports the main checkout as its folder, so in a lane the lane's own worktree is checked
+  for (const c of commits) {
+    const why = platformCommitProblem(K.realResolve(!c.moved && lane ? lane.root : K.projectRoot(c.dir)), c.files);
+    if (why) return deny(why);
   }
   // The call goes ahead: record the lane's state for post-edit-check, which reports only what changed during the call
   // (shell_changes.js). Taken here because every session that runs Bash in a lane, from the project's settings or an

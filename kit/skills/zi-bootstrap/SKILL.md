@@ -59,6 +59,6 @@ The generated files include `.claude/` (kit configuration) and CI, which belong 
 ```
 ! git switch -c kit/upgrade-<version> && git add <every path in written> && git commit -m "agent-kit <version>: bootstrap project layer" && git push -u origin kit/upgrade-<version> && gh pr create --fill
 ```
-For a first bootstrap the branch is `kit/bootstrap`. The human merges the PR; that merge is when the hooks and CI take effect for everyone.
+For a first bootstrap the branch is `kit/bootstrap`. The human merges the PR; that merge is when the hooks and CI take effect for everyone. Tell them the next step is `/zi-platform`, which only they can start: it writes the platform rules that research, code and decisions are held to.
 
 Do not start any lane from this command.

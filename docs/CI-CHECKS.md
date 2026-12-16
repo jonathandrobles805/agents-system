@@ -37,6 +37,7 @@ Checks that come with the kit (nothing to set up):
 | Check | What it catches |
 |---|---|
 | `kit-checks` | broken kit rules: files changed outside the spec, tests deleted, a review that does not match the code, and so on |
+| `platform` (inside `kit-checks`) | code that breaks an approved platform rule, or rules changed without your approval; checks nothing, and says so, until you approve a file from `/zi-platform` |
 | `secrets` | keys and passwords committed to the repository (gitleaks) |
 
 ## Example: kit-test

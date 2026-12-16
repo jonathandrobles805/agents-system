@@ -113,3 +113,96 @@ export function pythonService(root) {
   commitAll(root, 'init');
   return root;
 }
+
+/** A complete docs/platform/REASONING.md for any platform draft: one decision that serves all its needs. */
+export function reasoningFor(draft, { evidence = '[verified: package.json:1]' } = {}) {
+  const needs = [...draft.matchAll(/^\| (N\d+) \|/gm)].map((m) => m[1]);
+  const traits = ['Money', 'Sides', 'Source of truth', 'Undo', 'Secrets', 'Trust', 'Shape of load', 'Being offline or late'];
+  const areas = ['Users and permissions', 'Screens', 'API', 'Data and migrations', 'Background work', 'Outside services', 'Money', 'Security and privacy', 'Failure and recovery', 'Growth'];
+  const checks = ['The type follows from the traits, not from the name', 'Keeping things as they are was weighed for every decision', 'The simplest option that meets the needs was chosen', 'Every lasting fact has one source of truth', 'Every action that cannot be undone is checked before it happens', 'Doing the same thing twice does no harm', "One user cannot reach another's data", 'A database change can run while people use the system', 'When an outside service fails, the user is told the truth', 'The data can be restored, and somebody has tried it'];
+  const row = (...c) => `| ${c.join(' | ')} |`;
+  return `# Why: shop
+
+- Project: shop
+- Date: 2026-12-15
+- Commit: abc1234
+- Product type: ticket shop
+- Stage: prototype -> live
+
+## Short answers
+
+| Question | Answer |
+|---|---|
+${['What is this project?', 'Is it built well?', 'Is it ready for real customers?', 'What is good?', 'What is bad?', 'Is that serious?', 'What is the proof?', 'What is the fix?', 'What else needs fixing?', 'What must agents follow?', 'What do we not know?', 'What do you need to do?'].map((q) => row(q, 'One short answer')).join('\n')}
+
+## What kind of product this is
+
+| Trait | Here | Evidence | What it decides |
+|---|---|---|---|
+${traits.map((t) => row(t, 'seen', evidence, 'one database')).join('\n')}
+
+- Not: marketplace — there is one seller
+
+## The system today
+
+\`\`\`mermaid
+flowchart TD
+  App --> Database
+\`\`\`
+
+## The system recommended
+
+- Same as today: it meets the known needs
+
+## Parts of the system
+
+| Part | Today | What this product needs | Verdict | Best fit, and why | Evidence |
+|---|---|---|---|---|---|
+${['What only this product has', 'Screens and apps', 'Language and runtime', 'Structure of the code', 'API and contracts', 'Sign-in and permissions', 'Main database', 'Specialised storage', 'Cache', 'Background work and messages', 'Files and media', 'Outside services', 'Security and compliance', 'Hosting and releases', 'Monitoring and support', 'Testing', 'Backup and recovery', 'Cost and team'].map((x) => row(x, 'simple', 'little', 'good for now', 'what is there, at this size', evidence)).join('\n')}
+
+## Decisions
+
+### D1. Where do orders live?
+
+- In plain words: Orders stay in one place, so none is half saved.
+- Serves: ${[...new Set(needs)].join(', ')}
+- Options: keep one database as it is; split orders into a service
+- Chosen: keep one database as it is
+- Why: the first need is consistency
+- Then: one database -> one transaction per order -> a slow report can hold up a sale,
+  so reports need a limit
+- Gets worse: reports and sales share one machine
+- At 10 times the size: reports slow down first
+- To undo it: copy the tables out; a week of work
+- Would change my mind: more than 2,000 orders a second
+- Evidence: ${evidence}
+
+## Challenge
+
+| Objection | Raised by | Answer | Result |
+|---|---|---|---|
+${['Reports will block sales', 'Nobody restored a backup', 'One machine can fail'].map((o) => row(o, 'another agent', 'true at ten times the size', 'kept')).join('\n')}
+
+## Interactions
+
+| Area | How it works here | What breaks first | Decided in |
+|---|---|---|---|
+${areas.map((a) => row(a, 'simple', 'nothing yet', 'D1')).join('\n')}
+
+## Questions answered
+
+| Question | Answer | Answered by | Evidence |
+|---|---|---|---|
+| Is there one seller? | yes | code | ${evidence} |
+
+## Checklist
+
+| Check | Result | Proof |
+|---|---|---|
+${checks.map((c, i) => row(c, i < 3 ? 'yes' : 'unknown', i < 3 ? 'D1' : 'not looked at')).join('\n')}
+
+## Least sure of
+
+- Peak load — a week of request logs
+`;
+}
