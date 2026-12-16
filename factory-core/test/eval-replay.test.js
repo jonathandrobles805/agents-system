@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLI, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
+import { digest } from '../lib/eval/gate.js';
+
+// A results file re-sealed after a test edits it, as replay would have written it.
+const sealed = (d) => ({ ...d, integrity: digest(d) });
 
 let clock = 1_700_000_000;
 function commit(root, msg) {
@@ -275,13 +279,37 @@ test('eval gate on replay results: passes against itself, fails on a recall drop
   const worse = JSON.parse(readFileSync(a, 'utf8'));
   for (const i of worse.instances) i.ranks.tool = i.ranks.tool.map(() => null);
   const w = join(out, 'worse.json');
-  writeFileSync(w, JSON.stringify(worse));
+  writeFileSync(w, JSON.stringify(sealed(worse)));
   const fail = runCli(root, ['eval', 'gate', w, '--against', a]);
   assert.equal(fail.code, 1, fail.out);
   assert.match(fail.out, /FAIL: .*recall@10 change/);
   const other = runCli(root, ['eval', 'gate', w]);
   assert.equal(other.code, 0, 'without a baseline, replay results are not compared');
   assert.equal(runCli(root, ['eval', 'replay', '--bogus', 'x']).code, 1);
+});
+
+// Tester C, N4: a gate over a subset of the baseline's queries proved nothing.
+test('eval gate: fails on results missing baseline queries, with other --seeds, or edited after replay', () => {
+  const a = join(out, 'scores-a.json');
+  const base = JSON.parse(readFileSync(a, 'utf8'));
+  const f = join(out, 'gate-n4.json');
+  const gateAgainst = (data) => {
+    writeFileSync(f, JSON.stringify(data));
+    return runCli(root, ['eval', 'gate', f, '--against', a]);
+  };
+  const fewer = { ...base, instances: base.instances.slice(2) };
+  let g = gateAgainst(sealed(fewer));
+  assert.equal(g.code, 1, g.out);
+  assert.match(g.out, new RegExp(`FAIL: .*2 of the baseline's ${base.instances.length} queries are missing`));
+  g = gateAgainst(sealed({ ...base, settings: { ...base.settings, seeds: 1 } }));
+  assert.equal(g.code, 1, g.out);
+  assert.match(g.out, /FAIL: .*--seeds 1 but the baseline used --seeds 5/);
+  g = gateAgainst(fewer);
+  assert.equal(g.code, 1, g.out);
+  assert.match(g.out, /FAIL: .*edited after "eval replay" wrote it/);
+  // Reformatting is not an edit.
+  writeFileSync(f, JSON.stringify(Object.fromEntries(Object.entries(base).reverse()), null, 4));
+  assert.equal(runCli(root, ['eval', 'gate', f, '--against', a]).code, 0);
 });
 
 test('eval replay records each query\'s ranking and flags a model trained on the commit or later', () => {

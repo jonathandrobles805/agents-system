@@ -1,17 +1,24 @@
 // The regression gate: a list of failures, empty when every rule holds.
-// - replay: 0 queries measured; any query ranked by a model trained on its commit or later; the
+// - replay: a results file (or baseline) edited after replay wrote it; 0 queries measured; any query ranked by a model trained on its commit or later; the
 //   paired recall@10/@20 change against the baseline results has a 95% CI
-//   lower bound below -tolerance (legacy: the pooled drop);
+//   lower bound below -tolerance (legacy: the pooled drop); a baseline query the results
+//   lack, or another --seeds: a subset of the baseline's queries proves nothing;
 // - precision: a sampled link type below 95%, or sampled links unlabelled;
 // - plant: any decoy linked, or a Python/Go plant neither found nor flagged
 //   unknown (a silent miss).
 
-import { pairedDiff, round } from './stats.js';
+import { pairedDiff, round, sha256, sortKeys } from './stats.js';
 
 const MIN_PRECISION = 0.95;
 
 // Queries a replay (or legacy) results file measured: 0 proves nothing.
 export const measured = (data) => (data.kind === 'legacy' ? data.summary.scored : data.summary.instances);
+
+// Over the whole file but this field, keys sorted: reformatting is not an edit.
+export const digest = (d) => 'sha256:' + sha256(JSON.stringify(sortKeys({ ...d, integrity: undefined })));
+const sealed = (d) => d.integrity === digest(d);
+const query = (i) => `${i.commit}\0${i.seed}`;
+const EDITED = 'edited after "eval replay" wrote it (or written before results were sealed): re-run "eval replay"';
 
 export function gate(files, against, tolerance) {
   const fail = [];
@@ -19,6 +26,10 @@ export function gate(files, against, tolerance) {
   const sign = (x) => (x >= 0 ? '+' : '') + x.toFixed(3);
   for (const { name, data } of files) {
     if (data.kind === 'replay' || data.kind === 'legacy') {
+      if (!sealed(data)) {
+        fail.push(`${name}: ${EDITED}`);
+        continue;
+      }
       if (!measured(data)) {
         fail.push(`${name}: 0 queries measured, nothing to judge`);
         continue;
@@ -32,6 +43,14 @@ export function gate(files, against, tolerance) {
         fail.push(`${name} is "${data.kind}" but the baseline is "${against.kind}"`);
         continue;
       }
+      if (!sealed(against)) {
+        fail.push(`the --against baseline: ${EDITED}`);
+        continue;
+      }
+      if (data.settings.seeds !== against.settings.seeds) fail.push(`${name}: run with --seeds ${data.settings.seeds} but the baseline used --seeds ${against.settings.seeds}`);
+      const have = new Set(data.instances.map(query));
+      const missing = against.instances.filter((i) => !have.has(query(i))).length;
+      if (missing) fail.push(`${name}: ${missing} of the baseline's ${against.instances.length} queries are missing, so the change is not measured on them`);
       for (const k of ['10', '20']) {
         let line;
         let low;
