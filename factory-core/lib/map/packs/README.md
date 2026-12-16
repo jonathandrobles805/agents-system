@@ -4,11 +4,12 @@ A pack teaches the map one framework, protocol or language: file-based routes,
 an RPC client, extension messaging, a Go or Python scanner. Its output goes into
 the ONE map (`factory/map/map.json`), next to what the core scanners found.
 
-factory-core ships four route packs on one shared engine (`routes-engine.js`:
-package detection, folder -> route pattern, exported verbs, and linking a call
-behind the ambiguity gate): `nextjs`, `medusa`, `rpc-dotted` and `openapi`.
-Their rules are in the main README ("Route packs"); the contract example is in
-`test/packs.test.js`.
+factory-core ships five packs. Four route packs share one engine
+(`routes-engine.js`: package detection, folder -> route pattern, exported verbs,
+and linking a call behind the ambiguity gate): `nextjs`, `medusa`, `rpc-dotted`
+and `openapi`. `xproc/` links separately running parts (extension entries,
+messages, ports, storage keys, proxied methods). Their rules are in the main
+README; the contract example is in `test/packs.test.js`.
 
 ## Where a pack lives
 
@@ -80,6 +81,11 @@ order packs run in (always sorted by id) can't change the map.
   `text-only` or `unread`; below `syntactic` needs a `reason` from the fixed list
   in `../coverage.js`. The strongest state wins (a Go pack that reads `.go` files
   sets them to `syntactic`); the node's `extractor` becomes your producer.
+- **impact**: a node of a kind the core does not know (`channel:`, `member:`)
+  joins every file linked to it, in both directions, so a sender's impact
+  lists its receivers and a receiver's its senders. Such a node can also be
+  an impact target. `unresolved` entries on a target file are shown with the
+  answer (e.g. "3 dynamic message name(s) may reach here").
 - **unresolved**: `{ from, kind, at, detail? }` for every site the pack saw but
   could not link. `kind` is one of `dynamic-import`, `unresolved-import`,
   `unresolved-call`, `ambiguous-call`, `unknown-name`. Each one marks its file

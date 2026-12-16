@@ -275,7 +275,7 @@ Every decision is stored on the node as `evidence: [{ rule, detail }]`. `factory
 
 ### Packs: frameworks and languages
 
-A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. The contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
+A pack adds what one framework or language needs (file-based routes, an RPC client, a Go scanner) to the same map, without touching the core scanners. factory-core ships five packs: four route packs and `xproc` (both below); the contract for writing one is in `lib/map/packs/README.md`. Each pack proves it applies (`detect` returns evidence such as `package.json:dependencies.next`), then returns nodes, links, read states and unresolved sites. Packs run in a fixed order and each sees the same core map, so the result never depends on pack order. Routes a pack defines are linked to callers by the core URL matcher.
 
 **Route packs** (shipped). Each finds its framework through the nearest `package.json` that depends on it:
 
@@ -289,6 +289,22 @@ A pack adds what one framework or language needs (file-based routes, an RPC clie
 A call that fits more than 3 routes gets no link, only an `ambiguous-call` with the candidate count ("could reach 21 routes (/*.create): unknown, check"). A call that fits none is an `unresolved-call` "dangling: no route for ...". A computed path on a known client, a route file with no exported verb, an RPC name built at runtime, a router no mount covers and a spec outside the YAML subset are reported too. All of these make the file `partial` and show under "Unresolved callers" in `factory impact`.
 
 `factory packs` lists each detected pack, its status (`ran`, `disabled`, `error`), its evidence and how many nodes, links, read states and unresolved sites it added. `"packs": { "disable": ["id"] }` or `"enable": [...]` in settings.json overrides detection. A pack that throws or returns invalid output adds nothing, fails `factory map check`, and makes every impact answer `partial`.
+
+#### The `xproc` pack: links between separately running parts
+
+Detected by a browser-extension `manifest*.json` (with `manifest_version`) or an `electron` dependency. Parts that run separately (background, popup, content scripts, offscreen pages, Electron processes, workers) never import each other; this pack finds where they meet and joins both sides:
+
+| Node | What it is | Links |
+|---|---|---|
+| `entry:<runtime>:<built file>` | A manifest entry (background `service_worker`/`scripts`/`page`, `action`/`browser_action` popup, `options`, content scripts, `web_accessible_resources`) or `offscreen.createDocument({ url })`, traced to source through webpack `entry` / vite `input`, HtmlWebpackPlugin `chunks`, CopyPlugin `from` folders, html `<script src>` and `importScripts()` | manifest `declares` entry, source `runs-in` entry |
+| `channel:<transport>:<name>` | A message name: `message` (`runtime/tabs.sendMessage` ↔ `onMessage`, checked as `msg.type === 'x'`, `case 'x'`, `startsWith('x')`), `port` (`connect({ name })` ↔ `port.name ===` in `onConnect`), `window` / `worker` (`postMessage` ↔ `addEventListener('message')`, `onmessage`), `ipc` (Electron), `storage` (`storage.*.set/remove` ↔ `get`, `onChanged`). Object messages are named per field: `type=getReady`. | `sends`/`receives`, `connects`/`accepts`, `writes-key`/`reads-key` |
+| `member:<Contract>.<path>` | A method reached through a proxy: `new Proxy(..., { get(_, key) { ... method: key ... } }) as T` where `T` maps over `keyof C`, or a client typed `RouterClient<typeof router>` / `Remote<T>` | definer `defines`, caller `calls` (`basis`: `contract`, or `name` for an untyped `wallet.x()` that names a real member) |
+| `contract:<file>` | The class or router behind a proxy (`confirmed` when the receiver dispatches through it, `controller[data.method]` or `new RPCHandler(router)`), or a constants file both sides of a channel take the name from | `declares`, `proxies-to`, `dispatches`, `uses-contract` |
+
+- **Names**: a literal, a constant or enum member (also imported), a key of a constant object, a function returning at most 8 literals, or a template with a fixed head (`` `accountsChanged:${host}` `` → `accountsChanged:*`, which also meets literal names with that head). Anything else is `unknown-name` in `unresolved`, never dropped.
+- **Every channel and member has a `state`**: `paired`, `sender-only` (possibly dead: `wallet.switchSceneAccount()` with no such method), `receiver-only`, `unknown` (no other side found, but a dynamic name on the same transport could be it) or `ambiguous` (a generic name such as `message`, or more than 25 receivers: listed in `unresolved` as `ambiguous-call`, not linked).
+- **Wrappers are looked through**: a first-party messenger whose raw calls take the name from a parameter (`send(topic) { chrome.runtime.sendMessage({ topic }) }`) is found, and its callers (`messenger.send('ping')`, `m.reply('ping', ...)`) become the sites. The wrapper's own framing is never a channel name.
+- **Impact goes both ways**: a sender's impact lists the receivers and a receiver's lists the senders. `factory impact member:WalletController.approveToken` lists only the callers of that method. A receiver on a transport with dynamic names gets `N dynamic <transport> name(s) may reach here` under "Unresolved callers", so its answer is `partial`.
 
 ### Links no script can see
 
@@ -343,7 +359,7 @@ Optional `factory/map/settings.json`:
 
 The link to the barrel the names passed through stays, marked `"weak": true`.
 
-Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`, plus any kind a pack adds. Every link carries its `producer` (`core`, `pack:<id>@<v>`, `declared`, `consumers`) and a `confidence` from 0 to 1: 1 for resolved imports, definitions, env reads and links people wrote; 0.9 for an exact route call, a table use or a named handler; 0.8 for events and calls by name; 0.7 for a route call matched by its ending only.
+Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`, plus any kind a pack adds (`entry`, `channel`, `member`, `contract` from xproc). Every link carries its `producer` (`core`, `pack:<id>@<v>`, `declared`, `consumers`) and a `confidence` from 0 to 1: 1 for resolved imports, definitions, env reads and links people wrote; 0.9 for an exact route call, a table use or a named handler; 0.8 for events and calls by name; 0.7 for a route call matched by its ending only.
 
 ### Same code, same map
 
@@ -380,7 +396,7 @@ factory impact route:/api/history env:DATABASE_URL --depth 3
 factory impact table:user --json
 ```
 
-Targets can be files or ids (`route:`, `env:`, `table:`, `event:`, `key:`). `--depth` (default 2) limits how far it follows chains. `--json` gives machine-readable output for Step 3.
+Targets can be files or ids (`route:`, `env:`, `table:`, `event:`, `key:`, and pack ids such as `channel:` or `member:`). `--depth` (default 2) limits how far it follows chains. `--json` gives machine-readable output for Step 3.
 
 Output shape:
 

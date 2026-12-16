@@ -15,6 +15,7 @@ import { findMentions, mentionTerms } from './mentions.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
 
+const CORE_KINDS = new Set(['file', 'route', 'env', 'table', 'event', 'key', 'consumer']);
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
 export const isTest = (f) => TEST_FILE.test(f);
 
@@ -105,6 +106,14 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
         }
       };
       hub('defines', 'calls', 'calls');
+      // A node a pack adds (channel, member, contract, entry) joins every file
+      // linked to it, in both directions: a receiver depends on its senders and
+      // a sender on its receivers.
+      for (const d of outOf(node)) {
+        if (CORE_KINDS.has(map.nodes[d.to]?.kind)) continue;
+        const others = into(d.to).filter((c) => c.from !== node);
+        for (const c of others) visit(c.from, hop, `${c.type} ${d.to}`, c.at, node, 0.9 / fan(others.length) / fan(others.length));
+      }
       hub('emits', 'listens', 'listens to');
       for (const d of outOf(node, 'declares')) {
         if (!d.to.startsWith('table:')) continue;
@@ -115,7 +124,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
       reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
       const ends = [...into(node, 'defines'), ...into(node, 'calls')];
       for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e.at, node, 1 / fan(ends.length));
-    } else if (kind === 'env' || kind === 'table' || kind === 'event') {
+    } else if (kind !== 'consumer') {
       reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
       const ends = into(node);
       for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e.at, node, 1 / fan(ends.length));
@@ -310,7 +319,7 @@ function coverageStatus(root, map, tree, targets, ignoredTargets, involved) {
     }
   }
   const unresolvedCallers = (map.unresolved || [])
-    .filter((u) => partialFiles.has(u.from))
+    .filter((u) => partialFiles.has(u.from) || targets.includes(u.from))
     .map((u) => ({ file: u.from, at: u.at, kind: u.kind, ...(u.detail ? { detail: u.detail } : {}) }));
 
   // Text mentions in files the map could not follow. Never secrets or binaries.

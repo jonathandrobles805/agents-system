@@ -19,10 +19,6 @@ const defines = (m, id) => m.edges.filter((e) => e.type === 'defines' && e.to ==
 const calls = (m, from) => m.edges.filter((e) => e.type === 'calls' && e.from === from).map((e) => e.to).sort();
 const unres = (m, from) => m.unresolved.filter((u) => u.from === from);
 
-test('route packs: the four packs ship with factory-core', () => {
-  assert.deepEqual(PACKS.map((p) => p.id), ['medusa', 'nextjs', 'openapi', 'rpc-dotted']);
-});
-
 test('nextjs: app and pages routers become routes; groups, slots and private folders leave the URL', (t) => {
   const root = makeFixture({
     sections: sections('web/**'),

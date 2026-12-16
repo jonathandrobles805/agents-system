@@ -1,6 +1,6 @@
 // The shared pack interface: framework and language producers add links to the
-// one map without touching build.js. The example pack below exercises the
-// contract; the shipped route packs are tested in route-packs.test.js.
+// one map without touching build.js. The example pack here exists only for the
+// tests; the shipped packs have their own test files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMap, serialize } from '../lib/map/build.js';
@@ -53,6 +53,11 @@ const sections = () => {
   s.sections.api.paths.push('pages/**');
   return s;
 };
+
+test('packs: every shipped pack is valid', () => {
+  assert.deepEqual(PACKS.map((p) => p.id), ['medusa', 'nextjs', 'openapi', 'rpc-dotted', 'xproc']);
+  for (const p of PACKS) assert.deepEqual(validatePack(p), []);
+});
 
 test('packs: the pack contract is validated', () => {
   assert.deepEqual(validatePack(examplePack), []);
