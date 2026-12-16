@@ -53,7 +53,7 @@ export function pathTerms(file) {
   return [...new Set(pairs.flatMap((p) => [p.join('/'), p.join('.')]))].sort();
 }
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // git grep -F for any of the words: [{ file, line, text }]. With a long list
 // the tracked tree is searched once and filtered (a spawn per 200 paths would
@@ -161,7 +161,9 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
   // that package or the root, never from a sibling package.
   const names = (from, tok, w) => {
     const own = (b) => under(w.t, b) && under(from, b);
-    const p = tok.replace(/^.*\}\/?/, '').replace(/(.)[?#].*$/, '$1');
+    // Jest's <rootDir> is the config's folder; ${workspaceFolder} and
+    // $PROJECT_DIR$ a root, tried as a base.
+    const p = tok.replace(/^<rootDir>(?=\/)/, '.').replace(/^(?:.*\}|\$PROJECT_DIR\$?)\/?/, '').replace(/(.)[?#].*$/, '$1');
     if (!p || !w.stems.some((s) => p.includes(s))) return false;
     if (w.py && /^\w+(?:\.\w+)+(?::[\w.]+)?$/.test(p)) {
       const m = p.split(':')[0].replace(/\./g, '/');

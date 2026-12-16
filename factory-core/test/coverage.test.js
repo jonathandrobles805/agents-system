@@ -167,7 +167,7 @@ test('impact: dynamic imports in scope are unresolved callers (partial)', (t) =>
   runCli(root, ['map', 'build']);
   const r = impact(root, ['src/ui/history.js']);
   assert.equal(r.status, 'partial');
-  assert.deepEqual(r.unknown.unresolved_callers, [{ file: 'src/ui/lazy.js', at: 'src/ui/lazy.js:1', kind: 'dynamic-import' }]);
+  assert.deepEqual(r.unknown.unresolved_callers, [{ file: 'src/ui/lazy.js', at: 'src/ui/lazy.js:1', kind: 'dynamic-import', detail: 'src/ui/pages/*' }]);
 });
 
 test('impact: an ignored file answers unknown instead of failing', (t) => {

@@ -295,7 +295,7 @@ function constExprs(code) {
   return out;
 }
 
-export function pathFolder(code, file, imports, resolve) {
+export function pathFolder(code, file, imports, resolve, unknown = null) {
   const bound = (mod) => {
     const recv = new Set();
     const fns = new Map();
@@ -308,7 +308,7 @@ export function pathFolder(code, file, imports, resolve) {
   let consts = null;
   const fold = (text, depth = 0) => {
     const e = text.trim().replace(/\s*\.\s*pathname$/, '');
-    if (!e || depth > 8) return null;
+    if (!e || depth > 8) return unknown;
     const plus = splitArgs(e, -1, e.length, '+');
     if (plus.length > 1) {
       const vals = plus.map((x) => fold(x.text, depth + 1));
@@ -331,17 +331,17 @@ export function pathFolder(code, file, imports, resolve) {
     if (e[0] === '(' && matchParen(e, 0) === e.length - 1) return fold(e.slice(1, -1), depth + 1);
     if (/^[A-Za-z_$][\w$]*$/.test(e)) {
       consts ||= constExprs(code);
-      if (consts.has(e)) return consts.get(e) === null ? null : fold(consts.get(e), depth + 1);
-      return e === '__dirname' ? dir : e === '__filename' ? `${IN_REPO}/${file}` : null;
+      if (consts.has(e)) return consts.get(e) === null ? unknown : fold(consts.get(e), depth + 1);
+      return e === '__dirname' ? dir : e === '__filename' ? `${IN_REPO}/${file}` : unknown;
     }
     if (e === 'import.meta.dirname') return dir;
     if (e === 'import.meta.filename' || e === 'import.meta.url') return `${IN_REPO}/${file}`;
     const call = /^(new\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\(/.exec(e);
-    if (!call || matchParen(e, call[0].length - 1) !== e.length - 1) return null;
+    if (!call || matchParen(e, call[0].length - 1) !== e.length - 1) return unknown;
     const args = splitArgs(e, call[0].length - 1, e.length - 1).map((a) => a.text);
     const callee = call[2].replace(/\s+/g, '');
     if (call[1]) {
-      if (callee !== 'URL' || args[1] !== 'import.meta.url') return null;
+      if (callee !== 'URL' || args[1] !== 'import.meta.url') return unknown;
       const v = fold(args[0], depth + 1);
       return typeof v !== 'string' || v.startsWith(IN_REPO) ? v : v.startsWith('/') || /^[a-z][\w+.-]*:/i.test(v) ? false : posix.join(dir, v);
     }
@@ -353,23 +353,27 @@ export function pathFolder(code, file, imports, resolve) {
     }
     const dot = callee.lastIndexOf('.');
     const fn = dot < 0 ? path.fns.get(callee) || callee : callee.slice(dot + 1);
-    if (fn === 'fileURLToPath') return args.length === 1 ? fold(args[0], depth + 1) : null;
+    if (fn === 'fileURLToPath') return args.length === 1 ? fold(args[0], depth + 1) : unknown;
     const ofPath = dot < 0 ? path.fns.has(callee) : path.recv.has(callee.slice(0, dot).replace(/\.posix$/, ''));
-    if (!ofPath || !['join', 'resolve', 'dirname'].includes(fn) || !args.length) return null;
+    if (!ofPath || !['join', 'resolve', 'dirname'].includes(fn) || !args.length) return unknown;
     const vals = args.map((a) => fold(a, depth + 1));
-    if (vals.includes(null)) return null;
+    if (vals.includes(null)) return unknown;
     if (vals.includes(false)) return false;
     if (fn === 'dirname') return vals[0] === IN_REPO ? false : posix.dirname(vals[0]);
     // resolve starts from its last absolute piece; with none, from the working folder.
     const from = fn === 'resolve' ? vals.findLastIndex((v) => v.startsWith(IN_REPO) || v.startsWith('/')) : 0;
-    if (from < 0) return null;
+    if (from < 0) return unknown;
     return vals[from].startsWith('/') ? false : posix.join(...vals.slice(from));
   };
   return fold;
 }
 
-// [{ offset, line, spec } | { offset, line, dynamic: true }]: a spec is
-// resolved like an import from the file.
+// [{ offset, line, spec } | { offset, line, dynamic: true, pattern? }]: a spec
+// is resolved like an import from the file. A pattern is the path from the
+// root with each unknown piece as '*' (`../src/${n}/index.js` -> src/*/index.js),
+// kept only when the call's static part names a folder or a file: `./${x}`,
+// '*' or '*.js' could be any file.
+const ANY = '\x01';
 export function findLoaders(code, lineOf, { file, imports, resolve }) {
   const cp = [...imports].filter(([, i]) => CP_MODULE.test(i.spec));
   const recv = cp.filter(([, i]) => i.imported === '*' || i.imported === 'default').map(([l]) => l);
@@ -381,6 +385,7 @@ export function findLoaders(code, lineOf, { file, imports, resolve }) {
   ];
   const re = new RegExp(`(?<w>\\bnew\\s+(?:Shared)?Worker)\\s*\\(|(?<m>(?<![\\w$.])(?:require|import))\\s*\\(|(?<u>\\bnew\\s+URL)\\s*\\(${cpSite.length ? `|(?<c>${cpSite.join('|')})\\s*\\(` : ''}`, 'g');
   const fold = pathFolder(code, file, imports, resolve);
+  const loose = pathFolder(code, file, imports, resolve, ANY);
   const dir = posix.dirname(file);
   let quoted = null;
   const out = [];
@@ -420,14 +425,27 @@ export function findLoaders(code, lineOf, { file, imports, resolve }) {
     if (!module && isLiteral(text)) continue;
     const v = fold(text);
     if (v === false) continue;
-    const r = site(m.index, v, module);
+    const r = site(m.index, v, module, text);
     if (r) out.push(r);
   }
   return out;
 
-  function site(offset, v, module) {
+  function patternOf(text, module) {
+    const v = loose(text);
+    if (typeof v !== 'string' || !v.includes(ANY)) return undefined;
+    const p = v.includes(IN_REPO) ? repoPath(v) : v.startsWith('.') ? repoPath(posix.join(IN_REPO, dir, v)) : v.startsWith(ANY) || !(module || v.startsWith('/')) ? posix.normalize(v) : null;
+    if (!p) return undefined;
+    // The folders it shares with the file come from where the file is, not from the call.
+    const own = `${dir}/`.split('/');
+    const segs = p.split('/');
+    const rest = segs.slice(segs.findIndex((x, i) => x !== own[i])).join('/');
+    const named = rest.slice(0, rest.indexOf(ANY)) || /[^\W_]/.test(rest.slice(rest.lastIndexOf(ANY) + 1).replace(/\.\w+$/, ''));
+    return named ? p.replace(/\x01+/g, '*') : undefined;
+  }
+
+  function site(offset, v, module, text) {
     const line = lineOf(offset);
-    if (v === null) return { offset, line, dynamic: true };
+    if (v === null) return { offset, line, dynamic: true, pattern: patternOf(text, module) };
     if (v.includes(IN_REPO)) {
       const p = repoPath(v);
       if (p === null) return null;
