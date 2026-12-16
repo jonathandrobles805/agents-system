@@ -240,7 +240,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
       for (const imp of findImports(p.code, p.lineOf)) {
         const found = resolveAll(p.file, imp.spec);
         if (!found.length && imp.spec.startsWith('.') && !quoted(imp.offset)) {
-          unresolved.push({ from: p.file, kind: 'unresolved-import', at: `${p.file}:${imp.line}`, detail: imp.spec, producer: 'core' });
+          unresolved.push({ from: p.file, kind: 'unresolved-import', at: `${p.file}:${imp.line}`, detail: imp.spec, ...(found.reason ? { reason: found.reason } : {}), producer: 'core' });
         }
         const targets = found.filter((t) => t !== p.file).sort();
         const at = `${p.file}:${imp.line}`;
