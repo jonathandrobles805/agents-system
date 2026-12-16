@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
-import { BASELINES, candidates, claudeOwner, draft, freeze, goldGoal, keywordOwner, loadDataset, plant, runCheck, runIntake, scoreRuns } from '../lib/eval/intake.js';
+import { CLI, commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
+import { BASELINES, candidates, checkPlants, claudeOwner, criteriaPrecision, draft, freeze, goldGoal, keywordOwner, loadDataset, plant, runCheck, runIntake, scoreRuns } from '../lib/eval/intake.js';
 
 // One complete dataset item; tests override what they need.
 function item(over = {}) {
@@ -200,6 +200,39 @@ test('runCheck: exit 1 on a fault is a catch, exit 0 on the clean goal is a pass
     'untestable-criterion': { n: 1, caught: 0, missed: 0, error: 1 },
   });
   assert.equal(r.catch_rate, 0.25);
+});
+
+test('checkPlants: each planted goal is rendered to goal.md in a worktree at the base and checked there; the per-rule smells are caught by their rule', async () => {
+  const root = makeFixture();
+  const head = git(root, 'rev-parse', 'HEAD');
+  const it = item({ base: head, merge_commit: head });
+  const dir = tempDir();
+  const r = await checkPlants(`${CLI} intake check`, [it], { [it.repo]: root }, dir);
+  assert.deepEqual(r.by_fault, {
+    clean: { n: 1, passed: 1, flagged: 0, error: 0 },
+    'invented-field': { n: 1, caught: 1, missed: 0, error: 0 },
+    'missing-consumer': { n: 1, caught: 1, missed: 0, error: 0 },
+    'unhandled-breaking': { n: 1, caught: 1, missed: 0, error: 0 },
+    'untestable-criterion': { n: 1, caught: 1, missed: 0, error: 0 },
+  });
+  assert.equal(r.catch_rate, 1);
+  const clean = readFileSync(join(dir, '0000-api-demo-1-clean.md'), 'utf8');
+  assert.match(clean, /^- AC1\. When restoring version 2 from 5, the system shall return version 6\. Expect: `version 6`\. Covers: `listHistory`, `restoreVersion`\. \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
+  // the clean goal lists every file impact links, not only the PR's
+  assert.match(clean, /^- src\/events\/listeners\.js \[verified: factory impact src\/services\/history-service\.js\]$/m);
+  for (const [rule, s] of Object.entries(r.smells.by_rule)) assert.equal(s.caught, s.n, `${rule}: ${JSON.stringify(r.smells.by_smell)}`);
+  assert.deepEqual(Object.keys(r.smells.by_rule), ['C1', 'C2', 'C3', 'C4', 'C6', 'C7', 'C8', 'warning']);
+  assert.match(r.smells.by_smell['C3 impact answer not settled'].skipped[0], /complete/);
+  assert.equal(git(root, 'worktree', 'list').split('\n').length, 1);
+});
+
+test('criteriaPrecision: flags per sentence rule against hand labels, false flags and misses, and the warning rate', () => {
+  const lines = ['THE CLI SHALL exit with code `0`.', 'THE CLI SHALL print a message and SHALL exit.', 'WHEN asked, THE CLI SHALL answer where possible with `ok`.'];
+  const labels = { criteria: [{ line: 1, violates: [], warn_real: false }, { line: 2, violates: ['ears', 'literal'], warn_real: false }, { line: 3, violates: ['ears'], warn_real: true }] };
+  const r = criteriaPrecision(labels, (n) => lines[n - 1]);
+  assert.deepEqual(r.by_rule.ears, { flagged: 1, labelled: 2, false_flags: 0, missed: 1 });
+  assert.deepEqual(r.by_rule.literal, { flagged: 1, labelled: 1, false_flags: 0, missed: 0 });
+  assert.deepEqual(r.warnings, { criteria: 3, warned: 1, warnings: 1, false_warnings: 0, rate: 0 });
 });
 
 test('cli: eval intake run scores a baseline on a frozen dataset', async () => {

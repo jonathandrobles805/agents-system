@@ -12,6 +12,7 @@
 //   factory packs                    the framework packs detected, their evidence and counts  [--json]
 //   factory impact <target...>       ask the map what a change touches  [--depth N] [--json] [--allow-partial]
 //                                    exit 0 complete, 3 partial, 4 unknown, 1 error
+//   factory intake check <goal.md>   Step 1: is the goal clear enough? rules C1-C8, exit 0 clear, 1 not
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
@@ -43,6 +44,7 @@ const FLAGS = {
   map: { '--base': 'REF', '--reason': 'R', '--json': false },
   packs: { '--json': false },
   impact: { '--depth': 'N', '--json': false, '--allow-partial': false },
+  intake: {},
   rank: {},
   'scope-check': { '--base': 'REF' },
   check: { '--base': 'REF' },
@@ -268,6 +270,14 @@ const commands = {
     // Silence is never "safe": a partial or unknown answer exits non-zero
     // unless the caller says it can handle one.
     return flag('--allow-partial') ? 0 : STATUS_EXIT[r.status];
+  },
+
+  async intake() {
+    if (argv[1] !== 'check' || argv.length !== 3) usageError('usage: factory intake check <goal.md>');
+    const { checkGoal } = await import('../lib/intake/check.js');
+    const path = resolve(process.cwd(), argv[2]);
+    if (!existsSync(path)) usageError(`${argv[2]} does not exist`);
+    return report(checkGoal(root, readFileSync(path, 'utf8')), 'The goal is clear: C1 to C8 hold.');
   },
 
   async rank() {

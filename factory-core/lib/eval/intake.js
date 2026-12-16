@@ -6,11 +6,12 @@
 // "look it up" and is counted against the intake.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { readJson } from '../repo.js';
 import { readText } from '../map/coverage.js';
 import { addWorktree, factoryRunner, git, hashManifest, isEligible, parseImpact, removeWorktree } from './replay.js';
 import { round, sortKeys } from './stats.js';
+import { checkGoal, criterionProblems } from '../intake/check.js';
 
 export const DOMAINS = ['wallet', 'marketplace', 'api'];
 // The plan's "always a decision, never a default" list.
@@ -394,14 +395,14 @@ export function plant(it) {
   return out;
 }
 
-/** Runs `cmd <goal.json>` on each planted goal: exit 1 = not clear (a catch), 0 = clear, anything else = an error. */
-export function runCheck(cmd, planted, dir) {
-  const by_fault = {};
+/** Runs `cmd <goal file>` on each planted goal (its `md` in its `cwd`, else the JSON): exit 1 = not clear (a catch), 0 = clear, anything else = an error. */
+export function runCheck(cmd, planted, dir, by_fault = {}) {
+  const [bin, ...pre] = cmd.trim().split(/\s+/);
   planted.forEach((p, i) => {
     if (p.skipped) return;
-    const file = join(dir, `${[String(i).padStart(4, '0'), p.id, p.fault].filter(Boolean).join('-')}.json`);
-    writeFileSync(file, JSON.stringify(sortKeys(p.goal), null, 2) + '\n');
-    const code = spawnSync(cmd, [file], { encoding: 'utf8' }).status;
+    const file = join(dir, `${[String(i).padStart(4, '0'), p.id, p.fault].filter(Boolean).join('-')}.${p.md ? 'md' : 'json'}`);
+    writeFileSync(file, p.md ?? JSON.stringify(sortKeys(p.goal), null, 2) + '\n');
+    const code = spawnSync(bin.includes('/') ? resolve(bin) : bin, [...pre, file], { encoding: 'utf8', cwd: p.cwd }).status;
     const clean = p.fault === 'clean';
     const b = (by_fault[p.fault] ??= clean ? { n: 0, passed: 0, flagged: 0, error: 0 } : { n: 0, caught: 0, missed: 0, error: 0 });
     b.n++;
@@ -409,4 +410,202 @@ export function runCheck(cmd, planted, dir) {
   });
   const faults = Object.entries(by_fault).filter(([k]) => k !== 'clean');
   return { by_fault, catch_rate: ratio(faults.reduce((a, [, v]) => a + v.caught, 0), faults.reduce((a, [, v]) => a + v.n, 0)) };
+}
+
+// What rendering a goal needs from the repository at the base: factory impact
+// on the seeds and on the contract's files, and the day the PR was merged.
+async function goalFacts(wt, clone, it, factory) {
+  const x = it.expected;
+  const sets = [x.seeds, x.contract.flatMap((c) => (c.at ? [c.at.replace(/:\d+$/, '')] : []))].filter((s) => s.length).map((s) => JSON.stringify([...new Set(s)].sort()));
+  const runs = [];
+  for (const key of new Set(sets)) {
+    const targets = JSON.parse(key);
+    const r = await factory(wt, 'impact', ...targets, '--json');
+    const a = parseImpact(r, targets[0]);
+    if (!a.ok) throw new Error(`${it.id}: factory impact ${targets.join(' ')}: ${a.error}`);
+    runs.push({ targets, linked: [...a.linked].filter((f) => !targets.includes(f)).sort(), status: a.status, risk: JSON.parse(r.stdout).risk_tags ?? {} });
+  }
+  return { runs, date: (await git(clone, 'log', '-1', '--format=%cs', it.merge_commit)).trim() };
+}
+
+/**
+ * A JSON goal written as goal.md (factory-core/README.md, "The goal file").
+ * The gold goal holds the PR's consumers only; a goal lists every file impact
+ * links, so the rest are added from `facts`, minus a consumer the plant dropped.
+ * The PR is the owner's answer, so a partial impact answer is recorded as settled by them.
+ */
+export function renderGoal(goal, it, facts) {
+  const tag = (t) => `[${/^decided: [^,]+$/.test(t) ? `${t}, ${facts.date}` : t}]`;
+  const owner = tag('decided: owner');
+  const names = goal.contract.map((c) => `\`${c.name}\``).join(', ');
+  const dropped = new Set((it.expected.consumers ?? []).filter((p) => !goal.consumers.some((c) => c.path === p)));
+  const rows = goal.consumers.map((c) => ({ path: c.path, tag: tag(c.tag) }));
+  for (const r of facts.runs) for (const path of r.linked) if (!dropped.has(path) && !rows.some((x) => x.path === path)) rows.push({ path, tag: `[verified: factory impact ${r.targets.join(' ')}]` });
+  if (!rows.length) rows.push({ path: 'none', tag: `[verified: factory impact ${facts.runs[0].targets.join(' ')}]` });
+  const breaking = [...goal.decisions.filter((d) => COMPAT.has(d.category)).map((d) => d.answer), ...goal.security.filter((s) => COMPAT.has(s.risk)).map((s) => s.decision)][0];
+  return [
+    `# Goal: ${goal.goal}`,
+    '',
+    '## Change type and size',
+    '',
+    `- Change type: ${goal.change_type} ${owner}`,
+    `- One PR: yes ${owner}`,
+    '',
+    '## Contract',
+    '',
+    '| Name | Type | Nullable | Example | Change | Tag |',
+    '|---|---|---|---|---|---|',
+    ...goal.contract.map((c) => `| \`${c.name}\` | - | - | - | ${c.change} | ${tag(c.tag)} |`),
+    '',
+    '## Consumers',
+    '',
+    ...rows.map((r) => `- ${r.path} ${r.tag}`),
+    ...[...new Set(facts.runs.map((r) => r.status))].filter((s) => s !== 'complete').map((s) => `- Impact is ${s}: the owner's PR settles which of these files change ${owner}`),
+    '',
+    '## Compatibility',
+    '',
+    `- Class: ${goal.compatibility} ${owner}`,
+    ...(breaking ? [`- Breaking: ${breaking} ${owner}`] : []),
+    '',
+    '## Security and privacy',
+    '',
+    ...goal.security.map((s) => `- ${s.risk}: ${s.decision} ${tag(s.tag)}`),
+    '',
+    '## Acceptance criteria',
+    '',
+    ...goal.acceptance.map((a, i) => `- AC${i + 1}. ${a.text} Expect: \`${it.expected.acceptance[i]?.literal}\`. Covers: ${names}. ${tag(a.tag)}`),
+    '',
+    '## Decisions',
+    '',
+    ...goal.decisions.map((d) => `- ${d.question} → ${d.answer} ${tag(d.tag)}`),
+    '',
+  ].join('\n');
+}
+
+// One smell per rule, planted into a clean goal.md: [name, rule, plant(md, ctx) -> md, or a string saying why it cannot be planted].
+const swap = (md, re, f, why) => (re.test(md) ? md.replace(re, f) : why);
+const AC1 = /^(- AC1\. )(.*?)( Expect: .*)$/m;
+const WORD = /[A-Za-z_$][\w$]{3,}/;
+const SMELLS = [
+  ['C1 untagged field', 'C1', (md) => swap(md, /^(- AC1\. .*?) \[decided: [^\]]+\]$/m, '$1', 'no AC1')],
+  ['C1 open field', 'C1', (md) => swap(md, /^(- Class: \w+) \[decided: [^\]]+\]$/m, '$1 [open: is a break acceptable?]', 'no Class line')],
+  ['C2 line that does not hold the quote', 'C2', (md, { wt }) => {
+    const m = /^\| `([^`]+)` .*\[verified: (\S+):(\d+)\] \|$/m.exec(md);
+    if (!m) return 'no contract row is verified at a line';
+    const next = (readText(join(wt, m[2])) ?? '').split('\n')[Number(m[3])];
+    return next === undefined || next.includes(m[1]) ? 'the next line holds the name too' : md.replace(`${m[2]}:${m[3]}]`, `${m[2]}:${Number(m[3]) + 1}]`);
+  }],
+  ['C2 command that writes', 'C2', (md) => swap(md, /\[verified: factory impact /, '[verified: factory map build ', 'no consumer cites factory impact')],
+  ['C3 consumer dropped', 'C3', (md) => {
+    const rows = [...md.matchAll(/^- (?!none |Impact is )\S+ \[verified: factory impact [^\]]+\]$/gm)];
+    return rows.length ? md.replace(`${rows.at(-1)[0]}\n`, '') : 'no consumer row';
+  }],
+  ['C3 impact answer not settled', 'C3', (md) => swap(md, /^- Impact is \w+: .*\n/m, '', 'every impact answer is complete')],
+  ['C4 type change called additive', 'C4', (md) => swap(md.replace(/^- Breaking: .*\n/m, '').replace(/^- Class: \w+/m, '- Class: additive'), /^(\| `[^`]+` \| )- /m, '$1string → number ', 'no contract row')],
+  ['C4 breaking without a decision', 'C4', (md) => swap(md.replace(/^- Breaking: .*\n/m, ''), /^- Class: \w+/m, '- Class: breaking', 'no Class line')],
+  ['C5 risk tag without a row', 'C5', (md, { facts, wt }) => {
+    const file = facts.runs.flatMap((r) => Object.values(r.risk)).flat().sort()[0];
+    const lines = file ? (readText(join(wt, file)) ?? '').split('\n') : [];
+    const line = lines.findIndex((l) => WORD.test(l));
+    return line < 0 ? 'no file the change reaches has a risk tag' : md.replace(/^(\|---.*)$/m, `$1\n| \`${WORD.exec(lines[line])[0]}\` | - | - | - | change | [verified: ${file}:${line + 1}] |`);
+  }],
+  ['C6 no shall', 'C6', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\bshall\b/gi, 'will') + e, 'no AC1')],
+  ['C6 two responses', 'C6', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\bshall\b/i, 'shall log it and shall') + e, 'no AC1')],
+  ['C6 If without then', 'C6', (md) => swap(md, /^(- AC\d+\. If .*?), then /m, '$1, ', 'no If criterion')],
+  ['C6 no literal', 'C6', (md) => {
+    const m = AC1.exec(md);
+    return !m ? 'no AC1' : criterionProblems(m[2]).errors.some((e) => e.kind === 'literal') ? md.replace(AC1, (x, a, s, e) => a + s + e.replace(/ Expect: `[^`]*`\./, '')) : 'the response holds a literal itself';
+  }],
+  ['C6 untraced', 'C6', (md) => {
+    const names = [...md.matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
+    const m = AC1.exec(md);
+    return !m ? 'no AC1' : names.some((n) => m[2].includes(n)) ? 'AC1 names a contract row itself' : md.replace(AC1, (x, a, s, e) => a + s + e.replace(/ Covers: [^\[]*\./, ''));
+  }],
+  ['C6 amount without decimals', 'C6', (md) => (/^- AC1\. .*\bdecimals?\b/m.test(md) ? 'AC1 already names decimals' : swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ' for 1.5 ETH.') + e, 'no AC1'))],
+  ['C6 eight criteria', 'C6', (md) => {
+    const m = /^- AC1\. .*$/m.exec(md);
+    return m ? md.replace(/(^- AC\d+\. .*\n)+/m, Array.from({ length: 8 }, (_, i) => m[0].replace('AC1.', `AC${i + 1}.`) + '\n').join('')) : 'no AC1';
+  }],
+  ['C6 route with no failure case', 'C6', (md, { facts }) => swap(md.replace(/^(\|---.*)$/m, `$1\n| \`POST /intake-smell\` | - | - | - | add | [decided: owner, ${facts.date}] |`), AC1, (m, a, s, e) => `${a}When \`POST /intake-smell\` is called, the API shall respond \`200\`.${e}`, 'no AC1')],
+  ['C7 glossary term not in the map', 'C7', (md, { facts }) => `${md}\n## Glossary\n\n- ledger entry: \`table:intake_smell_ledger\` [decided: owner, ${facts.date}]\n`],
+  ['C8 more than one PR', 'C8', (md) => swap(md, /^- One PR: yes/m, '- One PR: no, the API and the UI', 'no One PR line')],
+  ['warning escape clause', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ' where possible.') + e, 'no AC1')],
+  ['warning no fit criterion', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ', and stays fast.') + e, 'no AC1')],
+];
+
+/**
+ * The plan's planted-fault gate on real repositories: each item's planted goals,
+ * rendered to goal.md in a worktree at its base, go to `cmd <file>` there; then
+ * one smell per rule is planted into the clean goal and checked in-process.
+ */
+export async function checkPlants(cmd, items, clones, dir, { factory = factoryRunner() } = {}) {
+  const by_fault = {};
+  const by_smell = {};
+  const clean_warnings = {};
+  let r = { by_fault, catch_rate: null };
+  for (const it of items) {
+    const clone = clones[it.repo];
+    if (!clone) throw new Error(`no clone of ${it.repo}`);
+    const wt = await addWorktree(clone, it.base);
+    try {
+      if (!existsSync(join(wt, 'factory/sections.json')) && (await factory(wt, 'init')).code !== 0) throw new Error(`${it.id}: factory init failed`);
+      if ((await factory(wt, 'map', 'build')).code !== 0) throw new Error(`${it.id}: factory map build failed`);
+      const facts = await goalFacts(wt, clone, it, factory);
+      const planted = plant(it).map((p) => (p.skipped ? p : { ...p, id: it.id, md: renderGoal(p.goal, it, facts), cwd: wt }));
+      r = runCheck(cmd, planted, dir, by_fault);
+      const cache = new Map();
+      const clean = planted[0].md;
+      const warned = checkGoal(wt, clean, { cache }).warnings;
+      for (const w of warned) {
+        const kind = w.replace(/^(?:AC\d+|line \d+): /, '').replace(/"[^"]*"|`[^`]*`/g, '…');
+        clean_warnings[kind] = (clean_warnings[kind] ?? 0) + 1;
+      }
+      for (const [name, rule, smell] of SMELLS) {
+        const b = (by_smell[name] ??= { rule, n: 0, caught: 0, skipped: [] });
+        const md = smell(clean, { wt, facts });
+        if (md === clean || !md.startsWith('#')) {
+          b.skipped.push(`${it.id}: ${md === clean ? 'nothing changed' : md}`);
+          continue;
+        }
+        const c = checkGoal(wt, md, { cache });
+        b.n++;
+        if (rule === 'warning' ? c.warnings.length > warned.length : c.errors.some((e) => e.startsWith(rule))) b.caught++;
+      }
+    } finally {
+      await removeWorktree(clone, wt);
+    }
+  }
+  const by_rule = {};
+  for (const s of Object.values(by_smell)) {
+    if (!s.n) continue;
+    const x = (by_rule[s.rule] ??= { n: 0, caught: 0 });
+    x.n += s.n;
+    x.caught += s.caught;
+  }
+  for (const x of Object.values(by_rule)) x.catch_rate = ratio(x.caught, x.n);
+  return { ...r, smells: { by_rule, by_smell }, clean_warnings: sortKeys(clean_warnings) };
+}
+
+/** Sentence rules against hand labels of real criteria: `read(line)` gives each labelled line's text. */
+export function criteriaPrecision(labels, read) {
+  const by_rule = {};
+  const w = { criteria: 0, warned: 0, warnings: 0, false_warnings: 0 };
+  for (const c of labels.criteria) {
+    const p = criterionProblems(read(c.line).replace(/^\s*\d+\.\s+/, ''));
+    const flagged = new Set(p.errors.map((e) => e.kind));
+    for (const k of new Set([...flagged, ...c.violates])) {
+      const x = (by_rule[k] ??= { flagged: 0, labelled: 0, false_flags: 0, missed: 0 });
+      const f = flagged.has(k);
+      const l = c.violates.includes(k);
+      x.flagged += f;
+      x.labelled += l;
+      x.false_flags += f && !l;
+      x.missed += l && !f;
+    }
+    w.criteria++;
+    w.warned += p.warnings.length > 0;
+    w.warnings += p.warnings.length;
+    if (!c.warn_real) w.false_warnings += p.warnings.length;
+  }
+  return { by_rule: sortKeys(by_rule), warnings: { ...w, rate: ratio(w.false_warnings, w.warnings) ?? 0 } };
 }
