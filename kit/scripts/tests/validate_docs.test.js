@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, runScript } from './helpers.js';
 import { git } from './fixtures.js';
@@ -301,4 +302,79 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
   assert.deepEqual(all(lesson('text-only', 'none (text-only, reason: needs judgement)')), []);
   assert.deepEqual(all(lesson('text-only and ci', 'none')), ['lesson-enforced-by', 'lesson-debt-reason']);
   assert.deepEqual(all(lesson('a reminder', 'kit/x.js')), ['lesson-enforced-by']);
+});
+
+// ---------------------------------------------------------------------------- goals: `factory intake check` (intake plan step 4)
+
+const FACTORY = path.resolve(KIT, '..', 'factory-core', 'bin', 'factory.js');
+const D = '[decided: Ana, 2026-12-16]';
+// Every template line that holds a placeholder, by its start, filled for makeRepo's PaymentService. A new placeholder
+// line in the template has no entry and fails the fill, so the template and this goal cannot drift apart.
+const FILL = [
+  ['# Goal:', '# Goal: refunds report their id'], ['- Slug:', '- Slug: refund-id'], ['- Date:', '- Date: 2026-12-16'],
+  ['- Agreed by:', '- Agreed by: Ana and Claude on 2026-12-16'], ['- Status:', '- Status: agreed'], ['- Work type:', '- Work type: fix'],
+  ['- Risk:', '- Risk: normal'], ['- Size: {{S|M|L}}\n', '- Size: S\n'], ['- Domain:', '- Domain: api'],
+  ['{{two to five', 'A refund names the id it refunded.'], ['- {{user or', '- Support: they see which charge was refunded.'],
+  ['- G1.', '- G1. A refund returns its id.'], ['- G2.', '- G2. An unknown id is refused.'], ['- {{explicitly', '- Partial refunds.'],
+  ['- {{must use', '- The charge path does not change.'], ['- {{question that', '- What does an unknown id return? → a refusal.'],
+  ['- Change type:', `- Change type: fix ${D}`], ['- Size: {{S|M|L}} {{tag}}', `- Size: S ${D}`], ['- One PR:', `- One PR: yes ${D}`],
+  ['| `{{name}}`', '| `refund` | method | no | - | change | [verified: src/payment.ts:6] |'],
+  ['- {{value}}:', `- refund id: computed from the argument ${D}`],
+  ['- {{path}}', '- src/routes.ts [verified: factory impact src/payment.ts]'], ['- Impact is', null],
+  ['- Class:', `- Class: additive ${D}`], ['- Breaking:', null], ['- {{risk tag}}', null],
+  ['- AC1.', `- AC1. When \`refund\` is called with id \`r1\`, the PaymentService shall return \`r1\`. ${D}`],
+  ['- AC2.', `- AC2. If \`refund\` is called with an unknown id, then the PaymentService shall throw \`not found\`. ${D}`],
+  ['- {{term}}', '- refund: `src/payment.ts` [verified: src/payment.ts:6] `async refund`'],
+  ['- {{what was read}}', '- Where refunds go → the db [verified: src/payment.ts:7] `this.db.refund(id)`'],
+  ['- {{question}}', `- What does an unknown id return? → a refusal ${D}`],
+];
+function filledGoal() {
+  return fs.readFileSync(path.join(KIT, 'templates', 'goal.md'), 'utf8').split('\n').flatMap((line) => {
+    if (!line.includes('{{')) return [line];
+    const hit = FILL.find(([start]) => `${line}\n`.startsWith(start));
+    assert.ok(hit, `no fill for the template line: ${line}`);
+    return hit[1] === null ? [] : [hit[1]];
+  }).join('\n');
+}
+/** makeRepo with factory-core set up, and a PATH whose `factory` is this repository's factory-core. */
+function factoryRepo(t) {
+  const repo = makeRepo(t);
+  const bin = path.join(path.dirname(repo), 'bin');
+  write(bin, 'factory', `#!/bin/sh\nexec "${process.execPath}" "${FACTORY}" "$@"\n`);
+  fs.chmodSync(path.join(bin, 'factory'), 0o755);
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  for (const args of [['init'], ['map', 'build']]) assert.equal(spawnSync('factory', args, { cwd: repo, env }).status, 0, args.join(' '));
+  return { repo, env };
+}
+
+test('a goal from the filled template passes factory intake check; one [open] item refuses it', (t) => {
+  const { repo, env } = factoryRepo(t);
+  const p = write(repo, 'docs/goals/refund-id.md', filledGoal());
+  let r = runScript('validate_docs.js', [p, '--repo', repo], { env });
+  assert.equal(r.returncode, 0, r.stderr);
+  assert.ok(!r.stderr.includes('notice'), r.stderr);
+  write(repo, 'docs/goals/refund-id.md', filledGoal().replace(`- Class: additive ${D}`, '- Class: additive [open: is a break acceptable?]'));
+  r = runScript('validate_docs.js', [p, '--repo', repo], { env });
+  assert.equal(r.returncode, 2);
+  assert.match(r.stderr, /refund-id\.md:(\d+): intake-check: C1 line \1: still open: is a break acceptable\?/);
+});
+
+test('without factory-core a goal is not checked, and validate-docs says so instead of passing silently', (t) => {
+  const { repo } = factoryRepo(t);
+  const p = write(repo, 'docs/goals/refund-id.md', filledGoal().replace(`- Class: additive ${D}`, '- Class: additive [open: is a break acceptable?]'));
+  const noFactory = { ...process.env, PATH: path.join(repo, 'src') };
+  let r = runScript('validate_docs.js', [p, '--repo', repo, '--json'], { env: noFactory });
+  assert.equal(r.returncode, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).notices[0], /^docs\/goals\/refund-id\.md: factory-core is not set up here .*`factory intake check` did not run, so this goal's facts are not verified$/);
+  fs.rmSync(path.join(repo, 'factory'), { recursive: true });
+  r = runScript('validate_docs.js', [p, '--repo', repo], { env: noFactory });
+  assert.match(r.stderr, /^validate-docs: notice: docs\/goals\/refund-id\.md: factory-core is not set up here/m);
+});
+
+test('a goal dated before the intake sections existed is not run through factory intake check', (t) => {
+  const { repo, env } = factoryRepo(t);
+  const p = write(repo, 'docs/goals/old.md', GOOD_GOAL);
+  const r = runScript('validate_docs.js', [p, '--repo', repo], { env });
+  assert.equal(r.returncode, 0, r.stderr);
+  assert.ok(!r.stderr.includes('notice'), r.stderr);
 });
