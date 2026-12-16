@@ -432,3 +432,75 @@ test('map: jest.mock / vi.mock / requireActual / importActual link the test to t
   assert.deepEqual(mocks, ['src/api/db.test.js:1', 'src/api/db.test.js:2', 'src/ui/x.test.js:1', 'src/ui/x.test.js:2']);
   assert.ok(m.unresolved.some((u) => u.at === 'src/ui/x.test.js:3' && u.kind === 'unresolved-import'), 'a mock of a missing file is reported');
 });
+
+// Tester A, re-test 4 (V1): a loader outside the scope that could reach the target.
+test('impact: a dynamic load anywhere whose static part could reach the target makes the answer partial and is listed; one with no static part only counts in scope', (t) => {
+  const root = makeFixture({ files: {
+    'src/api/index.js': 'export const x = 1;\n',
+    'tools/loader.js': "export const load = (n) => require(`../src/${n}/index.js`);\nexport const l = (x) => import('./locales/' + x);\nexport const any = (x) => import(x);\n",
+    'tools/api.js': "export const page = (n) => import(`../src/api/${n}`);\nexport const own = (n) => require(__dirname + '/' + n);\n",
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.unresolved.filter((u) => u.from.startsWith('tools/')).map((u) => `${u.at} ${u.detail || ''}`), [
+    'tools/api.js:1 src/api/*', 'tools/api.js:2 ', 'tools/loader.js:1 src/*/index.js', 'tools/loader.js:2 tools/locales/*', 'tools/loader.js:3 ',
+  ]);
+  runCli(root, ['map', 'build']);
+  const callers = (f) => impact(root, [f]).unknown.unresolved_callers.map((u) => u.at);
+  const r = impact(root, ['src/api/index.js']);
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(callers('src/api/index.js'), ['tools/api.js:1', 'tools/loader.js:1']);
+  assert.match(formatImpact(r), /2 dynamic load\(s\) elsewhere could reach a target/);
+  assert.deepEqual(callers('src/api/history.js'), ['tools/api.js:1']);
+  assert.equal(impact(root, ['src/ui/history.js']).status, 'complete', 'import(x) and other folders do not reach it');
+});
+
+// Tester A, re-test 4 (V5): Vite starts every app from index.html.
+test("map: an HTML file's <script src> and <link rel=modulepreload href> link like an import ('/x' from the HTML's folder)", (t) => {
+  const root = makeFixture({ files: {
+    'src/api/index.js': 'export const x = 1;\n',
+    'index.html': '<!doctype html><html><body>\n<script type="module" src="/src/api/index.js?v=2"></script>\n</body></html>\n',
+    'web/index.html': "<link rel='modulepreload' href='../src/lib/format.js'>\n<script src=\"https://cdn.example.com/x.js\"></script>\n",
+  } });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/index.js']);
+  assert.ok(Object.values(r.impacted).flat().some((f) => f.file === 'index.html' && f.at === 'index.html:2'));
+  assert.equal(r.status, 'complete');
+  assert.ok(Object.values(impact(root, ['src/lib/format.js']).impacted).flat().some((f) => f.file === 'web/index.html'));
+  writeFiles(root, { 'index.html': "<script type=\"module\">\nimport '/src/api/index.js';\n</script>\n" });
+  commitAll(root);
+  runCli(root, ['map', 'build']);
+  assert.deepEqual(impact(root, ['src/api/index.js']).unknown.mentions.map((x) => x.at), ['index.html:2'], 'the net searches HTML too');
+});
+
+// Tester A, re-test 4 (V6): Jest's <rootDir> and editor placeholders start a path.
+test('impact: a path that starts with <rootDir>, ${workspaceFolder} or $PROJECT_DIR$ names the target by path from the config folder', (t) => {
+  const root = makeFixture({ files: {
+    'jest.config.js': "module.exports = { setupFiles: ['<rootDir>/src/api/history.js'], testEnvironment: '<rootDir>/src/lib/format.js' };\n",
+    '.idea/runConfigurations/dev.xml': '<option name="file" value="$PROJECT_DIR$/src/services/history-service.js" />\n',
+    '.vscode/launch.json': '{ "configurations": [{ "program": "${workspaceFolder}/src/events/listeners.js" }] }\n',
+  } });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const net = (f) => impact(root, [f]).unknown.mentions.filter((x) => x.reason).map((x) => x.at);
+  assert.deepEqual(net('src/api/history.js'), ['jest.config.js:1']);
+  assert.deepEqual(net('src/lib/format.js'), ['jest.config.js:1']);
+  assert.deepEqual(net('src/services/history-service.js'), ['.idea/runConfigurations/dev.xml:1']);
+  assert.deepEqual(net('src/events/listeners.js'), ['.vscode/launch.json:1']);
+});
+
+// Tester A, re-test 4 (V4): serverless and SAM name a handler as path/file.export.
+test('map: a serverless or SAM handler (path/file.export) links the file it runs, JS or Python', (t) => {
+  const root = makeFixture({ files: {
+    'serverless.yml': 'service: x\nfunctions:\n  user:\n    handler: src/api/history.handler\n  gone:\n    handler: src/api/nope.handler\n',
+    'aws/template.yaml': 'Resources:\n  Fn:\n    Properties:\n      CodeUri: hello/\n      Handler: app.lambda_handler\n',
+    'aws/hello/app.py': 'def lambda_handler(e, c):\n    return 1\n',
+  } });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  assert.deepEqual(m.edges.filter((e) => e.type === 'runs' && !e.from.endsWith('package.json')).map((e) => `${e.from} ${e.to} ${e.at}`).sort(), [
+    'aws/template.yaml aws/hello/app.py aws/template.yaml:5', 'serverless.yml src/api/history.js serverless.yml:4',
+  ]);
+  assert.ok(m.unresolved.some((u) => u.at === 'serverless.yml:6' && u.kind === 'unresolved-import'), 'a handler that names no file is reported');
+});

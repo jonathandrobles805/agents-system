@@ -298,11 +298,11 @@ export function buildAll(root, { packs = PACKS } = {}) {
       const folded = new Set();
       for (const l of findLoaders(p.code, p.lineOf, { file: p.file, imports: p.allImports, resolve: (spec) => resolveAll(p.file, spec) })) {
         const at = `${p.file}:${l.line}`;
+        folded.add(l.offset);
         if (l.dynamic) {
-          unresolved.push({ from: p.file, kind: 'dynamic-import', at, producer: 'core' });
+          unresolved.push({ from: p.file, kind: 'dynamic-import', at, ...(l.pattern ? { detail: l.pattern } : {}), producer: 'core' });
           continue;
         }
-        folded.add(l.offset);
         const found = resolveAll(p.file, l.spec);
         if (!found.length && (l.spec.startsWith('.') || found.reason)) unresolved.push({ from: p.file, kind: 'unresolved-import', at, detail: l.spec, producer: 'core' });
         for (const t of found) if (t !== p.file) add(p.file, t, 'imports', at);
@@ -360,6 +360,33 @@ export function buildAll(root, { packs = PACKS } = {}) {
       if (typeof path !== 'string' || path.includes('*')) continue;
       const at = `${f}:${lineOf(Math.max(0, text.indexOf(JSON.stringify(value))))}`;
       for (const t of resolveAll(f, path.startsWith('.') ? path : `./${path}`)) if (t !== f) add(f, t, 'runs', at);
+    }
+  }
+
+  // A serverless or SAM function names its handler as path/file.export (a
+  // Python module may be dotted), from the config's folder or a CodeUri in it.
+  for (const f of files) {
+    if (!/(?:^|\/)(?:serverless|template)\.ya?ml$/.test(f) || nodes[f].read === 'unread') continue;
+    const text = readText(join(root, f)) ?? '';
+    const lineOf = lineIndex(text);
+    const uris = ['', ...[...text.matchAll(/^\s*CodeUri:\s*['"]?([\w./-]+)['"]?\s*$/gm)].map((m) => m[1])];
+    for (const m of text.matchAll(/^\s*(?:-\s*)?[Hh]andler:\s*['"]?([\w./-]+)\.\w+['"]?[ \t]*$/gm)) {
+      const at = `${f}:${lineOf(m.index + m[0].search(/\S/))}`;
+      const hits = new Set(uris.flatMap((u) => [m[1], m[1].replace(/\./g, '/')].flatMap((b) => ['.js', '.mjs', '.cjs', '.ts', '.py'].map((x) => posix.join(posix.dirname(f), u, b + x)))).filter((c) => nodes[c]?.kind === 'file'));
+      if (!hits.size) unresolved.push({ from: f, kind: 'unresolved-import', at, detail: m[1], producer: 'core' });
+      for (const t of hits) add(f, t, 'runs', at);
+    }
+  }
+
+  // An HTML page loads its scripts like imports; '/x' is from its folder (Vite's root).
+  for (const f of files) {
+    if (!/\.html?$/.test(f) || nodes[f].read === 'unread') continue;
+    const text = readText(join(root, f)) ?? '';
+    const lineOf = lineIndex(text);
+    for (const m of text.matchAll(/<(?:script\b[^>]*?\ssrc|link\b(?=[^>]*\brel\s*=\s*['"]?modulepreload)[^>]*?\shref)\s*=\s*(['"])([^'"]+)\1/gi)) {
+      const spec = m[2].replace(/[?#].*$/, '');
+      if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(spec)) continue;
+      for (const t of resolveAll(f, spec.startsWith('.') ? spec : `./${spec.replace(/^\//, '')}`)) add(f, t, 'imports', `${f}:${lineOf(m.index)}`);
     }
   }
 

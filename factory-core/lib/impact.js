@@ -11,7 +11,7 @@ import { configPath, readJson } from './repo.js';
 import { readCochange } from './map/cochange.js';
 import { readMap } from './map/build.js';
 import { allowRules, allowedBy, belowSyntactic, countsRow, isCode, reasonText, sortKeys } from './map/coverage.js';
-import { findMentions, findPathReferences, mentionTerms, pathTerms } from './mentions.js';
+import { escape, findMentions, findPathReferences, mentionTerms, pathTerms } from './mentions.js';
 import { createResolver } from './map/packages.js';
 import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
@@ -24,8 +24,9 @@ const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[
 export const isTest = (f) => TEST_FILE.test(f);
 const MUST_REVIEW = 50;
 // Configs and entry files that run code by path, searched by the safety net
-// although they are not code: manifests, Procfile, compose, CI, tsconfig.
-const CONFIG_FILE = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|Procfile|(?:docker-)?compose[^/]*\.ya?ml|[jt]sconfig[^/]*\.json|\.(?:gitlab-ci|travis|drone)\.ya?ml|(?:azure|bitbucket)-pipelines\.ya?ml)$|(?:^|\/)\.(?:github|gitea|forgejo)\/workflows\/[^/]+\.ya?ml$|(?:^|\/)\.circleci\/[^/]+\.ya?ml$/;
+// although they are not code: manifests, Procfile, compose, CI, tsconfig,
+// serverless/SAM/Netlify/Vercel, editor run configs, HTML entries.
+const CONFIG_FILE = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|Procfile|(?:docker-)?compose[^/]*\.ya?ml|[jt]sconfig[^/]*\.json|serverless\.ya?ml|template\.ya?ml|netlify\.toml|vercel\.json|[^/]+\.html?|\.vscode\/(?:launch|tasks)\.json|\.idea\/runConfigurations\/[^/]+\.xml|\.(?:gitlab-ci|travis|drone)\.ya?ml|(?:azure|bitbucket)-pipelines\.ya?ml)$|(?:^|\/)\.(?:github|gitea|forgejo)\/workflows\/[^/]+\.ya?ml$|(?:^|\/)\.circleci\/[^/]+\.ya?ml$/;
 const BARE_LANGS = new Set(['shell', 'docker', 'make']);
 // Skips with evidence that cannot hide one of our dependents: third-party
 // code, build output, secrets. Any other unread code (e.g. -factory-scan)
@@ -400,8 +401,19 @@ function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reache
       for (const p of n.partial) byReason[p] = (byReason[p] || 0) + 1;
     }
   }
+  // A dynamic load anywhere in the repo whose static part could reach a
+  // target (src/*/index.js) counts too; one with no static part only in scope.
+  const fileTargets = targets.filter((t) => map.nodes[t]?.kind === 'file');
+  const linked = (f, t) => reached.get(f)?.hop === 1 || g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f);
+  const reaches = (u) => {
+    if (u.kind !== 'dynamic-import' || !u.detail || partialFiles.has(u.from) || targets.includes(u.from)) return false;
+    const body = u.detail.replace(/\.[cm]?[jt]sx?$/, '').split('*').map(escape).join('.*');
+    const re = new RegExp(`^${body}(?:\\.\\w+)?(?:/index\\.\\w+)?$`);
+    return fileTargets.some((t) => re.test(t) && !linked(u.from, t));
+  };
+  const reaching = (map.unresolved || []).filter(reaches);
   const unresolvedCallers = (map.unresolved || [])
-    .filter((u) => partialFiles.has(u.from) || targets.includes(u.from))
+    .filter((u) => partialFiles.has(u.from) || targets.includes(u.from) || reaching.includes(u))
     .map((u) => ({ file: u.from, at: u.at, kind: u.kind, ...(u.detail ? { detail: u.detail } : {}) }));
 
   // Text mentions in files the map could not follow. Never secrets or binaries.
@@ -417,11 +429,9 @@ function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reache
   const mention = (m, extra) => ({ file: m.file, read: map.nodes[m.file].read, hit: m.hit, at: `${m.file}:${m.line}`, ...extra });
   // The safety net: any code file, read or not, whose strings name a target
   // file by path or module name while the map has no link between the two.
-  const fileTargets = targets.filter((t) => map.nodes[t]?.kind === 'file');
-  const linked = (f, t) => reached.get(f)?.hop === 1 || g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f);
   const roots = ['', ...manifests];
   const config = new Set(files.filter((f) => CONFIG_FILE.test(f) && searchable(map.nodes[f])));
-  const bare = new Set([...config].filter((f) => !f.endsWith('.json')).concat(files.filter((f) => BARE_LANGS.has(map.nodes[f].lang))));
+  const bare = new Set([...config].filter((f) => !/\.(?:json|html?)$/.test(f)).concat(files.filter((f) => BARE_LANGS.has(map.nodes[f].lang))));
   const net = findPathReferences(root, fileTargets, files.filter((f) => (isCode(f) || config.has(f)) && searchable(map.nodes[f])), {
     resolve: createResolver(root, files, tree.aliases, settings.platform_variants),
     bases: [...new Set([...roots, ...files.map((f) => ('/' + f).lastIndexOf('/src/')).flatMap((i, k) => (i < 0 ? [] : [files[k].slice(0, i + 3)]))])],
@@ -441,7 +451,7 @@ function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reache
   const targetPartial = targets.some((t) => map.nodes[t]?.partial);
 
   return {
-    status: unknownTargets.length ? 'unknown' : unknownFiles.length || namedByPath || packErrors.length || disabled.length || targetPartial ? 'partial' : 'complete',
+    status: unknownTargets.length ? 'unknown' : unknownFiles.length || namedByPath || reaching.length || packErrors.length || disabled.length || targetPartial ? 'partial' : 'complete',
     coverage: { scope: [...scope].sort(), packages: [...packages].sort(), read, explained: sortKeys(explained) },
     unknown: {
       targets: unknownTargets,
@@ -450,6 +460,7 @@ function coverageStatus(root, g, tree, targets, ignoredTargets, involved, reache
       unresolved_callers: unresolvedCallers,
       mentions,
       named_by_path: namedByPath,
+      dynamic_elsewhere: reaching.length,
       pack_errors: packErrors,
       packs_disabled: disabled,
     },
@@ -478,6 +489,7 @@ export function formatImpact(r) {
     const why = [
       u.files.length ? `${u.files.length} code file(s) in scope not fully read${reasons ? ` (${reasons})` : ''}` : '',
       u.named_by_path ? `${u.named_by_path} other file(s) name a target's path but have no link to it` : '',
+      u.dynamic_elsewhere ? `${u.dynamic_elsewhere} dynamic load(s) elsewhere could reach a target` : '',
       u.pack_errors.length ? `pack(s) failed: ${u.pack_errors.map((p) => p.id).join(', ')}` : '',
       u.packs_disabled.length ? `pack(s) disabled: ${u.packs_disabled.join(', ')}` : '',
     ].filter(Boolean).join('; ');
