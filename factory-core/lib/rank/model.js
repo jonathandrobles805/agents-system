@@ -18,7 +18,7 @@ import { buildAll } from '../map/build.js';
 import { belowSyntactic, isCode } from '../map/coverage.js';
 import { configPath, readJson } from '../repo.js';
 import { addWorktree, installConfig, removeWorktree } from '../eval/replay.js';
-import { hashOrder, round, sha256, sortKeys } from '../eval/stats.js';
+import { bootstrap, hashOrder, round, sha256, sortKeys } from '../eval/stats.js';
 import { graphCandidates, indexMap, isTest } from '../impact.js';
 import { MAX_FILES, WINDOW, commitsSince, headCommit, historyWindow, isShallow, readHistory } from './history.js';
 
@@ -193,29 +193,36 @@ export function fit(rows) {
 }
 
 // Held-out recall of the model's order at k = 1..MAX_K, pooled over every
-// changed file (files the pool never held count as misses), and the
+// changed file (files the pool never held count as misses), its 95% interval
+// at 10 and 20 (bootstrap over commits: a few bulk commits, such as
+// translation syncs, can carry a large share of the files), and the
 // same-folder yardstick on the same seeds.
 export function calibrate(model, g, commits, start, end) {
   const hits = new Array(MAX_K).fill(0);
-  const ids = new Set();
+  const perCommit = new Map(); // commit -> [hits@10, hits@20, truth]
   let truth = 0;
   let queries = 0;
   let folderSize = 0;
   let folderHits = 0;
   collect(g, commits, start, end, (q) => {
     const order = q.rows.map((r) => [predict(model, r.x), r]).sort((a, b) => b[0] - a[0] || (a[1].file < b[1].file ? -1 : 1));
+    const sums = perCommit.get(q.commit) || perCommit.set(q.commit, [0, 0, 0]).get(q.commit);
     order.slice(0, MAX_K).forEach(([, r], i) => {
-      if (r.y) for (let k = i; k < MAX_K; k++) hits[k]++;
+      if (!r.y) return;
+      for (let k = i; k < MAX_K; k++) hits[k]++;
+      if (i < 10) sums[0]++;
+      if (i < 20) sums[1]++;
     });
+    sums[2] += q.truth;
     truth += q.truth;
     queries++;
-    ids.add(q.commit);
     folderSize += q.folder.size;
     folderHits += q.folder.hits;
   });
   return {
-    holdout: { commits: ids.size, queries, truth },
+    holdout: { commits: perCommit.size, queries, truth },
     recall_at: Object.fromEntries([1, 2, 3, 5, 10, 20, 30, 50].map((k) => [k, round(hits[k - 1] / truth)])),
+    recall_ci: Object.fromEntries([10, 20].map((k, d) => [k, bootstrap([...perCommit.values()], (v) => v[d] / v[2], `ranker:${k}`).ci])),
     baseline_same_folder: { pooled: round(folderHits / truth), avg_size: round(folderSize / queries, 1) },
     budget: { k: hits.findIndex((v) => v / truth >= TARGET_RECALL) + 1 || MAX_K, target_recall: TARGET_RECALL },
   };
@@ -268,7 +275,7 @@ export async function train(root) {
   const pct = (x) => `${Math.round(x * 100)}%`;
   return {
     ok: true,
-    text: `Wrote factory/map/ranker.json. In this repo, on ${cal.holdout.commits} held-out commits the top 20 contained ${pct(cal.recall_at[20])} of the files that changed ` +
+    text: `Wrote factory/map/ranker.json. In this repo, on ${cal.holdout.commits} held-out commits the top 20 contained ${pct(cal.recall_at[20])} of the files that changed (95% CI ${cal.recall_ci[20].map(pct).join('-')}) ` +
       `(top 10: ${pct(cal.recall_at[10])}; same folder: ${pct(cal.baseline_same_folder.pooled)} with ${cal.baseline_same_folder.avg_size} files). must_review takes the top ${cal.budget.k}.`,
   };
 }
@@ -316,5 +323,6 @@ export function rank(root, g, targets, candidates, offer) {
     const why = explain(model, best.f);
     Object.assign(c, { p: round(best.p, 6), explain: why.length ? why : c.why.slice(0, 3) });
   }
-  return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout: model.holdout, recall_at: model.recall_at, baseline_same_folder: model.baseline_same_folder, k: model.budget.k };
+  const { holdout, recall_at, recall_ci, baseline_same_folder } = model;
+  return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder, k: model.budget.k };
 }

@@ -55,7 +55,7 @@ const trained = () => {
 
 test('rank train: two runs give the same bytes, with the held-out recall curve', () => {
   const { root, out, bytes } = trained();
-  assert.match(out, /on \d+ held-out commits the top 20 contained \d+% of the files that changed/);
+  assert.match(out, /on \d+ held-out commits the top 20 contained \d+% of the files that changed \(95% CI \d+%-\d+%\)/);
   const m = JSON.parse(bytes);
   assert.equal(m.model, 'lr');
   assert.ok(m.holdout.commits >= 40);
@@ -68,6 +68,7 @@ test('rank: a planted cross-folder coupling surfaces in must_review, explained b
   const { root } = trained();
   const r = impact(root, ['a/x.ts']);
   assert.equal(r.ranking.status, 'calibrated');
+  assert.match(formatImpact(r), /Ranking: learned .* the top 20 contained \d+% of the files that changed \(95% CI/);
   assert.equal(r.must_review[0].file, 'z/y.go', JSON.stringify(r.must_review));
   assert.match(r.must_review[0].explain[0], /changed together/);
   assert.ok(r.candidates.some((c) => c.file === 'a/w.ts'), 'pool: same-folder files join the graph candidates');

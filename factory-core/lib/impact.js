@@ -449,7 +449,7 @@ export function formatImpact(r) {
   const g = r.ranking;
   const pct = (x) => `${Math.round(x * 100)}%`;
   lines.push(g.status === 'calibrated'
-    ? `Ranking: learned from this repo's history (trained at ${g.trained_at_commit.slice(0, 9)}). On ${g.holdout.commits} held-out commits the top 20 contained ${pct(g.recall_at[20])} of the files that changed (same folder: ${pct(g.baseline_same_folder.pooled)} with ${g.baseline_same_folder.avg_size} files).`
+    ? `Ranking: learned from this repo's history (trained at ${g.trained_at_commit.slice(0, 9)}). On ${g.holdout.commits} held-out commits the top 20 contained ${pct(g.recall_at[20])} of the files that changed (95% CI ${g.recall_ci[20].map(pct).join('-')}; same folder: ${pct(g.baseline_same_folder.pooled)} with ${g.baseline_same_folder.avg_size} files).`
     : `Ranking: UNCALIBRATED (${g.reason}). Today's link scores, no recall claim.`);
   lines.push(`Must review (${r.must_review.length} of ${r.candidates.length}, highest first):`);
   if (!r.must_review.length) lines.push(`  ${none}`);
