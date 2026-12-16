@@ -315,6 +315,19 @@ test('xproc: port messages pair per port name and the fields they carry; an unkn
   assert.deepEqual(unresolvedAt(m, 'src/ui/send.js:1').map((u) => u.kind), ['unknown-name']);
 });
 
+// Tester B, re-test 2: MetaMask `persistenceManager.get({ validateVault: false, reportErrors })`
+// became storage key `reportErrors`.
+test('xproc: an options object passed to a storage wrapper is not storage keys unless the wrapper passes it on as keys', () => {
+  const m = build(repo({
+    'src/store/raw.ts': "export async function seed(data) { await browser.storage.local.set(data); }\nexport const load = (keys) => browser.storage.local.get(keys);\nexport class Manager { async get({ validateVault, reportErrors }) { return validateVault && reportErrors; } }\n",
+    'src/ui/a.ts': "import { Manager, load, seed } from '../store/raw';\nconst pm = new Manager();\npm.get({ validateVault: false, reportErrors: true });\nseed({ theme: 'dark' });\nload({ lang: 'en' });\n",
+  }));
+  for (const k of ['validateVault', 'reportErrors']) assert.equal(m.nodes[`channel:storage:${k}`], undefined, k);
+  assert.deepEqual(unresolvedAt(m, 'src/ui/a.ts:3').map((u) => u.kind), ['unknown-name']);
+  assert.ok(edge(m, 'src/ui/a.ts', 'channel:storage:theme', 'writes-key'));
+  assert.ok(edge(m, 'src/ui/a.ts', 'channel:storage:lang', 'reads-key'));
+});
+
 test('xproc: storage and runtime calls on any extension API object count', () => {
   const m = build(repo({
     'src/bg/c.js': "class C { lock() { this.extension.storage.session.set({ isFirst: false }); } }\nbrowserApi.runtime.sendMessage({ type: 'x' });\n",

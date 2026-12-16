@@ -412,6 +412,8 @@ function wrapperSites(S, file, keys, fields) {
   const out = [];
   const names = (list) => list.sort().map(esc).join('|');
   const bare = [...bound].filter(([, a]) => a.role).map(([n]) => n);
+  // Storage functions that pass a parameter on as the keys (`load(keys) { storage.get(keys) }`).
+  const passOn = new Set([...keys].filter(([, a]) => a.role && a.transport === 'storage').map(([k]) => k.split('\0')[1]));
   const calls = [...s.code.matchAll(new RegExp(`(?<![\\w$])(?:this\\.)?(${names([...bound.keys()])})\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)\\s*(?:<[^>()]*>)?\\s*\\(`, 'g'))];
   if (bare.length) calls.push(...s.code.matchAll(new RegExp(`(?:(?<=\\bthis\\.)|(?<![\\w$.]|\\bfunction\\s+))(${names(bare)})\\s*(?:<[^>()]*>)?\\s*\\(`, 'g')));
   for (const m of calls.sort((a, b) => a.index - b.index)) {
@@ -423,7 +425,9 @@ function wrapperSites(S, file, keys, fields) {
     if (m[2] === undefined && /^\s*(?::[^{;=]*)?\{/.test(s.code.slice(close + 1, close + 200))) continue; // a method of that name being defined
     const site = { file, line: s.lineOf(m.index), index: m.index, transport: a.transport, role, wrapper: true, via: a.root };
     const first = args[0]?.text;
-    const found = role === 'recv' && first && listenerOf(S, file, first) && !/^['"`]/.test(first)
+    // An object given to any other wrapper function is its options (`get({ reportErrors })`), not keys.
+    const options = a.transport === 'storage' && first && !passOn.has(m[2] ?? m[1]) && spreadFields(S, file, first);
+    const found = options ? [{ ...site, dynamic: true }] : role === 'recv' && first && listenerOf(S, file, first) && !/^['"`]/.test(first)
       ? [checks(S, listenerOf(S, file, first), NAME_FIELDS, site)]
       : sitesFor(S, file, site, a.transport === 'storage' ? 'keys' : 'arg0', first);
     const [field, fixed] = fields.get(a.root)?.size === 1 ? [...fields.get(a.root)][0] : [];
