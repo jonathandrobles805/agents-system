@@ -12,6 +12,7 @@
 //   factory packs                    the framework packs detected, their evidence and counts  [--json]
 //   factory impact <target...>       ask the map what a change touches  [--depth N] [--json] [--allow-partial]
 //                                    exit 0 complete, 3 partial, 4 unknown, 1 error
+//   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
 //   factory eval <subcommand>        measure impact: select | replay | plant | sample | score | scip-check | gate
@@ -31,6 +32,7 @@ import { checkDiff } from '../lib/scope.js';
 import { configPath } from '../lib/repo.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { EVAL_FLAGS, runEval } from '../lib/eval/cli.js';
+import { train } from '../lib/rank/model.js';
 
 // ---- arguments: every command lists the flags it accepts ----
 const FLAGS = {
@@ -40,6 +42,7 @@ const FLAGS = {
   map: { '--base': true, '--reason': true, '--json': false },
   packs: { '--json': false },
   impact: { '--depth': true, '--json': false, '--allow-partial': false },
+  rank: {},
   'scope-check': { '--base': true },
   check: { '--base': true },
   eval: EVAL_FLAGS,
@@ -233,6 +236,13 @@ const commands = {
     // Silence is never "safe": a partial or unknown answer exits non-zero
     // unless the caller says it can handle one.
     return flag('--allow-partial') ? 0 : STATUS_EXIT[r.status];
+  },
+
+  async rank() {
+    if (argv[1] !== 'train') usageError('usage: factory rank train');
+    const r = await train(root);
+    console.log(r.text);
+    return r.ok;
   },
 
   'scope-check'() {
