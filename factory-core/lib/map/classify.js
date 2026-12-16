@@ -16,9 +16,9 @@
 //   4. Generated markers in the first lines ("Code generated ... DO NOT EDIT.",
 //      "@generated"): SCAN and tag "generated". Generated code holds real links.
 //      testdata/, __fixtures__/ and fixtures/ are scanned and tagged "fixture".
-//   5. Compiled output: SKIP. *.min.* / *.bundle.*, one very long line, an
-//      average line over 110 characters (JS/CSS over 4 KB), or a trailing
-//      sourceMappingURL comment.
+//   5. Compiled output: SKIP. *.min.* / *.bundle.*, one very long line, a
+//      median line over 110 characters with under 8% spaces (JS/CSS over
+//      4 KB), or a trailing sourceMappingURL comment.
 //   6. A folder name alone (vendor, third_party, dist, build, out): SCAN and
 //      tag "suspect-vendored", with a paste-ready .gitattributes line.
 // Size, binary and encoding limits are not decisions; build.js applies them
@@ -32,7 +32,7 @@ import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { matchesAny } from '../glob.js';
 
-export const CLASSIFIER_VERSION = 1;
+export const CLASSIFIER_VERSION = 2;
 const ATTRS = { 'linguist-vendored': 'vendored', 'linguist-generated': 'generated', 'factory-scan': 'scan' };
 const isSet = (v) => v === 'set' || v === 'true';
 const isOff = (v) => v === 'unset' || v === 'false';
@@ -198,8 +198,14 @@ export function createClassifier({ files, attrs, workspaces }) {
     if (!forced && text !== null) {
       const lines = text.split('\n');
       if (text.length > 5000 && lines.length <= 3 && lines.some((l) => l.length > 5000)) return skip('minified', { rule: 'one-long-line', detail: `${text.length} characters` });
-      if (text.length > 4096 && /\.(?:[cm]?js|css)$/.test(f) && text.length / lines.length > 110) {
-        return skip('minified', { rule: 'average-line', detail: `${Math.round(text.length / lines.length)} characters per line` });
+      // Long lines alone are not proof: hand-written files of long strings have
+      // them, and a script with a few huge JSON lines has a long average. In
+      // minified code most lines are long and almost nothing is a space
+      // (about 2%; written code 15% or more).
+      if (text.length > 4096 && /\.(?:[cm]?js|css)$/.test(f)) {
+        const median = lines.map((l) => l.length).sort((a, b) => a - b)[lines.length >> 1];
+        const spaces = Math.round((100 * (text.length - text.replace(/[ \t]/g, '').length)) / text.length);
+        if (median > 110 && spaces < 8) return skip('minified', { rule: 'long-lines', detail: `median line ${median} characters, ${spaces}% spaces` });
       }
       if (/[#@]\s*sourceMappingURL=\S+\s*(\*\/)?\s*$/.test(text.slice(-300))) return skip('compiled', { rule: 'source-map-comment', detail: 'sourceMappingURL' });
     }

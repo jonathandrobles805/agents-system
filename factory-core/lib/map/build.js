@@ -16,8 +16,8 @@
 // The output has no timestamp and is sorted, so the same code always gives
 // byte-for-byte the same map. Limits are in bytes, never in time.
 
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, lstatSync, openSync, readFileSync, readSync, readlinkSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { configPath, listFiles, readJson } from '../repo.js';
 import { matchesAny } from '../glob.js';
 import { isSecretPath } from '../scope.js';
@@ -56,8 +56,9 @@ const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json'
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
 // How surely a named import's link was resolved, surest first.
 const RES_ORDER = ['exact', 'namespace', 'ambiguous', 'syntactic-fallback'];
-// Non-literal import(x) / require(x): the target can't be named.
-const DYNAMIC_IMPORT = /\b(?:import|require)\s*\(\s*(?!['"\s)]|`[^`$]*`)/g;
+// import(x) / require(x) whose argument is not one whole quoted string (the only
+// form findImports links): a computed path, a literal joined with +, a template.
+const DYNAMIC_IMPORT = /\b(?:import|require)\s*\((?!\s*(?:'[^'\\\n]*'|"[^"\\\n]*")\s*\))(?!\s*\))/g;
 
 function readHead(abs) {
   const fd = openSync(abs, 'r');
@@ -134,13 +135,19 @@ export function buildAll(root, { packs = PACKS } = {}) {
     };
     let st;
     try {
-      st = statSync(abs);
+      st = lstatSync(abs);
     } catch {
       physical('unreadable');
       continue;
     }
     if (!st.isFile()) {
       physical('not-a-regular-file');
+      // A link is never followed: it could lead to a real .env or out of the
+      // repo. Its target is named only when it stays inside the repo.
+      if (st.isSymbolicLink()) {
+        const to = relative(root, resolve(dirname(abs), readlinkSync(abs))).replace(/\\/g, '/');
+        if (to && !/^\.\.(\/|$)/.test(to) && !isAbsolute(to)) n.link = to;
+      }
       continue;
     }
     if (st.size > MAX_SCAN_BYTES) {

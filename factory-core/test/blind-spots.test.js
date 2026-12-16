@@ -1,0 +1,162 @@
+// Regressions from independent tester A (and tester C's help defect): every
+// way a real dependent could be missed while the answer still said "complete".
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildMap } from '../lib/map/build.js';
+import { createClassifier } from '../lib/map/classify.js';
+import { formatImpact, impact } from '../lib/impact.js';
+import { cleanup, commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
+
+test('map: import()/require() of a literal joined with + is a dynamic-import, a whole literal is not', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/ui/dyn.js': [
+        "const m = 'history';",
+        "export const a = () => import('../api/' + m + '.js');",
+        "export const b = (n) => require('../api/' + n);",
+        'export const c = () => import(`../api/history.js`);',
+        'export const d = (n) => import( n );',
+        "export const e = () => import('../api/history.js');",
+        '',
+      ].join('\n'),
+    },
+  });
+  t.after(() => cleanup(root));
+  const m = buildMap(root);
+  const lines = m.unresolved.filter((u) => u.from === 'src/ui/dyn.js' && u.kind === 'dynamic-import').map((u) => u.at);
+  assert.deepEqual(lines, ['src/ui/dyn.js:2', 'src/ui/dyn.js:3', 'src/ui/dyn.js:4', 'src/ui/dyn.js:5']);
+  runCli(root, ['map', 'build']);
+  assert.equal(runCli(root, ['impact', 'src/api/history.js']).code, 3);
+});
+
+// 47 lines of long help sentences: hand-written, not minified.
+const longStrings = () =>
+  "import { listHistory } from '../services/history-service';\nexport const use = listHistory;\n" +
+  Array.from({ length: 45 }, (_, i) => `export const msg${i} = "A long translated help sentence for the settings page that explains things in detail, paragraph ${i}. More words. More words.";\n`).join('');
+
+test('classify: long hand-written lines are scanned; minified needs low whitespace too', () => {
+  const c = createClassifier({ files: ['a.js', 'b.js', 'har.js'], attrs: new Map(), workspaces: [] });
+  const text = longStrings();
+  assert.ok(text.length / text.split('\n').length > 110);
+  assert.equal(c('a.js', { head: text.slice(0, 4096), text }).decision, 'scan');
+  // A recorded script: short code lines and a few huge request bodies (k6 testdata/example.js).
+  const har = Array.from({ length: 30 }, (_, i) => `\tres = http.post(url, "${'{"k":"v"},'.repeat(800)}");\n\tsleep(${i});\n\tcheck(res);\n`).join('');
+  assert.equal(c('har.js', { head: har.slice(0, 4096), text: har }).decision, 'scan');
+  const minified = Array.from({ length: 40 }, (_, i) => `var a${i}=function(b,c){return b+c+${i}};`.repeat(4)).join('\n');
+  assert.equal(c('b.js', { head: minified.slice(0, 4096), text: minified }).reason, 'minified');
+});
+
+test('impact: a hand-written file of long strings is read and listed as an importer', (t) => {
+  const root = makeFixture({ files: { 'src/ui/strings.js': longStrings() } });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/services/history-service.js']);
+  assert.ok(r.candidates.some((c) => c.file === 'src/ui/strings.js'));
+});
+
+test('impact: explained skips in scope are counted in the banner; one that could hide a dependent is partial', (t) => {
+  const root = makeFixture({
+    files: {
+      '.gitattributes': 'src/ui/off.js -factory-scan\nsrc/ui/third.js linguist-vendored\n',
+      'src/ui/third.js': "import { fmt } from '../lib/format';\n",
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const vendored = runCli(root, ['impact', 'src/api/history.js']);
+  assert.equal(vendored.code, 0, vendored.out);
+  assert.match(vendored.out, /Coverage: complete for the code that was read; 1 code file\(s\) in scope skipped with a reason \(vendored-proven 1\)/);
+  assert.doesNotMatch(vendored.out, /every code file in scope was read/);
+
+  writeFiles(root, { 'src/ui/off.js': "import { fmt } from '../lib/format';\n" });
+  commitAll(root, 'off');
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/history.js']);
+  assert.equal(r.status, 'partial');
+  assert.ok(r.unknown.files.some((f) => f.file === 'src/ui/off.js' && f.reason === 'disabled-by-attribute'));
+  assert.equal(runCli(root, ['impact', 'src/api/history.js']).code, 3);
+});
+
+test('impact: an unread file outside the scope or allow-listed that names the target by path makes the answer partial', (t) => {
+  const root = makeFixture({
+    files: {
+      'src/events/run.rb': "system('node src/api/history.js')\n",
+      'src/lib/client.rb': "require_relative '../api/history'\n",
+      'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/lib/*.rb'], reason: 'checked by rubocop' }] } },
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = impact(root, ['src/api/history.js']);
+  assert.ok(!r.coverage.scope.includes('backend'), 'the files are outside the scope');
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(r.unknown.mentions.map((m) => m.at), ['src/events/run.rb:1', 'src/lib/client.rb:1']);
+  assert.match(formatImpact(r), /2 other file\(s\) the map could not read name a target's path/);
+});
+
+test('map check --base with a ref that does not resolve fails', (t) => {
+  const root = makeFixture();
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  commitAll(root, 'map');
+  for (const args of [['map', 'check', '--base', 'nosuchref'], ['check', '--base', 'nosuchref']]) {
+    const r = runCli(root, args);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /git ref "nosuchref" was not found/);
+  }
+  assert.equal(runCli(root, ['map', 'check', '--base', 'HEAD']).code, 0);
+});
+
+test('map: symlinks are never followed; each one gets a not-a-regular-file node', (t) => {
+  const outside = tempDir('outside-');
+  writeFileSync(join(outside, 'x.js'), 'const s = process.env.OUTSIDE_SECRET_NAME;\n');
+  const root = makeFixture({ files: { '.env': 'process.env.FROM_DOTENV\n' } });
+  t.after(() => cleanup(root));
+  mkdirSync(join(root, 'src/ui/links'));
+  symlinkSync('../../../.env', join(root, 'src/ui/links/cfg.js'));
+  symlinkSync(join(outside, 'x.js'), join(root, 'src/ui/links/out.js'));
+  symlinkSync('./nowhere.js', join(root, 'src/ui/links/dangling.js'));
+  git(root, 'add', '-f', '.');
+  commitAll(root, 'links');
+  const m = buildMap(root);
+  assert.deepEqual(m.nodes['src/ui/links/cfg.js'], { kind: 'file', section: 'ui', lang: 'javascript', read: 'unread', reason: 'not-a-regular-file', link: '.env' });
+  assert.equal(m.nodes['src/ui/links/out.js'].reason, 'not-a-regular-file');
+  assert.equal(m.nodes['src/ui/links/out.js'].link, undefined, 'a target outside the repo is not recorded');
+  assert.equal(m.nodes['src/ui/links/dangling.js'].reason, 'not-a-regular-file');
+  assert.equal(m.nodes['src/ui/links/dangling.js'].link, 'src/ui/links/nowhere.js');
+  assert.ok(!m.nodes['env:FROM_DOTENV'] && !m.nodes['env:OUTSIDE_SECRET_NAME']);
+});
+
+test('map skips --reason with an unknown reason fails and lists the valid ones', (t) => {
+  const root = makeFixture();
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const r = runCli(root, ['map', 'skips', '--reason', 'bogus']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /unknown reason "bogus"\. Valid reasons: .*vendored-proven, minified/);
+});
+
+test('CLI: --help shows only the usage, and each command (and eval subcommand) has its own help', (t) => {
+  const root = makeFixture({ map: false });
+  t.after(() => cleanup(root));
+  const top = runCli(root, ['--help']);
+  assert.equal(top.code, 0);
+  assert.match(top.out, /factory impact <target\.\.\.>/);
+  assert.doesNotMatch(top.out, /process\.exit|Returns the command|---- arguments/);
+  const imp = runCli(root, ['impact', '--help']);
+  assert.equal(imp.code, 0);
+  assert.match(imp.out, /^ {2}factory impact <target\.\.\.>/m);
+  assert.doesNotMatch(imp.out, /factory init/);
+  assert.match(imp.out, /Flags: --depth N, --json, --allow-partial, --repo PATH/);
+  const ev = runCli(root, ['eval', '--help']);
+  assert.equal(ev.code, 0, ev.out);
+  assert.match(ev.out, /replay +--corpus/);
+  assert.match(ev.out, /gate +<results/);
+  const replay = runCli(root, ['eval', 'replay', '--help']);
+  assert.equal(replay.code, 0, replay.out);
+  assert.match(replay.out, /replay +--corpus corpus\.json/);
+  assert.match(replay.out, /--run-log/);
+  assert.doesNotMatch(replay.out, /select|gate/);
+});
