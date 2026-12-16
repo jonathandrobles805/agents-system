@@ -60,26 +60,42 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   // from, times how strong that link is, times 0.6 for each extra step.
   // A link shared by many files (a module imported by 300 files, a handler
   // called from 200 places) is weak evidence for any one of them.
+  // A barrel edge (the importer's names are defined in another file) is
+  // followed one step from the start and never further: past the first step
+  // its importers only make the weak tail of the list.
   const fan = (n) => 1 + Math.log10(Math.max(1, n));
-  const reached = new Map(); // node -> { hop, reason, at, via, score }
+  const reached = new Map(); // node -> { hop, reason, at, via, score, weak }
   const queue = [];
   const scoreOf = (n) => (targets.includes(n) ? 1 : reached.get(n)?.score ?? 0);
-  const visit = (node, hop, reason, at, via, weight) => {
+  const visit = (node, hop, reason, at, via, weight, barrel = false) => {
     if (targets.includes(node)) return;
     const score = scoreOf(via) * weight * (hop > 1 ? 0.6 : 1);
+    const weak = barrel && hop > 1;
     const prev = reached.get(node);
-    if (prev) {
-      if (score > prev.score) Object.assign(prev, { reason, at, via, score });
+    if (prev && !(prev.weak && !weak)) {
+      if (prev.weak === weak && score > prev.score) Object.assign(prev, { reason, at, via, score });
+      if (prev.held && !barrel && hop < depth) {
+        prev.held = false;
+        queue.push(node);
+      }
       return;
     }
-    reached.set(node, { hop, reason, at, via, score });
-    if (hop < depth) queue.push(node);
+    reached.set(node, { hop, reason, at, via, score, weak, held: barrel });
+    if (hop < depth && !barrel) queue.push(node);
   };
+  const importReason = (e) =>
+    e.weak ? 'imports names it re-exports from other files'
+      : e.res === 'syntactic-fallback' ? `imports ${e.names.join(', ')}, not followed past this barrel (${e.reason})`
+        : e.via ? `imports ${e.names.join(', ')} through ${e.via.join(' > ')}` : 'imports';
   const expand = (node, hop) => {
     const kind = map.nodes[node]?.kind;
     if (kind === 'file') {
       const importers = into(node, 'imports');
-      for (const e of importers) visit(e.from, hop, 'imports', e.at, node, 1 / fan(importers.length));
+      const strong = importers.filter((e) => !e.weak).length;
+      for (const e of importers) {
+        const weight = (e.res === 'syntactic-fallback' ? 0.5 : 1) / fan(e.weak ? importers.length : strong);
+        visit(e.from, hop, importReason(e), e.at, node, weight, !!e.weak);
+      }
       for (const e of into(node, 'mocks')) visit(e.from, hop, 'mocks', e.at, node, 0.9);
       for (const e of into(node, 'declared')) visit(e.from, hop, `declared link${e.why ? ': ' + e.why : ''}`, e.at, node, 0.9);
       const hub = (type, back, label) => {
@@ -128,7 +144,7 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
     if (isTest(t)) continue;
     for (const dep of outOf(t, 'imports')) {
       const users = into(dep.to, 'imports').filter((e) => e.from !== t);
-      for (const u of users) siblings.push({ file: u.from, via: dep.to, at: u.at, score: 0.5 / (fan(users.length) * fan(users.length)) });
+      for (const u of users) siblings.push({ file: u.from, via: dep.to, at: u.at, score: 0.5 / (fan(users.length) * fan(users.length)), weak: !!(dep.weak || u.weak) });
     }
   }
 
@@ -185,32 +201,37 @@ export function impact(root, targets, { depth = 2, map = null } = {}) {
   const bySection = {};
   for (const [f, r] of impactedFiles) {
     const s = map.nodes[f].section || '(no section)';
-    (bySection[s] ||= []).push({ file: f, direct: r.hop === 1, reason: r.reason, at: r.at, via: r.via });
+    (bySection[s] ||= []).push({ file: f, direct: r.hop === 1, reason: r.reason, at: r.at, via: r.via, ...(r.weak ? { weak: true } : {}) });
   }
   for (const list of Object.values(bySection)) list.sort((a, b) => Number(b.direct) - Number(a.direct) || (a.file < b.file ? -1 : 1));
 
   // ----- one ranked list of candidate files -----
   const candidates = new Map();
-  const offer = (file, score, why) => {
+  // Weak: only reached through a barrel edge. Kept, so the full list still
+  // holds every file a barrel ties in, but after every other candidate.
+  const offer = (file, score, why, weak = false) => {
     if (targets.includes(file) || map.nodes[file]?.kind !== 'file') return;
-    const c = candidates.get(file) || { file, score: 0, why: [] };
+    const c = candidates.get(file) || { file, score: 0, why: [], weak: true };
+    if (c.weak && !weak) Object.assign(c, { score: 0, why: [], weak: false });
+    if (weak && !c.weak) return;
     c.score = Math.max(c.score, score);
     c.why.push(why);
     candidates.set(file, c);
   };
   for (const [f, r] of reached) {
     if (map.nodes[f]?.kind !== 'file') continue;
-    offer(f, r.score, `${r.reason} (${r.at})`);
+    offer(f, r.score, `${r.reason} (${r.at})`, r.weak);
   }
-  for (const sb of siblings) offer(sb.file, sb.score, `also uses ${sb.via} (${sb.at})`);
+  for (const sb of siblings) offer(sb.file, sb.score, `also uses ${sb.via} (${sb.at})`, sb.weak);
   for (const t of targets) {
-    for (const e of outOf(t, 'imports')) offer(e.to, isTest(t) ? 0.85 : 0.6, `imported by ${t} (${e.at})`);
+    for (const e of outOf(t, 'imports')) offer(e.to, (isTest(t) ? 0.85 : 0.6) * (e.weak ? 0.1 : 1), `imported by ${t} (${e.at})`, !!e.weak);
   }
   for (const c of cardRules) offer(c.file, 0.9, `card rule: ${c.because}${c.why ? ' - ' + c.why : ''}`);
   for (const h of history) offer(h.file, 0.7 * h.ratio, `changed together ${h.together} times`);
+  // Sorted on full-precision scores; only the text output rounds.
   const ranked = [...candidates.values()]
-    .map((c) => ({ ...c, score: Math.round(c.score * 100) / 100 }))
-    .sort((a, b) => b.score - a.score || (a.file < b.file ? -1 : 1));
+    .sort((a, b) => a.weak - b.weak || b.score - a.score || (a.file < b.file ? -1 : 1))
+    .map(({ weak, ...c }) => (weak ? { ...c, weak } : c));
 
   return {
     targets,
@@ -364,7 +385,7 @@ export function formatImpact(r) {
   lines.push('');
   lines.push('Ranked candidates (score 0-1, highest first):');
   if (!r.candidates.length) lines.push(`  ${none}`);
-  for (const c of r.candidates.slice(0, r.top || 30)) lines.push(`  ${c.score.toFixed(2)}  ${c.file}  (${c.why[0]})`);
+  for (const c of r.candidates.slice(0, r.top || 30)) lines.push(`  ${c.score.toFixed(2)}  ${c.file}  (${c.why[0]})${c.weak ? '  [weak: only through a barrel]' : ''}`);
   if (r.candidates.length > (r.top || 30)) lines.push(`  ... ${r.candidates.length - (r.top || 30)} more (use --json for all)`);
   block('Outside consumers (cannot be changed in this repo):', r.outside_consumers, (c) => `  ${c.consumer}  (${c.reason})`);
   block('Card rules ("if this changes, also update"):', r.card_rules, (c) => `  ${c.file}  (because ${c.because} changed${c.why ? ': ' + c.why : ''})`);

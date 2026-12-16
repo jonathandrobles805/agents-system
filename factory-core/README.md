@@ -321,6 +321,17 @@ Optional `factory/map/settings.json`:
 }
 ```
 
+**Barrel files.** A named import is linked to the file that **defines** the name, following `export * from`, `export { x } from`, `export * as ns from` and `import { x } …; export { x }` the way JavaScript does (ECMA-262 `ResolveExport`): `default` never comes through `export *`, and a cycle ends the search. `import * as ns` counts the `ns.x` it reads; a namespace used any other way, `import 'x'`, `import()` and a bare `require()` link to the whole module. Each named link carries `res`:
+
+| `res` | Meaning |
+|---|---|
+| `exact` | The name was followed to its definition. Through a barrel the link also has `names` and `via` (the barrels passed, in order). |
+| `namespace` | The name is an `export * as ns`: the link goes to that module. |
+| `ambiguous` | Two `export *` give the name from different files: both are linked. |
+| `syntactic-fallback` | The name could not be followed (`reason`: `name-not-found`, `default-not-exported`, `outside-the-repo`, `star-export-outside-the-repo`, `star-export-not-read`, `chain-too-deep` past 32 hops, `too-many-star-exports` past 5,000 per name). The link goes to the barrel itself, never dropped. |
+
+The link to the barrel the names passed through stays, marked `"weak": true`.
+
 Node kinds: `file`, `route`, `env`, `table`, `event`, `key`, `consumer`, plus any kind a pack adds. Every link carries its `producer` (`core`, `pack:<id>@<v>`, `declared`, `consumers`) and a `confidence` from 0 to 1: 1 for resolved imports, definitions, env reads and links people wrote; 0.9 for an exact route call, a table use or a named handler; 0.8 for events and calls by name; 0.7 for a route call matched by its ending only.
 
 ### Same code, same map
@@ -429,6 +440,8 @@ These are **candidates**, each with the reason and the line behind it. Deciding 
 | A file the changed file imports | 0.6 |
 | Changed together in history | 0.7 × how often |
 | Each extra step away | half the score of the step before |
+
+Through barrels: a file that imports a name through a barrel counts as a direct importer of the file that defines it. A barrel edge is followed one step from the start (changing a barrel lists everyone who imports from it) but never further. A name the map could not follow counts at half weight. Files reached **only** through a barrel edge (they import other names from it) stay in the list marked `"weak": true` (`[weak: only through a barrel]` in the text) and always come after every other candidate, so the full list still holds everything. Scores are sorted at full precision (the JSON keeps it); only the text output rounds.
 
 Step 3 can take the top of the list first and stop when candidates stop holding up.
 
