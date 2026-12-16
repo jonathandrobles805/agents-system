@@ -1,6 +1,7 @@
 // What each scanner finds in one source file. Every finding carries the line it
 // came from, so every link in the map can be checked by a person.
 
+import { posix } from 'node:path';
 import { stringLiterals, stringSpans } from './source.js';
 
 // ---------- imports ----------
@@ -216,8 +217,9 @@ export function matchParen(code, i) {
   return code.length;
 }
 
-// Top-level arguments between "(" at open and ")" at close.
-function splitArgs(code, open, close) {
+// Top-level arguments between "(" at open and ")" at close (or the parts
+// between another separator).
+export function splitArgs(code, open, close, sep = ',') {
   const args = [];
   let depth = 0;
   let start = open + 1;
@@ -227,7 +229,7 @@ function splitArgs(code, open, close) {
       i = skipString(code, i) - 1;
     } else if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c)) depth--;
-    else if (c === ',' && depth === 0) {
+    else if (c === sep && depth === 0) {
       args.push({ text: code.slice(start, i).trim(), start });
       start = i + 1;
     }
@@ -235,6 +237,202 @@ function splitArgs(code, open, close) {
   const last = code.slice(start, close).trim();
   if (last) args.push({ text: last, start });
   return args;
+}
+
+// ---------- loaders: code run by a path built at runtime ----------
+// new Worker(x), require(x) / import(x), new URL(x, import.meta.url), and
+// child_process fork(x), spawn|execFile('node', [x]) and exec('node x'). x is
+// folded from literals, templates, `+`, the file's own consts, __dirname,
+// __filename, import.meta.{dirname,filename,url}, path.join/resolve/dirname,
+// fileURLToPath, require.resolve and new URL(.., import.meta.url). A fold is a
+// string (IN_REPO starts a path from the repository root), null when a piece
+// is unknown, or false when it leaves the repository. A whole literal is left
+// to findImports (a module) or to the impact safety net (a path relative to
+// the working folder), and a data read (readFile(x)) is no loader.
+const IN_REPO = '\0';
+const PATH_MODULE = /^(?:node:)?path(?:\/posix)?$/;
+const CP_MODULE = /^(?:node:)?child_process$/;
+const CP_FNS = 'fork|spawn|spawnSync|execFile|execFileSync|exec|execSync';
+const isQuoted = (t) => /^(['"])[^'"\n]*\1$/.test(t);
+const isLiteral = (t) => isQuoted(t) || /^`[^`$]*`$/.test(t);
+
+// A folded value as a path from the repository root, or null.
+export function repoPath(v) {
+  const n = posix.normalize(v);
+  return n === IN_REPO ? '' : n.startsWith(`${IN_REPO}/`) ? n.slice(2) : null;
+}
+
+// The end of the expression starting at i: a `;` or `,` at depth 0, a closing
+// bracket, or a line break that neither ends nor starts with an operator.
+function exprEnd(code, i) {
+  let depth = 0;
+  for (; i < code.length; i++) {
+    const c = code[i];
+    if (c === "'" || c === '"' || c === '`') i = skipString(code, i) - 1;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) {
+      if (--depth < 0) return i;
+    } else if (depth === 0 && (c === ';' || c === ',')) return i;
+    else if (depth === 0 && c === '\n' && !/[+(,=?:]\s*$/.test(code.slice(Math.max(0, i - 40), i)) && !/^\s*[+.?:]/.test(code.slice(i + 1, i + 40))) return i;
+  }
+  return i;
+}
+
+// name -> the expression of `const name = ...`; null when declared twice.
+function constExprs(code) {
+  const out = new Map();
+  for (const m of code.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=(?![=>])/g)) {
+    const start = m.index + m[0].length;
+    out.set(m[1], out.has(m[1]) ? null : code.slice(start, exprEnd(code, start)));
+  }
+  return out;
+}
+
+export function pathFolder(code, file, imports, resolve) {
+  const bound = (mod) => {
+    const recv = new Set();
+    const fns = new Map();
+    for (const [local, i] of imports) if (mod.test(i.spec)) (i.imported === '*' || i.imported === 'default' ? recv.add(local) : fns.set(local, i.imported));
+    return { recv, fns };
+  };
+  const path = bound(PATH_MODULE);
+  path.recv.add('path');
+  const dir = posix.dirname(file) === '.' ? IN_REPO : `${IN_REPO}/${posix.dirname(file)}`;
+  let consts = null;
+  const fold = (text, depth = 0) => {
+    const e = text.trim().replace(/\s*\.\s*pathname$/, '');
+    if (!e || depth > 8) return null;
+    const plus = splitArgs(e, -1, e.length, '+');
+    if (plus.length > 1) {
+      const vals = plus.map((x) => fold(x.text, depth + 1));
+      return vals.includes(null) ? null : vals.includes(false) ? false : vals.join('');
+    }
+    if (/^['"`]/.test(e) && skipString(e, 0) === e.length) {
+      if (e[0] !== '`') return e.slice(1, -1).replace(/\\(.)/g, '$1');
+      let out = '';
+      for (let k = 1; k < e.length - 1; k++) {
+        if (e[k] === '$' && e[k + 1] === '{') {
+          const close = matchBrace(e, k + 1);
+          const v = fold(e.slice(k + 2, close), depth + 1);
+          if (typeof v !== 'string') return v;
+          out += v;
+          k = close;
+        } else out += e[k] === '\\' ? e[++k] : e[k];
+      }
+      return out;
+    }
+    if (e[0] === '(' && matchParen(e, 0) === e.length - 1) return fold(e.slice(1, -1), depth + 1);
+    if (/^[A-Za-z_$][\w$]*$/.test(e)) {
+      consts ||= constExprs(code);
+      if (consts.has(e)) return consts.get(e) === null ? null : fold(consts.get(e), depth + 1);
+      return e === '__dirname' ? dir : e === '__filename' ? `${IN_REPO}/${file}` : null;
+    }
+    if (e === 'import.meta.dirname') return dir;
+    if (e === 'import.meta.filename' || e === 'import.meta.url') return `${IN_REPO}/${file}`;
+    const call = /^(new\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\(/.exec(e);
+    if (!call || matchParen(e, call[0].length - 1) !== e.length - 1) return null;
+    const args = splitArgs(e, call[0].length - 1, e.length - 1).map((a) => a.text);
+    const callee = call[2].replace(/\s+/g, '');
+    if (call[1]) {
+      if (callee !== 'URL' || args[1] !== 'import.meta.url') return null;
+      const v = fold(args[0], depth + 1);
+      return typeof v !== 'string' || v.startsWith(IN_REPO) ? v : v.startsWith('/') || /^[a-z][\w+.-]*:/i.test(v) ? false : posix.join(dir, v);
+    }
+    if (callee === 'require.resolve') {
+      const v = fold(args[0], depth + 1);
+      if (typeof v !== 'string' || v.startsWith(IN_REPO)) return v;
+      const hits = resolve(v);
+      return hits.length ? `${IN_REPO}/${hits[0]}` : v.startsWith('.') || hits.reason ? posix.join(dir, v) : false;
+    }
+    const dot = callee.lastIndexOf('.');
+    const fn = dot < 0 ? path.fns.get(callee) || callee : callee.slice(dot + 1);
+    if (fn === 'fileURLToPath') return args.length === 1 ? fold(args[0], depth + 1) : null;
+    const ofPath = dot < 0 ? path.fns.has(callee) : path.recv.has(callee.slice(0, dot).replace(/\.posix$/, ''));
+    if (!ofPath || !['join', 'resolve', 'dirname'].includes(fn) || !args.length) return null;
+    const vals = args.map((a) => fold(a, depth + 1));
+    if (vals.includes(null)) return null;
+    if (vals.includes(false)) return false;
+    if (fn === 'dirname') return vals[0] === IN_REPO ? false : posix.dirname(vals[0]);
+    // resolve starts from its last absolute piece; with none, from the working folder.
+    const from = fn === 'resolve' ? vals.findLastIndex((v) => v.startsWith(IN_REPO) || v.startsWith('/')) : 0;
+    if (from < 0) return null;
+    return vals[from].startsWith('/') ? false : posix.join(...vals.slice(from));
+  };
+  return fold;
+}
+
+// [{ offset, line, spec } | { offset, line, dynamic: true }]: a spec is
+// resolved like an import from the file.
+export function findLoaders(code, lineOf, { file, imports, resolve }) {
+  const cp = [...imports].filter(([, i]) => CP_MODULE.test(i.spec));
+  const recv = cp.filter(([, i]) => i.imported === '*' || i.imported === 'default').map(([l]) => l);
+  const fns = new Map(cp.filter(([, i]) => new RegExp(`^(?:${CP_FNS})$`).test(i.imported)).map(([l, i]) => [l, i.imported]));
+  const esc = (n) => n.replace(/\$/g, '\\$');
+  const cpSite = [
+    ...(fns.size ? [`(?<![\\w$.])(?:${[...fns.keys()].map(esc).join('|')})`] : []),
+    ...(recv.length ? [`(?<![\\w$.])(?:${recv.map(esc).join('|')})\\s*\\.\\s*(?:${CP_FNS})`] : []),
+  ];
+  const re = new RegExp(`(?<w>\\bnew\\s+(?:Shared)?Worker)\\s*\\(|(?<m>(?<![\\w$.])(?:require|import))\\s*\\(|(?<u>\\bnew\\s+URL)\\s*\\(${cpSite.length ? `|(?<c>${cpSite.join('|')})\\s*\\(` : ''}`, 'g');
+  const fold = pathFolder(code, file, imports, resolve);
+  const dir = posix.dirname(file);
+  let quoted = null;
+  const out = [];
+  for (const m of code.matchAll(re)) {
+    if ((quoted ||= stringSpans(code))(m.index)) continue;
+    const open = m.index + m[0].length - 1;
+    const close = matchParen(code, open);
+    const args = splitArgs(code, open, close).map((a) => a.text);
+    let text = args[0];
+    let module = false;
+    if (m.groups.m) {
+      if (!text || isQuoted(text)) continue;
+      module = true;
+    } else if (m.groups.u) {
+      if (args[1] !== 'import.meta.url' || isLiteral(text)) continue;
+      text = code.slice(m.index, close + 1);
+    } else if (m.groups.c) {
+      const fn = fns.get(m.groups.c) || m.groups.c.replace(/^.*\./, '');
+      if (/^(?:spawn|execFile)/.test(fn)) {
+        if (!(args[0] === 'process.execPath' || fold(args[0]) === 'node')) continue;
+        const list = args[1]?.startsWith('[') ? splitArgs(args[1], 0, matchParen(args[1], 0)).map((a) => a.text) : null;
+        text = list ? list.find((x) => !/^-/.test(fold(x) || '')) : null;
+        if (list && !text) continue;
+      } else if (/^exec/.test(fn)) {
+        const cmd = text && fold(text);
+        if (cmd === null && /^[`'"]node\s/.test(text)) out.push({ offset: m.index, line: lineOf(m.index), dynamic: true });
+        const script = typeof cmd === 'string' && /^node\s/.test(cmd) && cmd.split(/\s+/).slice(1).find((x) => !x.startsWith('-'));
+        const r = script && !isLiteral(text) && site(m.index, script, false);
+        if (r) out.push(r);
+        continue;
+      }
+    }
+    if (!text) {
+      out.push({ offset: m.index, line: lineOf(m.index), dynamic: true });
+      continue;
+    }
+    if (!module && isLiteral(text)) continue;
+    const v = fold(text);
+    if (v === false) continue;
+    const r = site(m.index, v, module);
+    if (r) out.push(r);
+  }
+  return out;
+
+  function site(offset, v, module) {
+    const line = lineOf(offset);
+    if (v === null) return { offset, line, dynamic: true };
+    if (v.includes(IN_REPO)) {
+      const p = repoPath(v);
+      if (p === null) return null;
+      const rel = posix.relative(dir, p || '.');
+      return { offset, line, spec: rel.startsWith('.') ? rel : `./${rel}` };
+    }
+    if (module) return { offset, line, spec: v };
+    // A path relative to the working folder is not certain: unknown when it
+    // names a file from the root, else outside (node_modules/x, a URL).
+    if (v.startsWith('/') || /^[a-z][\w+.-]*:/i.test(v)) return null;
+    return resolve(`./${posix.relative(dir, v)}`).length ? { offset, line, dynamic: true } : null;
+  }
 }
 
 const IDENT = /[A-Za-z0-9_$]/;

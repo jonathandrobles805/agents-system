@@ -144,8 +144,10 @@ const TEST_NAME = /(?:^|[^\w$.])(?:it|test|describe|context|suite|bench|xit|fit|
 // [{ file, target, hit, line }] sorted. `resolve` is the map's import resolver;
 // `bases` the folders a bare path may start from ('' is the root; a bare word
 // such as 'useQuery' is a name, not a path, so it needs a '/'); `roots`
-// those a '/' path may start from (the root and package folders).
-export function findPathReferences(root, targets, files, { resolve, bases, roots }) {
+// those a '/' path may start from (the root and package folders). In `bare`
+// files (configs, shell, Makefiles) unquoted words count too; in `strict` ones
+// (configs) a path must name the file itself: `jest src/api` names a folder.
+export function findPathReferences(root, targets, files, { resolve, bases, roots, bare = new Set(), strict = new Set() }) {
   const stemOf = (t) => {
     const segs = t.split('/');
     const stem = segs.at(-1).replace(/\..*$/, '');
@@ -165,6 +167,7 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
       const m = p.split(':')[0].replace(/\./g, '/');
       if (w.mod === m || w.mod.endsWith('/' + m)) return true;
     }
+    if (strict.has(from) && !posix.basename(p).startsWith(w.stems[0])) return false;
     const at = (b) => (b ? `${b}/_` : '_');
     const tries = p.startsWith('.') ? [[from, p]]
       : p.startsWith('/') ? roots.filter(own).map((b) => [at(b), '.' + p])
@@ -172,10 +175,14 @@ export function findPathReferences(root, targets, files, { resolve, bases, roots
     return tries.some(([f, spec]) => resolve(f, spec).includes(w.t));
   };
   const out = [];
-  for (const { file, line, text } of grepLines(root, words, files)) {
+  // `python -m pkg.mod` names a module with no quote after it.
+  const bareWords = [...new Set([...words, ...wanted.filter((w) => w.py).flatMap((w) => w.stems.map((s) => `.${s}`))])];
+  const lines = [...grepLines(root, words, files.filter((f) => !bare.has(f))), ...grepLines(root, bareWords, files.filter((f) => bare.has(f)))];
+  for (const { file, line, text } of lines) {
     const lits = lineLiterals(text).filter((l) => !TEST_NAME.test(text.slice(0, l.start)));
     // Consecutive quoted pieces joined: File.join(ROOT, 'src', 'api', 'x.js').
     const values = lits.map((l) => l.value);
+    if (bare.has(file)) values.push(...text.replace(/(^|\s)#.*$/, '').split(/[\s=]+/).map((w) => w.replace(/^[[('"`]+|[\]),;:'"`]+$/g, '')));
     for (let i = 0, j; i < lits.length; i = j) {
       for (j = i + 1; j < lits.length && /^\s*,\s*$/.test(text.slice(lits[j - 1].end, lits[j].start)); j++);
       if (j - i > 1) values.push(lits.slice(i, j).map((l) => l.value).join('/'));

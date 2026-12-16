@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildMap, serialize } from '../lib/map/build.js';
 import { impact } from '../lib/impact.js';
 import { parseAll, parseTexts } from '../lib/map/packs/tree-sitter.js';
@@ -57,7 +59,7 @@ test('go: an import links the files defining the names used; siblings link by pa
   );
   assert.deepEqual(links(map, 'svc/main.go'), ['svc/vendor/example.com/dep/d.go']);
   assert.equal(map.nodes['pkg/api/api.go'].read, 'syntactic');
-  assert.equal(map.nodes['pkg/api/api.go'].extractor, 'pack:go@1');
+  assert.equal(map.nodes['pkg/api/api.go'].extractor, 'pack:go@2');
   assert.match(map.packs.find((p) => p.id === 'go').evidence[0], /\.go file\(s\), parsed with tree-sitter-go@/);
   assert.equal(serialize(buildMap(root)), serialize(map), 'same code, same map');
 });
@@ -250,4 +252,53 @@ test('impact: a Python string that names a module by its dotted name, with no li
   const r = impact(root, ['py/lib/core.py']);
   assert.equal(r.status, 'partial');
   assert.deepEqual(r.unknown.mentions.map((m) => m.at), ['py/app/settings.py:1']);
+});
+
+// Tester A, re-test 3 (S3, S4).
+test('python: console-script entry points in pyproject.toml, setup.cfg and setup.py link the module they run', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'py/lib/__init__.py': '',
+      'py/lib/core.py': 'def main():\n    return 1\n',
+      'py/lib/cli.py': 'def run():\n    return 1\n',
+      'py/lib/web.py': 'def app():\n    return 1\n',
+      'py/pyproject.toml': '[project]\nname = "x"\ndependencies = ["requests"]\n[project.scripts]\nxcli = "lib.core:main"\n"x-ext" = "requests.cli:main"\n',
+      'py/setup.cfg': '[options.entry_points]\nconsole_scripts =\n    xrun = lib.cli:run\n',
+      'py/setup.py': 'from setuptools import setup\nsetup(entry_points={"gui_scripts": ["xweb = lib.web:app"]})\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  runCli(root, ['map', 'build']);
+  const map = JSON.parse(readFileSync(join(root, 'factory/map/map.json'), 'utf8'));
+  assert.deepEqual(map.edges.filter((e) => e.type === 'runs').map((e) => `${e.from} ${e.to} ${e.at}`).sort(), [
+    'py/pyproject.toml py/lib/core.py py/pyproject.toml:5',
+    'py/setup.cfg py/lib/cli.py py/setup.cfg:3',
+    'py/setup.py py/lib/web.py py/setup.py:2',
+  ]);
+  const r = impact(root, ['py/lib/core.py']);
+  assert.equal(r.unknown.mentions.length, 0);
+  assert.ok(Object.values(r.impacted).flat().some((f) => f.file === 'py/pyproject.toml'));
+});
+
+test('go: //go:embed links the Go file to each file its patterns match (a glob or a folder); a pattern matching nothing is unresolved', { skip }, (t) => {
+  const root = makeFixture({
+    files: {
+      'go.mod': 'module example.com/x\n\ngo 1.22\n',
+      'cmd/main.go': 'package main\n\nimport _ "embed"\n\n//go:embed assets/*.js "assets/a b.css"\nvar js string\n\n//go:embed all:tpl\nvar tpl string\n\n//go:embed gone.txt\nvar gone string\n\nfunc main() {}\n',
+      'cmd/assets/app.js': "console.log('app')\n",
+      'cmd/assets/a b.css': 'p {}\n',
+      'cmd/assets/skip.txt': 'x\n',
+      'cmd/tpl/sub/page.tmpl': 'x\n',
+    },
+  });
+  t.after(() => cleanup(root));
+  const map = buildMap(root);
+  assert.deepEqual(map.edges.filter((e) => e.type === 'embeds').map((e) => `${e.to} ${e.at}`).sort(), [
+    'cmd/assets/a b.css cmd/main.go:5',
+    'cmd/assets/app.js cmd/main.go:5',
+    'cmd/tpl/sub/page.tmpl cmd/main.go:8',
+  ]);
+  assert.deepEqual(map.unresolved.filter((u) => u.from === 'cmd/main.go').map((u) => `${u.kind} ${u.at} ${u.detail}`), ['unresolved-import cmd/main.go:11 gone.txt']);
+  runCli(root, ['map', 'build']);
+  assert.ok(Object.values(impact(root, ['cmd/assets/app.js']).impacted).flat().some((f) => f.file === 'cmd/main.go'));
 });

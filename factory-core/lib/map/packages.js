@@ -4,7 +4,8 @@
 //     using each package.json's "exports" map, or its folders when it has none
 //   - "#subpath" imports from the importing package's "imports" map
 //   - TypeScript "paths" from any tsconfig*.json (scoped to its folder)
-//   - aliases from sections.json
+//   - aliases from sections.json, and webpack/vite/rollup resolve.alias objects
+//     whose values fold to a path (path.resolve(__dirname, 'src'), Vite's '/src')
 //   - platform variants: "./storage" also links storage.web.ts, storage.electron.ts, ...
 //   - Vite query suffixes ("./shader.frag?raw", "?url", "?worker") name the file before "?"
 // Every resolver returns a LIST of files, because one import can point at
@@ -12,6 +13,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { importTable, matchParen, pathFolder, repoPath, splitArgs } from './extract.js';
+import { stripComments } from './source.js';
 
 const EXT = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte', '.json'];
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|json)$/;
@@ -61,7 +64,7 @@ function readJsonLoose(path) {
 }
 
 // All string targets inside an exports/imports value, whatever the conditions.
-function targetsOf(value) {
+export function targetsOf(value) {
   if (typeof value === 'string') return [value];
   if (Array.isArray(value)) return value.flatMap(targetsOf);
   if (value && typeof value === 'object') return Object.values(value).flatMap(targetsOf);
@@ -181,6 +184,32 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
   }
   tsPaths.sort((a, b) => b.dir.length - a.dir.length);
 
+  // Bundler aliases, scoped to the config's folder like tsconfig paths. A key
+  // ending in $ matches only itself.
+  const bundlerAliases = [];
+  for (const f of files) {
+    if (!/(?:^|\/)(?:webpack|vite|vitest|rollup)\b[^/]*\.[cm]?[jt]s$/.test(f)) continue;
+    let code;
+    try {
+      code = stripComments(readFileSync(join(root, f), 'utf8'));
+    } catch {
+      continue;
+    }
+    const dir = posix.dirname(f) === '.' ? '' : posix.dirname(f);
+    const fold = pathFolder(code, f, importTable(code), () => []);
+    for (const m of code.matchAll(/\balias\s*:\s*\{/g)) {
+      const open = m.index + m[0].length - 1;
+      for (const { text } of splitArgs(code, open, matchParen(code, open))) {
+        const e = /^(['"]?)([^'":\s]+)\1\s*:([\s\S]+)$/.exec(text);
+        const v = e && fold(e[3]);
+        if (typeof v !== 'string') continue;
+        const target = repoPath(v) ?? (/vite/.test(posix.basename(f)) && v.startsWith('/') ? join2(dir, v.slice(1)) : null);
+        if (target !== null) bundlerAliases.push({ dir, key: e[2].replace(/\$$/, ''), exact: e[2].endsWith('$'), target, from: f });
+      }
+    }
+  }
+  bundlerAliases.sort((a, b) => b.dir.length - a.dir.length || b.key.length - a.key.length);
+
   return function resolve(fromFile, query) {
     const spec = query.replace(/\?.*$/, '');
     // SvelteKit writes ./$types into .svelte-kit/ (svelte-kit sync): it is never
@@ -203,6 +232,12 @@ export function createResolver(root, files, aliases = {}, platformVariants = DEF
         const hits = files_for(target + spec.slice(prefix.length));
         if (hits.length) return hits;
       }
+    }
+
+    for (const a of bundlerAliases) {
+      if ((a.dir && !fromFile.startsWith(a.dir + '/')) || (spec !== a.key && (a.exact || !spec.startsWith(a.key + '/')))) continue;
+      const hits = files_for(a.target + spec.slice(a.key.length));
+      return hits.length ? hits : Object.assign([], { reason: `alias ${a.key} in ${a.from} names no file for this path` });
     }
 
     // 4. TypeScript paths (closest tsconfig that covers the importing file)
