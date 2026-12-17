@@ -223,6 +223,25 @@
       },
       "tested_by": "The simple end-of-stage run renders the shop's files; then one hand edit to an .md file must be reported by render.js check.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "agents/reader.md": {
+      "rules": [
+        "R11",
+        "R22",
+        "R25",
+        "R26",
+        "R30"
+      ],
+      "six_questions": {
+        "need": "Reading a whole project would fill the main conversation, and the owner's notes say one Reader reads what the map cannot tell us, in its own context.",
+        "then_what": "The Reader must hand back files, so the main skill waits for today.json and the runner check, not the Reader's message; anything it cannot prove goes to reader-notes.json for the owner.",
+        "fit": "It writes the format in schemas/architecture.json, cites evidence the way check_proof.js checks it, and its example quotes are real lines from test-projects/shop-api.",
+        "later": "Large projects may need more than one Reader; the owner's notes chose one for now, and splitting by domain would be a plan change after testing.",
+        "undo": "Easy: it is instructions only.",
+        "simpler": "The main skill could read the project itself, but that fills its context and mixes reading with deciding, which the owner's notes chose to separate."
+      },
+      "tested_by": "The simple end-of-stage run follows these instructions on the sample shop, and the runner check at step 1.4 must pass on what the Reader writes.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
