@@ -119,6 +119,23 @@
       },
       "tested_by": "check_skill.js parses it, and every script is run with node from outside the repository during the Stage 2 runs.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "schemas/architecture.json": {
+      "rules": [
+        "R11",
+        "R26",
+        "R30"
+      ],
+      "six_questions": {
+        "need": "Today, Target and Proposed must be compared part by part later, which only works if all three use one format that scripts can check.",
+        "then_what": "runner.js needs a small JSON Schema validator, and check_proof.js and render.js must read evidence in exactly this shape, so the evidence format is now fixed for every phase.",
+        "fit": "Evidence has one shape here and in schemas/phase-1.json, and the modules and contracts sections match the approved design in evals/broken-architecture.json.",
+        "later": "Phase 3 needs more sections, such as subsystems and deployment; they are added as optional sections so older today.json files stay valid.",
+        "undo": "Medium: once projects hold files in this format, renaming a field means a script to update them, so fields are added, never renamed.",
+        "simpler": "Free-form Markdown was simpler to write, but no script could then check evidence, compare Today with Target, or draw diagrams from it."
+      },
+      "tested_by": "runner.js validates today.json against it at step 1.4; the Stage 2 runs include a today.json with a missing field and with an extra field, which must both be rejected.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
