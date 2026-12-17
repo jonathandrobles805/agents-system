@@ -626,8 +626,8 @@ How well it does (`eval/intake/README.md`): on the intake dataset it catches all
 
 | Lane | First row that holds, top down |
 |---|---|
-| 3 · Structural | `Change type: migration`, breaking (Compatibility's `Class: breaking` or `Breaking: yes`; never "not breaking" or "Breaking: no"), 2+ contracts crossed (a contract in impact's `contracts` that another section consumes), outside consumers affected, or 3+ sections |
-| 2 · Cross-section | 1 contract crossed, 2 sections, or any risk tag |
+| 3 · Structural | `Change type: migration`, 2+ contracts crossed (a contract in impact's `contracts` that another section consumes), outside consumers affected, or 3+ sections |
+| 2 · Cross-section | 1 contract crossed, breaking (Compatibility's `Class: breaking` or `Breaking: yes`; never "not breaking" or "Breaking: no"), 2 sections, or any risk tag |
 | 1 · Local | anything else (one section, several files, or a contract no other section consumes) |
 | 0 · Trivial | one file, one section, no contract, no risk tag |
 
