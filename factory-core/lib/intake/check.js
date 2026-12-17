@@ -35,6 +35,9 @@ const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*
 const ARROW = /→|->/;
 const MAP_ID = /^(route|env|table|event|key|consumer):/;
 const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:)/;
+// A Consumers row counting the indirect consumers of a section it does not list (factory intake facts), and the length past which a list is unreadable.
+const SUMMARY = /^section (.+): (\d+) more\b/;
+const CONSUMERS_MAX = 50;
 
 // ---- the criterion grammar (EARS, Mavin et al. 2009) and its word lists ----
 const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|once|twice';
@@ -223,7 +226,7 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
         out.C2.push(`${at}: "${t.value}" is not a read-only factory command: only ${Object.keys(READ_ONLY).join(', ').replace(/, (?=[^,]+$)/, ' and ')} are re-run`);
         continue;
       }
-      if (cmd === 'impact' && name === 'Consumers' && !/^Impact is\b/i.test(bare(f))) {
+      if (cmd === 'impact' && name === 'Consumers' && !/^Impact is\b/i.test(bare(f)) && !SUMMARY.test(bare(f))) {
         const j = impactOf(words.slice(1).filter((w) => !w.startsWith('-')));
         const path = consumerPath(f);
         if (j.error) out.C2.push(`${at}: "${t.value}" failed: ${j.error}`);
@@ -279,7 +282,14 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       continue;
     }
     reached.push({ j, targets: t });
-    const missing = sorted([...j.linked].filter((f) => !listed.has(f) && !t.includes(f)));
+    const counted = new Set();
+    for (const f of fields('Consumers').filter((x) => SUMMARY.test(bare(x)) && impactTargets(tagOf(x)) === targets)) {
+      const [, sec, n] = SUMMARY.exec(bare(f));
+      const rest = (j.impacted?.[sec] ?? []).filter((e) => !e.direct && !listed.has(e.file)).map((e) => e.file);
+      if (rest.length !== Number(n)) out.C3.push(`C3: "- section ${sec}: ${n} more" [verified: ${cmd}]: impact links ${rest.length} more indirect file(s) in section ${sec}`);
+      for (const x of rest) counted.add(x);
+    }
+    const missing = sorted([...j.linked].filter((f) => !listed.has(f) && !counted.has(f) && !t.includes(f)));
     if (missing.length) out.C3.push(`C3: ${cmd} links ${missing.length} file${missing.length > 1 ? 's' : ''} the Consumers do not list: ${list(missing)}`);
     if (j.status === 'complete') continue;
     // A partial answer is settled by a person's decision, or as a fact: impact's own answer, naming all it could not read.
@@ -295,6 +305,9 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     const unnamed = unread.filter((x) => !shown.some((f) => f.text.includes(x)));
     if (unnamed.length) out.C3.push(`C3: "- Impact is ${j.status}" [verified: ${cmd}] does not name ${unnamed.length} item${unnamed.length > 1 ? 's' : ''} impact could not read: ${list(unnamed)}`);
   }
+
+  if (fields('Consumers').length > CONSUMERS_MAX) warnings.push(`## Consumers has ${fields('Consumers').length} lines: list direct consumers and their tests, and count the rest as "- section <id>: <n> more" (factory intake facts)`);
+  if (lines.some((l) => /^\s*[-*]\s+Request:\s*vague\b/i.test(l)) && !fields('Decisions').length) warnings.push('the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer');
 
   // C4: compatibility from the rule table (AIP-180, Stripe), and a decided row for a break.
   if (sections.has('Contract') && contract.length && !['name', 'change'].every((k) => sections.get('Contract').header?.includes(k))) out.C4.push('C4: the Contract table needs the columns Name, Type, Nullable, Example, Change');

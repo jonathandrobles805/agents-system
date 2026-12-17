@@ -150,6 +150,14 @@ test('C3: a partial answer may be a fact: [verified: factory impact <the same ta
   assert.deepEqual(errors(check(row('`tool` is Ruby', '[verified: src/services/tool.rb:1]'), root)), [`C3: ${IMPACT} is partial: add "- Impact is partial: <what was confirmed> [decided: name, date, D<n>]", or "- Impact is partial: <each item it could not read> [verified: ${IMPACT}]", to Consumers`]);
 });
 
+test('C3: "- section <id>: <n> more" counts the indirect consumers of a section that are not listed; a direct one is listed by path', () => {
+  const summed = (n) => cleanGoal().replace(`- src/ui/history.js [verified: ${IMPACT}]\n- src/ui/widget.js [verified: ${IMPACT}]`, `- section ui: ${n} more [verified: ${IMPACT}]`);
+  assert.equal(check(summed(2)).code, 0, check(summed(2)).out);
+  assert.deepEqual(errors(check(summed(3))), [`C3: "- section ui: 3 more" [verified: ${IMPACT}]: impact links 2 more indirect file(s) in section ui`]);
+  const direct = check(cleanGoal().replace(`- src/events/listeners.js [verified: ${IMPACT}]`, `- section backend: 1 more [verified: ${IMPACT}]`));
+  assert.deepEqual(errors(direct), [`C3: "- section backend: 1 more" [verified: ${IMPACT}]: impact links 0 more indirect file(s) in section backend`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/events/listeners.js`]);
+});
+
 test('C3: consumers are checked against the files that define the contract names (factory intake facts), not only the seeds the goal chose', () => {
   // `listHistory` is quoted at its import in the route file, the symptom, so impact was seeded there
   const seed = 'factory impact src/api/history.js';
@@ -313,4 +321,11 @@ test('warnings never block: vague and escape words, adjectives with no fit crite
   ]);
   const accepted = check(cleanGoal().replace('the history service shall return version `6`.', 'it shall return version `6` where possible. [accepted: the owner wants best effort]'));
   assert.deepEqual(warnings(accepted), []);
+});
+
+test('warnings: a goal marked "Request: vague" with no Decisions, and a Consumers section over 50 lines', () => {
+  const vague = check(cleanGoal().replace('## What we want', '- Request: vague\n\n## What we want').replace(/## Decisions\n\n- D1:.*\n/, '## Decisions\n'));
+  assert.ok(warnings(vague).includes('warning: the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer'), vague.out);
+  const long = check(cleanGoal().replace('\n## Compatibility', `${`- docs/api.md [verified: ${IMPACT}]\n`.repeat(50)}\n## Compatibility`));
+  assert.ok(warnings(long).includes('warning: ## Consumers has 56 lines: list direct consumers and their tests, and count the rest as "- section <id>: <n> more" (factory intake facts)'), long.out);
 });
