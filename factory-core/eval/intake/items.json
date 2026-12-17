@@ -325,7 +325,12 @@
           "category": "outside-consumer-break",
           "question": "Removing the \"Best Rate\" badge breaks anything that reads that label: is that accepted, and does it need a version or a notice?",
           "answer": "Accepted: it is a label in the swap picker only, renamed to \"Best\"; no version or notice.",
-          "match": ["best rate", "break", "rename", "label"]
+          "match": [
+            "best rate",
+            "break",
+            "rename",
+            "label"
+          ]
         }
       ],
       "files": [
