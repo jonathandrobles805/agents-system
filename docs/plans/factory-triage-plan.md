@@ -23,6 +23,8 @@ Date: 2026-12-17 · Status: approved by the owner ("go ahead"), 2026-12-17 · Bu
 | 1 · Local | one section, several files |
 | 0 · Trivial | one file, one section, no contract, no risk tag |
 
+What each lane runs (`runs[]`): 0 one specialist → gate → automated checks; 1 short plan → one specialist → gate → one reviewer; 2 plan and frozen contract → research → specialists in order → gate → routed reviewers; 3 research comparing options → architecture decision → full plan → specialists → gate → full review.
+
 Three rules are applied after the table:
 
 - **Partial impact:** the lane goes up by one, so an incomplete answer is never treated as safe.

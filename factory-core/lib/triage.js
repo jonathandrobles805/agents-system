@@ -8,12 +8,12 @@ import { loadSections } from './sections.js';
 import { parse } from './intake/check.js';
 
 const NAMES = ['Trivial', 'Local', 'Cross-section', 'Structural'];
-// Steps 3-5 of the factory, as the plan names them; a higher lane never runs fewer.
+// What each lane runs, from "Software factory: how it works", Step 2.
 const RUNS = [
-  ['run (Step 5)', 'review'],
-  ['impact classification (Step 3)', 'run (Step 5)', 'review'],
-  ['impact classification (Step 3)', 'tickets and order (Step 4)', 'run (Step 5)', 'review'],
-  ['impact classification (Step 3)', 'tickets and order (Step 4)', 'run (Step 5)', 'review'],
+  ['one specialist', 'gate', 'automated checks'],
+  ['short plan', 'one specialist', 'gate', 'one reviewer'],
+  ['plan and frozen contract', 'research', 'specialists in order', 'gate', 'routed reviewers'],
+  ['research comparing options', 'architecture decision', 'full plan', 'specialists', 'gate', 'full review'],
 ];
 const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'security', migrations: 'data' };
 
