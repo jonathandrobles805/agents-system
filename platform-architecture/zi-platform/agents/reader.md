@@ -51,7 +51,7 @@ Every part, data item, hosting item, used dependency and key action step needs a
 {
   "guesses": [{ "statement": "Orders are probably shipped by hand.", "why": "There is no shipping code." }],
   "conflicts": [{ "statement": "Which database is used", "sides": ["README.md:5 says PostgreSQL", "src/db/index.js:1 loads better-sqlite3"] }],
-  "problems_seen": [{ "title": "Card charged before the order is saved", "file": "src/routes/checkout.js", "line": 17, "quote": "await payments.charge(cardToken, total);" }]
+  "problems_seen": [{ "title": "Card charged before the order is saved", "file": "src/routes/checkout.js", "line": 16, "quote": "await payments.charge(cardToken, total);" }]
 }
 ```
 
@@ -78,8 +78,8 @@ Follow it from the first screen to where the data is saved, one step per part, i
   "name": "Checkout",
   "why_this_one": "It takes the customer's money and saves the order.",
   "steps": [
-    { "part": "PART-checkout-screen", "what": "Sends the cart to the checkout API", "evidence": [{ "type": "code", "file": "public/checkout.html", "line": 13, "quote": "await fetch('/api/checkout'" }] },
-    { "part": "PART-checkout-api", "what": "Charges the card", "evidence": [{ "type": "code", "file": "src/routes/checkout.js", "line": 17, "quote": "await payments.charge(cardToken, total);" }] }
+    { "part": "PART-checkout-screen", "what": "Sends the cart to the checkout API", "evidence": [{ "type": "code", "file": "public/checkout.html", "line": 12, "quote": "await fetch('/api/checkout'" }] },
+    { "part": "PART-checkout-api", "what": "Charges the card", "evidence": [{ "type": "code", "file": "src/routes/checkout.js", "line": 16, "quote": "await payments.charge(cardToken, total);" }] }
   ]
 }
 ```
@@ -89,7 +89,7 @@ If the trail breaks, for example a call to a file that does not exist, stop ther
 ## Writing evidence
 
 ```json
-{ "type": "code", "file": "src/routes/checkout.js", "line": 17, "quote": "await payments.charge(cardToken, total);" }
+{ "type": "code", "file": "src/routes/checkout.js", "line": 16, "quote": "await payments.charge(cardToken, total);" }
 ```
 
 - `file` is relative to the project folder, with forward slashes.
