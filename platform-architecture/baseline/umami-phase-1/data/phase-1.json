@@ -1,0 +1,1273 @@
+{
+  "project": "umami",
+  "owner_answers": [
+    {
+      "id": "ANS-001",
+      "round": 1,
+      "question": "How big is it? About how many websites and page views a month do you handle today, and what do you expect in 3 years? If it is split between self-hosted and Umami Cloud, numbers for Cloud are enough.",
+      "answer": "Rough numbers for Cloud: somewhere around 50,000 websites. A lot of them are small hobby sites on the free tier. Page views are roughly 3 to 4 billion events a month in total, but most of that comes from a small group of bigger customers. In 3 years I'd like that to be about 10x. Maybe 30 to 40 billion a month. I can't count self-hosted because we don't track those installs."
+    },
+    {
+      "id": "ANS-002",
+      "round": 1,
+      "question": "What if it goes down? If the part that receives page views stops working, what happens to your customers, and for how long is that acceptable? Is it different if only the dashboard is down?",
+      "answer": "Collection is the part that can't go down. When it's down, our customers' sites keep working, because the script fails quietly. But those visits are lost for good and their numbers have a hole in them. That's where the angry emails come from. A few minutes now and then is okay. An hour is bad. Losing data for good is the real problem, so if we can queue events and catch up later, that's much better than dropping them.\nIf only the dashboard is down, people are annoyed but nothing is lost. A short outage like that, under an hour or so, is fine."
+    },
+    {
+      "id": "ANS-003",
+      "round": 1,
+      "question": "What must feel instant? How many seconds is acceptable for a dashboard page to load, and how soon must a new visit show up in the realtime view?",
+      "answer": "Dashboard pages should feel fast. A normal date range should load in under 2 seconds. Big ranges like a full year on a large site can take longer, maybe 5 seconds, but not much more than that. For realtime, a new visit should show up within about 10 to 30 seconds. It doesn't have to be truly instant, but people do test it by opening their own site and watching for themselves."
+    },
+    {
+      "id": "ANS-004",
+      "round": 2,
+      "question": "What changes most often? What do you or your team change most from week to week? For example new reports, the tracker script, billing and plans, or the dashboard screens.",
+      "answer": "The dashboard screens and reports change the most. Every couple of weeks we add a new report or rework a screen, because that's what customers ask for. Billing and plans change a few times a year. The tracker script hardly changes at all, and we like it that way: it has to stay small and stable."
+    },
+    {
+      "id": "ANS-005",
+      "round": 2,
+      "question": "Budget: do you have a rough monthly budget, or a ceiling, for running Umami Cloud's servers and databases? It's fine to say \"about what we spend now\", if you tell me roughly what that is.",
+      "answer": "Right now we spend about $20,000 a month on Cloud servers and databases. I don't have a hard ceiling. But if traffic grows 10x, the bill can't grow 10x with it. Ideally cost per event goes down as we grow. If it went past 3x what we spend now, I'd want a really good reason."
+    },
+    {
+      "id": "ANS-006",
+      "round": 2,
+      "question": "Laws and what must stay: which privacy laws or promises must Umami keep, for example GDPR, no cookies, or data kept in the EU? And is there anything that must not change, such as the self-hosted version, PostgreSQL support, the tracker script tag customers already use, or the open-source license?",
+      "answer": "Privacy is the whole product. We don't use cookies, we don't store personal data, and we don't track people across sites. We're GDPR compliant, so customers don't need a cookie banner for us. Cloud lets customers pick a US or EU region, and EU data has to stay in the EU.\nThings that must not change:\n- Self-hosted stays, and it stays free and simple to run. A small user should be able to run it on one server with just PostgreSQL.\n- The script tag customers already have on their sites must keep working. We can't ask thousands of people to change their sites.\n- The license stays MIT and open source.\n- PostgreSQL support stays for self-hosted. For Cloud I care less about which database we use, as long as the numbers are right."
+    },
+    {
+      "id": "ANS-007",
+      "round": 3,
+      "question": "Personal data. You said \"we don't store personal data.\" That's true for cookies and for tracking people across sites. But the code does store some visitor details that GDPR may count as personal: each visitor's city; the user id a customer passes in with umami.identify('user-123'); session replay recordings; full page web addresses, including the part after the \"?\". Which of these do you consider acceptable? Or should the promise read differently?",
+      "answer": "Personal data. Fair point, I should say the promise more carefully. What I mean is that by default we don't collect anything that identifies a person: no cookies, no IP addresses kept, no fingerprinting across sites.\n- City: fine. That's coarse location, and we're comfortable with it.\n- identify() user id: that's the customer's choice. They decide to send it, and their own privacy policy has to cover it. Off by default.\n- Session replay: also opt-in by the customer. Text and inputs should be masked by default. I'm okay with it as long as it stays opt-in.\n- Full web addresses with the \"?\" part: I have not thought about that much. Some sites put emails or tokens in there, which isn't great. I'd lean toward giving customers a way to strip it, but I want to see options first.\n\nSo the promise is more like: \"Umami doesn't collect personal data by default. Anything extra is opt-in and the customer is responsible for it.\""
+    },
+    {
+      "id": "ANS-008",
+      "round": 3,
+      "question": "US and EU regions. I can't find anything in the code that keeps EU data in the EU. Is the region split done outside this code, for example as two separate Cloud setups, one in the US and one in the EU?",
+      "answer": "Yes, it's done outside the code. US and EU are two separate Cloud setups, each with its own databases. EU data never touches the US one. The app doesn't know about regions."
+    },
+    {
+      "id": "ANS-009",
+      "round": 3,
+      "question": "Blocking accounts on Cloud. When a Cloud account is over its limit or unpaid, the session-replay part checks this inside the app. But the part that receives page views says a separate \"cloud gateway\" does it, and that gateway isn't in this code. Is there such a gateway? And is it the one place where blocking should happen?",
+      "answer": "Yes, there's a Cloud gateway in front of collection. It's ours, it's not open source, and it's not in this code. It drops traffic for accounts that are over their limit or unpaid. Replay checks inside the app because that was quicker to build at the time. I'd rather have one place that does the blocking, but I want to read whatever you propose before we move it."
+    },
+    {
+      "id": "ANS-010",
+      "round": 4,
+      "question": "How events are stored on Cloud. The code can save events three ways: straight into PostgreSQL, straight into ClickHouse, or through a Kafka queue into ClickHouse. Which one do the US and EU Cloud setups use today?",
+      "answer": "Both Cloud setups use Kafka into ClickHouse. PostgreSQL holds accounts, websites and settings. I'm fairly sure the US and EU setups are the same, but my engineer would know for certain."
+    },
+    {
+      "id": "ANS-011",
+      "round": 4,
+      "question": "Password guessing. The login page doesn't limit failed attempts in the code. Does something in front of the app limit them, such as your gateway or a firewall? Or is there no limit today?",
+      "answer": "Not sure. We have Cloudflare in front of Cloud. I don't know if anyone set up a rule for the login page specifically, so I'd assume there's no real limit today."
+    },
+    {
+      "id": "ANS-012",
+      "round": 4,
+      "question": "MySQL. The README says self-hosted needs PostgreSQL. But one test still uses a MySQL address, and with a MySQL address the app would quietly save nothing. Does anyone still run self-hosted Umami on MySQL, or is PostgreSQL the only supported database now?",
+      "answer": "PostgreSQL is the only supported database now. We dropped MySQL in v3. Some people probably still run old v2 installs on MySQL, but we don't support that for current versions. Saving nothing quietly is bad, though. If someone points it at MySQL, it should tell them plainly."
+    },
+    {
+      "id": "ANS-013",
+      "round": 5,
+      "question": "Products you like. Are there up to three products you would like Umami to learn from? They can be analytics tools or anything else. Please give a link for each and say what you like about it. \"None\" is a fine answer.",
+      "answer": "Three products:\n- Plausible, https://plausible.io. It's close to what we do. They keep everything on one simple page, and it loads fast.\n- Linear, https://linear.app. Everything feels instant. That's how I'd like our dashboard to feel.\n- Stripe, https://stripe.com. Their API and docs are very clear, and things just work. I'd like our API and tracker to feel that dependable.\n\nThe Kafka one worries me. Losing events without anyone knowing is exactly what I said I don't want."
+    }
+  ],
+  "topics": {
+    "main_jobs": {
+      "status": "from_code",
+      "answer": "From the code: website owners add a tracker script to their sites, which records page views, custom events, revenue, errors, web vitals, session replays and heatmaps; they then read dashboards and reports (funnels, goals, journeys, retention, attribution, revenue), share them by link, manage teams, and use short links and tracking pixels. An API, an API client package and an MCP server let other tools query the data.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 207,
+          "quote": "await saveEvent({"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 217,
+          "quote": "await saveRecording({"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 26,
+          "quote": "const data = await getWebsiteStats(websiteId, filters);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/(collect)/q/[slug]/route.ts",
+          "line": 11,
+          "quote": "export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {"
+        },
+        {
+          "type": "code",
+          "file": "packages/mcp/src/server.ts",
+          "line": 7,
+          "quote": "export const SERVER_NAME = 'umami';"
+        }
+      ]
+    },
+    "private_data": {
+      "status": "from_code",
+      "answer": "From the code: user passwords (hashed), two-factor secrets and backup codes, API key hashes, and visitor data: device, browser, country, region and city from the IP address, a session id built from IP and user agent, identified user ids (distinct_id) and custom session data, page URLs with query strings, session replay recordings, and revenue amounts.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 5,
+          "quote": "CREATE TABLE \"user\" ("
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 8,
+          "quote": "CREATE TABLE \"two_factor_auth\" ("
+        },
+        {
+          "type": "code",
+          "file": "src/lib/collection-session.ts",
+          "line": 111,
+          "quote": "const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 91,
+          "quote": "const { ip, userAgent, device, browser, os, country, region, city } = await getClientInfo("
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/21_add_session_link/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"session_link\" ("
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/19_add_session_replay/migration.sql",
+          "line": 11,
+          "quote": "CREATE TABLE \"session_replay\" ("
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/13_add_revenue/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"revenue\" ("
+        }
+      ]
+    },
+    "users_now_and_in_3_years": {
+      "status": "answered",
+      "answer": "Umami Cloud: about 50,000 websites, many small free-tier sites; 3 to 4 billion events a month, mostly from a small group of bigger customers. Goal in 3 years: about 10x, 30 to 40 billion events a month. Self-hosted installs are not counted.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "somewhere around 50,000 websites"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "roughly 3 to 4 billion events a month in total"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "Maybe 30 to 40 billion a month"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "I can't count self-hosted"
+        }
+      ]
+    },
+    "if_it_is_down": {
+      "status": "answered",
+      "answer": "Collection must not go down: visits sent while it is down are lost for good. A few minutes now and then is okay, an hour is bad; losing data for good is the real problem. Dashboard down: nothing is lost, under about an hour is fine.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Collection is the part that can't go down"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "A few minutes now and then is okay. An hour is bad."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Losing data for good is the real problem"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "A short outage like that, under an hour or so, is fine."
+        }
+      ]
+    },
+    "must_feel_instant": {
+      "status": "answered",
+      "answer": "Dashboard with a normal date range: under 2 seconds. Big ranges (a full year on a large site): about 5 seconds, not much more. Realtime: a new visit shows within about 10 to 30 seconds.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "A normal date range should load in under 2 seconds"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "maybe 5 seconds, but not much more than that"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "within about 10 to 30 seconds"
+        }
+      ]
+    },
+    "changes_most_often": {
+      "status": "answered",
+      "answer": "Dashboard screens and reports change most: a new report or reworked screen every couple of weeks. Billing and plans change a few times a year. The tracker script hardly changes and must stay small and stable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "The dashboard screens and reports change the most"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Every couple of weeks we add a new report or rework a screen"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Billing and plans change a few times a year"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "it has to stay small and stable"
+        }
+      ]
+    },
+    "budget_laws_and_what_must_stay": {
+      "status": "answered",
+      "answer": "Budget: about $20,000 a month for Cloud servers and databases today, no hard ceiling; at 10x traffic the bill must not grow 10x, cost per event should fall, and over 3x today needs a really good reason. Laws and promises: no cookies, no personal data stored, no cross-site tracking, GDPR compliant with no cookie banner needed; Cloud has US and EU regions and EU data stays in the EU. Must stay: free, simple self-hosting on one server with just PostgreSQL; existing script tags keep working; MIT open-source license; PostgreSQL support for self-hosted. Cloud database is open as long as the numbers are right.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "about $20,000 a month on Cloud servers and databases"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "the bill can't grow 10x with it"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "If it went past 3x what we spend now, I'd want a really good reason."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "We don't use cookies, we don't store personal data, and we don't track people across sites."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "EU data has to stay in the EU"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "A small user should be able to run it on one server with just PostgreSQL."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "The script tag customers already have on their sites must keep working."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "The license stays MIT and open source."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "PostgreSQL support stays for self-hosted."
+        }
+      ]
+    }
+  },
+  "reference_platforms": [
+    {
+      "name": "Plausible",
+      "url": "https://plausible.io",
+      "liked": "Close to what Umami does; everything on one simple page, and it loads fast.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "They keep everything on one simple page, and it loads fast."
+        }
+      ]
+    },
+    {
+      "name": "Linear",
+      "url": "https://linear.app",
+      "liked": "Everything feels instant; the way the owner wants the dashboard to feel.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Everything feels instant. That's how I'd like our dashboard to feel."
+        }
+      ]
+    },
+    {
+      "name": "Stripe",
+      "url": "https://stripe.com",
+      "liked": "Clear API and docs, things just work; the owner wants the API and tracker to feel that dependable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "I'd like our API and tracker to feel that dependable."
+        }
+      ]
+    }
+  ],
+  "wishes": [
+    {
+      "id": "WISH-001",
+      "statement": "Queue events when collection has trouble and catch up later, instead of dropping them.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "if we can queue events and catch up later, that's much better than dropping them"
+        }
+      ]
+    },
+    {
+      "id": "WISH-002",
+      "statement": "Give customers a way to strip the query string (\"?\" part) from page addresses; the owner wants to see options first.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "I'd lean toward giving customers a way to strip it, but I want to see options first."
+        }
+      ]
+    },
+    {
+      "id": "WISH-003",
+      "statement": "Have one place that blocks over-limit or unpaid accounts; the owner wants to read the proposal before anything moves.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "I'd rather have one place that does the blocking, but I want to read whatever you propose before we move it."
+        }
+      ]
+    },
+    {
+      "id": "WISH-004",
+      "statement": "If someone points Umami at MySQL, it should tell them plainly instead of quietly saving nothing.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "If someone points it at MySQL, it should tell them plainly."
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "id": "FACT-001",
+      "statement": "Umami is one Next.js app: the dashboard screens and all APIs, including event collection, run in the same process.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 23,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/(main)/App.tsx",
+          "line": 22,
+          "quote": "export function App({ children }) {"
+        }
+      ]
+    },
+    {
+      "id": "FACT-002",
+      "statement": "PostgreSQL through Prisma is the main database; ClickHouse is used for analytics data when CLICKHOUSE_URL is set.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 8,
+          "quote": "provider     = \"postgresql\""
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 27,
+          "quote": "if (process.env.CLICKHOUSE_URL) {"
+        }
+      ]
+    },
+    {
+      "id": "FACT-003",
+      "statement": "Every analytics read and write has two versions, one for PostgreSQL and one for ClickHouse, chosen at run time.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 68,
+          "quote": "[PRISMA]: () => relationalQuery(args),"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 69,
+          "quote": "[CLICKHOUSE]: () => clickhouseQuery(args),"
+        }
+      ]
+    },
+    {
+      "id": "FACT-004",
+      "statement": "Events are written straight to the database during the collect request, unless Kafka is enabled with ClickHouse.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 141,
+          "quote": "await prisma.client.websiteEvent.create({ data: row });"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 270,
+          "quote": "await sendMessage('event', message);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-005",
+      "statement": "The visitor session id is a hash of website, IP address, user agent and a rotating salt; no cookie is set by the collect code.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/collection-session.ts",
+          "line": 106,
+          "quote": "const baseSalt = getSalt(process.env.SALT_ROTATION, createdAt);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/collection-session.ts",
+          "line": 111,
+          "quote": "const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');"
+        }
+      ]
+    },
+    {
+      "id": "FACT-006",
+      "statement": "Session replay masks all inputs and all text by default.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 328,
+          "quote": "maskAllInputs: true,"
+        },
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 329,
+          "quote": "maskTextSelector: '*',"
+        }
+      ]
+    },
+    {
+      "id": "FACT-007",
+      "statement": "Cloud mode is switched on by environment variables and requires ClickHouse and Redis.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-env.js",
+          "line": 26,
+          "quote": "checkMissing(['CLOUD_URL', 'CLICKHOUSE_URL', 'REDIS_URL']);"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 16,
+          "quote": "const cloudMode = process.env.CLOUD_MODE || '';"
+        }
+      ]
+    },
+    {
+      "id": "FACT-008",
+      "statement": "Umami Cloud has about 50,000 websites and 3 to 4 billion events a month, aiming for 30 to 40 billion in 3 years.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "somewhere around 50,000 websites"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "Maybe 30 to 40 billion a month"
+        }
+      ]
+    },
+    {
+      "id": "FACT-009",
+      "statement": "Collection is the part that cannot go down; losing events for good is the worst outcome. Dashboard outages under about an hour are acceptable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Collection is the part that can't go down"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Losing data for good is the real problem"
+        }
+      ]
+    },
+    {
+      "id": "FACT-010",
+      "statement": "Dashboard loads in under 2 seconds for normal ranges, about 5 seconds for a year on a large site; realtime within 10 to 30 seconds.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "under 2 seconds"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "within about 10 to 30 seconds"
+        }
+      ]
+    },
+    {
+      "id": "FACT-011",
+      "statement": "Reports and dashboard screens change every couple of weeks; the tracker script must stay small and stable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Every couple of weeks we add a new report or rework a screen"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "it has to stay small and stable"
+        }
+      ]
+    },
+    {
+      "id": "FACT-012",
+      "statement": "Cloud costs about $20,000 a month; cost must grow much slower than traffic, and more than 3x today needs a really good reason.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "about $20,000 a month"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "If it went past 3x what we spend now, I'd want a really good reason."
+        }
+      ]
+    },
+    {
+      "id": "FACT-013",
+      "statement": "Must stay: free one-server self-hosting with just PostgreSQL, existing script tags, the MIT license, and EU data staying in the EU.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "A small user should be able to run it on one server with just PostgreSQL."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "The script tag customers already have on their sites must keep working."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "The license stays MIT and open source."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "EU data has to stay in the EU"
+        }
+      ]
+    },
+    {
+      "id": "FACT-014",
+      "statement": "The privacy promise is: Umami does not collect personal data by default; anything extra (identify user ids, session replay) is opt-in and the customer is responsible for it. Coarse city location is acceptable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "Umami doesn't collect personal data by default. Anything extra is opt-in and the customer is responsible for it."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "City: fine."
+        }
+      ]
+    },
+    {
+      "id": "FACT-015",
+      "statement": "Session replay must stay opt-in, with text and inputs masked by default.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "Text and inputs should be masked by default."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "I'm okay with it as long as it stays opt-in."
+        }
+      ]
+    },
+    {
+      "id": "FACT-016",
+      "statement": "US and EU Cloud are two separate setups with their own databases; the app does not know about regions.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "EU data never touches the US one."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "The app doesn't know about regions."
+        }
+      ]
+    },
+    {
+      "id": "FACT-017",
+      "statement": "A closed-source Cloud gateway, outside this code, sits in front of collection and drops traffic for over-limit or unpaid accounts; replay does its own check inside the app.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "It's ours, it's not open source, and it's not in this code."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Replay checks inside the app because that was quicker to build at the time."
+        }
+      ]
+    },
+    {
+      "id": "FACT-018",
+      "statement": "Both Cloud setups send events through Kafka into ClickHouse; PostgreSQL holds accounts, websites and settings. The owner is fairly sure US and EU are set up the same; the engineer would know for certain.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "Both Cloud setups use Kafka into ClickHouse."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "PostgreSQL holds accounts, websites and settings."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "I'm fairly sure the US and EU setups are the same"
+        }
+      ]
+    },
+    {
+      "id": "FACT-019",
+      "statement": "PostgreSQL is the only supported database for current versions; MySQL was dropped in v3, though some old v2 installs may still run on it.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "We dropped MySQL in v3."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "Some people probably still run old v2 installs on MySQL"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q-001",
+      "kind": "conflict",
+      "statement": "Does Umami store personal data? The owner says no; the code stores data about visitors that may count as personal under GDPR.",
+      "sides": [
+        "Owner, ANS-006: \"we don't store personal data\"",
+        "Code: city per session (prisma/migrations/01_init/migration.sql:30), identified user ids from umami.identify (prisma/migrations/21_add_session_link/migration.sql:5, src/tracker/index.ts:176), session replay recordings (prisma/migrations/19_add_session_replay/migration.sql:11) and full page URL query strings (src/queries/sql/events/saveEvent.ts:114)"
+      ],
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "we don't store personal data"
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 30,
+          "quote": "\"city\" VARCHAR(50),"
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/21_add_session_link/migration.sql",
+          "line": 5,
+          "quote": "\"distinct_id\" VARCHAR(50) NOT NULL,"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 176,
+          "quote": "* umami.identify('user-123', { plan: 'pro' });"
+        },
+        {
+          "type": "code",
+          "file": "prisma/migrations/19_add_session_replay/migration.sql",
+          "line": 11,
+          "quote": "CREATE TABLE \"session_replay\" ("
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-007",
+        "quote": "Umami doesn't collect personal data by default. Anything extra is opt-in and the customer is responsible for it."
+      }
+    },
+    {
+      "id": "Q-002",
+      "kind": "guess",
+      "statement": "The US/EU region split for Cloud is set up outside this repository (separate deployments), because no region code exists here.",
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "Cloud lets customers pick a US or EU region"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-008",
+        "quote": "US and EU are two separate Cloud setups, each with its own databases."
+      }
+    },
+    {
+      "id": "Q-003",
+      "kind": "conflict",
+      "statement": "Where blocked or over-limit Cloud accounts are stopped from collecting.",
+      "sides": [
+        "src/app/api/send/route.ts:77 says the cloud gateway (not in this repo) enforces it",
+        "src/app/api/record/route.ts:173 checks it inside the app"
+      ],
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 77,
+          "quote": "// Find website. Account collection blocks are enforced by the cloud gateway."
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 173,
+          "quote": "if (process.env.CLOUD_MODE && (await isWebsiteCollectionBlocked(website))) {"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-009",
+        "quote": "Yes, there's a Cloud gateway in front of collection."
+      }
+    },
+    {
+      "id": "Q-004",
+      "kind": "guess",
+      "statement": "Cloud in production sends events through Kafka into ClickHouse.",
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 269,
+          "quote": "if (kafka.enabled) {"
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-env.js",
+          "line": 26,
+          "quote": "checkMissing(['CLOUD_URL', 'CLICKHOUSE_URL', 'REDIS_URL']);"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-010",
+        "quote": "Both Cloud setups use Kafka into ClickHouse."
+      }
+    },
+    {
+      "id": "Q-005",
+      "kind": "guess",
+      "statement": "Protection against password guessing on login is done outside the app, because the login route has no attempt limit.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 27,
+          "quote": "if (!user || !checkPassword(password, user.password)) {"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-011",
+        "quote": "Not sure. We have Cloudflare in front of Cloud. I don't know if anyone set up a rule for the login page specifically, so I'd assume there's no real limit today."
+      }
+    },
+    {
+      "id": "Q-006",
+      "kind": "conflict",
+      "statement": "Which databases self-hosted users may use.",
+      "sides": [
+        "README.md:31 and prisma/schema.prisma:8: PostgreSQL only",
+        "src/lib/db.test.ts:30 still tests a mysql:// address, and src/lib/db.ts:37 silently runs nothing for other database types"
+      ],
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "README.md",
+          "line": 31,
+          "quote": "- A PostgreSQL database version v12.14+."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.test.ts",
+          "line": 30,
+          "quote": "expect(db.getDatabaseType('mysql://user:pass@localhost:3306/umami')).toBe('mysql');"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 37,
+          "quote": "if (db === POSTGRESQL) {"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-012",
+        "quote": "PostgreSQL is the only supported database now. We dropped MySQL in v3."
+      }
+    }
+  ],
+  "problems": [
+    {
+      "id": "PROB-001",
+      "title": "Kafka send errors are swallowed, so events are lost while collection reports success",
+      "where": {
+        "file": "src/lib/kafka.ts",
+        "line": 140
+      },
+      "effect": "On Cloud every event goes through Kafka. If Kafka is slow or unreachable, the error is only logged and an empty result is returned, so the collect API answers as if all went well and the tracker never knows. Events are lost for good with no alert: the outcome the owner calls the real problem.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 140,
+          "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 142,
+          "quote": "return [];"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "Both Cloud setups use Kafka into ClickHouse."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Losing data for good is the real problem"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Losing events without anyone knowing is exactly what I said I don't want."
+        }
+      ]
+    },
+    {
+      "id": "PROB-002",
+      "title": "The tracker sends each event once and drops it on any failure",
+      "where": {
+        "file": "src/tracker/index.ts",
+        "line": 529
+      },
+      "effect": "When collection is down or slow, every event sent in that time is gone. Customers see holes in their numbers and send angry emails.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 511,
+          "quote": "const res = await fetch(endpoint, {"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 529,
+          "quote": "} catch {}"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "those visits are lost for good and their numbers have a hole in them"
+        }
+      ]
+    },
+    {
+      "id": "PROB-003",
+      "title": "Events larger than the Kafka message limit are dropped with only a log line",
+      "where": {
+        "file": "src/lib/kafka.ts",
+        "line": 105
+      },
+      "effect": "Events with large custom data disappear without the customer or the team knowing.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 105,
+          "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+        }
+      ]
+    },
+    {
+      "id": "PROB-004",
+      "title": "Kafka writes wait for only one broker to confirm",
+      "where": {
+        "file": "src/lib/kafka.ts",
+        "line": 10
+      },
+      "effect": "If that Kafka broker fails right after confirming, the confirmed events can be lost.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 10,
+          "quote": "const ACKS = 1;"
+        }
+      ]
+    },
+    {
+      "id": "PROB-005",
+      "title": "Collection and the dashboard run in the same app",
+      "where": {
+        "area": "Whole Next.js app"
+      },
+      "effect": "Collection must not go down, but it shares servers and releases with the dashboard, which changes every couple of weeks. A heavy report or a bad dashboard release can slow down or stop collection.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 23,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 26,
+          "quote": "const data = await getWebsiteStats(websiteId, filters);"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Every couple of weeks we add a new report or rework a screen"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Collection is the part that can't go down"
+        }
+      ]
+    },
+    {
+      "id": "PROB-006",
+      "title": "Every analytics query is written twice, once for PostgreSQL and once for ClickHouse",
+      "where": {
+        "file": "src/queries/sql/events/saveEvent.ts",
+        "line": 68
+      },
+      "effect": "Every new report, which comes every couple of weeks, has to be built and tested twice. Self-hosted (PostgreSQL) and Cloud (ClickHouse) can show different numbers for the same data, while the owner requires the numbers to be right.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 68,
+          "quote": "[PRISMA]: () => relationalQuery(args),"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 69,
+          "quote": "[CLICKHOUSE]: () => clickhouseQuery(args),"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "as long as the numbers are right"
+        }
+      ]
+    },
+    {
+      "id": "PROB-007",
+      "title": "With a non-PostgreSQL database address, queries quietly do nothing",
+      "where": {
+        "file": "src/lib/db.ts",
+        "line": 37
+      },
+      "effect": "Someone who points Umami at MySQL, for example an old v2 user upgrading, gets an app that seems to run but saves nothing and gives no clear error.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 37,
+          "quote": "if (db === POSTGRESQL) {"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "Saving nothing quietly is bad, though."
+        }
+      ]
+    },
+    {
+      "id": "PROB-008",
+      "title": "Full page address query strings are stored",
+      "where": {
+        "file": "src/queries/sql/events/saveEvent.ts",
+        "line": 114
+      },
+      "effect": "Sites that put emails or tokens in the \"?\" part of their addresses have that data saved by Umami by default. That goes against the promise that Umami does not collect personal data by default.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 114,
+          "quote": "urlQuery: truncateString(urlQuery, FIELD_LENGTH.url),"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "Some sites put emails or tokens in there"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "Umami doesn't collect personal data by default."
+        }
+      ]
+    },
+    {
+      "id": "PROB-009",
+      "title": "Blocking of over-limit or unpaid accounts lives in two places",
+      "where": {
+        "area": "Collect API, record API and the Cloud gateway"
+      },
+      "effect": "Page views are blocked by the closed Cloud gateway, replay by a check inside the app. The two rules can drift apart, so an account can be blocked for one and not the other.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 77,
+          "quote": "// Find website. Account collection blocks are enforced by the cloud gateway."
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 173,
+          "quote": "if (process.env.CLOUD_MODE && (await isWebsiteCollectionBlocked(website))) {"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Replay checks inside the app because that was quicker to build at the time."
+        }
+      ]
+    },
+    {
+      "id": "PROB-010",
+      "title": "No limit on failed login attempts",
+      "where": {
+        "file": "src/app/api/auth/login/route.ts",
+        "line": 27
+      },
+      "effect": "Passwords can be guessed without limit unless something in front of the app stops it, and the owner assumes nothing does today.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 27,
+          "quote": "if (!user || !checkPassword(password, user.password)) {"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "I'd assume there's no real limit today"
+        }
+      ]
+    },
+    {
+      "id": "PROB-011",
+      "title": "Login tokens never expire when Redis is not used",
+      "where": {
+        "file": "src/app/api/auth/login/route.ts",
+        "line": 67
+      },
+      "effect": "On self-hosted installs without Redis, a stolen login token works forever, until the password is changed.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 67,
+          "quote": "token = createSecureToken(session, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/jwt.ts",
+          "line": 16,
+          "quote": "export function createSecureToken(payload: any, secret: any, options?: any) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-012",
+      "title": "Old tokens without a password fingerprint survive a password change",
+      "where": {
+        "file": "src/lib/auth.ts",
+        "line": 105
+      },
+      "effect": "Changing the password does not log out tokens issued by older versions, so a leaked old token keeps working.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 105,
+          "quote": "// Allow legacy stateless tokens that were minted without a password fingerprint."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 106,
+          "quote": "if (user && payload.pwd && hash(user.password) !== payload.pwd) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-013",
+      "title": "The login token is kept in browser localStorage",
+      "where": {
+        "file": "src/lib/storage.ts",
+        "line": 3
+      },
+      "effect": "Any script that manages to run in the dashboard page can read the token and take over the account.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/storage.ts",
+          "line": 3,
+          "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/useApi.ts",
+          "line": 31,
+          "quote": "return { authorization: `Bearer ${getClientAuthToken()}`, ...shareHeaders, ...headers };"
+        }
+      ]
+    },
+    {
+      "id": "PROB-014",
+      "title": "The sample Docker Compose file uses a fixed database password",
+      "where": {
+        "file": "docker-compose.yml",
+        "line": 28
+      },
+      "effect": "Self-hosters who copy the file as it is run PostgreSQL with a password everyone knows.",
+      "confidence": "low",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 28,
+          "quote": "POSTGRES_PASSWORD: umami"
+        }
+      ]
+    }
+  ],
+  "summary": "What exists today. Umami 3.5.1 is one Next.js app that holds the dashboard and all APIs. A small tracker script on customers' sites sends page views and events to /api/send; a recorder script sends session replays and heatmaps. Self-hosted runs on one server with PostgreSQL. Umami Cloud runs as two separate setups, US and EU, each sending events through Kafka into ClickHouse, with PostgreSQL for accounts and settings and a closed-source gateway in front of collection. Every analytics query exists in two versions, one for PostgreSQL and one for ClickHouse.\n\nWhat the owner wants. Cloud has about 50,000 websites and 3 to 4 billion events a month, aiming for 30 to 40 billion in 3 years, while the roughly $20,000 monthly bill grows far less than traffic (over 3x needs a really good reason). Collection must not lose data: a few minutes down is okay, an hour is bad. Dashboard pages load in under 2 seconds, about 5 for a year on a large site; realtime shows a visit within 10 to 30 seconds. Reports change every couple of weeks; the tracker must stay small and stable. Promise: no personal data by default, extras are opt-in, EU data stays in the EU. Must stay: free one-server self-hosting with PostgreSQL, existing script tags, the MIT license. Liked products: Plausible, Linear, Stripe. Wishes kept for later design: queue events and catch up, a way to strip query strings, one place for account blocking, a plain error for MySQL.\n\nStill unknown. Whether anything in front of Cloud limits login attempts.\n\nMost serious problems. On Cloud, Kafka errors are only logged, so events are lost while collection reports success. The tracker sends each event once and drops it on failure. Oversized events are dropped silently. Collection shares the app and releases with the fast-changing dashboard. Every query is written twice, so self-hosted and Cloud numbers can differ. Query strings that may hold emails or tokens are stored by default. Login has no attempt limit, and tokens never expire without Redis."
+}

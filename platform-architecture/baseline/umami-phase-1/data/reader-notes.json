@@ -1,0 +1,98 @@
+{
+  "guesses": [
+    {
+      "statement": "Umami Cloud runs a separate gateway, not in this repository, that blocks collection for accounts that are over their limits or unpaid.",
+      "why": "src/app/api/send/route.ts:77 says \"Account collection blocks are enforced by the cloud gateway\", but no gateway code is in the repo."
+    },
+    {
+      "statement": "There are two ways the product is offered: self-hosted (Docker, Vercel, Netlify, Heroku) and Umami Cloud (CLOUD_MODE, with ClickHouse and Redis).",
+      "why": "Both build pipelines and CLOUD_MODE checks exist, but the code cannot say how many customers use each or which one the owner cares about most."
+    },
+    {
+      "statement": "In production the cloud setup probably sends events through Kafka into ClickHouse.",
+      "why": "Kafka and ClickHouse code paths exist and check-env.js requires CLICKHOUSE_URL and REDIS_URL when CLOUD_URL is set; Kafka itself is not required by any check."
+    },
+    {
+      "statement": "Login brute-force protection, if any, is done outside the app (for example a proxy).",
+      "why": "The login route has no attempt counter; only two-factor has a rate-limit table."
+    }
+  ],
+  "conflicts": [
+    {
+      "statement": "Where account collection blocks are enforced",
+      "sides": [
+        "src/app/api/send/route.ts:77 says the cloud gateway enforces them",
+        "src/app/api/record/route.ts:173 checks isWebsiteCollectionBlocked inside the app"
+      ]
+    },
+    {
+      "statement": "Which databases are supported",
+      "sides": [
+        "README.md:31 and prisma/schema.prisma:8 say PostgreSQL only",
+        "src/lib/db.test.ts:30 still tests a mysql:// address, and src/lib/db.ts:35-39 silently does nothing for any database type other than PostgreSQL"
+      ]
+    }
+  ],
+  "problems_seen": [
+    {
+      "title": "Login tokens without Redis never expire",
+      "file": "src/app/api/auth/login/route.ts",
+      "line": 67,
+      "quote": "token = createSecureToken(session, secret());"
+    },
+    {
+      "title": "Old tokens without a password fingerprint are still accepted after a password change",
+      "file": "src/lib/auth.ts",
+      "line": 105,
+      "quote": "// Allow legacy stateless tokens that were minted without a password fingerprint."
+    },
+    {
+      "title": "Login token is kept in browser localStorage",
+      "file": "src/lib/storage.ts",
+      "line": 3,
+      "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+    },
+    {
+      "title": "Login route has no limit on failed attempts",
+      "file": "src/app/api/auth/login/route.ts",
+      "line": 27,
+      "quote": "if (!user || !checkPassword(password, user.password)) {"
+    },
+    {
+      "title": "Collect API has no login and no request limit in the app",
+      "file": "src/app/api/send/route.ts",
+      "line": 25,
+      "quote": "const { body, error } = await parseRequest(request, collectionSchema, { skipAuth: true });"
+    },
+    {
+      "title": "Collection block checked in the record API but not in the collect API",
+      "file": "src/app/api/send/route.ts",
+      "line": 77,
+      "quote": "// Find website. Account collection blocks are enforced by the cloud gateway."
+    },
+    {
+      "title": "Queries silently return nothing for a non-PostgreSQL database type",
+      "file": "src/lib/db.ts",
+      "line": 37,
+      "quote": "if (db === POSTGRESQL) {"
+    },
+    {
+      "title": "Every analytics query is written twice (PostgreSQL and ClickHouse)",
+      "file": "src/queries/sql/events/saveEvent.ts",
+      "line": 68,
+      "quote": "[PRISMA]: () => relationalQuery(args),"
+    },
+    {
+      "title": "Sample compose file ships a fixed database password",
+      "file": "docker-compose.yml",
+      "line": 28,
+      "quote": "POSTGRES_PASSWORD: umami"
+    },
+    {
+      "title": "About 1,090 source files have no test that imports them (from the scan)",
+      "file": ".github/workflows/ci.yml",
+      "line": 37,
+      "quote": "- run: pnpm test"
+    }
+  ]
+}

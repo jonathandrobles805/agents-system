@@ -1,0 +1,3167 @@
+{
+  "kind": "today",
+  "project": "Umami",
+  "note": "Umami 3.5.1, a Next.js app (dashboard and APIs in one) with a tracker script, PostgreSQL through Prisma, and optional ClickHouse, Kafka and Redis. Table fields are as first created in the migrations.",
+  "parts": [
+    {
+      "id": "PART-tracker-script",
+      "name": "Tracker script",
+      "kind": "library",
+      "paths": [
+        "src/tracker/index.ts",
+        "rollup.tracker.config.js"
+      ],
+      "job": "Runs on customers' websites, builds the page view and event payload and posts it to the collect API. Built to public/script.js.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.tracker.config.js",
+          "line": 7,
+          "quote": "input: 'src/tracker/index.ts',"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 511,
+          "quote": "const res = await fetch(endpoint, {"
+        }
+      ]
+    },
+    {
+      "id": "PART-recorder-script",
+      "name": "Recorder script (session replay and heatmaps)",
+      "kind": "library",
+      "paths": [
+        "src/recorder/index.js",
+        "rollup.recorder.config.js"
+      ],
+      "job": "Runs on customers' websites, records page interactions and posts them to the record API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 132,
+          "quote": "return fetch(endpoint, {"
+        }
+      ]
+    },
+    {
+      "id": "PART-dashboard-screens",
+      "name": "Dashboard screens",
+      "kind": "screen",
+      "paths": [
+        "src/app/(main)"
+      ],
+      "job": "The signed-in web app: websites, reports, boards, links, pixels, teams, settings and admin.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/App.tsx",
+          "line": 22,
+          "quote": "export function App({ children }) {"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/useApi.ts",
+          "line": 31,
+          "quote": "return { authorization: `Bearer ${getClientAuthToken()}`, ...shareHeaders, ...headers };"
+        }
+      ]
+    },
+    {
+      "id": "PART-login-screen",
+      "name": "Login screens",
+      "kind": "screen",
+      "paths": [
+        "src/app/login"
+      ],
+      "job": "Username and password login, with a two-factor step.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/login/page.tsx",
+          "line": 6,
+          "quote": "export default async function () {"
+        }
+      ]
+    },
+    {
+      "id": "PART-share-screen",
+      "name": "Public share pages",
+      "kind": "screen",
+      "paths": [
+        "src/app/share"
+      ],
+      "job": "Read-only dashboards opened with a share link, without an account.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/share/[slug]/[[...path]]/page.tsx",
+          "line": 3,
+          "quote": "export default function () {"
+        }
+      ]
+    },
+    {
+      "id": "PART-collect-api",
+      "name": "Collect API (/api/send)",
+      "kind": "api",
+      "paths": [
+        "src/app/api/send/route.ts"
+      ],
+      "job": "Receives page views, custom events, identify calls and errors from the tracker without login, works out the visitor session and saves the event.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 23,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "const { body, error } = await parseRequest(request, collectionSchema, { skipAuth: true });"
+        }
+      ]
+    },
+    {
+      "id": "PART-batch-api",
+      "name": "Batch collect API (/api/batch)",
+      "kind": "api",
+      "paths": [
+        "src/app/api/batch/route.ts"
+      ],
+      "job": "Accepts many collect payloads in one request and passes each to the collect API code.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/batch/route.ts",
+          "line": 2,
+          "quote": "import * as send from '@/app/api/send/route';"
+        }
+      ]
+    },
+    {
+      "id": "PART-record-api",
+      "name": "Record API (/api/record)",
+      "kind": "api",
+      "paths": [
+        "src/app/api/record/route.ts"
+      ],
+      "job": "Receives session recordings and heatmap events from the recorder script and saves them.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 16,
+          "quote": "import { saveRecording } from '@/queries/sql';"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 217,
+          "quote": "await saveRecording({"
+        }
+      ]
+    },
+    {
+      "id": "PART-link-pixel-collect",
+      "name": "Link and pixel endpoints (/q/[slug], /p/[slug])",
+      "kind": "api",
+      "paths": [
+        "src/app/(collect)"
+      ],
+      "job": "Short links that redirect and tracking pixels that count opens.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(collect)/q/[slug]/route.ts",
+          "line": 11,
+          "quote": "export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/(collect)/p/[slug]/route.ts",
+          "line": 12,
+          "quote": "export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-auth-api",
+      "name": "Auth API",
+      "kind": "api",
+      "paths": [
+        "src/app/api/auth",
+        "src/lib/auth.ts",
+        "src/lib/jwt.ts"
+      ],
+      "job": "Login, logout, token check and SSO; issues the bearer token the dashboard sends.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 16,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 77,
+          "quote": "export async function checkAuth(request: Request) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-two-factor-api",
+      "name": "Two-factor API",
+      "kind": "api",
+      "paths": [
+        "src/app/api/2fa",
+        "src/lib/two-factor"
+      ],
+      "job": "Sets up, verifies and disables TOTP two-factor login, with backup codes.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/2fa/verify/route.ts",
+          "line": 23,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/crypto.ts",
+          "line": 3,
+          "quote": "const ALGORITHM = 'aes-256-gcm';"
+        }
+      ]
+    },
+    {
+      "id": "PART-analytics-api",
+      "name": "Website analytics API",
+      "kind": "api",
+      "paths": [
+        "src/app/api/websites"
+      ],
+      "job": "Stats, metrics, reports, sessions, replays, errors, segments and exports for one website, behind a permission check.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 20,
+          "quote": "if (!(await canViewWebsiteSection(auth, websiteId, ['overview', 'compare']))) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 26,
+          "quote": "const data = await getWebsiteStats(websiteId, filters);"
+        }
+      ]
+    },
+    {
+      "id": "PART-account-api",
+      "name": "Users, teams, admin and sharing API",
+      "kind": "api",
+      "paths": [
+        "src/app/api/users",
+        "src/app/api/teams",
+        "src/app/api/admin",
+        "src/app/api/me",
+        "src/app/api/share",
+        "src/app/api/boards",
+        "src/app/api/links",
+        "src/app/api/pixels"
+      ],
+      "job": "Manages users, teams, API keys, boards, links, pixels and share links.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/users/route.ts",
+          "line": 11,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/teams/route.ts",
+          "line": 32,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/admin/users/route.ts",
+          "line": 8,
+          "quote": "export async function GET(request: Request) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-compat-api",
+      "name": "Old reports API (compat)",
+      "kind": "api",
+      "paths": [
+        "src/app/(compat)/compat/api"
+      ],
+      "job": "Keeps the older reports endpoints working.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(compat)/compat/api/reports/route.ts",
+          "line": 14,
+          "quote": "export async function GET(request: Request) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-mcp-endpoint",
+      "name": "MCP endpoint (/mcp)",
+      "kind": "api",
+      "paths": [
+        "src/app/mcp/route.ts",
+        "src/lib/mcp"
+      ],
+      "job": "Lets AI assistants query analytics; off unless MCP_ENABLED is 1.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/mcp/route.ts",
+          "line": 44,
+          "quote": "if (process.env.MCP_ENABLED !== '1') {"
+        }
+      ]
+    },
+    {
+      "id": "PART-telemetry-script",
+      "name": "Telemetry script",
+      "kind": "api",
+      "paths": [
+        "src/app/api/scripts/telemetry/route.ts"
+      ],
+      "job": "Serves a script that loads a pixel reporting the installed version, unless telemetry is disabled.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/scripts/telemetry/route.ts",
+          "line": 18,
+          "quote": "i.setAttribute('src','${TELEMETRY_PIXEL}?v=${CURRENT_VERSION}');"
+        }
+      ]
+    },
+    {
+      "id": "PART-permissions",
+      "name": "Permission checks",
+      "kind": "service",
+      "paths": [
+        "src/permissions"
+      ],
+      "job": "Decides who can view or change each website, team, board, link, pixel and report.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/permissions/website.ts",
+          "line": 14,
+          "quote": "export async function canViewWebsite({ user, shareToken }: Auth, websiteId: string) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-query-layer",
+      "name": "Query layer",
+      "kind": "service",
+      "paths": [
+        "src/queries/sql",
+        "src/queries/prisma",
+        "src/lib/db.ts"
+      ],
+      "job": "All reads and writes. Each analytics query has a PostgreSQL version and a ClickHouse version; runQuery picks one from the environment.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 26,
+          "quote": "export async function runQuery(queries: any) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 27,
+          "quote": "if (process.env.CLICKHOUSE_URL) {"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 67,
+          "quote": "return runQuery({"
+        }
+      ]
+    },
+    {
+      "id": "PART-postgres",
+      "name": "PostgreSQL database",
+      "kind": "database",
+      "paths": [
+        "prisma/schema.prisma",
+        "prisma/migrations",
+        "src/lib/prisma.ts"
+      ],
+      "job": "Main database through Prisma: users, websites, teams and, when ClickHouse is not set, all analytics data. Optional read replica.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 8,
+          "quote": "provider     = \"postgresql\""
+        },
+        {
+          "type": "code",
+          "file": "src/lib/prisma.ts",
+          "line": 1,
+          "quote": "import { PrismaPg } from '@prisma/adapter-pg';"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/prisma.ts",
+          "line": 753,
+          "quote": "useReplica: !!process.env.DATABASE_REPLICA_URL,"
+        }
+      ]
+    },
+    {
+      "id": "PART-clickhouse",
+      "name": "ClickHouse database (optional)",
+      "kind": "database",
+      "paths": [
+        "src/lib/clickhouse.ts",
+        "db/clickhouse/schema.sql"
+      ],
+      "job": "Stores analytics events when CLICKHOUSE_URL is set.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/clickhouse.ts",
+          "line": 1,
+          "quote": "import { type ClickHouseClient, createClient } from '@clickhouse/client';"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 23,
+          "quote": "return !process.env.CLICKHOUSE_URL && getDatabaseType() === POSTGRESQL;"
+        },
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 2,
+          "quote": "CREATE TABLE umami.website_event"
+        }
+      ]
+    },
+    {
+      "id": "PART-redis",
+      "name": "Redis (optional)",
+      "kind": "database",
+      "paths": [
+        "src/lib/redis.ts"
+      ],
+      "job": "Caches lookups and stores login sessions when REDIS_URL is set.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 109,
+          "quote": "const redis = new UmamiRedisClient(process.env.REDIS_URL);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 64,
+          "quote": "if (redis.enabled) {"
+        }
+      ]
+    },
+    {
+      "id": "PART-kafka",
+      "name": "Kafka (optional)",
+      "kind": "external",
+      "paths": [
+        "src/lib/kafka.ts"
+      ],
+      "job": "When enabled with ClickHouse, events are sent to Kafka instead of inserted directly.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 3,
+          "quote": "import { Kafka, logLevel, type Producer, type RecordMetadata, type SASLOptions } from 'kafkajs';"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 270,
+          "quote": "await sendMessage('event', message);"
+        }
+      ]
+    },
+    {
+      "id": "PART-maxmind-geo",
+      "name": "MaxMind GeoLite location database",
+      "kind": "external",
+      "paths": [
+        "scripts/build-geo.js",
+        "src/lib/detect.ts"
+      ],
+      "job": "Downloaded at build time; turns visitor IP addresses into country, region and city.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/build-geo.js",
+          "line": 29,
+          "quote": "`https://download.maxmind.com/app/geoip_download` +"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 117,
+          "quote": "globalThis[MAXMIND] = await maxmind.open("
+        }
+      ]
+    },
+    {
+      "id": "PART-api-client-package",
+      "name": "@umami/api-client package",
+      "kind": "library",
+      "paths": [
+        "packages/api-client"
+      ],
+      "job": "Typed client for the Umami API, generated from the OpenAPI spec.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/src/client.ts",
+          "line": 49,
+          "quote": "export class UmamiClient extends GeneratedUmamiClient {"
+        }
+      ]
+    },
+    {
+      "id": "PART-mcp-package",
+      "name": "@umami/mcp package",
+      "kind": "library",
+      "paths": [
+        "packages/mcp"
+      ],
+      "job": "Stand-alone MCP server that answers analytics questions through the API client.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/server.ts",
+          "line": 7,
+          "quote": "export const SERVER_NAME = 'umami';"
+        }
+      ]
+    },
+    {
+      "id": "PART-db-check-job",
+      "name": "Start-up database check and migration",
+      "kind": "job",
+      "paths": [
+        "scripts/check-db.js",
+        "scripts/check-env.js"
+      ],
+      "job": "Checks the environment and runs Prisma migrations before the app starts.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 76,
+          "quote": "execSync('prisma migrate deploy', {"
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-env.js",
+          "line": 22,
+          "quote": "checkMissing(['DATABASE_URL']);"
+        }
+      ]
+    },
+    {
+      "id": "PART-config",
+      "name": "Configuration from environment variables",
+      "kind": "config",
+      "paths": [
+        "next.config.ts",
+        "src/lib/config.ts",
+        "docker/proxy.ts"
+      ],
+      "job": "About 90 environment variables switch modes (CLOUD_MODE, PRIVATE_MODE, DISABLE_LOGIN, CLICKHOUSE_URL and more).",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 16,
+          "quote": "const cloudMode = process.env.CLOUD_MODE || '';"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/config.ts",
+          "line": 25,
+          "quote": "privateMode: !!process.env.PRIVATE_MODE,"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "PART-tracker-script",
+      "to": "PART-collect-api",
+      "kind": "sends",
+      "what": "Posts page views and events to /api/send (the default endpoint).",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.tracker.config.js",
+          "line": 16,
+          "quote": "__COLLECT_API_ENDPOINT__: process.env.COLLECT_API_ENDPOINT || '/api/send',"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 511,
+          "quote": "const res = await fetch(endpoint, {"
+        }
+      ]
+    },
+    {
+      "from": "PART-recorder-script",
+      "to": "PART-record-api",
+      "kind": "sends",
+      "what": "Posts recording chunks and heatmap events.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 132,
+          "quote": "return fetch(endpoint, {"
+        }
+      ]
+    },
+    {
+      "from": "PART-batch-api",
+      "to": "PART-collect-api",
+      "kind": "imports",
+      "what": "Reuses the collect route code for each item.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/batch/route.ts",
+          "line": 2,
+          "quote": "import * as send from '@/app/api/send/route';"
+        }
+      ]
+    },
+    {
+      "from": "PART-dashboard-screens",
+      "to": "PART-analytics-api",
+      "kind": "calls",
+      "what": "Fetches website stats with the bearer token.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useWebsiteStatsQuery.ts",
+          "line": 31,
+          "quote": "queryFn: () => get(`/websites/${websiteId}/stats`, { compare, startAt, endAt, ...filters }),"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/useApi.ts",
+          "line": 31,
+          "quote": "return { authorization: `Bearer ${getClientAuthToken()}`, ...shareHeaders, ...headers };"
+        }
+      ]
+    },
+    {
+      "from": "PART-collect-api",
+      "to": "PART-query-layer",
+      "kind": "writes",
+      "what": "Creates sessions and saves events.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 126,
+          "quote": "await createSession({"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 207,
+          "quote": "await saveEvent({"
+        }
+      ]
+    },
+    {
+      "from": "PART-collect-api",
+      "to": "PART-maxmind-geo",
+      "kind": "reads",
+      "what": "Looks up the visitor location from the IP address.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 91,
+          "quote": "const { ip, userAgent, device, browser, os, country, region, city } = await getClientInfo("
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 117,
+          "quote": "globalThis[MAXMIND] = await maxmind.open("
+        }
+      ]
+    },
+    {
+      "from": "PART-record-api",
+      "to": "PART-query-layer",
+      "kind": "writes",
+      "what": "Saves recordings and heatmap events.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 217,
+          "quote": "await saveRecording({"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 256,
+          "quote": "await saveHeatmapEvents(heatmapRows);"
+        }
+      ]
+    },
+    {
+      "from": "PART-analytics-api",
+      "to": "PART-permissions",
+      "kind": "calls",
+      "what": "Checks the user may view the website.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 20,
+          "quote": "if (!(await canViewWebsiteSection(auth, websiteId, ['overview', 'compare']))) {"
+        }
+      ]
+    },
+    {
+      "from": "PART-analytics-api",
+      "to": "PART-query-layer",
+      "kind": "reads",
+      "what": "Runs the analytics queries.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/stats/route.ts",
+          "line": 26,
+          "quote": "const data = await getWebsiteStats(websiteId, filters);"
+        }
+      ]
+    },
+    {
+      "from": "PART-auth-api",
+      "to": "PART-postgres",
+      "kind": "reads",
+      "what": "Reads the user and two-factor record at login.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 25,
+          "quote": "const user = await getUserByUsername(username, { includePassword: true });"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 37,
+          "quote": "? await prisma.client.twoFactorAuth.findUnique({ where: { userId: id } })"
+        }
+      ]
+    },
+    {
+      "from": "PART-auth-api",
+      "to": "PART-redis",
+      "kind": "writes",
+      "what": "Stores the login session when Redis is enabled.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 65,
+          "quote": "token = await saveAuth(session);"
+        }
+      ]
+    },
+    {
+      "from": "PART-query-layer",
+      "to": "PART-postgres",
+      "kind": "writes",
+      "what": "Prisma query when only PostgreSQL is set.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 38,
+          "quote": "return queries[PRISMA]();"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 141,
+          "quote": "await prisma.client.websiteEvent.create({ data: row });"
+        }
+      ]
+    },
+    {
+      "from": "PART-query-layer",
+      "to": "PART-clickhouse",
+      "kind": "writes",
+      "what": "Direct insert when ClickHouse is set and Kafka is not.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 272,
+          "quote": "await insert('website_event', [message]);"
+        }
+      ]
+    },
+    {
+      "from": "PART-query-layer",
+      "to": "PART-kafka",
+      "kind": "sends",
+      "what": "Event message when Kafka is enabled.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 270,
+          "quote": "await sendMessage('event', message);"
+        }
+      ]
+    },
+    {
+      "from": "PART-mcp-package",
+      "to": "PART-api-client-package",
+      "kind": "imports",
+      "what": "The MCP server calls Umami through the API client.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/server.ts",
+          "line": 2,
+          "quote": "@umami/api-client"
+        }
+      ]
+    },
+    {
+      "from": "PART-db-check-job",
+      "to": "PART-postgres",
+      "kind": "writes",
+      "what": "Runs prisma migrate deploy.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 76,
+          "quote": "execSync('prisma migrate deploy', {"
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "name": "user",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "user_id",
+        "username",
+        "password",
+        "role",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 5,
+          "quote": "CREATE TABLE \"user\" ("
+        }
+      ]
+    },
+    {
+      "name": "session",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "session_id",
+        "website_id",
+        "hostname",
+        "browser",
+        "os",
+        "device",
+        "screen",
+        "language",
+        "country",
+        "subdivision1",
+        "subdivision2",
+        "city",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 18,
+          "quote": "CREATE TABLE \"session\" ("
+        }
+      ]
+    },
+    {
+      "name": "website",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "website_id",
+        "name",
+        "domain",
+        "share_id",
+        "reset_at",
+        "user_id",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 37,
+          "quote": "CREATE TABLE \"website\" ("
+        }
+      ]
+    },
+    {
+      "name": "website_event",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "event_id",
+        "website_id",
+        "session_id",
+        "created_at",
+        "url_path",
+        "url_query",
+        "referrer_path",
+        "referrer_query",
+        "referrer_domain",
+        "page_title",
+        "event_type",
+        "event_name"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 52,
+          "quote": "CREATE TABLE \"website_event\" ("
+        }
+      ]
+    },
+    {
+      "name": "event_data",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "event_id",
+        "website_id",
+        "website_event_id",
+        "event_key",
+        "event_string_value",
+        "event_numeric_value",
+        "event_date_value",
+        "event_data_type",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 70,
+          "quote": "CREATE TABLE \"event_data\" ("
+        }
+      ]
+    },
+    {
+      "name": "team",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "team_id",
+        "name",
+        "access_code",
+        "created_at",
+        "updated_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 85,
+          "quote": "CREATE TABLE \"team\" ("
+        }
+      ]
+    },
+    {
+      "name": "team_user",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "team_user_id",
+        "team_id",
+        "user_id",
+        "role",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 96,
+          "quote": "CREATE TABLE \"team_user\" ("
+        }
+      ]
+    },
+    {
+      "name": "team_website",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "team_website_id",
+        "team_id",
+        "website_id",
+        "created_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/01_init/migration.sql",
+          "line": 108,
+          "quote": "CREATE TABLE \"team_website\" ("
+        }
+      ]
+    },
+    {
+      "name": "session_data",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "session_data_id",
+        "website_id",
+        "session_id",
+        "session_key",
+        "string_value",
+        "number_value",
+        "date_value",
+        "data_type",
+        "created_at",
+        "deleted_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/02_report_schema_session_data/migration.sql",
+          "line": 9,
+          "quote": "CREATE TABLE \"session_data\" ("
+        }
+      ]
+    },
+    {
+      "name": "report",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "report_id",
+        "user_id",
+        "website_id",
+        "type",
+        "name",
+        "description",
+        "parameters",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/02_report_schema_session_data/migration.sql",
+          "line": 25,
+          "quote": "CREATE TABLE \"report\" ("
+        }
+      ]
+    },
+    {
+      "name": "segment",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "segment_id",
+        "website_id",
+        "type",
+        "name",
+        "parameters",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/11_add_segment/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"segment\" ("
+        }
+      ]
+    },
+    {
+      "name": "revenue",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "revenue_id",
+        "website_id",
+        "session_id",
+        "event_id",
+        "event_name",
+        "currency",
+        "revenue",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/13_add_revenue/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"revenue\" ("
+        }
+      ]
+    },
+    {
+      "name": "link",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "link_id",
+        "name",
+        "url",
+        "slug",
+        "user_id",
+        "team_id",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/14_add_link_and_pixel/migration.sql",
+          "line": 11,
+          "quote": "CREATE TABLE \"link\" ("
+        }
+      ]
+    },
+    {
+      "name": "pixel",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "pixel_id",
+        "name",
+        "slug",
+        "user_id",
+        "team_id",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/14_add_link_and_pixel/migration.sql",
+          "line": 26,
+          "quote": "CREATE TABLE \"pixel\" ("
+        }
+      ]
+    },
+    {
+      "name": "share",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "share_id",
+        "entity_id",
+        "name",
+        "share_type",
+        "slug",
+        "parameters",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/15_add_share/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"share\" ("
+        }
+      ]
+    },
+    {
+      "name": "board",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "board_id",
+        "type",
+        "name",
+        "description",
+        "parameters",
+        "slug",
+        "user_id",
+        "team_id",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/16_boards/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"board\" ("
+        }
+      ]
+    },
+    {
+      "name": "session_replay",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "replay_id",
+        "website_id",
+        "session_id",
+        "visit_id",
+        "chunk_index",
+        "events",
+        "event_count",
+        "started_at",
+        "ended_at",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/19_add_session_replay/migration.sql",
+          "line": 11,
+          "quote": "CREATE TABLE \"session_replay\" ("
+        }
+      ]
+    },
+    {
+      "name": "session_replay_saved",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "saved_replay_id",
+        "name",
+        "website_id",
+        "visit_id",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/19_add_session_replay/migration.sql",
+          "line": 35,
+          "quote": "CREATE TABLE \"session_replay_saved\" ("
+        }
+      ]
+    },
+    {
+      "name": "heatmap_event",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "heatmap_event_id",
+        "website_id",
+        "session_id",
+        "visit_id",
+        "url_path",
+        "event_type",
+        "x",
+        "y",
+        "page_x",
+        "page_y",
+        "page_w",
+        "viewport_w",
+        "viewport_h",
+        "page_h",
+        "scroll_pct",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/20_add_heatmap/migration.sql",
+          "line": 8,
+          "quote": "CREATE TABLE \"heatmap_event\" ("
+        }
+      ]
+    },
+    {
+      "name": "session_link",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "website_id",
+        "session_id",
+        "distinct_id",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/21_add_session_link/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"session_link\" ("
+        }
+      ]
+    },
+    {
+      "name": "two_factor_auth",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "id",
+        "user_id",
+        "secret",
+        "is_enabled",
+        "created_at",
+        "updated_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 8,
+          "quote": "CREATE TABLE \"two_factor_auth\" ("
+        }
+      ]
+    },
+    {
+      "name": "two_factor_backup_code",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "id",
+        "user_id",
+        "code_hash",
+        "used",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 20,
+          "quote": "CREATE TABLE \"two_factor_backup_code\" ("
+        }
+      ]
+    },
+    {
+      "name": "two_factor_otp_used",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "id",
+        "user_id",
+        "otp",
+        "expires_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 31,
+          "quote": "CREATE TABLE \"two_factor_otp_used\" ("
+        }
+      ]
+    },
+    {
+      "name": "two_factor_rate_limit",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "id",
+        "user_id",
+        "attempts",
+        "locked_until",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 41,
+          "quote": "CREATE TABLE \"two_factor_rate_limit\" ("
+        }
+      ]
+    },
+    {
+      "name": "app_setting",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "value"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/22_add_2fa/migration.sql",
+          "line": 52,
+          "quote": "CREATE TABLE \"app_setting\" ("
+        }
+      ]
+    },
+    {
+      "name": "annotation",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "annotation_id",
+        "website_id",
+        "user_id",
+        "date",
+        "all_day",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/25_add_annotation/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"annotation\" ("
+        }
+      ]
+    },
+    {
+      "name": "api_key",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "api_key_id",
+        "user_id",
+        "name",
+        "key_hash",
+        "key_prefix",
+        "last_used_at",
+        "created_at"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/26_add_api_key/migration.sql",
+          "line": 2,
+          "quote": "CREATE TABLE \"api_key\" ("
+        }
+      ]
+    },
+    {
+      "name": "error_issue",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "issue_id",
+        "website_id",
+        "fingerprint",
+        "grouping_version",
+        "title",
+        "status",
+        "resolved_at",
+        "created_at"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/27_add_error_tracking/migration.sql",
+          "line": 1,
+          "quote": "CREATE TABLE \"error_issue\" ("
+        }
+      ]
+    },
+    {
+      "name": "error_event",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "website_id",
+        "event_id",
+        "issue_id",
+        "session_id",
+        "visit_id",
+        "created_at",
+        "received_at",
+        "name",
+        "message",
+        "stack",
+        "frames",
+        "tags",
+        "handled",
+        "url_path",
+        "release",
+        "environment",
+        "browser",
+        "os",
+        "device"
+      ],
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/27_add_error_tracking/migration.sql",
+          "line": 15,
+          "quote": "CREATE TABLE \"error_event\" ("
+        }
+      ]
+    },
+    {
+      "name": "error_rate_limit",
+      "kind": "table",
+      "store": "PART-postgres",
+      "fields": [
+        "website_id",
+        "bucket",
+        "count"
+      ],
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/migrations/27_add_error_tracking/migration.sql",
+          "line": 40,
+          "quote": "CREATE TABLE \"error_rate_limit\" ("
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: website_event",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 2,
+          "quote": "CREATE TABLE umami.website_event"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: event_data",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 57,
+          "quote": "CREATE TABLE umami.event_data"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: session_data",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 76,
+          "quote": "CREATE TABLE umami.session_data"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: website_event_stats_hourly",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 113,
+          "quote": "CREATE TABLE umami.website_event_stats_hourly"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: website_revenue",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 276,
+          "quote": "CREATE TABLE umami.website_revenue"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: session_replay",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 292,
+          "quote": "CREATE TABLE umami.session_replay"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: event_data_pivot",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 320,
+          "quote": "CREATE TABLE IF NOT EXISTS umami.event_data_pivot"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: session_data_pivot",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": false,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 358,
+          "quote": "CREATE TABLE IF NOT EXISTS umami.session_data_pivot"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: heatmap_event",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 394,
+          "quote": "CREATE TABLE umami.heatmap_event"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: session_link",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 419,
+          "quote": "CREATE TABLE umami.session_link"
+        }
+      ]
+    },
+    {
+      "name": "clickhouse: error_event",
+      "kind": "table",
+      "store": "PART-clickhouse",
+      "private": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 431,
+          "quote": "CREATE TABLE IF NOT EXISTS umami.error_event"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "@clickhouse/client",
+      "version": "^1.25.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/clickhouse.ts",
+          "line": 1,
+          "quote": "import { type ClickHouseClient, createClient } from '@clickhouse/client';"
+        }
+      ]
+    },
+    {
+      "name": "@dicebear/core",
+      "version": "^10.7.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/common/Avatar.tsx",
+          "line": 1,
+          "quote": "import { Avatar as DiceAvatar, Style } from '@dicebear/core';"
+        }
+      ]
+    },
+    {
+      "name": "@dicebear/styles",
+      "version": "^10.6.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/common/Avatar.tsx",
+          "line": 2,
+          "quote": "import lorelei from '@dicebear/styles/lorelei.json';"
+        }
+      ]
+    },
+    {
+      "name": "@playwright/test",
+      "version": "^1.65.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "playwright.api.config.ts",
+          "line": 2,
+          "quote": "import { defineConfig, type ReporterDescription } from '@playwright/test';"
+        }
+      ]
+    },
+    {
+      "name": "@prisma/adapter-pg",
+      "version": "^7.10.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 4,
+          "quote": "import { PrismaPg } from '@prisma/adapter-pg';"
+        }
+      ]
+    },
+    {
+      "name": "@prisma/client",
+      "version": "^7.10.1",
+      "used": false
+    },
+    {
+      "name": "@prisma/extension-read-replicas",
+      "version": "^0.5.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/prisma.ts",
+          "line": 2,
+          "quote": "import { readReplicas } from '@prisma/extension-read-replicas';"
+        }
+      ]
+    },
+    {
+      "name": "@svgr/cli",
+      "version": "^8.1.0",
+      "used": false
+    },
+    {
+      "name": "@tanstack/react-query",
+      "version": "^5.108.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/admin/security/AdminSecurityPage.tsx",
+          "line": 6,
+          "quote": "import { useQueryClient } from '@tanstack/react-query';"
+        }
+      ]
+    },
+    {
+      "name": "@umami/api-client",
+      "version": "workspace:*",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/http.ts",
+          "line": 7,
+          "quote": "import type { UmamiClient } from '@umami/api-client';"
+        }
+      ]
+    },
+    {
+      "name": "@umami/mcp",
+      "version": "workspace:*",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/mcp/route.ts",
+          "line": 2,
+          "quote": "import type { CreateUmamiMcpHttpHandlerOptions, McpLogger } from '@umami/mcp';"
+        }
+      ]
+    },
+    {
+      "name": "@umami/react-zen",
+      "version": "^0.255.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/App.tsx",
+          "line": 2,
+          "quote": "import { Column, Grid, Loading, Row, Text } from '@umami/react-zen';"
+        }
+      ]
+    },
+    {
+      "name": "bcryptjs",
+      "version": "^3.0.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/password.ts",
+          "line": 1,
+          "quote": "import bcrypt from 'bcryptjs';"
+        }
+      ]
+    },
+    {
+      "name": "chalk",
+      "version": "^6.0.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 5,
+          "quote": "import chalk from 'chalk';"
+        }
+      ]
+    },
+    {
+      "name": "chart.js",
+      "version": "^4.6.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/charts/Chart.tsx",
+          "line": 2,
+          "quote": "import ChartJS, {"
+        }
+      ]
+    },
+    {
+      "name": "chartjs-adapter-date-fns",
+      "version": "^3.0.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/Providers.tsx",
+          "line": 10,
+          "quote": "import 'chartjs-adapter-date-fns';"
+        }
+      ]
+    },
+    {
+      "name": "colord",
+      "version": "^2.14.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelChart.tsx",
+          "line": 1,
+          "quote": "import { colord } from 'colord';"
+        }
+      ]
+    },
+    {
+      "name": "date-fns",
+      "version": "^4.4.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/EventDataFilterRow.tsx",
+          "line": 12,
+          "quote": "import { endOfDay, subMonths } from 'date-fns';"
+        }
+      ]
+    },
+    {
+      "name": "date-fns-tz",
+      "version": "^3.2.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/compare/CompareTables.test.tsx",
+          "line": 1,
+          "quote": "import { fromZonedTime } from 'date-fns-tz';"
+        }
+      ]
+    },
+    {
+      "name": "debug",
+      "version": "^4.4.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/mcp/route.ts",
+          "line": 4,
+          "quote": "import debug from 'debug';"
+        }
+      ]
+    },
+    {
+      "name": "detect-browser",
+      "version": "^5.2.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 2,
+          "quote": "import { browserName, detectOS } from 'detect-browser';"
+        }
+      ]
+    },
+    {
+      "name": "dotenv",
+      "version": "^18.0.10",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 1,
+          "quote": "import 'dotenv/config';"
+        }
+      ]
+    },
+    {
+      "name": "esbuild",
+      "version": "^0.28.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/build-prisma-client.js",
+          "line": 1,
+          "quote": "import esbuild from 'esbuild';"
+        }
+      ]
+    },
+    {
+      "name": "flags",
+      "version": "^4.4.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/.well-known/vercel/flags/route.ts",
+          "line": 1,
+          "quote": "import { createFlagsDiscoveryEndpoint, getProviderData } from 'flags/next';"
+        }
+      ]
+    },
+    {
+      "name": "immer",
+      "version": "^11.2.10",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/boards/[boardId]/BoardEditBody.tsx",
+          "line": 2,
+          "quote": "import { produce } from 'immer';"
+        }
+      ]
+    },
+    {
+      "name": "ipaddr.js",
+      "version": "^2.5.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 3,
+          "quote": "import ipaddr from 'ipaddr.js';"
+        }
+      ]
+    },
+    {
+      "name": "is-ci",
+      "version": "^4.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/telemetry.js",
+          "line": 3,
+          "quote": "import isCI from 'is-ci';"
+        }
+      ]
+    },
+    {
+      "name": "is-docker",
+      "version": "^4.0.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/telemetry.js",
+          "line": 12,
+          "quote": "const { default: isDocker } = await import('is-docker');"
+        }
+      ]
+    },
+    {
+      "name": "is-localhost-ip",
+      "version": "^3.0.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.test.ts",
+          "line": 7,
+          "quote": "const isLocalhost = vi.mocked(await import('is-localhost-ip'));"
+        }
+      ]
+    },
+    {
+      "name": "isbot",
+      "version": "^5.2.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 1,
+          "quote": "import { isbot } from 'isbot';"
+        }
+      ]
+    },
+    {
+      "name": "jsonwebtoken",
+      "version": "^9.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/jwt.ts",
+          "line": 1,
+          "quote": "import jwt from 'jsonwebtoken';"
+        }
+      ]
+    },
+    {
+      "name": "jszip",
+      "version": "^3.10.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/export/route.ts",
+          "line": 1,
+          "quote": "import JSZip from 'jszip';"
+        }
+      ]
+    },
+    {
+      "name": "kafkajs",
+      "version": "^2.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 3,
+          "quote": "import { Kafka, logLevel, type Producer, type RecordMetadata, type SASLOptions } from 'kafkajs';"
+        }
+      ]
+    },
+    {
+      "name": "lucide-react",
+      "version": "^1.74.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/(reports)/heatmaps/Heatmap.tsx",
+          "line": 16,
+          "quote": "import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';"
+        }
+      ]
+    },
+    {
+      "name": "maxmind",
+      "version": "^5.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.test.ts",
+          "line": 13,
+          "quote": "const maxmind = vi.mocked((await import('maxmind')).default);"
+        }
+      ]
+    },
+    {
+      "name": "motion",
+      "version": "^14.14.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/common/AnimatedDiv.tsx",
+          "line": 1,
+          "quote": "import { motion } from 'motion/react';"
+        }
+      ]
+    },
+    {
+      "name": "next",
+      "version": "16.4.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker/proxy.ts",
+          "line": 1,
+          "quote": "import { type NextRequest, NextResponse } from 'next/server';"
+        }
+      ]
+    },
+    {
+      "name": "next-intl",
+      "version": "4.14.9",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 2,
+          "quote": "import createNextIntlPlugin from 'next-intl/plugin';"
+        }
+      ]
+    },
+    {
+      "name": "node-fetch",
+      "version": "^3.2.8",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/telemetry.js",
+          "line": 13,
+          "quote": "const { default: fetch } = await import('node-fetch');"
+        }
+      ]
+    },
+    {
+      "name": "npm-run-all",
+      "version": "^4.1.5",
+      "used": false
+    },
+    {
+      "name": "otplib",
+      "version": "^13.6.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/totp.test.ts",
+          "line": 1,
+          "quote": "import { generateSecret, generateSync } from 'otplib';"
+        }
+      ]
+    },
+    {
+      "name": "papaparse",
+      "version": "^5.7.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/export/route.ts",
+          "line": 2,
+          "quote": "import Papa from 'papaparse';"
+        }
+      ]
+    },
+    {
+      "name": "prisma",
+      "version": "^7.10.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma.config.ts",
+          "line": 2,
+          "quote": "import { defineConfig, env } from 'prisma/config';"
+        }
+      ]
+    },
+    {
+      "name": "prop-types",
+      "version": "^15.8.1",
+      "used": false
+    },
+    {
+      "name": "punycode",
+      "version": "^2.3.1",
+      "used": false
+    },
+    {
+      "name": "qrcode",
+      "version": "^1.5.4",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/totp.ts",
+          "line": 2,
+          "quote": "import qrcode from 'qrcode';"
+        }
+      ]
+    },
+    {
+      "name": "react",
+      "version": "^19.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/App.tsx",
+          "line": 4,
+          "quote": "import { useEffect } from 'react';"
+        }
+      ]
+    },
+    {
+      "name": "react-dom",
+      "version": "^19.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/hooks/useReducedMotion.test.tsx",
+          "line": 2,
+          "quote": "import { hydrateRoot } from 'react-dom/client';"
+        }
+      ]
+    },
+    {
+      "name": "react-error-boundary",
+      "version": "^6.1.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/common/ErrorBoundary.tsx",
+          "line": 3,
+          "quote": "import { ErrorBoundary as Boundary } from 'react-error-boundary';"
+        }
+      ]
+    },
+    {
+      "name": "react-resizable-panels",
+      "version": "^4.24.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/boards/[boardId]/BoardEditBody.tsx",
+          "line": 4,
+          "quote": "import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';"
+        }
+      ]
+    },
+    {
+      "name": "react-simple-maps",
+      "version": "^5.0.5",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/metrics/WorldMap.tsx",
+          "line": 4,
+          "quote": "import { ComposableMap, Geographies, Geography, ZoomableGroup } from 'react-simple-maps';"
+        }
+      ]
+    },
+    {
+      "name": "react-window",
+      "version": "^2.5.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeLog.tsx",
+          "line": 3,
+          "quote": "import { List, type RowComponentProps } from 'react-window';"
+        }
+      ]
+    },
+    {
+      "name": "redis",
+      "version": "^6.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 2,
+          "quote": "import { createClient, type RedisClientType } from 'redis';"
+        }
+      ]
+    },
+    {
+      "name": "rrweb",
+      "version": "^2.2.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 1,
+          "quote": "import { addCustomEvent, record } from 'rrweb';"
+        }
+      ]
+    },
+    {
+      "name": "rrweb-player",
+      "version": "2.1.7",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+          "line": 7,
+          "quote": "import 'rrweb-player/dist/style.css';"
+        }
+      ]
+    },
+    {
+      "name": "semver",
+      "version": "^7.8.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/store/version.ts",
+          "line": 2,
+          "quote": "import semver from 'semver';"
+        }
+      ]
+    },
+    {
+      "name": "serialize-error",
+      "version": "^13.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 2,
+          "quote": "import { serializeError } from 'serialize-error';"
+        }
+      ]
+    },
+    {
+      "name": "thenby",
+      "version": "^1.4.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+          "line": 3,
+          "quote": "import { firstBy } from 'thenby';"
+        }
+      ]
+    },
+    {
+      "name": "ua-parser-js",
+      "version": "^2.0.10",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 6,
+          "quote": "import { UAParser } from 'ua-parser-js';"
+        }
+      ]
+    },
+    {
+      "name": "uuid",
+      "version": "^14.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/seed/utils.ts",
+          "line": 1,
+          "quote": "import { v4 as uuidv4 } from 'uuid';"
+        }
+      ]
+    },
+    {
+      "name": "zod",
+      "version": "^4.6.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/lib/dates.ts",
+          "line": 1,
+          "quote": "import { z } from 'zod';"
+        }
+      ]
+    },
+    {
+      "name": "zustand",
+      "version": "^5.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/hooks/useGlobalState.ts",
+          "line": 1,
+          "quote": "import { create } from 'zustand';"
+        }
+      ]
+    },
+    {
+      "name": "@biomejs/biome",
+      "version": "^2.6.8",
+      "used": false
+    },
+    {
+      "name": "@eloqnt/cli",
+      "version": "^0.6.33",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".eloqnt/config.ts",
+          "line": 1,
+          "quote": "import { defineConfig } from '@eloqnt/cli';"
+        }
+      ]
+    },
+    {
+      "name": "@netlify/plugin-nextjs",
+      "version": "^5.16.8",
+      "used": false
+    },
+    {
+      "name": "@rollup/plugin-commonjs",
+      "version": "^29.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.recorder.config.js",
+          "line": 2,
+          "quote": "import commonjs from '@rollup/plugin-commonjs';"
+        }
+      ]
+    },
+    {
+      "name": "@rollup/plugin-node-resolve",
+      "version": "^16.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.recorder.config.js",
+          "line": 3,
+          "quote": "import resolve from '@rollup/plugin-node-resolve';"
+        }
+      ]
+    },
+    {
+      "name": "@rollup/plugin-replace",
+      "version": "^6.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.recorder.config.js",
+          "line": 4,
+          "quote": "import replace from '@rollup/plugin-replace';"
+        }
+      ]
+    },
+    {
+      "name": "@rollup/plugin-terser",
+      "version": "^1.0.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.recorder.config.js",
+          "line": 5,
+          "quote": "import terser from '@rollup/plugin-terser';"
+        }
+      ]
+    },
+    {
+      "name": "@rollup/plugin-typescript",
+      "version": "^12.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "rollup.tracker.config.js",
+          "line": 4,
+          "quote": "import typescript from '@rollup/plugin-typescript';"
+        }
+      ]
+    },
+    {
+      "name": "@testing-library/jest-dom",
+      "version": "^7.0.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/test/setup.ts",
+          "line": 1,
+          "quote": "import '@testing-library/jest-dom/vitest';"
+        }
+      ]
+    },
+    {
+      "name": "@testing-library/react",
+      "version": "^16.3.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelExpandedView.test.tsx",
+          "line": 1,
+          "quote": "import { screen, within } from '@testing-library/react';"
+        }
+      ]
+    },
+    {
+      "name": "@testing-library/user-event",
+      "version": "^14.6.12",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/test/render.tsx",
+          "line": 9,
+          "quote": "import userEvent from '@testing-library/user-event';"
+        }
+      ]
+    },
+    {
+      "name": "@types/jest",
+      "version": "^30.0.0",
+      "used": false
+    },
+    {
+      "name": "@types/node",
+      "version": "^26.6.6",
+      "used": false
+    },
+    {
+      "name": "@types/qrcode",
+      "version": "^1.5.6",
+      "used": false
+    },
+    {
+      "name": "@types/react",
+      "version": "^19.3.0",
+      "used": false
+    },
+    {
+      "name": "@types/react-dom",
+      "version": "^19.3.0",
+      "used": false
+    },
+    {
+      "name": "babel-plugin-react-compiler",
+      "version": "19.1.0-rc.2",
+      "used": false
+    },
+    {
+      "name": "jsdom",
+      "version": "^30.1.3",
+      "used": false
+    },
+    {
+      "name": "msw",
+      "version": "^3.0.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/test/msw/handlers.ts",
+          "line": 1,
+          "quote": "import type { RequestHandler } from 'msw';"
+        }
+      ]
+    },
+    {
+      "name": "openapi-typescript",
+      "version": "^7.13.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/generate-api-client.ts",
+          "line": 14,
+          "quote": "import openapiTS, { astToString } from 'openapi-typescript';"
+        }
+      ]
+    },
+    {
+      "name": "postcss",
+      "version": "^8.5.33",
+      "used": false
+    },
+    {
+      "name": "postcss-flexbugs-fixes",
+      "version": "^5.0.2",
+      "used": false
+    },
+    {
+      "name": "postcss-preset-env",
+      "version": "11.6.1",
+      "used": false
+    },
+    {
+      "name": "rollup",
+      "version": "^4.68.5",
+      "used": false
+    },
+    {
+      "name": "tar",
+      "version": "8.0.5",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/build-geo.js",
+          "line": 8,
+          "quote": "import { list } from 'tar';"
+        }
+      ]
+    },
+    {
+      "name": "tsup",
+      "version": "^8.5.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/tsup.config.ts",
+          "line": 1,
+          "quote": "import { defineConfig } from 'tsup';"
+        }
+      ]
+    },
+    {
+      "name": "tsx",
+      "version": "^4.23.15",
+      "used": false
+    },
+    {
+      "name": "typescript",
+      "version": "^6.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/openapi/discover.ts",
+          "line": 3,
+          "quote": "import ts from 'typescript';"
+        }
+      ]
+    },
+    {
+      "name": "vite",
+      "version": "^8.3.8",
+      "used": false
+    },
+    {
+      "name": "vitest",
+      "version": "^5.1.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/src/client.test.ts",
+          "line": 1,
+          "quote": "import { describe, expect, test } from 'vitest';"
+        }
+      ]
+    },
+    {
+      "name": "zod-openapi",
+      "version": "^6.0.2",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/2fa/disable/contract.generated.ts",
+          "line": 3,
+          "quote": "import type { ZodOpenApiOperationObject } from 'zod-openapi';"
+        }
+      ]
+    },
+    {
+      "name": "@types/node",
+      "version": "^26.4.0",
+      "used": false
+    },
+    {
+      "name": "tsup",
+      "version": "^8.5.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/tsup.config.ts",
+          "line": 1,
+          "quote": "import { defineConfig } from 'tsup';"
+        }
+      ]
+    },
+    {
+      "name": "typescript",
+      "version": "^6.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/openapi/discover.ts",
+          "line": 3,
+          "quote": "import ts from 'typescript';"
+        }
+      ]
+    },
+    {
+      "name": "vitest",
+      "version": "^5.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/src/client.test.ts",
+          "line": 1,
+          "quote": "import { describe, expect, test } from 'vitest';"
+        }
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/server",
+      "version": "^2.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/http.ts",
+          "line": 1,
+          "quote": "import {"
+        }
+      ]
+    },
+    {
+      "name": "@umami/api-client",
+      "version": "^0.81.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/http.ts",
+          "line": 7,
+          "quote": "import type { UmamiClient } from '@umami/api-client';"
+        }
+      ]
+    },
+    {
+      "name": "zod",
+      "version": "^4.6.6",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/lib/dates.ts",
+          "line": 1,
+          "quote": "import { z } from 'zod';"
+        }
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/client",
+      "version": "^2.3.1",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/mcp/src/server.test.ts",
+          "line": 1,
+          "quote": "import { Client } from '@modelcontextprotocol/client';"
+        }
+      ]
+    },
+    {
+      "name": "@types/node",
+      "version": "^26.4.0",
+      "used": false
+    },
+    {
+      "name": "tsup",
+      "version": "^8.5.0",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/tsup.config.ts",
+          "line": 1,
+          "quote": "import { defineConfig } from 'tsup';"
+        }
+      ]
+    },
+    {
+      "name": "typescript",
+      "version": "^6.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/openapi/discover.ts",
+          "line": 3,
+          "quote": "import ts from 'typescript';"
+        }
+      ]
+    },
+    {
+      "name": "vitest",
+      "version": "^5.0.3",
+      "used": true,
+      "evidence": [
+        {
+          "type": "code",
+          "file": "packages/api-client/src/client.test.ts",
+          "line": 1,
+          "quote": "import { describe, expect, test } from 'vitest';"
+        }
+      ]
+    }
+  ],
+  "hosting": [
+    {
+      "what": "Docker image built from node 22 alpine, published to GHCR and Docker Hub by GitHub Actions.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 1,
+          "quote": "ARG NODE_IMAGE_VERSION=\"22.23.5-alpine\""
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd.yml",
+          "line": 39,
+          "quote": "registry: ghcr.io"
+        }
+      ]
+    },
+    {
+      "what": "Docker Compose file runs the app with a PostgreSQL 15 container.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 4,
+          "quote": "image: ghcr.io/umami-software/umami:latest"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 24,
+          "quote": "image: postgres:15-alpine"
+        }
+      ]
+    },
+    {
+      "what": "Can be deployed to Vercel, Netlify and Heroku from config in the repo.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "vercel.json",
+          "line": 3,
+          "quote": "\"installCommand\": \"npx --yes pnpm@12.3.4 install --frozen-lockfile\""
+        },
+        {
+          "type": "code",
+          "file": "netlify.toml",
+          "line": 5,
+          "quote": "package = \"@netlify/plugin-nextjs\""
+        },
+        {
+          "type": "code",
+          "file": "app.json",
+          "line": 7,
+          "quote": "\"addons\": [\"heroku-postgresql\"],"
+        }
+      ]
+    },
+    {
+      "what": "A separate cloud build pushes a Docker image for Umami Cloud; cloud mode is switched on by CLOUD_MODE and needs ClickHouse and Redis.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 24,
+          "quote": "image: umamisoftware/umami"
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-env.js",
+          "line": 26,
+          "quote": "checkMissing(['CLOUD_URL', 'CLICKHOUSE_URL', 'REDIS_URL']);"
+        }
+      ]
+    },
+    {
+      "what": "CI runs lint, OpenAPI checks, unit tests and a build on Node 22.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 37,
+          "quote": "- run: pnpm test"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 39,
+          "quote": "- run: pnpm build"
+        }
+      ]
+    }
+  ],
+  "key_actions": [
+    {
+      "id": "ACT-001",
+      "name": "Record a page view",
+      "why_this_one": "It is what the product exists for, it runs on every page of every customer website, and it handles visitors' personal data (IP address, device, location).",
+      "steps": [
+        {
+          "part": "PART-tracker-script",
+          "what": "Posts the page view to the collect endpoint with keepalive.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/tracker/index.ts",
+              "line": 325,
+              "quote": "const endpoint = `${host.replace(/\\/$/, '')}__COLLECT_API_ENDPOINT__`;"
+            },
+            {
+              "type": "code",
+              "file": "src/tracker/index.ts",
+              "line": 511,
+              "quote": "const res = await fetch(endpoint, {"
+            }
+          ]
+        },
+        {
+          "part": "PART-collect-api",
+          "what": "Validates the payload with no login and checks the website exists.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 25,
+              "quote": "const { body, error } = await parseRequest(request, collectionSchema, { skipAuth: true });"
+            },
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 79,
+              "quote": "const website = await fetchWebsite(websiteId);"
+            }
+          ]
+        },
+        {
+          "part": "PART-maxmind-geo",
+          "what": "Gets device, browser and location from the request and IP.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 91,
+              "quote": "const { ip, userAgent, device, browser, os, country, region, city } = await getClientInfo("
+            }
+          ]
+        },
+        {
+          "part": "PART-collect-api",
+          "what": "Drops bots, then builds a session id by hashing website, IP, user agent and a rotating salt.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 97,
+              "quote": "if (!process.env.DISABLE_BOT_CHECK && isbot(userAgent)) {"
+            },
+            {
+              "type": "code",
+              "file": "src/lib/collection-session.ts",
+              "line": 111,
+              "quote": "const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');"
+            }
+          ]
+        },
+        {
+          "part": "PART-query-layer",
+          "what": "Creates the session if needed and saves the event through runQuery.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 126,
+              "quote": "await createSession({"
+            },
+            {
+              "type": "code",
+              "file": "src/app/api/send/route.ts",
+              "line": 207,
+              "quote": "await saveEvent({"
+            },
+            {
+              "type": "code",
+              "file": "src/queries/sql/events/saveEvent.ts",
+              "line": 67,
+              "quote": "return runQuery({"
+            }
+          ]
+        },
+        {
+          "part": "PART-postgres",
+          "what": "Writes a website_event row (PostgreSQL only setup).",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/queries/sql/events/saveEvent.ts",
+              "line": 141,
+              "quote": "await prisma.client.websiteEvent.create({ data: row });"
+            }
+          ]
+        },
+        {
+          "part": "PART-kafka",
+          "what": "Or, with ClickHouse and Kafka, sends the event to Kafka; with ClickHouse only, inserts into ClickHouse.",
+          "evidence": [
+            {
+              "type": "code",
+              "file": "src/queries/sql/events/saveEvent.ts",
+              "line": 270,
+              "quote": "await sendMessage('event', message);"
+            },
+            {
+              "type": "code",
+              "file": "src/queries/sql/events/saveEvent.ts",
+              "line": 272,
+              "quote": "await insert('website_event', [message]);"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
