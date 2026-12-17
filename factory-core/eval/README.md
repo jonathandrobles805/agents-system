@@ -64,6 +64,7 @@ factory eval gate scores.json plants.json precision.json --against baseline-scor
 | `reports/2026-12-16-intake-real-run-1.md` | Step 1 intake: the /zi-start skill followed by agents on 12 dataset items (Talisman, Medusa, Saleor, Unleash), a simulated owner, scored by an independent tester. Fails 3 of 5 gates; 40% of recorded decisions unsupported |
 | `reports/2026-12-16-intake-real-run-2.md` | Step 1 intake, run 2 after the C9 fix, 24 items (12 held out): over-asking fixed, unsupported decisions 40% → ~26%, decision recall 0.29 (19 decisions never asked). Not ready |
 | `reports/2026-12-16-intake-real-run-3.md` | Step 1 intake, run 3, 36 items (set 3 never tuned on): check 36/36, consumer recall 7/7 on set 3, unsupported tags ~13%; decision recall 0.50 and clear-item over-asking 1.33 fail. Not ready |
+| `reports/2026-12-16-intake-real-run-4.md` | Step 1 intake, run 4 on held-out set 4 (12 items): check 12/12, over-asking 1.0, isolation clean; adjudicated decision recall 0.62 (7 never asked, 1 different design), keyword owner misroutes 8/21. Not ready |
 
 Reports are copied verbatim. They cover public repositories only. Private projects are measured the same way, but their reports stay out of this public repository.
 
