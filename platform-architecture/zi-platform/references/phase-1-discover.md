@@ -1,0 +1,153 @@
+# Phase 1: Discover
+
+Turn a project or an idea into facts the owner approves: what exists today, what the owner wants, what is still unknown, and what is wrong. **No design and no fixes in this phase.**
+
+## Contents
+
+- How every step works
+- Writing phase-1.json
+- Step 1.1: Is anything built?
+- Step 1.2: Make the map
+- Step 1.3: Inspect the project
+- Step 1.4: What exists today, and follow one key action
+- Step 1.5: What is still missing?
+- Step 1.6: Ask you
+- Step 1.7: Sort every answer
+- Step 1.8: List the problems
+- Step 1.9: Is every claim proven?
+- Step 1.10: One-page summary
+- Step 1.11: Do you approve?
+- When the owner wants to skip ahead
+
+## How every step works
+
+`RUNNER` below means `node SKILL_FOLDER/scripts/runner.js`, run from the project folder.
+
+1. `RUNNER next` says the current step and what to do.
+2. Do it, using the section of this file for that step.
+3. `RUNNER check`. On PASS it moves on. On FAIL it lists every problem and, where the diagram says so, sends you back to an earlier step.
+4. After three failed tries at one step the runner stops. Tell the owner what failed and wait; only the owner can run `resume`.
+
+Never edit `architecture/.state/` or any `.md` file in `architecture/`. The `.md` files are made by `render.js` from the data; fix the data instead.
+
+## Writing phase-1.json
+
+`architecture/data/phase-1.json` follows `schemas/phase-1.json`. Write it with the file tools; keep the JSON valid.
+
+**Owner answers** are recorded word for word, each with the question and the round (one round is one message of questions):
+
+```json
+{ "id": "ANS-004", "round": 2, "question": "What does fast mean for search?", "answer": "Results in under one second." }
+```
+
+**Evidence** is either code or an owner answer, and the quote is copied exactly:
+
+```json
+{ "type": "code", "file": "src/db/index.js", "line": 1, "quote": "require('better-sqlite3')" }
+{ "type": "owner", "answer": "ANS-004", "quote": "under one second" }
+```
+
+## Step 1.1: Is anything built?
+
+Ask the owner whether any code exists, unless their message already says so. Then run `RUNNER init --path existing` or `RUNNER init --path idea`. The idea path skips steps 1.2 to 1.4, because there is nothing to read.
+
+## Step 1.2: Make the map
+
+Run `node SKILL_FOLDER/scripts/inspect_project.js map`, then `RUNNER check`. The map lists every file, import, export and package. Note the packages it says are never imported.
+
+## Step 1.3: Inspect the project
+
+Run `node SKILL_FOLDER/scripts/inspect_project.js scan`, then `RUNNER check`. The five scans cover files and packages, the database, screens and APIs, login and roles, and hosting and tests. An empty scan means it searched and found nothing; the Reader looks further.
+
+## Step 1.4: What exists today, and follow one key action
+
+Start one Reader agent. Give it the instructions in `agents/reader.md`, the full path of the project folder and the full path of the skill folder. Run it in the foreground and wait for it to finish: the next step needs its files.
+
+When it replies, do not trust the reply. Run `RUNNER check`: it passes only if `architecture/today.json` exists, matches the schema and every claim in it is proven. If it fails, send the Reader the problems and ask it to fix them.
+
+Then read `architecture/data/reader-notes.json`. Its guesses and conflicts become open questions at step 1.7; its problems become candidates for step 1.8.
+
+## Step 1.5: What is still missing?
+
+Run `RUNNER missing`, then `RUNNER check`. It lists the seven required topics with no answer and every open question.
+
+On an existing project, first see whether the code already answers a topic. If it does, record it with `"status": "from_code"` and code evidence, and do not ask. **Never ask the owner what the code already shows**, such as which database or payment provider is used. Where the code and the owner disagree, that is a conflict to raise at step 1.7, not a question.
+
+## Step 1.6: Ask you
+
+The seven topics the owner must cover (`topics` in phase-1.json):
+
+| Key | Ask about |
+|---|---|
+| `main_jobs` | The main jobs people do with the platform |
+| `users_now_and_in_3_years` | How many users or orders now, and in 3 years |
+| `must_feel_instant` | What must feel instant, as a number of seconds |
+| `if_it_is_down` | What happens if it is down, and for how long that is acceptable |
+| `private_data` | What data is private |
+| `changes_most_often` | What changes most often |
+| `budget_laws_and_what_must_stay` | Budget, laws, and what must stay as it is |
+
+How to ask:
+
+- **At most three questions per message.** The runner counts them per round.
+- Plain words, one idea per question. Ask the most important topics first.
+- A vague answer needs a number: when the owner says "fast", ask how many seconds.
+- Also ask for up to three products the owner likes, with links and what they like about each (`reference_platforms`). Optional: the owner may name none.
+- Record each answer word for word in `owner_answers`, then fill the topic:
+
+```json
+"must_feel_instant": { "status": "answered", "answer": "Search results in under one second.", "evidence": [{ "type": "owner", "answer": "ANS-004", "quote": "under one second" }] }
+```
+
+If the owner does not know, record their words and use `"status": "unknown"`. Only the owner can mark a topic unknown.
+
+When the owner asks for a design choice, such as microservices or a particular database, record it in `wishes` with their words. A wish is not a decision. Do not agree or disagree in this phase; say it will be weighed in Phase 3 against their needs.
+
+## Step 1.7: Sort every answer
+
+Sort everything learned so far:
+
+- **Facts** (`facts`): proven by code or stated by the owner. Each needs evidence.
+- **Guesses** (`open_questions`, kind `guess`): likely but not proven, including the Reader's guesses.
+- **Conflicts** (`open_questions`, kind `conflict`): two sources disagree. Write both sides, each with where it comes from.
+
+Code beats belief: when the README or the owner says one thing and the code proves another, the code's version is the fact, and the disagreement is still a conflict for the owner to see.
+
+An answer can also conflict with another answer, such as "addresses are private" and "show the address to everyone". Raise it with the owner in plain words.
+
+Every open question ends one of two ways: the owner answers it (`"status": "resolved"`, with `resolution` citing that answer) or the owner says it is not known (`"status": "unknown"`, with `resolution` citing those words). While any question is still `open`, the check sends you back to step 1.5 to ask again.
+
+## Step 1.8: List the problems
+
+List what is wrong today in `problems`. Each needs:
+
+| Field | What to write |
+|---|---|
+| `title` | The problem in a few words |
+| `where` | `file` and `line`, or `area` for an idea or a whole part |
+| `effect` | What it causes for the business or the users |
+| `confidence` | `high` (the code proves it), `medium` (very likely), or `low` (possible) |
+| `evidence` | The line that shows it, or the owner's words |
+
+**No fixes.** The format has no field for one, and the effect describes the harm, not the cure. Fixes are designed in Phase 3, once the needs are known; a fix chosen now would skip that.
+
+## Step 1.9: Is every claim proven?
+
+Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and every quoted owner answer, and makes sure no secret value was copied into `architecture/`. If anything fails, the runner sends you back: to step 1.4 for an existing project, to step 1.5 for an idea.
+
+## Step 1.10: One-page summary
+
+Write a summary in plain words into the `summary` field: 40 to 450 words. Cover what exists (or that it is an idea), what the owner wants, the open questions that stayed unknown, and the most serious problems. Run `RUNNER check`, then show the summary to the owner in the chat and ask whether they approve Phase 1.
+
+## Step 1.11: Do you approve?
+
+**Never run the approve command yourself**, and never say the phase is approved until `RUNNER status` shows it. The edit guard blocks the command, and approval needs the owner's own terminal.
+
+- If the owner approves, tell them to run this in their own terminal, from the project folder: `node SKILL_FOLDER/scripts/runner.js approve 1 --by THEIR-NAME`. After they confirm, run `RUNNER status` to see it recorded.
+- If the owner says no, run `RUNNER reject --note "what the owner said"`. Fix it in the data, then the proof and the summary are checked again before you ask once more.
+
+The approval covers the exact files. If any of them changes later, the approval no longer holds and the owner must approve again.
+
+## When the owner wants to skip ahead
+
+Owners often ask to pick the technology or start coding straight away. Say, in one or two sentences, that the right choice depends on their users, speed, uptime, privacy and budget, and that Phase 1 finds those out first, usually in a few rounds of questions. Then ask the first questions. Do not recommend technology or write application code in Phase 1.
