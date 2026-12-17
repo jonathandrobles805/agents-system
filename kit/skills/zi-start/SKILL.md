@@ -24,9 +24,11 @@ Read `ROADMAP.md`, `ARCHITECTURE.md`, and skim `docs/goals/` so you do not propo
 
 Before you choose the contract, find where the behaviour lives: search for the logic (the computation, the rule, the query: grep its words and follow the calls), not the file where the symptom shows (the component that displays a wrong value usually only calls the code that computes it). Run `factory intake facts` on the candidate names first and take the contract rows from the file that defines them. The check runs impact on those files too, so a goal seeded on the symptom's file fails.
 
-**A clear request.** When the request already states a choice, quote those words, copied exactly from the request, under `## Request` as `R<n>`, tag the fields it settles `[decided: <requester>, <date>, R<n>]`, and do not ask about it. Ask only what it leaves open.
+**Read before you ask.** Ask nothing until you have read the code down to the root cause: where the behaviour is computed, and every screen, route and caller that shows or uses it. A scope question asked before that picks the wrong place (a wallet fix scoped to dapp popups when the logic lives in the wallet's own forms). Then ask scope at most once, as one question naming the places you found.
 
-Ask the human only the intent the request leaves out, one question at a time: what the end state looks like (observable, not "it works"), who benefits and how they will notice, what is explicitly not part of this. These are decisions; the code cannot answer them.
+**A clear request.** When the request already states a choice, quote those words, copied exactly from the request, under `## Request` as `R<n>`, tag the fields it settles `[decided: <requester>, <date>, R<n>]`, and do not ask about it. A clear request gets no question at all, unless the checklist in step 4 finds a decision the request truly leaves open and the code does not settle; asking it to confirm what it says is over-asking. Set the header's `Request:` to `clear`, else `vague`.
+
+For a vague request, after reading, ask only the intent the request leaves out, one question at a time: what the end state looks like (observable, not "it works"), who benefits and how they will notice, what is explicitly not part of this. These are decisions; the code cannot answer them.
 
 ### 2. Size first
 More than one PR means independent deliverables, more than 7 acceptance criteria, or several unrelated sections. Then propose a split (each part its own goal) and let the human choose. Nothing else happens until the goal is one PR. Push back the same way when a stated outcome is not observable; rewrite it together until it is.
@@ -34,20 +36,19 @@ More than one PR means independent deliverables, more than 7 acceptance criteria
 Choose a slug (kebab-case, ≤ 40 chars) and write the draft `docs/goals/<slug>.md` from the goal template (`kit lane template goal --slug <slug>`) with `Status: draft`. The kit runs the check after each Write of the file, so its findings come back while you draft; open items are expected until step 7.
 
 ### 3. Fill the facts
-Paste from step 1 what the code settles, with the tags as printed: existing contract rows, every in-repo consumer `factory impact` links (one line each), the glossary's map ids, and what you read under `## Facts looked up`. An impact answer that is partial or unknown is a fact too: `- Impact is partial: <every item it could not read> [verified: factory impact <the same targets>]`; never claim more than it says. For a proposed change, `factory intake facts <name> --change add:<n>|remove:<n>|rename:<a>:<b>|type:<n>:<type>` gives its compatibility by the rule table; only "do we accept the break and how is it versioned" is a decision, and an additive change has no Breaking line. A risk tag's security row is `[verified]` when the code shows the change does not touch that behaviour (quote the line); otherwise it is a decision.
+Paste from step 1 what the code settles, with the tags as printed: existing contract rows, the consumers as `factory intake facts` prints them (direct consumers and their tests one line each, the rest as `- section <id>: <n> more`), the glossary's map ids, and what you read under `## Facts looked up`. An impact answer that is partial or unknown is a fact too: `- Impact is partial: <every item it could not read> [verified: factory impact <the same targets>]`; never claim more than it says. For a proposed change, `factory intake facts <name> --change add:<n>|remove:<n>|rename:<a>:<b>|type:<n>:<type>` gives its compatibility by the rule table; only "do we accept the break and how is it versioned" is a decision, and an additive change has no Breaking line. A risk tag's security row is `[verified]` when the code shows the change does not touch that behaviour (quote the line); otherwise it is a decision.
 
 ### 4. Walk the decision checklist, then draft the rest 3 times
-Before drafting, go through this fixed list for the change, every item, every time. For each, first try to settle it from the code (step 5's lookup) or the request (an `R<n>`); what neither settles is a decision for step 6.
+Before drafting, walk this checklist, every item, every time. Settle each from the request (`R<n>`) or the code (step 5); ask only what neither settles.
 
-- Invalid or unsupported input: what happens to a malformed, out-of-range or unsupported value (which status, error or message)?
-- Empty, unknown or not-found cases: no rows, an unknown id, a missing record, a name nothing matches.
-- Failure, partial failure and rollback: a call that fails half way; what is undone, what is kept, what the caller sees.
-- A compatibility break: if the rule table says breaking, is the break accepted, and how is it versioned (new version, flag, none)?
-- Side effects: events, analytics, feature flags, notifications, caches; which fire, change or must not.
-- Scope: which screens, paths, routes, clients or packages are in this goal, and which are not (each place the same logic lives is a candidate).
-- The always-a-decision list for the domain (step 6): wallet, marketplace, and the any-project items.
+- [ ] Invalid, unknown or empty input
+- [ ] Breaking change accepted, or compatibility kept
+- [ ] Side effects: analytics, notifications, other writers
+- [ ] Other screens, routes or sub-routes showing the same thing
+- [ ] Partial or failure states
+- [ ] The domain's always-a-decision list (step 6)
 
-Note under `## Facts looked up` each item the code settled; each one left becomes a question in step 6, asked in as many rounds as it takes.
+Note under `## Facts looked up` each item the code settled; each one left is a question in step 6.
 
 Draft the remaining fields (change type, new contract rows, data source, acceptance criteria, glossary) three times, each from the request and the facts alone, without reading your other drafts. Compare them field by field: a field where the drafts differ is a candidate unknown; mark it `[open: …]`. A value all three drafts chose, that the human did not state, is still your choice, not theirs: it stays `[open]` until they decide it.
 

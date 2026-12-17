@@ -8,11 +8,13 @@
 - Risk: {{normal|high}}
 - Size: {{S|M|L}}
 - Domain: {{comma-separated domain skills, e.g. api, db}}
+- Request: {{clear|vague}}
 
 <!-- Work type selects the workflow profile (kit/workflows/<type>.json); the controller refuses an unknown one.
      Size: S = one domain, no interface/schema/data change, no new dependency; M = two domains or one such change; L = more.
      Size changes research width and whether the critic runs; it never removes a stage risk adds. Risk high adds threat model,
-     second reviewer and security sign-off, and requires the container sandbox. /zi-work fills these provisionally. -->
+     second reviewer and security sign-off, and requires the container sandbox. /zi-work fills these provisionally.
+     Request: clear when it states its choices, else vague (the check warns on a vague goal with no Decisions). -->
 
 ## What we want
 
@@ -85,12 +87,14 @@
 
 ## Consumers
 
-<!-- In the repo: every file `factory impact` links to the contract, one line each. Outside: factory/map/consumers.json.
+<!-- In the repo, as `factory intake facts` prints them: direct consumers and their tests one line each, the rest counted
+     per section (`- section <id>: <n> more`); about 50 lines at most. Outside: factory/map/consumers.json.
      The check also runs impact on the files that define the contract's existing names (`factory intake facts`).
      When impact's answer is partial or unknown: name every item it could not read, as the fact impact gives
      ([verified: factory impact <the same targets>]), or record what a person confirmed ([decided: …, D<n>]); never guess. -->
 
 - {{path}} [verified: factory impact {{targets}}]
+- section {{id}}: {{n}} more [verified: factory impact {{targets}}]
 - Impact is {{partial|unknown}}: {{each item impact could not read}} [verified: factory impact {{targets}}]
 
 ## Compatibility
