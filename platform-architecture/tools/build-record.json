@@ -261,6 +261,24 @@
       },
       "tested_by": "The simple end-of-stage run follows it; check_skill.js confirms it has a Contents section and is linked from SKILL.md.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "templates/edit-guard.js": {
+      "rules": [
+        "R9",
+        "R24",
+        "R30",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "An instruction not to approve can be ignored or forgotten; the baseline run also changed a project file, so Phase 1 needs something that blocks both.",
+        "then_what": "While the skill is in use, Claude cannot run approve or resume, write the saved progress, hand-edit rendered files or, in Phase 1, edit project files; the owner must run approvals in their own terminal.",
+        "fit": "SKILL.md declares it as a hook, so nothing in the project changes in Phase 1; it reads the step from the same progress.json that runner.js writes, and step 4.1 installs it in the project later.",
+        "later": "Phase 4 adds the architecture rules from guardrails.md to it; a shell command written to dodge it can still get through, which is why approval also needs a real terminal and runner.js verify reports changed files.",
+        "undo": "Easy: removing the hook from SKILL.md turns it off.",
+        "simpler": "Relying on runner.js alone was simpler, but runner.js cannot stop Claude editing files directly, and the owner's rule R24 needs a block, not a request."
+      },
+      "tested_by": "The simple end-of-stage run sends it three tool calls: an approve command and a Phase 1 edit to a project file must be blocked, and an edit inside architecture/data must pass.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
