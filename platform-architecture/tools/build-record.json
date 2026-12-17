@@ -206,6 +206,23 @@
       },
       "tested_by": "The simple end-of-stage run passes on correct evidence, and one deliberately wrong quote must be reported with its file and line.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "scripts/render.js": {
+      "rules": [
+        "R9",
+        "R30",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "The owner reads Markdown, but scripts check JSON; render.js keeps both in step so the readable files can never say something the checked data does not.",
+        "then_what": "Nobody may edit the .md files by hand, so the edit guard blocks it and render.js check reports it; every fix goes through the data and a new render.",
+        "fit": "runner.js calls renderPhase1 after each step that lists renders in flow.json, and every row shows the proof that check_proof.js confirmed.",
+        "later": "Phases 2 and 3 add their own render functions here, including the diagrams; the check function stays the same, so hand-edited diagrams are caught the same way.",
+        "undo": "Easy: deleting the .md files and running render.js again brings them back from the data.",
+        "simpler": "Letting Claude write the Markdown directly was simpler, but the readable file could then drift from the checked data, which is the problem rule R9 exists to stop."
+      },
+      "tested_by": "The simple end-of-stage run renders the shop's files; then one hand edit to an .md file must be reported by render.js check.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
