@@ -8,7 +8,7 @@ Build order step 1 of `docs/plans/factory-intake-plan.md`: the tool that measure
 | `dataset.json` | The frozen dataset: the items plus what `factory impact` reaches, sealed with a sha256. `run` refuses an edited copy |
 | `baselines/ask-nothing.json`, `baselines/ask-everything.json` | The two baselines' runs, transcripts and scores: the floor |
 
-## The dataset (frozen at sha256 `ace376a1e5dd556fb6fe59edc741e678bad678e869eb4f89abcb3b28dd681519`)
+## The dataset (frozen at sha256 `741e078eadfc2657bac9e0c472608c835f7f7b5fed0a5ddd76fde4b2c8e1699a`)
 
 | Domain | Repositories | Items | Already clear | Decisions | Consumers reached |
 |---|---|---|---|---|---|

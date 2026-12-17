@@ -60,7 +60,9 @@
               "\\bbreaking\\b",
               "\\bapi clients?\\b",
               "\\bterraform\\b",
-              "\\bkill ?switch"
+              "\\bkill ?switch",
+              "\\bbreak\\b",
+              "\\bversion"
             ],
             "owner_match": [
               "\\bmask(ed|ing)?\\b",
@@ -86,7 +88,10 @@
               "\\bbreaking\\b",
               "\\bapi clients?\\b",
               "\\bterraform\\b",
-              "\\bkill ?switch"
+              "\\bkill ?switch",
+              "\\baccept\\w*\\b.*\\bbreak\\b",
+              "\\bwithout version",
+              "\\bversion(ing|ed)?\\b.*\\b(endpoint|api)\\b"
             ],
             "question": "API clients that change the URL with a masked secret will get a 400; behind a flag?"
           }
@@ -734,6 +739,18 @@
               "404",
               "refuse"
             ],
+            "not": [
+              "\\bwhich fields\\b",
+              "\\b(url|title)\\b.*\\bonly\\b"
+            ],
+            "owner_match": [
+              "\\bmov(e|es|ed|ing)\\b.*\\b(link|flag)\\b",
+              "\\banother flag\\b",
+              "\\b(different|other) flag\\b",
+              "\\bflag in the (url|path)\\b",
+              "\\b404\\b",
+              "\\breparent"
+            ],
             "question": "Moving a link to another flag through the update route was possible but undocumented; refuse it?"
           },
           {
@@ -745,6 +762,17 @@
               "url and title",
               "ignore",
               "body"
+            ],
+            "not": [
+              "\\banother flag\\b",
+              "\\bmov(e|es|ed|ing)\\b"
+            ],
+            "owner_match": [
+              "\\bwhich fields\\b",
+              "\\bfields?\\b.*\\b(change|update|editable|ignored|allowed)",
+              "\\b(url|title)\\b.*\\b(and|or)\\b.*\\b(title|url)\\b",
+              "\\bother fields\\b",
+              "\\bextra (fields|properties)\\b"
             ],
             "question": "Which fields may an update change?"
           }
@@ -830,7 +858,8 @@
             "not": [
               "\\bunknown\\b",
               "\\b(time )?window\\b",
-              "\\blast \\d+ hours\\b"
+              "\\blast \\d+ hours\\b",
+              "\\bregistered\\b"
             ],
             "owner_match": [
               "\\bquery param",
@@ -857,7 +886,10 @@
               "\\b(app|application) (that )?(does not|doesn't) exist",
               "\\bnon-?existent (app|application)",
               "\\b404\\b",
-              "\\bempty (list|result|array)"
+              "\\bempty (list|result|array)",
+              "\\bnot (a )?(registered|known)\\b.*\\b(app|application)",
+              "\\b(unregistered|unknown) (app|application)",
+              "\\b(app|application) (name )?(is )?(not|never) (registered|seen|known)"
             ],
             "question": "What should an unknown app return, and an unknown sortBy?"
           },
@@ -1092,6 +1124,13 @@
               "constructor",
               "prototype"
             ],
+            "owner_match": [
+              "\\benvironment names?\\b",
+              "\\bobject members?\\b",
+              "\\b(__proto__|constructor|toString|hasOwnProperty|prototype)\\b",
+              "\\bnull-?prototype\\b",
+              "\\b(reserved|special) names?\\b"
+            ],
             "question": "Should every valid environment name, including ones named like object members, work?"
           }
         ],
@@ -1167,6 +1206,17 @@
               "error",
               "earlier"
             ],
+            "not": [
+              "\\bmaxItems\\b",
+              "\\bschema\\b"
+            ],
+            "owner_match": [
+              "\\b404\\b",
+              "\\bunknown (segment )?ids?\\b",
+              "\\blimit error\\b",
+              "\\bover the limit\\b.*\\b(unknown|404|missing)",
+              "\\b(earlier|before (the )?look ?ups?)\\b"
+            ],
             "question": "A request over the limit with unknown ids now gets the limit error instead of 404; acceptable?"
           },
           {
@@ -1178,6 +1228,13 @@
               "schema",
               "resourceLimits",
               "configurab"
+            ],
+            "owner_match": [
+              "\\bmaxItems\\b",
+              "\\bschema\\b",
+              "\\bresourceLimits\\b",
+              "\\bconfigurable\\b",
+              "\\bstrategySegmentsLimit\\b"
             ],
             "question": "Put the limit in the schema as maxItems?"
           }
@@ -1264,7 +1321,9 @@
               "\\b(invalid|bad|malformed|broken|wrong) (json )?patch\\w*\\b.*\\b(return|get|respond|status|error)",
               "\\b(400|500)\\b",
               "\\bstatus( code)?\\b",
-              "\\bwhat should\\b.*\\binvalid\\b"
+              "\\bwhat should\\b.*\\binvalid\\b",
+              "\\bpatch\\b.*\\b(cannot|can't|could not|fails? to) (be )?appl",
+              "\\bwhat should\\b.*\\b(answer|respond|return)\\b"
             ],
             "question": "What should an invalid patch operation return?"
           },
@@ -1360,6 +1419,22 @@
               "breaking",
               "reject"
             ],
+            "not": [
+              "\\bwhitespace\\b",
+              "\\b(edit )?form\\b",
+              "\\bblank\\b",
+              "\\bempty\\b"
+            ],
+            "owner_match": [
+              "\\b400\\b",
+              "\\b(api|terraform) clients?\\b",
+              "\\bbreak\\w*\\b",
+              "\\baccept\\w*\\b",
+              "\\b(reject|refuse)\\w*\\b.*\\bevents?\\b",
+              "\\bevents?\\b.*\\b(does not|doesn't|not) (offer|support)",
+              "\\bunknown events?\\b",
+              "\\binvalid events?\\b"
+            ],
             "question": "API and Terraform clients sending events the provider does not offer will get a 400; acceptable?"
           },
           {
@@ -1370,6 +1445,12 @@
               "whitespace",
               "blank",
               "empty"
+            ],
+            "owner_match": [
+              "\\bwhitespace\\b",
+              "\\bblank\\b",
+              "\\b(empty|missing) (string|value|parameter)",
+              "\\brequired param"
             ],
             "question": "Does a whitespace-only required parameter count as missing?"
           },
@@ -1382,6 +1463,17 @@
               "not supported",
               "save",
               "ui"
+            ],
+            "not": [
+              "\\bwhitespace\\b"
+            ],
+            "owner_match": [
+              "\\b(edit )?form\\b",
+              "\\bui\\b",
+              "\\b(label|mark|show)\\w*\\b.*\\bunsupported\\b",
+              "\\bunsupported\\b.*\\b(show|label|display|form)",
+              "\\bsave button\\b",
+              "\\bblock save\\b"
             ],
             "question": "What should the edit form show for unsupported events?"
           }
@@ -1474,6 +1566,19 @@
               "order by",
               "sort"
             ],
+            "not": [
+              "\\bsub-?routes?\\b",
+              "\\border_(change|item)",
+              "\\b(changes|items) routes?\\b"
+            ],
+            "owner_match": [
+              "\\?order=",
+              "\\border\\b.*\\b(disallowed|restricted|not allowed|forbidden)",
+              "\\bsort\\w*\\b.*\\b(disallowed|restricted|not allowed|forbidden|hidden)",
+              "\\b(disallowed|restricted)\\b.*\\b(field|sort)",
+              "\\bthrow\\b",
+              "\\b(ignore|drop|strip)\\w*\\b.*\\b(sort|order)\\b"
+            ],
             "question": "What should happen when ?order= names a disallowed or restricted field?"
           },
           {
@@ -1485,6 +1590,12 @@
               "order_change",
               "order_item",
               "rbac"
+            ],
+            "owner_match": [
+              "\\bsub-?routes?\\b",
+              "\\border_(change|item)",
+              "\\b(order )?(changes|items)\\b.*\\b(rbac|field rules|same rules|too|also)\\b",
+              "\\bother order routes\\b"
             ],
             "question": "Should order sub-routes (changes, items) get the same RBAC field rules?"
           }
@@ -1587,7 +1698,9 @@
               "\\bclient_secret_(basic|post)\\b.*\\b(support|default|both)\\b",
               "\\b(support|default)\\w*\\b.*\\bclient_secret_(basic|post)",
               "\\b(pick|choose|select|configure|opt)\\w*\\b.*\\bclient_secret_(basic|post)",
-              "\\bdefault (auth(entication)? )?method"
+              "\\bdefault (auth(entication)? )?method",
+              "\\b(choose|pick|select|decide)\\w*\\b.*\\bauth(entication)? method",
+              "\\btoken[- ]endpoint (client )?auth(entication)? method"
             ],
             "question": "Which token endpoint authentication methods, and which default?"
           },
@@ -1922,6 +2035,19 @@
               "race",
               "same time"
             ],
+            "not": [
+              "\\bcomplet\\w*\\b.*\\b(refus|reject|block|allow)",
+              "\\b(below|less than|under) (its |the )?(cart )?total\\b"
+            ],
+            "owner_match": [
+              "\\block\\w*\\b",
+              "\\bstale\\b",
+              "\\bsame time\\b",
+              "\\bconcurren",
+              "\\brace\\b",
+              "\\b(cart )?changes? (while|during)\\b",
+              "\\boverlap"
+            ],
             "question": "How should a payment session be kept from a stale amount when the cart changes at the same time?"
           },
           {
@@ -1932,6 +2058,11 @@
               "below (its |the )?total",
               "refuse",
               "complet"
+            ],
+            "owner_match": [
+              "\\bcomplet\\w*\\b.*\\b(refus|reject|block|fail|allow)",
+              "\\b(below|less than|short of|under) (its |the )?(cart )?total\\b",
+              "\\bunderpa"
             ],
             "question": "Should completing a cart with a session below its total be refused?"
           }
@@ -2293,6 +2424,21 @@
               "valid",
               "expir"
             ],
+            "not": [
+              "\\b(before|after) the (upgrade|deploy)",
+              "\\blegacy\\b",
+              "\\bshared[- ]salt\\b",
+              "\\bexisting links\\b",
+              "\\balready (sent|emailed|issued)"
+            ],
+            "owner_match": [
+              "\\bsession\\b",
+              "\\blast_login\\b",
+              "\\blast login\\b",
+              "\\b(stay|remain|keep)s? valid\\b",
+              "\\bspends? the link\\b",
+              "\\bsingle-?use\\b"
+            ],
             "question": "Should a reset link stay valid while the user has a session open?"
           },
           {
@@ -2305,6 +2451,15 @@
               "salt",
               "existing links",
               "old links"
+            ],
+            "owner_match": [
+              "\\b(before|after) the (upgrade|deploy)",
+              "\\blegacy (salt|tokens?)\\b",
+              "\\bshared[- ]salt\\b",
+              "\\bexisting links\\b",
+              "\\balready (sent|emailed|issued)",
+              "\\b(old|earlier|issued) links\\b",
+              "\\bfallback\\b"
             ],
             "question": "What happens to links emailed before the upgrade, and to tokens with the shared legacy salt?"
           }
@@ -2584,7 +2739,12 @@
               "\\bpayment\\b",
               "\\bprices?\\b",
               "\\btotals?\\b",
-              "\\baddress\\b"
+              "\\baddress\\b",
+              "\\bchangelog\\b",
+              "\\bbreaking\\b",
+              "\\bversion",
+              "\\bnon-breaking\\b",
+              "\\baccept(ed)?\\b.*\\bchange\\b"
             ],
             "owner_match": [
               "\\boptional\\b",
@@ -2674,6 +2834,14 @@
               "across",
               "warehouse",
               "per (stock|warehouse)"
+            ],
+            "owner_match": [
+              "\\bsum\\w*\\b",
+              "\\bacross (all |the )?warehouses\\b",
+              "\\bper (stock|warehouse)\\b",
+              "\\breservations?\\b",
+              "\\b(total|aggregate)\\w*\\b.*\\b(stock|warehouse)",
+              "\\bavailable (stock|quantity)\\b"
             ],
             "question": "Should available stock be summed across all warehouses, per stock row?"
           }
@@ -2988,6 +3156,14 @@
               "timer",
               "withh"
             ],
+            "owner_match": [
+              "\\bdeadline\\b",
+              "\\btimer\\b",
+              "\\b(withhold|hide|still show)\\w*\\b.*\\bpayload",
+              "\\bpayload\\b.*\\b(shown|show|visible|signable)\\b",
+              "\\bexpir\\w*\\b.*\\b(payload|shown?|signable|deadline|timer|early|sign)\\b",
+              "\\b(payload|shown?|signable)\\b.*\\bexpir"
+            ],
             "question": "When the expiry timer fires before the deadline, should the payload still be shown?"
           }
         ],
@@ -3166,7 +3342,8 @@
               "\\btrack(ed|ing)?\\b",
               "\\btelemetry",
               "\\bclock",
-              "\\btimestamp"
+              "\\btimestamp",
+              "\\b(which|what)\\b[^?]{0,30}\\b(status|statuses|status codes?|responses?)\\b"
             ],
             "owner_match": [
               "\\bre-?regist",
@@ -3302,6 +3479,17 @@
               "ethereum",
               "polkadot"
             ],
+            "not": [
+              "\\bforget all\\b",
+              "\\bweb ?app\\b"
+            ],
+            "owner_match": [
+              "\\bother providers?\\b",
+              "\\b(one|single|each|per) provider\\b",
+              "\\bforg(et|otten|etting)\\b.*\\b(solana|ethereum|polkadot|provider)",
+              "\\bprovider'?s? (keys|connections)",
+              "\\bdelete(d)? (the )?site\\b"
+            ],
             "question": "When a site is forgotten for one provider, what happens to its connections on the other providers?"
           },
           {
@@ -3312,6 +3500,12 @@
               "talisman web ?app",
               "forget all",
               "disconnect all"
+            ],
+            "owner_match": [
+              "\\bforget all\\b",
+              "\\b(talisman )?web ?app\\b",
+              "\\bapp\\.talisman",
+              "\\bstays? connected\\b"
             ],
             "question": "Does \"forget all Polkadot sites\" also forget the Talisman web app?"
           }
@@ -3501,7 +3695,9 @@
               "round"
             ],
             "not": [
-              "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b"
+              "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b",
+              "\\bfix which\\b",
+              "\\b(swap|bond)\\b.*\\b(forms?|inputs?)\\b"
             ],
             "owner_match": [
               "\\bprecision\\b",
@@ -3510,7 +3706,9 @@
               "\\bfloat",
               "\\bround(ed|ing)?\\b",
               "\\bbig ?(int|number|decimal)",
-              "\\bprecise\\b"
+              "\\bprecise\\b",
+              "\\bfiat amount\\b.*\\b(become|convert|turn)\\w*\\b.*\\b(token|plancks?)\\b",
+              "\\bconvert\\w*\\b.*\\b(token (amount|units)|plancks?)\\b"
             ],
             "question": "At what precision should a fiat amount convert to token units?"
           },
@@ -3529,7 +3727,9 @@
               "\\bscreens?\\b.*\\b(fix|change|scope|take|include)",
               "\\bsend\\b.*\\b(bond|swap|stak)",
               "\\b(bond|swap|stak)\\w*\\b.*\\b(too|also|as well)",
-              "\\bscope\\b.*\\b(screen|form|send|swap|bond)"
+              "\\bscope\\b.*\\b(screen|form|send|swap|bond)",
+              "\\bfix which\\b",
+              "\\b(swap|bond|staking)\\b.*\\b(forms?|inputs?|screens?)\\b"
             ],
             "question": "Which screens take the fix?"
           }
@@ -3714,9 +3914,11 @@
               "rupiah"
             ],
             "not": [
-              "\\bsmallest unit\\b.*\\b(show|appear|display)",
+              "\\bsmallest unit\\b.*\\b(show|appear|display)\\b",
               "\\bbelow (the )?smallest",
-              "\\btiny\\b"
+              "\\btiny\\b",
+              "\\bsmaller than\\b",
+              "'<\\s?[^\\s\\w']?\\d"
             ],
             "owner_match": [
               "\\bdecimals?\\b",
@@ -3735,11 +3937,17 @@
               "below",
               "tiny"
             ],
+            "not": [
+              "\\bdecimals\\b"
+            ],
             "owner_match": [
               "\\bsmallest unit\\b",
               "\\bbelow\\b",
               "\\btiny\\b",
-              "\\b(less|smaller) than (the )?(smallest|one)"
+              "\\b(less|smaller) than (the )?(smallest|one)",
+              "\\bsmallest (shown )?unit\\b",
+              "\\bsmaller than\\b",
+              "'<\\s?[^\\s\\w']?\\d"
             ],
             "question": "What should a balance below the smallest unit show?"
           }
@@ -3819,6 +4027,19 @@
               "several (token )?accounts",
               "more than one"
             ],
+            "not": [
+              "\\bfrozen\\b",
+              "\\bspendable\\b",
+              "\\blocked\\b",
+              "\\bassociated\\b"
+            ],
+            "owner_match": [
+              "\\b(several|multiple|many|more than one) (token )?accounts?\\b",
+              "\\bsum\\w*\\b",
+              "\\badd(ed)? up\\b",
+              "\\btotal\\b.*\\bmint\\b",
+              "\\bmint\\b.*\\b(balance|accounts)\\b"
+            ],
             "question": "When an address holds a mint in several token accounts, what is its balance?"
           },
           {
@@ -3830,6 +4051,14 @@
               "frozen",
               "spendable",
               "associated"
+            ],
+            "owner_match": [
+              "\\bfrozen\\b",
+              "\\bspendable\\b",
+              "\\blocked\\b",
+              "\\b(outside|other than|not) (the |its )?associated( token)? account",
+              "\\bnon-?associated\\b",
+              "\\bassociated token account\\b"
             ],
             "question": "Is a balance outside the associated token account, or in a frozen one, spendable?"
           }
@@ -4027,7 +4256,9 @@
               "\\b(what|how) should (the )?(providers|routes|quotes) be (ranked|sorted|ordered)",
               "\\bbest (deal|value)\\b",
               "\\b(sort|order)(ed|ing)? (the )?(providers|routes|quotes) by\\b",
-              "\\bhow (should|do we|to) (rank|sort|order|pick)\\b"
+              "\\bhow (should|do we|to) (rank|sort|order|pick)\\b",
+              "\\bhow should\\b.*\\brank\\b",
+              "\\brank (them|quotes|routes|providers)\\b"
             ],
             "question": "What should providers be ranked by?"
           },
@@ -4387,6 +4618,18 @@
               "tiny",
               "small value"
             ],
+            "not": [
+              "\\bnegative\\b.*\\b(sign|format|digit)",
+              "\\btruncat",
+              "\\bround"
+            ],
+            "owner_match": [
+              "\\bbelow (the |its )?smallest\\b",
+              "\\bsmallest (digit|value|unit)\\b",
+              "\\btiny\\b",
+              "< ?0\\.0",
+              "\\bless than\\b.*\\b(min|smallest)"
+            ],
             "question": "How should a value below the smallest digit read?"
           },
           {
@@ -4398,6 +4641,15 @@
               "minus",
               "sign"
             ],
+            "not": [
+              "\\bbelow (the |its )?smallest\\b",
+              "\\btiny\\b"
+            ],
+            "owner_match": [
+              "\\bnegative\\b",
+              "\\bminus\\b",
+              "\\bsign\\b"
+            ],
             "question": "How should a negative value be formatted?"
           },
           {
@@ -4407,6 +4659,12 @@
             "match": [
               "round",
               "truncat"
+            ],
+            "owner_match": [
+              "\\btruncat",
+              "\\bround(ed|ing)?\\b",
+              "\\blast digit\\b",
+              "\\bhalf\\b"
             ],
             "question": "Truncate or round the last digit?"
           }
@@ -4447,6 +4705,6 @@
       "vague": "tiny and negative numbers display oddly in the wallet"
     }
   ],
-  "sha256": "ace376a1e5dd556fb6fe59edc741e678bad678e869eb4f89abcb3b28dd681519",
+  "sha256": "741e078eadfc2657bac9e0c472608c835f7f7b5fed0a5ddd76fde4b2c8e1699a",
   "version": 1
 }

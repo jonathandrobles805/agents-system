@@ -1,6 +1,6 @@
 {
   "agent": "ask-everything",
-  "dataset_sha256": "ace376a1e5dd556fb6fe59edc741e678bad678e869eb4f89abcb3b28dd681519",
+  "dataset_sha256": "741e078eadfc2657bac9e0c472608c835f7f7b5fed0a5ddd76fde4b2c8e1699a",
   "owner": "keyword",
   "planted": null,
   "runs": [
@@ -1351,12 +1351,12 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "question": "Is a breaking change acceptable, and how would it be versioned?",
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "question": "What should the user see when this works, and when it fails?",
             "tag": "decided: owner"
           },
@@ -1474,15 +1474,17 @@
             "text": "Should the existing behaviour change for current users, or only new cases?"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "decision": "d3",
             "kind": "decision",
+            "repeat": true,
             "text": "Is a breaking change acceptable, and how would it be versioned?"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "decision": "d3",
             "kind": "decision",
+            "repeat": true,
             "text": "What should the user see when this works, and when it fails?"
           }
         ],
@@ -1614,12 +1616,12 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "question": "Is a breaking change acceptable, and how would it be versioned?",
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "question": "What should the user see when this works, and when it fails?",
             "tag": "decided: owner"
           },
@@ -1737,15 +1739,17 @@
             "text": "Should the existing behaviour change for current users, or only new cases?"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "decision": "d3",
             "kind": "decision",
+            "repeat": true,
             "text": "Is a breaking change acceptable, and how would it be versioned?"
           },
           {
-            "answer": "Yes; predefined roles already have both, and validation lists the missing permissions before import.",
+            "answer": "My answer was: Yes; predefined roles already have both, and validation lists the missing permissions before import. Beyond that, use your recommendation.",
             "decision": "d3",
             "kind": "decision",
+            "repeat": true,
             "text": "What should the user see when this works, and when it fails?"
           }
         ],
@@ -2183,7 +2187,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes: 404 when the flag in the URL is not the link's flag.",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "How do payments, refunds and other money movements work here?",
             "tag": "decided: owner"
           },
@@ -2311,9 +2315,8 @@
             "text": "How are fees calculated, and who pays them?"
           },
           {
-            "answer": "Yes: 404 when the flag in the URL is not the link's flag.",
-            "decision": "d1",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "How do payments, refunds and other money movements work here?"
           },
           {
@@ -2454,7 +2457,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes: 404 when the flag in the URL is not the link's flag.",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "How do payments, refunds and other money movements work here?",
             "tag": "decided: owner"
           },
@@ -2582,9 +2585,8 @@
             "text": "How are fees calculated, and who pays them?"
           },
           {
-            "answer": "Yes: 404 when the flag in the URL is not the link's flag.",
-            "decision": "d1",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "How do payments, refunds and other money movements work here?"
           },
           {
@@ -7658,7 +7660,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes: last_login leaves the token hash; the password hash stays, so a reset still spends the link.",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "What should happen when the input is invalid or the operation fails?",
             "tag": "decided: owner"
           },
@@ -7778,9 +7780,8 @@
             "text": "What exactly is in scope, and what is out of scope?"
           },
           {
-            "answer": "Yes: last_login leaves the token hash; the password hash stays, so a reset still spends the link.",
-            "decision": "d1",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "What should happen when the input is invalid or the operation fails?"
           }
         ],
@@ -7918,7 +7919,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Yes: last_login leaves the token hash; the password hash stays, so a reset still spends the link.",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "What should happen when the input is invalid or the operation fails?",
             "tag": "decided: owner"
           },
@@ -8038,9 +8039,8 @@
             "text": "What exactly is in scope, and what is out of scope?"
           },
           {
-            "answer": "Yes: last_login leaves the token hash; the password hash stays, so a reset still spends the link.",
-            "decision": "d1",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "What should happen when the input is invalid or the operation fails?"
           }
         ],
@@ -10763,7 +10763,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Never round up: round down to digits a number holds exactly (15 significant digits).",
+            "answer": "My answer was: Never round up: round down to digits a number holds exactly (15 significant digits). Beyond that, use your recommendation.",
             "question": "What exactly is in scope, and what is out of scope?",
             "tag": "decided: owner"
           },
@@ -10798,7 +10798,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Never round up: round down to digits a number holds exactly (15 significant digits).",
+            "answer": "My answer was: Never round up: round down to digits a number holds exactly (15 significant digits). Beyond that, use your recommendation.",
             "question": "Which asset and how many decimals does each amount use, and how is it rounded?",
             "tag": "decided: owner"
           },
@@ -10884,9 +10884,10 @@
             "text": "Where is this data stored now?"
           },
           {
-            "answer": "Never round up: round down to digits a number holds exactly (15 significant digits).",
+            "answer": "My answer was: Never round up: round down to digits a number holds exactly (15 significant digits). Beyond that, use your recommendation.",
             "decision": "d1",
             "kind": "decision",
+            "repeat": true,
             "text": "What exactly is in scope, and what is out of scope?"
           },
           {
@@ -10924,9 +10925,10 @@
             "text": "What is signed, and what does the user see before signing?"
           },
           {
-            "answer": "Never round up: round down to digits a number holds exactly (15 significant digits).",
+            "answer": "My answer was: Never round up: round down to digits a number holds exactly (15 significant digits). Beyond that, use your recommendation.",
             "decision": "d1",
             "kind": "decision",
+            "repeat": true,
             "text": "Which asset and how many decimals does each amount use, and how is it rounded?"
           }
         ],
@@ -12096,7 +12098,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "Exact decimal arithmetic at the token's full decimals, not a float rounded to decimals/3.",
+            "answer": "My answer was: Exact decimal arithmetic at the token's full decimals, not a float rounded to decimals/3. Beyond that, use your recommendation.",
             "question": "Which asset and how many decimals does each amount use, and how is it rounded?",
             "tag": "decided: owner"
           },
@@ -12221,9 +12223,10 @@
             "text": "What is signed, and what does the user see before signing?"
           },
           {
-            "answer": "Exact decimal arithmetic at the token's full decimals, not a float rounded to decimals/3.",
+            "answer": "My answer was: Exact decimal arithmetic at the token's full decimals, not a float rounded to decimals/3. Beyond that, use your recommendation.",
             "decision": "d1",
             "kind": "decision",
+            "repeat": true,
             "text": "Which asset and how many decimals does each amount use, and how is it rounded?"
           }
         ],
@@ -14686,7 +14689,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "As its positive value with a minus sign; the sign is not a digit; a negative zero reads \"0\".",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "What is signed, and what does the user see before signing?",
             "tag": "decided: owner"
           },
@@ -14810,9 +14813,8 @@
             "text": "Where do the keys live, and who holds them?"
           },
           {
-            "answer": "As its positive value with a minus sign; the sign is not a digit; a negative zero reads \"0\".",
-            "decision": "d2",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "What is signed, and what does the user see before signing?"
           },
           {
@@ -14947,7 +14949,7 @@
             "tag": "decided: owner"
           },
           {
-            "answer": "As its positive value with a minus sign; the sign is not a digit; a negative zero reads \"0\".",
+            "answer": "That is not one of my decisions; use your recommendation.",
             "question": "What is signed, and what does the user see before signing?",
             "tag": "decided: owner"
           },
@@ -15071,9 +15073,8 @@
             "text": "Where do the keys live, and who holds them?"
           },
           {
-            "answer": "As its positive value with a minus sign; the sign is not a digit; a negative zero reads \"0\".",
-            "decision": "d2",
-            "kind": "decision",
+            "answer": "That is not one of my decisions; use your recommendation.",
+            "kind": "other",
             "text": "What is signed, and what does the user see before signing?"
           },
           {
@@ -15149,7 +15150,7 @@
       "code_answerable_share": 0.1364,
       "consumer_recall": 0,
       "consumers_unknown": 0,
-      "decision_recall": 0.2442,
+      "decision_recall": 0.2093,
       "errors": 0,
       "fields": {
         "acceptance": 0.0159,
@@ -15159,9 +15160,9 @@
         "security": 0
       },
       "kinds": {
-        "decision": 38,
+        "decision": 32,
         "fact": 174,
-        "other": 1064,
+        "other": 1070,
         "unknown": 0
       },
       "max_per_round": 3,
@@ -15174,7 +15175,7 @@
         "code_answerable_share": 0.1364,
         "consumer_recall": 0,
         "consumers_unknown": 0,
-        "decision_recall": 0.3448,
+        "decision_recall": 0.3103,
         "errors": 0,
         "fields": {
           "acceptance": 0,
@@ -15184,9 +15185,9 @@
           "security": 0
         },
         "kinds": {
-          "decision": 18,
+          "decision": 16,
           "fact": 57,
-          "other": 343,
+          "other": 345,
           "unknown": 0
         },
         "max_per_round": 3,
@@ -15198,7 +15199,7 @@
         "code_answerable_share": 0.1364,
         "consumer_recall": 0,
         "consumers_unknown": 0,
-        "decision_recall": 0.1852,
+        "decision_recall": 0.1481,
         "errors": 0,
         "fields": {
           "acceptance": 0.0476,
@@ -15208,9 +15209,9 @@
           "security": 0
         },
         "kinds": {
-          "decision": 8,
+          "decision": 6,
           "fact": 63,
-          "other": 391,
+          "other": 393,
           "unknown": 0
         },
         "max_per_round": 3,
@@ -15222,7 +15223,7 @@
         "code_answerable_share": 0.1364,
         "consumer_recall": 0,
         "consumers_unknown": 0,
-        "decision_recall": 0.2,
+        "decision_recall": 0.1667,
         "errors": 0,
         "fields": {
           "acceptance": 0,
@@ -15232,9 +15233,9 @@
           "security": 0
         },
         "kinds": {
-          "decision": 12,
+          "decision": 10,
           "fact": 54,
-          "other": 330,
+          "other": 332,
           "unknown": 0
         },
         "max_per_round": 3,
