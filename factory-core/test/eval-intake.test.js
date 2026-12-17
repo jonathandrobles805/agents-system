@@ -170,12 +170,12 @@ test('scoreRuns: the plan measures, per domain and overall, from transcripts and
   assert.deepEqual(s.gates, { code_answerable_share: false, consumer_recall: false, decision_recall: false, over_asking: false, planted_faults: null });
 });
 
-test('plant: five faults on the gold goal; a fault the item cannot hold is skipped with the reason', () => {
+test('plant: eight faults on the gold goal; a fault the item cannot hold is skipped with the reason', () => {
   const gold = goldGoal(item());
   assert.equal(gold.consumers[0].tag, 'verified: factory impact src/services/history-service.js');
   assert.equal(gold.contract[1].tag, 'decided: owner');
   const p = plant(item());
-  assert.deepEqual(p.map((x) => x.fault), ['clean', 'invented-field', 'missing-consumer', 'unhandled-breaking', 'untestable-criterion', 'decision-without-entry']);
+  assert.deepEqual(p.map((x) => x.fault), ['clean', 'invented-field', 'missing-consumer', 'unhandled-breaking', 'untestable-criterion', 'decision-without-entry', 'request-not-quoted', 'decided-on-refused', 'hidden-open-point']);
   const invented = p[1].goal.contract.at(-1);
   assert.match(invented.tag, /^verified: src\/api\/history\.js:1$/);
   assert.equal(p[2].goal.consumers.length, 0);
@@ -183,6 +183,10 @@ test('plant: five faults on the gold goal; a fault the item cannot hold is skipp
   assert.equal(p[3].goal.compatibility, 'additive');
   assert.doesNotMatch(p[4].goal.acceptance[0].text, /version 6/);
   assert.equal(p[5].goal.acceptance[0].cite, 'D2');
+  assert.equal(gold.quote, 'Add POST /configs/:name/restore. The version never moves back.');
+  assert.ok(!item().request.includes(p[6].goal.quote));
+  assert.deepEqual([p[7].goal.acceptance[0].cite, p[7].goal.decisions.at(-1).answer], ['D2', 'That is not one of my decisions; use your recommendation.']);
+  assert.match(p[8].goal.note, /^Still open: /);
   const none = plant(item({ expected: { consumers: [] } }));
   assert.deepEqual(none.find((x) => x.fault === 'missing-consumer'), { fault: 'missing-consumer', skipped: 'the item has no reachable consumer to drop' });
 });
@@ -200,8 +204,11 @@ test('runCheck: exit 1 on a fault is a catch, exit 0 on the clean goal is a pass
     'unhandled-breaking': { n: 1, caught: 0, missed: 1, error: 0 },
     'untestable-criterion': { n: 1, caught: 0, missed: 0, error: 1 },
     'decision-without-entry': { n: 1, caught: 0, missed: 1, error: 0 },
+    'request-not-quoted': { n: 1, caught: 0, missed: 1, error: 0 },
+    'decided-on-refused': { n: 1, caught: 0, missed: 1, error: 0 },
+    'hidden-open-point': { n: 1, caught: 0, missed: 1, error: 0 },
   });
-  assert.equal(r.catch_rate, 0.2);
+  assert.equal(r.catch_rate, 0.125);
 });
 
 test('checkPlants: each planted goal is rendered to goal.md in a worktree at the base and checked there; the per-rule smells are caught by their rule', async () => {
@@ -217,13 +224,19 @@ test('checkPlants: each planted goal is rendered to goal.md in a worktree at the
     'unhandled-breaking': { n: 1, caught: 1, missed: 0, error: 0 },
     'untestable-criterion': { n: 1, caught: 1, missed: 0, error: 0 },
     'decision-without-entry': { n: 1, caught: 1, missed: 0, error: 0 },
+    'request-not-quoted': { n: 1, caught: 1, missed: 0, error: 0 },
+    'decided-on-refused': { n: 1, caught: 1, missed: 0, error: 0 },
+    'hidden-open-point': { n: 1, caught: 1, missed: 0, error: 0 },
   });
   assert.equal(r.catch_rate, 1);
   const clean = readFileSync(join(dir, '0000-api-demo-1-clean.md'), 'utf8');
   assert.match(clean, /^- AC1\. When restoring version 2 from 5, the system shall return version 6\. Expect: `version 6`\. Covers: `listHistory`, `restoreVersion`\. \[decided: owner, \d{4}-\d{2}-\d{2}, R1\]$/m);
   // each decided field cites the owner's answer: a Decisions entry, or the request's own words
   assert.match(clean, /^- D1: Does a restore move the version back\? → No: it creates a new version\. \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
-  assert.match(clean, /^- R1: "Add POST \/configs\/:name\/restore\. The version never moves back\." \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
+  // the request as given, then R1 quoting it word for word; the agent's estimates are [proposed], not the owner's
+  assert.match(clean, /^- Status: agreed$/m);
+  assert.match(clean, /^## Request\n\n> Add POST \/configs\/:name\/restore\. The version never moves back\.\n\n- R1: "Add POST \/configs\/:name\/restore\. The version never moves back\." \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
+  assert.match(clean, /^- Change type: feature \[proposed: Claude, [^\]]+\]\n- One PR: yes \[proposed: Claude, [^\]]+\]$/m);
   // the clean goal lists every file impact links, not only the PR's
   assert.match(clean, /^- src\/events\/listeners\.js \[verified: factory impact src\/services\/history-service\.js\]$/m);
   for (const [rule, s] of Object.entries(r.smells.by_rule)) assert.equal(s.caught, s.n, `${rule}: ${JSON.stringify(r.smells.by_smell)}`);

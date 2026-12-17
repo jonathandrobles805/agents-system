@@ -411,6 +411,7 @@ export function goldGoal(it) {
   const x = it.expected;
   return {
     goal: it.title,
+    quote: it.request.split('\n')[0].trim(),
     change_type: x.change_type,
     compatibility: x.compatibility,
     contract: x.contract.map((c) => ({ name: c.name, change: c.change, tag: c.at ? `verified: ${c.at}` : 'decided: owner' })),
@@ -452,6 +453,16 @@ export function plant(it) {
   const d = copy();
   d.acceptance[0].cite = `D${d.decisions.length + 1}`;
   out.push({ fault: 'decision-without-entry', goal: d });
+  const q = copy();
+  q.quote += ' (paraphrased)';
+  out.push({ fault: 'request-not-quoted', goal: q });
+  const r = copy();
+  r.decisions.push({ question: 'Which option do you want here?', answer: 'That is not one of my decisions; use your recommendation.', tag: 'decided: owner' });
+  r.acceptance[0].cite = `D${r.decisions.length}`;
+  out.push({ fault: 'decided-on-refused', goal: r });
+  const o = copy();
+  o.note = 'Still open: whether a retry is allowed.';
+  out.push({ fault: 'hidden-open-point', goal: o });
   return out;
 }
 
@@ -501,7 +512,9 @@ async function goalFacts(wt, clone, it, factory) {
  * links, so the rest are added from `facts`, minus a consumer the plant dropped.
  * The PR is the owner's answer, so a partial impact answer is recorded as settled by them.
  * A decided field cites the owner's answer behind it: its Decisions entry, else
- * the request (R1); a row's `cite` overrides that, which is how a fault is planted.
+ * the request (R1, quoting the request given in full); a row's `cite` overrides
+ * that, which is how a fault is planted. Change type and One PR are the agent's
+ * estimates for the human to review, so they are [proposed], never the owner's.
  */
 export function renderGoal(goal, it, facts) {
   const tag = (t, cite = 'R1') => `[${/^decided: [^,]+$/.test(t) ? `${t}, ${facts.date}, ${cite}` : t}]`;
@@ -518,10 +531,13 @@ export function renderGoal(goal, it, facts) {
   return [
     `# Goal: ${goal.goal}`,
     '',
+    '- Status: agreed',
+    '',
+    ...(goal.note ? ['## Open points settled during discussion', '', `- ${goal.note}`, ''] : []),
     '## Change type and size',
     '',
-    `- Change type: ${goal.change_type} ${owner}`,
-    `- One PR: yes ${owner}`,
+    `- Change type: ${goal.change_type} [proposed: Claude, the PR is a ${goal.change_type}]`,
+    '- One PR: yes [proposed: Claude, it is one merged PR]',
     '',
     '## Contract',
     '',
@@ -554,7 +570,9 @@ export function renderGoal(goal, it, facts) {
     '',
     '## Request',
     '',
-    `- R1: "${it.request.split('\n')[0].replace(/"/g, "'")}" ${entry}`,
+    ...it.request.split('\n').map((l) => `> ${l}`.trimEnd()),
+    '',
+    `- R1: "${goal.quote}" ${entry}`,
     '',
   ].join('\n');
 }
@@ -607,7 +625,8 @@ const SMELLS = [
   ['C6 route with no failure case', 'C6', (md, { facts }) => swap(md.replace(/^(\|---.*)$/m, `$1\n| \`POST /intake-smell\` | - | - | - | add | [decided: owner, ${facts.date}] |`), AC1, (m, a, s, e) => `${a}When \`POST /intake-smell\` is called, the API shall respond \`200\`.${e}`, 'no AC1')],
   ['C7 glossary term not in the map', 'C7', (md, { facts }) => `${md}\n## Glossary\n\n- ledger entry: \`table:intake_smell_ledger\` [decided: owner, ${facts.date}]\n`],
   ['C8 more than one PR', 'C8', (md) => swap(md, /^- One PR: yes/m, '- One PR: no, the API and the UI', 'no One PR line')],
-  ['C9 decided tag that cites nothing', 'C9', (md) => swap(md, /^(- Change type: .*?\[decided: [^,\]]+, [\d-]+), [DR]\d+\]$/m, '$1]', 'no Change type line')],
+  ['C1 proposed on another row', 'C1', (md) => swap(md, /^(- Class: \w+) \[decided: [^\]]+\]$/m, '$1 [proposed: Claude, the rule table]', 'no Class line')],
+  ['C9 decided tag that cites nothing', 'C9', (md) => swap(md, /^(- Class: \w+ \[decided: [^,\]]+, [\d-]+), [DR]\d+\]$/m, '$1]', 'no Class line')],
   ['warning escape clause', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ' where possible.') + e, 'no AC1')],
   ['warning no fit criterion', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ', and stays fast.') + e, 'no AC1')],
 ];
