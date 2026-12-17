@@ -55,6 +55,19 @@
               "url change",
               "re-?enter"
             ],
+            "not": [
+              "\\bbehind a (feature )?flag\\b",
+              "\\bbreaking\\b",
+              "\\bapi clients?\\b",
+              "\\bterraform\\b",
+              "\\bkill ?switch"
+            ],
+            "owner_match": [
+              "\\bmask(ed|ing)?\\b",
+              "\\b(secrets?|sensitive (values?|fields?))\\b.*\\b(url|change|keep|sent|send|re-?enter)",
+              "\\burl\\b.*\\bchang\\w*\\b.*\\b(secret|sensitive|token|password)",
+              "\\bre-?enter"
+            ],
             "question": "When an integration URL changes, what happens to stored sensitive values sent masked?"
           },
           {
@@ -66,6 +79,14 @@
               "breaking",
               "api clients",
               "terraform"
+            ],
+            "owner_match": [
+              "\\bbehind a (feature )?flag\\b",
+              "\\bflag(ged)? (it|this|the change)\\b",
+              "\\bbreaking\\b",
+              "\\bapi clients?\\b",
+              "\\bterraform\\b",
+              "\\bkill ?switch"
             ],
             "question": "API clients that change the URL with a masked secret will get a 400; behind a flag?"
           }
@@ -156,6 +177,23 @@
               "does not exist",
               "not found"
             ],
+            "not": [
+              "\\bnot (a number|an integer|numeric|valid)\\b",
+              "\\binvalid\\b",
+              "\\bmalformed\\b",
+              "\\bhex\\b",
+              "\\b400\\b"
+            ],
+            "owner_match": [
+              "\\b40[34]\\b",
+              "\\b(does|do) not exist",
+              "\\b(doesn't|don't) exist",
+              "\\bnon-?existent",
+              "\\bnot found\\b",
+              "\\bno segment (has|with|matches)",
+              "\\bunknown (segment|id)",
+              "\\bmissing segment"
+            ],
             "question": "A numeric segment id that does not exist: 403 or 404?"
           },
           {
@@ -167,6 +205,21 @@
               "hex",
               "400",
               "bad request"
+            ],
+            "not": [
+              "\\bno segment (has|with|matches)",
+              "\\b(does|do) not exist",
+              "\\bnot found\\b"
+            ],
+            "owner_match": [
+              "\\bnot (a number|an integer|numeric|valid)\\b",
+              "\\bnon-?(numeric|integer)",
+              "\\bhex\\b",
+              "\\b400\\b",
+              "\\bbad request\\b",
+              "\\b(invalid|malformed)\\b",
+              "\\b(which|what) (segment )?ids?\\b.*\\b(valid|count|accept)",
+              "\\bvalid (segment )?ids?\\b"
             ],
             "question": "What should a segment id that is not an integer get?"
           }
@@ -257,6 +310,14 @@
               "anonymous",
               "token"
             ],
+            "owner_match": [
+              "\\bwhich (requests?|tokens?|callers?|clients?)\\b",
+              "\\b(pat|pats|personal access tokens?)\\b",
+              "\\bservice accounts?\\b",
+              "\\b(ui )?sessions?\\b",
+              "\\banonymous\\b",
+              "\\bapi tokens?\\b.*\\b(only|also|too)"
+            ],
             "question": "Which requests should carry the app name?"
           }
         ],
@@ -334,6 +395,16 @@
               "audit",
               "scim"
             ],
+            "not": [
+              "\\bsystem accounts?\\b",
+              "\\b(fixture|how many|volume|response[- ]time|time (limit|target))\\b"
+            ],
+            "owner_match": [
+              "\\bsoft-?deleted\\b",
+              "\\b(exclude|leave out|filter|include|skip|drop|hide|show|list)\\w*\\b.*\\bdeleted (users?|accounts?|members?)",
+              "\\bdeleted (users?|accounts?)\\b.*\\b(exclude|left out|filtered|included|skipped|dropped|hidden|shown|listed|appear)",
+              "\\b(audit\\w*|scim)\\b"
+            ],
             "question": "Should memberships of soft-deleted users be excluded everywhere?"
           },
           {
@@ -342,6 +413,11 @@
             "id": "d2",
             "match": [
               "system account"
+            ],
+            "owner_match": [
+              "\\bsystem accounts?\\b",
+              "\\bsystem users?\\b",
+              "\\bservice accounts?\\b"
             ],
             "question": "Should system accounts appear in group memberships?"
           }
@@ -534,6 +610,18 @@
               "permission",
               "403"
             ],
+            "not": [
+              "\\bchange requests?\\b",
+              "\\b(acceptable|accept|ok|okay|breaking|break)\\b"
+            ],
+            "owner_match": [
+              "\\bmov(e|es|ed|ing)\\b.*\\b(segment|project)",
+              "\\banother project\\b",
+              "\\b(destination|target|new) project\\b",
+              "\\b(make|making|becomes?|turn)\\w*\\b.*\\bglobal\\b",
+              "\\bglobal segment\\b",
+              "\\bwho (may|can)\\b"
+            ],
             "question": "What should moving a segment to another project, or making it global, require?"
           },
           {
@@ -542,6 +630,9 @@
             "id": "d2",
             "match": [
               "change request"
+            ],
+            "owner_match": [
+              "\\bchange requests?\\b"
             ],
             "question": "Which project do change requests check?"
           },
@@ -554,6 +645,12 @@
               "omit",
               "api client",
               "breaking"
+            ],
+            "owner_match": [
+              "\\b(leav(e|es|ing) out|omit\\w*)\\b.*\\b(accept|ok|okay|break|fine|allowed)",
+              "\\bapi clients?\\b.*\\b(403|break|accept)",
+              "\\b(accept|ok|okay|fine)\\w*\\b.*\\b(leav(e|ing) out|omit)",
+              "\\bbreaking\\b"
             ],
             "question": "Leaving out project still means global, so such clients now get 403; acceptable?"
           }
@@ -730,6 +827,20 @@
               "paginat",
               "filter"
             ],
+            "not": [
+              "\\bunknown\\b",
+              "\\b(time )?window\\b",
+              "\\blast \\d+ hours\\b"
+            ],
+            "owner_match": [
+              "\\bquery param",
+              "\\bsort(by|order|ing)?\\b",
+              "\\blimit\\b",
+              "\\bpaginat",
+              "\\b(page size|offset)\\b",
+              "\\bfilter(s|ed|ing)? by\\b",
+              "\\benvironment (filter|param)"
+            ],
             "question": "Which query parameters and limits?"
           },
           {
@@ -740,6 +851,13 @@
               "unknown",
               "404",
               "empty"
+            ],
+            "owner_match": [
+              "\\bunknown (app|application|sortby|sort)",
+              "\\b(app|application) (that )?(does not|doesn't) exist",
+              "\\bnon-?existent (app|application)",
+              "\\b404\\b",
+              "\\bempty (list|result|array)"
             ],
             "question": "What should an unknown app return, and an unknown sortBy?"
           },
@@ -752,6 +870,14 @@
               "how long",
               "hours",
               "period"
+            ],
+            "owner_match": [
+              "\\b(time )?window\\b",
+              "\\bhow (long|far back|recent)",
+              "\\b(\\d+|last) (hours?|days?)\\b",
+              "\\bperiod\\b",
+              "\\bover what time\\b",
+              "\\bseen (in|within|since)\\b"
             ],
             "question": "Over what time window?"
           }
@@ -841,6 +967,17 @@
               "webhook",
               "other integration"
             ],
+            "not": [
+              "\\bon purpose\\b",
+              "\\bmarkup\\b"
+            ],
+            "owner_match": [
+              "\\bwhich integrations?\\b",
+              "\\b(teams|datadog|new relic|webhook|event log)\\b",
+              "\\bother integrations?\\b",
+              "\\bslack integration\\b.*\\b(also|too|both)\\b",
+              "\\bapp for slack\\b.*\\b(and|or|both)\\b.*\\blegacy"
+            ],
             "question": "Which integrations should escape user text?"
           },
           {
@@ -853,6 +990,13 @@
               "intentional",
               "breaking"
             ],
+            "owner_match": [
+              "\\bon purpose\\b",
+              "\\b(slack )?markup\\b",
+              "\\bintentional",
+              "<url\\|label>",
+              "\\bdeliberate"
+            ],
             "question": "Slack markup typed on purpose (a <url|label> link) will show as text; acceptable?"
           },
           {
@@ -864,6 +1008,14 @@
               "mention",
               "verbatim",
               "bare url"
+            ],
+            "owner_match": [
+              "@here",
+              "#channel",
+              "\\bmentions?\\b",
+              "\\bverbatim\\b",
+              "\\bbare urls?\\b",
+              "\\bauto-?link"
             ],
             "question": "Should Slack still turn @here, #channel and bare URLs into mentions and links?"
           }
@@ -1103,6 +1255,17 @@
               "status",
               "return"
             ],
+            "not": [
+              "\\boutside\\b",
+              "\\bprototype\\b",
+              "\\bown keys\\b"
+            ],
+            "owner_match": [
+              "\\b(invalid|bad|malformed|broken|wrong) (json )?patch\\w*\\b.*\\b(return|get|respond|status|error)",
+              "\\b(400|500)\\b",
+              "\\bstatus( code)?\\b",
+              "\\bwhat should\\b.*\\binvalid\\b"
+            ],
             "question": "What should an invalid patch operation return?"
           },
           {
@@ -1114,6 +1277,13 @@
               "path",
               "from",
               "keys"
+            ],
+            "owner_match": [
+              "\\boutside (the |its |of the )?(document|object)",
+              "\\b(path|from)\\b.*\\b(outside|beyond|escape|prototype|__proto__|own keys)",
+              "\\bown keys\\b",
+              "\\bprototype\\b",
+              "__proto__"
             ],
             "question": "May a patch path or from step point outside the document?"
           }
@@ -1404,6 +1574,21 @@
               "method",
               "default"
             ],
+            "not": [
+              "\\bunsupported\\b",
+              "\\binvalid\\b",
+              "\\bvalue other than\\b",
+              "\\bwithout (a )?client_secret",
+              "\\b(form-?)?url-?encod",
+              "\\bencod(e|ed|ing)\\b"
+            ],
+            "owner_match": [
+              "\\b(which|what) (token endpoint )?(client )?auth(entication)? methods?",
+              "\\bclient_secret_(basic|post)\\b.*\\b(support|default|both)\\b",
+              "\\b(support|default)\\w*\\b.*\\bclient_secret_(basic|post)",
+              "\\b(pick|choose|select|configure|opt)\\w*\\b.*\\bclient_secret_(basic|post)",
+              "\\bdefault (auth(entication)? )?method"
+            ],
             "question": "Which token endpoint authentication methods, and which default?"
           },
           {
@@ -1415,6 +1600,12 @@
               "urlencoded",
               "raw"
             ],
+            "owner_match": [
+              "\\b(form-?)?url-?encod",
+              "\\bencod(e|ed|ing)\\b",
+              "\\braw\\b",
+              "\\bescap(e|ed|ing)\\b.*\\b(credential|secret|client id|basic)"
+            ],
             "question": "Should Basic credentials be form-urlencoded?"
           },
           {
@@ -1425,6 +1616,14 @@
               "unsupported",
               "without (a )?client_secret",
               "invalid"
+            ],
+            "owner_match": [
+              "\\bunsupported\\b",
+              "\\bwithout (a )?client_secret",
+              "\\b(no|missing) client_secret",
+              "\\binvalid (value|method|option|config)",
+              "\\bvalue other than\\b",
+              "\\bmisconfigur"
             ],
             "question": "What if the method is unsupported, or set without a client_secret?"
           }
@@ -1516,6 +1715,15 @@
               "internal",
               "breaking"
             ],
+            "owner_match": [
+              "\\b40[04]\\b",
+              "\\bnot found\\b",
+              "\\bstatus\\b.*\\b(missing|inactive|internal)",
+              "\\b(inactive|internal) categor",
+              "\\bmissing categor",
+              "\\bbreaking\\b",
+              "\\b200\\b"
+            ],
             "question": "Missing, inactive and internal categories return 200 {} today; should they become 404, which storefronts may notice?"
           }
         ],
@@ -1601,6 +1809,14 @@
               "beforeRefreshingPaymentCollection",
               "hook"
             ],
+            "owner_match": [
+              "\\bnew hook\\b.*\\b(or|instead|existing)\\b",
+              "\\bexisting (\\w+ )?hook\\b",
+              "\\bbeforeRefreshingPaymentCollection\\b",
+              "\\b(add|need|introduce|create)\\w*\\b.*\\bnew hook\\b",
+              "\\bwhich hook\\b",
+              "\\bseparate hook\\b"
+            ],
             "question": "A new hook, or the existing beforeRefreshingPaymentCollection hook?"
           },
           {
@@ -1609,6 +1825,11 @@
             "id": "d2",
             "match": [
               "promotion code"
+            ],
+            "owner_match": [
+              "\\bpromo(tion)?[- ]?codes?\\b",
+              "\\b(coupon|discount) codes?\\b",
+              "\\bcodes? (are |is )?(added|removed|changed|applied)"
             ],
             "question": "Should the hook run when promotion codes change?"
           },
@@ -1620,6 +1841,11 @@
               "throw",
               "fail",
               "error"
+            ],
+            "owner_match": [
+              "\\b(hook|handler|plugin)\\b.*\\b(throws?|fails?|errors?)\\b",
+              "\\b(throws?|fails?|errors?)\\b.*\\b(hook|handler|plugin|cart change)",
+              "\\breject(ed|s)? (the )?cart"
             ],
             "question": "If the hook throws, what happens to the cart change?"
           }
@@ -1976,6 +2202,15 @@
               "roll ?back",
               "fails?"
             ],
+            "owner_match": [
+              "\\bprevious prices?\\b",
+              "\\brestor",
+              "\\bcompensat",
+              "\\broll ?back",
+              "\\b(later|another|next|subsequent) step\\b.*\\bfails?",
+              "\\bprices?\\b.*\\b(after|when|if)\\b.*\\bfail",
+              "\\b(when|if)\\b.*\\bfail\\w*\\b.*\\bprices?"
+            ],
             "question": "When a later step fails after prices were updated, what should the variant prices be?"
           }
         ],
@@ -2156,6 +2391,24 @@
               "concurren",
               "twice"
             ],
+            "not": [
+              "\\bmigrat",
+              "\\bschema\\b",
+              "\\bexisting duplicate",
+              "\\bquantity limit",
+              "\\bversion",
+              "\\bforceNewLine\\b",
+              "\\bseveral lines\\b"
+            ],
+            "owner_match": [
+              "\\bsame variant\\b",
+              "\\bone line\\b.*\\b(or|two)\\b",
+              "\\btwo lines\\b",
+              "\\bmerg(e|ed|ing)\\b.*\\b(lines?|quantit)",
+              "\\bconcurren",
+              "\\boverlapping (requests|adds|calls)\\b.*\\b(line|merge|one|two)",
+              "\\b(added|add) twice\\b"
+            ],
             "question": "When two requests add the same variant at once, one line or two?"
           },
           {
@@ -2166,6 +2419,12 @@
               "forceNewLine",
               "force",
               "several lines"
+            ],
+            "owner_match": [
+              "\\bforceNewLine\\b",
+              "\\bforce[_ ]?new[_ ]?line",
+              "\\bseveral lines\\b",
+              "\\b(already|existing) in (several|multiple|many) lines"
             ],
             "question": "What about lines added with forceNewLine, or variants already in several lines?"
           }
@@ -2238,6 +2497,12 @@
               "earlier",
               "existing (cards|tags)",
               "replace"
+            ],
+            "owner_match": [
+              "\\b(earlier|existing|other|older|previous) (gift )?cards?\\b.*\\b(keep|lose|retain|tag)",
+              "\\bkeep\\w*\\b.*\\btags?\\b",
+              "\\btags?\\b.*\\b(replac|overwrit|keep|lost|lose|remov)",
+              "\\breplac\\w*\\b.*\\b(tag|cards?)"
             ],
             "question": "When new gift cards get a tag that earlier cards already have, should the earlier cards keep it?"
           }
@@ -2313,6 +2578,22 @@
               "omit",
               "empty",
               "required"
+            ],
+            "not": [
+              "\\bshipping\\b",
+              "\\bpayment\\b",
+              "\\bprices?\\b",
+              "\\btotals?\\b",
+              "\\baddress\\b"
+            ],
+            "owner_match": [
+              "\\boptional\\b",
+              "\\b(null|omitted|omit|empty (list|array))\\b",
+              "\\[\\]",
+              "\\brequired\\b",
+              "\\bwithout (any )?(lines|items)\\b",
+              "\\bno lines\\b",
+              "\\b(empty|zero)[- ]lines?\\b"
             ],
             "question": "Should lines be optional, and what do omitted, empty and null mean?"
           }
@@ -2616,6 +2897,20 @@
               "tax",
               "shipping"
             ],
+            "not": [
+              "\\bexisting orders?\\b",
+              "\\bmigrat",
+              "\\bbackfill",
+              "\\balready (stored|created|saved)",
+              "\\brewrit",
+              "\\bstored\\b"
+            ],
+            "owner_match": [
+              "\\bshipping\\b.*\\btax",
+              "\\btax\\w*\\b.*\\bshipping",
+              "\\b(which|what|all|every) (code )?paths?\\b",
+              "\\bundiscounted total\\b.*\\b(include|contain|count)"
+            ],
             "question": "Should the undiscounted total include tax on shipping?"
           }
         ],
@@ -2865,6 +3160,22 @@
               "lost install",
               "install.*(lost|unknown|forgot)"
             ],
+            "not": [
+              "\\b(which|what) (http )?(status|statuses|status codes?|responses?|codes?)\\b",
+              "\\banalytic",
+              "\\btrack(ed|ing)?\\b",
+              "\\btelemetry",
+              "\\bclock",
+              "\\btimestamp"
+            ],
+            "owner_match": [
+              "\\bre-?regist",
+              "\\bregister (again|anew|a new)",
+              "\\blost install",
+              "\\binstall\\w*\\b.*\\b(lost|unknown|forgot|forgotten|revoked|dead|rejected|no longer)",
+              "\\b(no longer|doesn't|does not) (know|recogni[sz]e)\\w*\\b.*\\binstall",
+              "\\binstall (credentials|identity)"
+            ],
             "question": "When the server no longer knows the install, should the wallet register again, and how often?"
           },
           {
@@ -2875,6 +3186,15 @@
               "clock",
               "timestamp",
               "time (shift|skew)"
+            ],
+            "not": [
+              "\\b(which|what) (http )?(status|statuses|status codes?|responses?|codes?)\\b"
+            ],
+            "owner_match": [
+              "\\bclock",
+              "\\btimestamp",
+              "\\btime (shift|skew|drift|offset)",
+              "\\bskew"
             ],
             "question": "When the server rejects the timestamp, whose clock does the wallet sign with?"
           },
@@ -2887,6 +3207,13 @@
               "track",
               "telemetry",
               "event"
+            ],
+            "owner_match": [
+              "\\banalytic",
+              "\\btrack(ed|ing)?\\b",
+              "\\btelemetry",
+              "\\b(posthog|event)\\b.*\\b(record|send|log|flag)",
+              "\\brecord\\w*\\b.*\\b(registered again|re-?registration)"
             ],
             "question": "Should analytics record that an install was registered again?"
           }
@@ -3066,6 +3393,17 @@
               "count.*(once|twice)",
               "integrator"
             ],
+            "not": [
+              "\\bwhere\\b.*\\b(see|shown?|listed|appear)"
+            ],
+            "owner_match": [
+              "\\b(own|separate|extra|second) (fee )?(line|entry)",
+              "\\bfee (line|entry)",
+              "\\bcount\\w*\\b.*\\b(once|twice|double)",
+              "\\bdouble[- ]count",
+              "\\bintegrator",
+              "\\btalisman fee\\b.*\\b(line|entry|part of)"
+            ],
             "question": "Should the Talisman integrator fee be its own fee line or part of LI.FI's fee entry?"
           },
           {
@@ -3077,6 +3415,11 @@
               "confirm screen",
               "see",
               "show"
+            ],
+            "owner_match": [
+              "\\bother fees\\b",
+              "\\bconfirm(ation)? screen",
+              "\\bwhere\\b.*\\b(see|shown?|listed|appear|display)"
             ],
             "question": "Where does the user see the Talisman fee?"
           }
@@ -3157,6 +3500,18 @@
               "float",
               "round"
             ],
+            "not": [
+              "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b"
+            ],
+            "owner_match": [
+              "\\bprecision\\b",
+              "\\bdecimals?\\b",
+              "\\bexact\\b",
+              "\\bfloat",
+              "\\bround(ed|ing)?\\b",
+              "\\bbig ?(int|number|decimal)",
+              "\\bprecise\\b"
+            ],
             "question": "At what precision should a fiat amount convert to token units?"
           },
           {
@@ -3168,6 +3523,13 @@
               "which (forms|flows|places)",
               "send.*(bond|swap)",
               "scope"
+            ],
+            "owner_match": [
+              "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b",
+              "\\bscreens?\\b.*\\b(fix|change|scope|take|include)",
+              "\\bsend\\b.*\\b(bond|swap|stak)",
+              "\\b(bond|swap|stak)\\w*\\b.*\\b(too|also|as well)",
+              "\\bscope\\b.*\\b(screen|form|send|swap|bond)"
             ],
             "question": "Which screens take the fix?"
           }
@@ -3259,6 +3621,13 @@
               "everyone",
               "caller"
             ],
+            "owner_match": [
+              "\\btimeout\\b.*\\b(option|configur|everyone|caller|default|all|longer|raise|increase|change)",
+              "\\b(option|configurable|caller|longer|raise|increase|change)\\w*\\b.*\\btimeout",
+              "\\bfor everyone\\b",
+              "\\bhow long\\b.*\\b(connect|wait)",
+              "\\b(5|five) seconds?\\b"
+            ],
             "question": "Should the connection timeout change for everyone, or be an option the caller sets?"
           }
         ],
@@ -3344,6 +3713,17 @@
               "bitcoin",
               "rupiah"
             ],
+            "not": [
+              "\\bsmallest unit\\b.*\\b(show|appear|display)",
+              "\\bbelow (the )?smallest",
+              "\\btiny\\b"
+            ],
+            "owner_match": [
+              "\\bdecimals?\\b",
+              "\\bdigits\\b",
+              "\\bprecision\\b",
+              "\\b(bitcoin|btc|ether|eth|tao|rupiah|idr|dot|crypto)\\b"
+            ],
             "question": "How many decimals should balances in bitcoin, ether, tao and rupiah show?"
           },
           {
@@ -3354,6 +3734,12 @@
               "smallest unit",
               "below",
               "tiny"
+            ],
+            "owner_match": [
+              "\\bsmallest unit\\b",
+              "\\bbelow\\b",
+              "\\btiny\\b",
+              "\\b(less|smaller) than (the )?(smallest|one)"
             ],
             "question": "What should a balance below the smallest unit show?"
           }
@@ -3526,6 +3912,17 @@
               "seconds",
               "timeout"
             ],
+            "not": [
+              "\\breset\\b"
+            ],
+            "owner_match": [
+              "\\bhow long\\b",
+              "\\bidle\\b",
+              "\\bstays? open\\b",
+              "\\bseconds?\\b",
+              "\\btimeout\\b",
+              "\\bclos\\w*\\b.*\\b(immediately|at once|right away|after)\\b"
+            ],
             "question": "How long should an unused socket stay open?"
           },
           {
@@ -3534,6 +3931,9 @@
             "id": "d2",
             "match": [
               "reset"
+            ],
+            "owner_match": [
+              "\\breset\\b"
             ],
             "question": "Should reset() still close the socket at once?"
           }
@@ -3622,6 +4022,13 @@
               "order",
               "best"
             ],
+            "owner_match": [
+              "\\brank\\w*\\b(\\s+\\w+){0,4}\\s+by\\b",
+              "\\b(what|how) should (the )?(providers|routes|quotes) be (ranked|sorted|ordered)",
+              "\\bbest (deal|value)\\b",
+              "\\b(sort|order)(ed|ing)? (the )?(providers|routes|quotes) by\\b",
+              "\\bhow (should|do we|to) (rank|sort|order|pick)\\b"
+            ],
             "question": "What should providers be ranked by?"
           },
           {
@@ -3631,6 +4038,12 @@
             "match": [
               "gas price",
               "gas"
+            ],
+            "owner_match": [
+              "\\bgas (price|cost|fee|estimate)s?\\b",
+              "\\bpric(e|ed|es|ing)\\b.*\\bgas\\b",
+              "\\blive gas\\b",
+              "\\bnetwork fee\\b.*\\bpric"
             ],
             "question": "Which gas price should LI.FI's gas be priced at?"
           },
@@ -3645,6 +4058,15 @@
               "display",
               "see"
             ],
+            "not": [
+              "\\bbreak"
+            ],
+            "owner_match": [
+              "\\bbadge\\b",
+              "\\b(what|which)\\b.*\\b(show|display|see|list)\\w*\\b.*\\b(picker|per provider|each provider|provider list|each route|per route)",
+              "\\bcolumn\\b.*\\b(label|name|call|title)",
+              "\\b(label|name|call|title)\\w*\\b.*\\bcolumn\\b"
+            ],
             "question": "What should the picker show per provider, and how is the badge named?"
           },
           {
@@ -3656,6 +4078,12 @@
               "break",
               "rename",
               "label"
+            ],
+            "owner_match": [
+              "\\bbest rate\\b.*\\b(break|renam|remov|version|notice)",
+              "\\b(renam|remov)\\w*\\b.*\\b(badge|label)\\b.*\\b(break|accept|version|notice)",
+              "\\bbreak\\w*\\b.*\\b(label|badge)\\b",
+              "\\b(label|badge)\\b.*\\bbreak"
             ],
             "question": "Removing the \"Best Rate\" badge breaks anything that reads that label: is that accepted, and does it need a version or a notice?"
           }
@@ -3848,6 +4276,15 @@
               "generation",
               "rotat"
             ],
+            "not": [
+              "\\bevery transaction\\b",
+              "\\bonly (for )?(the )?fee estimates?\\b"
+            ],
+            "owner_match": [
+              "\\b(key )?generation\\b",
+              "\\brotat\\w*\\b.*\\b(account|key|proof)",
+              "\\bstand-?in proof\\b"
+            ],
             "question": "Which key generation should the stand-in proof of a rotating account carry?"
           },
           {
@@ -3858,6 +4295,12 @@
               "only (for )?fee estimate",
               "every transaction",
               "read .*(from|on) (the )?chain"
+            ],
+            "owner_match": [
+              "\\bonly (for )?(the )?fee estimates?\\b",
+              "\\bevery (transaction|tx|signing)\\b",
+              "\\b(read|fetch|query)\\w*\\b.*\\b(from|on) (the )?chain\\b.*\\b(every|each|always|only)",
+              "\\b(also|too) (when|for) (signing|sending)"
             ],
             "question": "Should the key generation be read from chain for every transaction, or only for fee estimates?"
           }
@@ -4004,6 +4447,6 @@
       "vague": "tiny and negative numbers display oddly in the wallet"
     }
   ],
-  "sha256": "73edd5db796bc62d44595399c93025967cb76698297761cad219ef98b0fa0c50",
+  "sha256": "ace376a1e5dd556fb6fe59edc741e678bad678e869eb4f89abcb3b28dd681519",
   "version": 1
 }

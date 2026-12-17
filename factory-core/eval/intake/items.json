@@ -36,6 +36,15 @@
           "match": [
             "generation",
             "rotat"
+          ],
+          "owner_match": [
+            "\\b(key )?generation\\b",
+            "\\brotat\\w*\\b.*\\b(account|key|proof)",
+            "\\bstand-?in proof\\b"
+          ],
+          "not": [
+            "\\bevery transaction\\b",
+            "\\bonly (for )?(the )?fee estimates?\\b"
           ]
         },
         {
@@ -47,6 +56,12 @@
             "only (for )?fee estimate",
             "every transaction",
             "read .*(from|on) (the )?chain"
+          ],
+          "owner_match": [
+            "\\bonly (for )?(the )?fee estimates?\\b",
+            "\\bevery (transaction|tx|signing)\\b",
+            "\\b(read|fetch|query)\\w*\\b.*\\b(from|on) (the )?chain\\b.*\\b(every|each|always|only)",
+            "\\b(also|too) (when|for) (signing|sending)"
           ]
         }
       ],
@@ -125,6 +140,22 @@
             "regist",
             "lost install",
             "install.*(lost|unknown|forgot)"
+          ],
+          "owner_match": [
+            "\\bre-?regist",
+            "\\bregister (again|anew|a new)",
+            "\\blost install",
+            "\\binstall\\w*\\b.*\\b(lost|unknown|forgot|forgotten|revoked|dead|rejected|no longer)",
+            "\\b(no longer|doesn't|does not) (know|recogni[sz]e)\\w*\\b.*\\binstall",
+            "\\binstall (credentials|identity)"
+          ],
+          "not": [
+            "\\b(which|what) (http )?(status|statuses|status codes?|responses?|codes?)\\b",
+            "\\banalytic",
+            "\\btrack(ed|ing)?\\b",
+            "\\btelemetry",
+            "\\bclock",
+            "\\btimestamp"
           ]
         },
         {
@@ -136,6 +167,15 @@
             "clock",
             "timestamp",
             "time (shift|skew)"
+          ],
+          "owner_match": [
+            "\\bclock",
+            "\\btimestamp",
+            "\\btime (shift|skew|drift|offset)",
+            "\\bskew"
+          ],
+          "not": [
+            "\\b(which|what) (http )?(status|statuses|status codes?|responses?|codes?)\\b"
           ]
         },
         {
@@ -148,6 +188,13 @@
             "track",
             "telemetry",
             "event"
+          ],
+          "owner_match": [
+            "\\banalytic",
+            "\\btrack(ed|ing)?\\b",
+            "\\btelemetry",
+            "\\b(posthog|event)\\b.*\\b(record|send|log|flag)",
+            "\\brecord\\w*\\b.*\\b(registered again|re-?registration)"
           ]
         }
       ],
@@ -295,6 +342,13 @@
             "sort",
             "order",
             "best"
+          ],
+          "owner_match": [
+            "\\brank\\w*\\b(\\s+\\w+){0,4}\\s+by\\b",
+            "\\b(what|how) should (the )?(providers|routes|quotes) be (ranked|sorted|ordered)",
+            "\\bbest (deal|value)\\b",
+            "\\b(sort|order)(ed|ing)? (the )?(providers|routes|quotes) by\\b",
+            "\\bhow (should|do we|to) (rank|sort|order|pick)\\b"
           ]
         },
         {
@@ -305,6 +359,12 @@
           "match": [
             "gas price",
             "gas"
+          ],
+          "owner_match": [
+            "\\bgas (price|cost|fee|estimate)s?\\b",
+            "\\bpric(e|ed|es|ing)\\b.*\\bgas\\b",
+            "\\blive gas\\b",
+            "\\bnetwork fee\\b.*\\bpric"
           ]
         },
         {
@@ -318,6 +378,15 @@
             "show",
             "display",
             "see"
+          ],
+          "owner_match": [
+            "\\bbadge\\b",
+            "\\b(what|which)\\b.*\\b(show|display|see|list)\\w*\\b.*\\b(picker|per provider|each provider|provider list|each route|per route)",
+            "\\bcolumn\\b.*\\b(label|name|call|title)",
+            "\\b(label|name|call|title)\\w*\\b.*\\bcolumn\\b"
+          ],
+          "not": [
+            "\\bbreak"
           ]
         },
         {
@@ -330,6 +399,12 @@
             "break",
             "rename",
             "label"
+          ],
+          "owner_match": [
+            "\\bbest rate\\b.*\\b(break|renam|remov|version|notice)",
+            "\\b(renam|remov)\\w*\\b.*\\b(badge|label)\\b.*\\b(break|accept|version|notice)",
+            "\\bbreak\\w*\\b.*\\b(label|badge)\\b",
+            "\\b(label|badge)\\b.*\\bbreak"
           ]
         }
       ],
@@ -490,6 +565,17 @@
             "fee (line|entry)",
             "count.*(once|twice)",
             "integrator"
+          ],
+          "owner_match": [
+            "\\b(own|separate|extra|second) (fee )?(line|entry)",
+            "\\bfee (line|entry)",
+            "\\bcount\\w*\\b.*\\b(once|twice|double)",
+            "\\bdouble[- ]count",
+            "\\bintegrator",
+            "\\btalisman fee\\b.*\\b(line|entry|part of)"
+          ],
+          "not": [
+            "\\bwhere\\b.*\\b(see|shown?|listed|appear)"
           ]
         },
         {
@@ -502,6 +588,11 @@
             "confirm screen",
             "see",
             "show"
+          ],
+          "owner_match": [
+            "\\bother fees\\b",
+            "\\bconfirm(ation)? screen",
+            "\\bwhere\\b.*\\b(see|shown?|listed|appear|display)"
           ]
         }
       ],
@@ -572,6 +663,17 @@
             "precision",
             "bitcoin",
             "rupiah"
+          ],
+          "owner_match": [
+            "\\bdecimals?\\b",
+            "\\bdigits\\b",
+            "\\bprecision\\b",
+            "\\b(bitcoin|btc|ether|eth|tao|rupiah|idr|dot|crypto)\\b"
+          ],
+          "not": [
+            "\\bsmallest unit\\b.*\\b(show|appear|display)",
+            "\\bbelow (the )?smallest",
+            "\\btiny\\b"
           ]
         },
         {
@@ -583,6 +685,12 @@
             "smallest unit",
             "below",
             "tiny"
+          ],
+          "owner_match": [
+            "\\bsmallest unit\\b",
+            "\\bbelow\\b",
+            "\\btiny\\b",
+            "\\b(less|smaller) than (the )?(smallest|one)"
           ]
         }
       ],
@@ -652,6 +760,18 @@
             "exact",
             "float",
             "round"
+          ],
+          "owner_match": [
+            "\\bprecision\\b",
+            "\\bdecimals?\\b",
+            "\\bexact\\b",
+            "\\bfloat",
+            "\\bround(ed|ing)?\\b",
+            "\\bbig ?(int|number|decimal)",
+            "\\bprecise\\b"
+          ],
+          "not": [
+            "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b"
           ]
         },
         {
@@ -664,6 +784,13 @@
             "which (forms|flows|places)",
             "send.*(bond|swap)",
             "scope"
+          ],
+          "owner_match": [
+            "\\bwhich (screens?|forms?|flows?|places|pages|inputs?)\\b",
+            "\\bscreens?\\b.*\\b(fix|change|scope|take|include)",
+            "\\bsend\\b.*\\b(bond|swap|stak)",
+            "\\b(bond|swap|stak)\\w*\\b.*\\b(too|also|as well)",
+            "\\bscope\\b.*\\b(screen|form|send|swap|bond)"
           ]
         }
       ],
@@ -813,6 +940,17 @@
             "stay open",
             "seconds",
             "timeout"
+          ],
+          "owner_match": [
+            "\\bhow long\\b",
+            "\\bidle\\b",
+            "\\bstays? open\\b",
+            "\\bseconds?\\b",
+            "\\btimeout\\b",
+            "\\bclos\\w*\\b.*\\b(immediately|at once|right away|after)\\b"
+          ],
+          "not": [
+            "\\breset\\b"
           ]
         },
         {
@@ -822,6 +960,9 @@
           "answer": "Yes, even while idle.",
           "match": [
             "reset"
+          ],
+          "owner_match": [
+            "\\breset\\b"
           ]
         }
       ],
@@ -991,6 +1132,13 @@
             "default",
             "everyone",
             "caller"
+          ],
+          "owner_match": [
+            "\\btimeout\\b.*\\b(option|configur|everyone|caller|default|all|longer|raise|increase|change)",
+            "\\b(option|configurable|caller|longer|raise|increase|change)\\w*\\b.*\\btimeout",
+            "\\bfor everyone\\b",
+            "\\bhow long\\b.*\\b(connect|wait)",
+            "\\b(5|five) seconds?\\b"
           ]
         }
       ],
@@ -1194,6 +1342,15 @@
             "inactive",
             "internal",
             "breaking"
+          ],
+          "owner_match": [
+            "\\b40[04]\\b",
+            "\\bnot found\\b",
+            "\\bstatus\\b.*\\b(missing|inactive|internal)",
+            "\\b(inactive|internal) categor",
+            "\\bmissing categor",
+            "\\bbreaking\\b",
+            "\\b200\\b"
           ]
         }
       ],
@@ -1589,6 +1746,15 @@
             "compensat",
             "roll ?back",
             "fails?"
+          ],
+          "owner_match": [
+            "\\bprevious prices?\\b",
+            "\\brestor",
+            "\\bcompensat",
+            "\\broll ?back",
+            "\\b(later|another|next|subsequent) step\\b.*\\bfails?",
+            "\\bprices?\\b.*\\b(after|when|if)\\b.*\\bfail",
+            "\\b(when|if)\\b.*\\bfail\\w*\\b.*\\bprices?"
           ]
         }
       ],
@@ -1662,6 +1828,21 @@
             "basic",
             "method",
             "default"
+          ],
+          "owner_match": [
+            "\\b(which|what) (token endpoint )?(client )?auth(entication)? methods?",
+            "\\bclient_secret_(basic|post)\\b.*\\b(support|default|both)\\b",
+            "\\b(support|default)\\w*\\b.*\\bclient_secret_(basic|post)",
+            "\\b(pick|choose|select|configure|opt)\\w*\\b.*\\bclient_secret_(basic|post)",
+            "\\bdefault (auth(entication)? )?method"
+          ],
+          "not": [
+            "\\bunsupported\\b",
+            "\\binvalid\\b",
+            "\\bvalue other than\\b",
+            "\\bwithout (a )?client_secret",
+            "\\b(form-?)?url-?encod",
+            "\\bencod(e|ed|ing)\\b"
           ]
         },
         {
@@ -1673,6 +1854,12 @@
             "encod",
             "urlencoded",
             "raw"
+          ],
+          "owner_match": [
+            "\\b(form-?)?url-?encod",
+            "\\bencod(e|ed|ing)\\b",
+            "\\braw\\b",
+            "\\bescap(e|ed|ing)\\b.*\\b(credential|secret|client id|basic)"
           ]
         },
         {
@@ -1684,6 +1871,14 @@
             "unsupported",
             "without (a )?client_secret",
             "invalid"
+          ],
+          "owner_match": [
+            "\\bunsupported\\b",
+            "\\bwithout (a )?client_secret",
+            "\\b(no|missing) client_secret",
+            "\\binvalid (value|method|option|config)",
+            "\\bvalue other than\\b",
+            "\\bmisconfigur"
           ]
         }
       ],
@@ -1762,6 +1957,14 @@
             "existing hook",
             "beforeRefreshingPaymentCollection",
             "hook"
+          ],
+          "owner_match": [
+            "\\bnew hook\\b.*\\b(or|instead|existing)\\b",
+            "\\bexisting (\\w+ )?hook\\b",
+            "\\bbeforeRefreshingPaymentCollection\\b",
+            "\\b(add|need|introduce|create)\\w*\\b.*\\bnew hook\\b",
+            "\\bwhich hook\\b",
+            "\\bseparate hook\\b"
           ]
         },
         {
@@ -1771,6 +1974,11 @@
           "answer": "No; promotion code changes remove the hook's adjustments that have a code.",
           "match": [
             "promotion code"
+          ],
+          "owner_match": [
+            "\\bpromo(tion)?[- ]?codes?\\b",
+            "\\b(coupon|discount) codes?\\b",
+            "\\bcodes? (are |is )?(added|removed|changed|applied)"
           ]
         },
         {
@@ -1782,6 +1990,11 @@
             "throw",
             "fail",
             "error"
+          ],
+          "owner_match": [
+            "\\b(hook|handler|plugin)\\b.*\\b(throws?|fails?|errors?)\\b",
+            "\\b(throws?|fails?|errors?)\\b.*\\b(hook|handler|plugin|cart change)",
+            "\\breject(ed|s)? (the )?cart"
           ]
         }
       ],
@@ -1849,6 +2062,20 @@
           "match": [
             "tax",
             "shipping"
+          ],
+          "owner_match": [
+            "\\bshipping\\b.*\\btax",
+            "\\btax\\w*\\b.*\\bshipping",
+            "\\b(which|what|all|every) (code )?paths?\\b",
+            "\\bundiscounted total\\b.*\\b(include|contain|count)"
+          ],
+          "not": [
+            "\\bexisting orders?\\b",
+            "\\bmigrat",
+            "\\bbackfill",
+            "\\balready (stored|created|saved)",
+            "\\brewrit",
+            "\\bstored\\b"
           ]
         }
       ],
@@ -2003,6 +2230,24 @@
             "merge",
             "concurren",
             "twice"
+          ],
+          "owner_match": [
+            "\\bsame variant\\b",
+            "\\bone line\\b.*\\b(or|two)\\b",
+            "\\btwo lines\\b",
+            "\\bmerg(e|ed|ing)\\b.*\\b(lines?|quantit)",
+            "\\bconcurren",
+            "\\boverlapping (requests|adds|calls)\\b.*\\b(line|merge|one|two)",
+            "\\b(added|add) twice\\b"
+          ],
+          "not": [
+            "\\bmigrat",
+            "\\bschema\\b",
+            "\\bexisting duplicate",
+            "\\bquantity limit",
+            "\\bversion",
+            "\\bforceNewLine\\b",
+            "\\bseveral lines\\b"
           ]
         },
         {
@@ -2014,6 +2259,12 @@
             "forceNewLine",
             "force",
             "several lines"
+          ],
+          "owner_match": [
+            "\\bforceNewLine\\b",
+            "\\bforce[_ ]?new[_ ]?line",
+            "\\bseveral lines\\b",
+            "\\b(already|existing) in (several|multiple|many) lines"
           ]
         }
       ],
@@ -2132,6 +2383,12 @@
             "earlier",
             "existing (cards|tags)",
             "replace"
+          ],
+          "owner_match": [
+            "\\b(earlier|existing|other|older|previous) (gift )?cards?\\b.*\\b(keep|lose|retain|tag)",
+            "\\bkeep\\w*\\b.*\\btags?\\b",
+            "\\btags?\\b.*\\b(replac|overwrit|keep|lost|lose|remov)",
+            "\\breplac\\w*\\b.*\\b(tag|cards?)"
           ]
         }
       ],
@@ -2255,6 +2512,22 @@
             "omit",
             "empty",
             "required"
+          ],
+          "owner_match": [
+            "\\boptional\\b",
+            "\\b(null|omitted|omit|empty (list|array))\\b",
+            "\\[\\]",
+            "\\brequired\\b",
+            "\\bwithout (any )?(lines|items)\\b",
+            "\\bno lines\\b",
+            "\\b(empty|zero)[- ]lines?\\b"
+          ],
+          "not": [
+            "\\bshipping\\b",
+            "\\bpayment\\b",
+            "\\bprices?\\b",
+            "\\btotals?\\b",
+            "\\baddress\\b"
           ]
         }
       ],
@@ -2384,6 +2657,23 @@
             "404",
             "does not exist",
             "not found"
+          ],
+          "owner_match": [
+            "\\b40[34]\\b",
+            "\\b(does|do) not exist",
+            "\\b(doesn't|don't) exist",
+            "\\bnon-?existent",
+            "\\bnot found\\b",
+            "\\bno segment (has|with|matches)",
+            "\\bunknown (segment|id)",
+            "\\bmissing segment"
+          ],
+          "not": [
+            "\\bnot (a number|an integer|numeric|valid)\\b",
+            "\\binvalid\\b",
+            "\\bmalformed\\b",
+            "\\bhex\\b",
+            "\\b400\\b"
           ]
         },
         {
@@ -2396,6 +2686,21 @@
             "hex",
             "400",
             "bad request"
+          ],
+          "owner_match": [
+            "\\bnot (a number|an integer|numeric|valid)\\b",
+            "\\bnon-?(numeric|integer)",
+            "\\bhex\\b",
+            "\\b400\\b",
+            "\\bbad request\\b",
+            "\\b(invalid|malformed)\\b",
+            "\\b(which|what) (segment )?ids?\\b.*\\b(valid|count|accept)",
+            "\\bvalid (segment )?ids?\\b"
+          ],
+          "not": [
+            "\\bno segment (has|with|matches)",
+            "\\b(does|do) not exist",
+            "\\bnot found\\b"
           ]
         }
       ],
@@ -2559,6 +2864,14 @@
             "session",
             "anonymous",
             "token"
+          ],
+          "owner_match": [
+            "\\bwhich (requests?|tokens?|callers?|clients?)\\b",
+            "\\b(pat|pats|personal access tokens?)\\b",
+            "\\bservice accounts?\\b",
+            "\\b(ui )?sessions?\\b",
+            "\\banonymous\\b",
+            "\\bapi tokens?\\b.*\\b(only|also|too)"
           ]
         }
       ],
@@ -2622,6 +2935,16 @@
             "deleted users",
             "audit",
             "scim"
+          ],
+          "owner_match": [
+            "\\bsoft-?deleted\\b",
+            "\\b(exclude|leave out|filter|include|skip|drop|hide|show|list)\\w*\\b.*\\bdeleted (users?|accounts?|members?)",
+            "\\bdeleted (users?|accounts?)\\b.*\\b(exclude|left out|filtered|included|skipped|dropped|hidden|shown|listed|appear)",
+            "\\b(audit\\w*|scim)\\b"
+          ],
+          "not": [
+            "\\bsystem accounts?\\b",
+            "\\b(fixture|how many|volume|response[- ]time|time (limit|target))\\b"
           ]
         },
         {
@@ -2631,6 +2954,11 @@
           "answer": "No, never.",
           "match": [
             "system account"
+          ],
+          "owner_match": [
+            "\\bsystem accounts?\\b",
+            "\\bsystem users?\\b",
+            "\\bservice accounts?\\b"
           ]
         }
       ],
@@ -2770,6 +3098,17 @@
             "teams",
             "webhook",
             "other integration"
+          ],
+          "owner_match": [
+            "\\bwhich integrations?\\b",
+            "\\b(teams|datadog|new relic|webhook|event log)\\b",
+            "\\bother integrations?\\b",
+            "\\bslack integration\\b.*\\b(also|too|both)\\b",
+            "\\bapp for slack\\b.*\\b(and|or|both)\\b.*\\blegacy"
+          ],
+          "not": [
+            "\\bon purpose\\b",
+            "\\bmarkup\\b"
           ]
         },
         {
@@ -2782,6 +3121,13 @@
             "markup",
             "intentional",
             "breaking"
+          ],
+          "owner_match": [
+            "\\bon purpose\\b",
+            "\\b(slack )?markup\\b",
+            "\\bintentional",
+            "<url\\|label>",
+            "\\bdeliberate"
           ]
         },
         {
@@ -2794,6 +3140,14 @@
             "mention",
             "verbatim",
             "bare url"
+          ],
+          "owner_match": [
+            "@here",
+            "#channel",
+            "\\bmentions?\\b",
+            "\\bverbatim\\b",
+            "\\bbare urls?\\b",
+            "\\bauto-?link"
           ]
         }
       ],
@@ -2861,6 +3215,19 @@
             "sensitive",
             "url change",
             "re-?enter"
+          ],
+          "owner_match": [
+            "\\bmask(ed|ing)?\\b",
+            "\\b(secrets?|sensitive (values?|fields?))\\b.*\\b(url|change|keep|sent|send|re-?enter)",
+            "\\burl\\b.*\\bchang\\w*\\b.*\\b(secret|sensitive|token|password)",
+            "\\bre-?enter"
+          ],
+          "not": [
+            "\\bbehind a (feature )?flag\\b",
+            "\\bbreaking\\b",
+            "\\bapi clients?\\b",
+            "\\bterraform\\b",
+            "\\bkill ?switch"
           ]
         },
         {
@@ -2873,6 +3240,14 @@
             "breaking",
             "api clients",
             "terraform"
+          ],
+          "owner_match": [
+            "\\bbehind a (feature )?flag\\b",
+            "\\bflag(ged)? (it|this|the change)\\b",
+            "\\bbreaking\\b",
+            "\\bapi clients?\\b",
+            "\\bterraform\\b",
+            "\\bkill ?switch"
           ]
         }
       ],
@@ -3028,6 +3403,18 @@
             "global",
             "permission",
             "403"
+          ],
+          "owner_match": [
+            "\\bmov(e|es|ed|ing)\\b.*\\b(segment|project)",
+            "\\banother project\\b",
+            "\\b(destination|target|new) project\\b",
+            "\\b(make|making|becomes?|turn)\\w*\\b.*\\bglobal\\b",
+            "\\bglobal segment\\b",
+            "\\bwho (may|can)\\b"
+          ],
+          "not": [
+            "\\bchange requests?\\b",
+            "\\b(acceptable|accept|ok|okay|breaking|break)\\b"
           ]
         },
         {
@@ -3037,6 +3424,9 @@
           "answer": "The segment's current project, and also the new one when it changes.",
           "match": [
             "change request"
+          ],
+          "owner_match": [
+            "\\bchange requests?\\b"
           ]
         },
         {
@@ -3049,6 +3439,12 @@
             "omit",
             "api client",
             "breaking"
+          ],
+          "owner_match": [
+            "\\b(leav(e|es|ing) out|omit\\w*)\\b.*\\b(accept|ok|okay|break|fine|allowed)",
+            "\\bapi clients?\\b.*\\b(403|break|accept)",
+            "\\b(accept|ok|okay|fine)\\w*\\b.*\\b(leav(e|ing) out|omit)",
+            "\\bbreaking\\b"
           ]
         }
       ],
@@ -3117,6 +3513,17 @@
             "500",
             "status",
             "return"
+          ],
+          "owner_match": [
+            "\\b(invalid|bad|malformed|broken|wrong) (json )?patch\\w*\\b.*\\b(return|get|respond|status|error)",
+            "\\b(400|500)\\b",
+            "\\bstatus( code)?\\b",
+            "\\bwhat should\\b.*\\binvalid\\b"
+          ],
+          "not": [
+            "\\boutside\\b",
+            "\\bprototype\\b",
+            "\\bown keys\\b"
           ]
         },
         {
@@ -3129,6 +3536,13 @@
             "path",
             "from",
             "keys"
+          ],
+          "owner_match": [
+            "\\boutside (the |its |of the )?(document|object)",
+            "\\b(path|from)\\b.*\\b(outside|beyond|escape|prototype|__proto__|own keys)",
+            "\\bown keys\\b",
+            "\\bprototype\\b",
+            "__proto__"
           ]
         }
       ],
@@ -3200,6 +3614,20 @@
             "limit",
             "paginat",
             "filter"
+          ],
+          "owner_match": [
+            "\\bquery param",
+            "\\bsort(by|order|ing)?\\b",
+            "\\blimit\\b",
+            "\\bpaginat",
+            "\\b(page size|offset)\\b",
+            "\\bfilter(s|ed|ing)? by\\b",
+            "\\benvironment (filter|param)"
+          ],
+          "not": [
+            "\\bunknown\\b",
+            "\\b(time )?window\\b",
+            "\\blast \\d+ hours\\b"
           ]
         },
         {
@@ -3211,6 +3639,13 @@
             "unknown",
             "404",
             "empty"
+          ],
+          "owner_match": [
+            "\\bunknown (app|application|sortby|sort)",
+            "\\b(app|application) (that )?(does not|doesn't) exist",
+            "\\bnon-?existent (app|application)",
+            "\\b404\\b",
+            "\\bempty (list|result|array)"
           ]
         },
         {
@@ -3223,6 +3658,14 @@
             "how long",
             "hours",
             "period"
+          ],
+          "owner_match": [
+            "\\b(time )?window\\b",
+            "\\bhow (long|far back|recent)",
+            "\\b(\\d+|last) (hours?|days?)\\b",
+            "\\bperiod\\b",
+            "\\bover what time\\b",
+            "\\bseen (in|within|since)\\b"
           ]
         }
       ],
