@@ -10,7 +10,8 @@ import { isAbsolute, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMap } from '../map/build.js';
 import { loadSections } from '../sections.js';
-import { facts, named } from './facts.js';
+import { escape } from '../mentions.js';
+import { CONSUMERS_MAX, facts, named, unreadCounts } from './facts.js';
 
 const CLI = fileURLToPath(new URL('../../bin/factory.js', import.meta.url));
 // Section -> the rule a missing one breaks. The others may be absent.
@@ -23,7 +24,7 @@ const ENTRIES = { Decisions: ['D', /^D(\d+):\s*\S.*?\s(?:→|->)\s*(\S.*)$/, 'a 
 const REFUSED = /not one of my decisions/i;
 const DELEGATED = /\bso:\s*\S/;
 // Values the agent estimates and the human reviews at approval: the only rows a [proposed] tag may hold.
-const PROPOSABLE = /^(?:Change type|Size|One PR):/;
+const PROPOSABLE = /^(?:Change type|Size|One PR|Implementation):/;
 // An open point written as prose, which no tag marks: an agreed goal holds none.
 const OPEN_TEXT = /\b(still open|open points?|TBD)\b/i;
 const DECIDED = /^([^,]+),\s*\d{4}-\d{2}-\d{2}(?:,\s*([DR]\d+))?$/;
@@ -32,13 +33,18 @@ const CHANGE_TYPES = ['feature', 'fix', 'refactor', 'config', 'security', 'migra
 const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json', '--change'] };
 // A tag's value may hold brackets of its own: file-based routes (`src/api/[id]/route.ts`).
 const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
+// A code span (CommonMark): n backticks, text that may hold shorter runs (``a `b` c``), n backticks.
+const SPAN = '(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)';
+// A [verified] tag and the text it quotes.
+const QUOTED = `\\[verified:\\s*(?:[^[\\]]|\\[[^[\\]]*\\])*\\]\\s*${SPAN}`;
 const ARROW = /→|->/;
 const MAP_ID = /^(route|env|table|event|key|consumer):/;
 const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:)/;
 // A Consumers row counting the consumers of a section that factory intake facts does not name, and the length past
 // which a list is hard to read (a warning; twice that, an error).
 const SUMMARY = /^section (.+): (\d+) more\b/;
-const CONSUMERS_MAX = 50;
+// Rows a config or migration change must hold in Compatibility (the skill's checklist).
+const ROLLOUT_ROWS = ['Rollout', 'Platforms', 'Cleanup'];
 
 // ---- the criterion grammar (EARS, Mavin et al. 2009) and its word lists ----
 const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|once|twice';
@@ -70,7 +76,7 @@ export function criterionProblems(body, { names = null, sectionIds = [] } = {}) 
   const errors = [];
   const warnings = [];
   const accepted = [...body.matchAll(TAG)].some((m) => m[1] === 'accepted' && m[2].trim());
-  const text = body.replace(TAG, '').trim();
+  const text = body.replace(new RegExp(QUOTED, 'g'), '').replace(TAG, '').trim();
   const part = (k) => new RegExp(`\\b${k}:\\s*(.+?)(?=\\s+(?:Expect|Covers):|$)`).exec(text)?.[1].replace(/\.$/, '').trim() ?? null;
   const expect = part('Expect');
   const covers = part('Covers');
@@ -146,8 +152,8 @@ function parse(text) {
 const tagOf = (f) => f.tags.find((t) => t.kind !== 'accepted') ?? null;
 const unquote = (s) => s.trim().replace(/^`|`$/g, '');
 const bare = (f) => f.text.replace(TAG, '').trim();
-// The text a [verified: path:line] quotes: backticks right after the tag, a contract row's name, or the field's first backticks.
-const quoteOf = (f) => /\[verified:\s*(?:[^[\]]|\[[^[\]]*\])*\]\s*`([^`]+)`/.exec(f.text)?.[1] ?? (f.cells ? unquote(f.cells.name ?? '') : /`([^`]+)`/.exec(bare(f))?.[1]) ?? null;
+// The text a [verified: path:line] quotes: the code span right after the tag, a contract row's name, or the field's first code span.
+const quoteOf = (f) => new RegExp(QUOTED).exec(f.text)?.[2].trim() ?? (f.cells ? unquote(f.cells.name ?? '') : new RegExp(SPAN).exec(bare(f))?.[2].trim()) ?? null;
 const sorted = (a) => [...a].sort();
 const inRepo = (path) => !!path && !isAbsolute(path) && !normalize(path).startsWith('..');
 const linesOf = (abs) => {
@@ -189,7 +195,7 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       const at = `C1 line ${f.line}`;
       if (main.length !== 1) out.C1.push(`${at}: needs exactly one tag ([verified: …], [decided: name, date, D<n>] or [open: …]); it has ${main.length || 'none'}`);
       for (const t of main) {
-        if (t.kind === 'proposed' && !(name === 'Change type and size' && PROPOSABLE.test(bare(f)))) out.C1.push(`${at}: [proposed] is only for Change type, Size and One PR; this field needs [verified], [decided] or [open]`);
+        if (t.kind === 'proposed' && !(name === 'Change type and size' && PROPOSABLE.test(bare(f)))) out.C1.push(`${at}: [proposed] is only for Change type, Size, One PR and Implementation; this field needs [verified], [decided] or [open]`);
         else if (t.kind === 'proposed' && !/^[^,]*\S[^,]*,\s*\S/.test(t.value)) out.C1.push(`${at}: [proposed: ${t.value}] needs who proposes it and why: [proposed: <who>, <why>]`);
         if (t.kind === 'open') out.C1.push(`${at}: still open: ${t.value}`);
         if (t.kind === 'decided' && !DECIDED.test(t.value)) out.C1.push(`${at}: [decided: ${t.value}] needs a name and a date (YYYY-MM-DD)`);
@@ -305,9 +311,10 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       continue;
     }
     const u = j.unknown;
-    // Files not fully read may be counted per reason instead ("<reason>: <n>", as factory intake facts prints a long list).
-    const perReason = Object.entries(u.by_reason).every(([k, n]) => shown.some((f) => f.text.includes(`${k}: ${n}`)));
-    const unread = sorted(new Set([...u.targets.map((x) => x.target), ...[...(perReason ? [] : u.files), ...u.unresolved_callers, ...u.mentions].map((x) => x.file), ...u.pack_errors.map((p) => p.id), ...u.packs_disabled]));
+    // Each kind may be counted instead ("<reason, kind or folder>: <n>", as factory intake facts prints a long list).
+    const tallies = unreadCounts(u);
+    const says = (k) => tallies[k].every(([x, n]) => shown.some((f) => new RegExp(`(?<![\\w./-])${escape(x)}: ${n}(?!\\d)`).test(f.text)));
+    const unread = sorted(new Set([...u.targets.map((x) => x.target), ...Object.keys(tallies).flatMap((k) => (says(k) ? [] : u[k].map((x) => x.file))), ...u.pack_errors.map((p) => p.id), ...u.packs_disabled]));
     const unnamed = unread.filter((x) => !shown.some((f) => f.text.includes(x)));
     if (unnamed.length) out.C3.push(`C3: "- Impact is ${j.status}" [verified: ${cmd}] does not name ${unnamed.length} item${unnamed.length > 1 ? 's' : ''} impact could not read: ${list(unnamed)}`);
   }
@@ -336,6 +343,14 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     if (!['additive', 'breaking'].includes(cls)) out.C4.push('C4: Compatibility needs "- Class: additive" or "- Class: breaking"');
     if (breaks.length && cls === 'additive') out.C4.push(`C4: the rule table (AIP-180) makes this change breaking (${breaks.join('; ')}), but Compatibility says additive`);
     if ((breaks.length || cls === 'breaking') && !fields('Compatibility').some((f) => /^Breaking:/i.test(bare(f)) && tagOf(f)?.kind === 'decided')) out.C4.push('C4: a breaking change needs "- Breaking: <accepted or not, and how it is versioned> [decided: name, date]" in Compatibility');
+    // The factory's own verdict on a change the goal cites: against it, "additive" needs a reason read in the code.
+    const verdict = (t) => /Compatibility of .+?: (\w+) \(|"verdict":\s*"(\w+)"/.exec(factory(t.value.split(/\s+/).slice(1)).stdout ?? '')?.slice(1).find(Boolean);
+    const cited = [...sections.values()].flatMap((x) => x.fields).map(tagOf).find((t) => t?.kind === 'verified' && /^factory intake facts\b.*\s--change\s/.test(t.value) && verdict(t) === 'breaking');
+    const kept = fields('Compatibility').some((f) => /^Compatible:\s*\S/i.test(bare(f)) && atLine(f));
+    if (cited && cls === 'additive' && !kept) out.C4.push(`C4: ${cited.value} classes this change breaking, but Compatibility says additive: accept the break ("- Class: breaking" and "- Breaking: <accepted, and how it is versioned> [decided: name, date, D<n>]"), or say how compatibility is kept ("- Compatible: <how> [verified: path:line] \`quote\`")`);
+    const change = fields('Change type and size').map((f) => /^Change type:\s*(\w+)/i.exec(bare(f))?.[1]).find(Boolean);
+    const missing = ROLLOUT_ROWS.filter((k) => !fields('Compatibility').some((f) => new RegExp(`^${k}:\\s*\\S`, 'i').test(bare(f))));
+    if (['config', 'migration'].includes(change) && missing.length) out.C4.push(`C4: a config or migration change needs ${ROLLOUT_ROWS.map((k) => `"- ${k}: …"`).join(', ').replace(/, (?=[^,]+$)/, ' and ')} in Compatibility, each asked or read in the code (missing: ${missing.join(', ')})`);
   }
 
   // C5: a security row per risk tag on a section the change reaches:

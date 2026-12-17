@@ -125,8 +125,14 @@ test('C2: a path:line must hold its quoted text, and a factory command re-runs a
 });
 
 test('C2: factory intake facts --change is a read-only command, re-run like the others', () => {
-  const r = check(cleanGoal().replace('\n\n## Decisions', '\n- Removing it is `breaking` [verified: factory intake facts listHistory --change remove:listHistory]\n\n## Decisions'));
+  const r = check(cleanGoal().replace('\n\n## Decisions', '\n- Adding it is `additive` [verified: factory intake facts restoreVersion --change add:restoreVersion]\n\n## Decisions'));
   assert.equal(r.code, 0, r.out);
+});
+
+test('a [verified: path:line] quote may hold backticks, written as a code span with more backticks around it', () => {
+  const fact = (q) => cleanGoal().replace('\n\n## Decisions', `\n- The widget calls \`fetchOne\` [verified: src/ui/widget.js:3] ${q}\n\n## Decisions`);
+  assert.equal(check(fact('``axios.get(`${BASE}/api/history/${id}`)``')).code, 0);
+  assert.deepEqual(errors(check(fact('``axios.post(`${BASE}`)``'))), ['C2 line 47: src/ui/widget.js:3 does not hold `axios.post(`${BASE}`)`']);
 });
 
 test('a path with brackets (a file-based route) is one tag, read and re-run whole', () => {
@@ -153,33 +159,32 @@ test('C3: a partial answer may be a fact: [verified: factory impact <the same ta
   assert.equal(check(row('`src/services/tool.rb` is Ruby, which the map does not read', `[verified: ${IMPACT}]`), root).code, 0);
   // or as counts per reason, the way factory intake facts prints a long list
   assert.equal(check(row('1 file not fully read (no-extractor-for-language: 1)', `[verified: ${IMPACT}]`), root).code, 0);
+  // text mentions counted per folder, and unresolved callers per kind
+  const mention = makeFixture({ files: { 'src/services/tool.rb': '# history-service\ndef tool\n  1\nend\n', 'src/services/loader.js': 'export const load = (name) => import(name);\n' } });
+  runCli(mention, ['map', 'build']);
+  const counts = (text) => check(cleanGoal(mention).replace('\n\n## Compatibility', `\n- Impact is partial: ${text} [verified: ${IMPACT}]\n\n## Compatibility`), mention);
+  assert.equal(counts('2 files not fully read (dynamic-import: 1, no-extractor-for-language: 1); 1 caller (dynamic-import: 1); 1 mention (src/services: 1)').code, 0);
+  assert.deepEqual(errors(counts('2 files not fully read (dynamic-import: 1, no-extractor-for-language: 1); 1 caller (dynamic-import: 1); 1 mention (src/services: 12)')), [`C3: "- Impact is partial" [verified: ${IMPACT}] does not name 1 item impact could not read: src/services/tool.rb`]);
   assert.deepEqual(errors(check(row('nothing else uses it', `[verified: ${IMPACT}]`), root)), [`C3: "- Impact is partial" [verified: ${IMPACT}] does not name 1 item impact could not read: src/services/tool.rb`]);
   assert.deepEqual(errors(check(row('`tool` is Ruby', '[verified: src/services/tool.rb:1]'), root)), [`C3: ${IMPACT} is partial: add "- Impact is partial: <what was confirmed> [decided: name, date, D<n>]", or "- Impact is partial: <each item it could not read> [verified: ${IMPACT}]", to Consumers`]);
 });
 
-test('C3: "- section <id>: <n> more" counts the indirect consumers of a section that are not listed; a direct one is listed by path', () => {
-  const summed = (n) => cleanGoal().replace(`- src/ui/history.js [verified: ${IMPACT}]\n- src/ui/widget.js [verified: ${IMPACT}]`, `- section ui: ${n} more [verified: ${IMPACT}]`);
-  assert.equal(check(summed(2)).code, 0, check(summed(2)).out);
-  assert.deepEqual(errors(check(summed(3))), [`C3: "- section ui: 3 more" [verified: ${IMPACT}]: impact leaves 2 file(s) to count in section ui`]);
-  const direct = check(cleanGoal().replace(`- src/events/listeners.js [verified: ${IMPACT}]`, `- section backend: 1 more [verified: ${IMPACT}]`));
-  assert.deepEqual(errors(direct), [`C3: "- section backend: 1 more" [verified: ${IMPACT}]: impact leaves 0 file(s) to count in section backend`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/events/listeners.js`]);
+test('C3: up to 50 consumers in all, every one is named: a count fails', () => {
+  const counted = check(cleanGoal().replace(`- src/ui/history.js [verified: ${IMPACT}]\n- src/ui/widget.js [verified: ${IMPACT}]`, `- section ui: 2 more [verified: ${IMPACT}]`));
+  assert.deepEqual(errors(counted), [`C3: "- section ui: 2 more" [verified: ${IMPACT}]: impact leaves 0 file(s) to count in section ui`, `C3: ${IMPACT} links 2 files the Consumers do not list: src/ui/history.js, src/ui/widget.js`]);
 });
 
-test('C3: a test in the targets\' folder is named, never counted', () => {
-  const root = makeFixture({ files: { 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n" } });
-  runCli(root, ['map', 'build']);
-  const counted = cleanGoal(root).replace(`- src/services/routes.e2e.test.js [verified: ${IMPACT}]`, `- section quality: 1 more [verified: ${IMPACT}]`);
-  assert.deepEqual(errors(check(counted, root)), [`C3: "- section quality: 1 more" [verified: ${IMPACT}]: impact leaves 0 file(s) to count in section quality`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/services/routes.e2e.test.js`]);
-});
-
-test('C3: past 30 direct consumers, the goal names impact\'s top-ranked ones and counts the rest per section, as factory intake facts prints them', () => {
-  const many = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
-  const root = makeFixture({ files: many });
+test('C3: past 50 consumers, the goal names what factory intake facts names (top-ranked, and every test of a target or a direct consumer) and counts the rest per section', () => {
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
+  const root = makeFixture({ files: { ...many, 'src/ui/many/m59.test.js': "import { v } from './m59';\ntest('x', () => v);\n" } });
   runCli(root, ['map', 'build']);
   const c = JSON.parse(runCli(root, ['intake', 'facts', 'listHistory', '--json']).out).consumers;
   const rows = [...c.in_repo.map((f) => `- ${f.file} [verified: ${IMPACT}]`), ...c.more.map((m) => `- section ${m.section}: ${m.files} more [verified: ${IMPACT}]`)];
   const r = check(cleanGoal(root).replace(/(## Consumers\n\n)(?:- .*\n)+/, `$1${rows.join('\n')}\n`), root);
   assert.equal(r.code, 0, r.out);
+  const test = `- src/ui/many/m59.test.js [verified: ${IMPACT}]\n`;
+  assert.ok(rows.join('\n').includes(test.trim()));
+  assert.match(errors(check(cleanGoal(root).replace(/(## Consumers\n\n)(?:- .*\n)+/, `$1${rows.join('\n')}\n`.replace(test, '')), root)).join('\n'), /links 1 file the Consumers do not list: src\/ui\/many\/m59\.test\.js/);
 });
 
 test('C3: consumers are checked against the files that define the contract names (factory intake facts), not only the seeds the goal chose', () => {
@@ -197,6 +202,24 @@ test('C3: consumers are checked against the files that define the contract names
   const unknown = check(cleanGoal().replace('| `listHistory` | function | - | - | change | [verified: src/services/history-service.js:3] |', `| \`listHistory\` | function | - | - | change | [verified: src/services/history-service.js:3] |\n| \`readLedger\` | function | - | - | change | ${D} |`));
   assert.equal(unknown.code, 0, unknown.out);
   assert.deepEqual(warnings(unknown), ['warning: `readLedger` is in neither the map nor the code (factory intake facts), so which file defines it is unknown: tag its contract row [verified: path:line] where it is declared']);
+});
+
+test('C4: when factory intake facts --change classes the change breaking, the goal accepts the break, or says how compatibility is kept with a reason read in the code', () => {
+  const cmd = 'factory intake facts listHistory --change remove:listHistory';
+  const goal = cleanGoal().replace('\n\n## Decisions', `\n- Removing it is \`breaking\` [verified: ${cmd}]\n\n## Decisions`);
+  const kept = (line) => goal.replace(`- Class: additive ${D}`, `- Class: additive ${D}\n${line}`);
+  const fail = `C4: ${cmd} classes this change breaking, but Compatibility says additive: accept the break ("- Class: breaking" and "- Breaking: <accepted, and how it is versioned> [decided: name, date, D<n>]"), or say how compatibility is kept ("- Compatible: <how> [verified: path:line] \`quote\`")`;
+  assert.deepEqual(errors(check(goal)), [fail]);
+  assert.deepEqual(errors(check(kept(`- Compatible: additive [verified: ${cmd}]`))), [fail]);
+  assert.equal(check(kept('- Compatible: the old name stays exported [verified: src/services/history-service.js:3] `listHistory`')).code, 0);
+  assert.equal(check(goal.replace(`- Class: additive ${D}`, `- Class: breaking ${D}\n- Breaking: accepted, shipped as v2 ${D}`)).code, 0);
+});
+
+test('C4: a config or migration change says its rollout, supported platforms and versions, and cleanup of what exists', () => {
+  const goal = cleanGoal().replace('- Change type: feature', '- Change type: config');
+  assert.deepEqual(errors(check(goal)), ['C4: a config or migration change needs "- Rollout: …", "- Platforms: …" and "- Cleanup: …" in Compatibility, each asked or read in the code (missing: Rollout, Platforms, Cleanup)']);
+  const rows = goal.replace(`- Class: additive ${D}`, `- Class: additive ${D}\n- Rollout: behind an off-by-default flag ${D}\n- Platforms: Node 20 and 22 ${D}\n- Cleanup: none, nothing is stored ${D}`);
+  assert.equal(check(rows).code, 0, check(rows).out);
 });
 
 test('C4: compatibility follows the rule table, and a breaking change needs a decided row', () => {
@@ -246,6 +269,11 @@ test('C6: 1 to 7 criteria, each EARS with one shall, a literal, a contract or se
   assert.ok(errors(none).includes('C6: 0 acceptance criteria; a goal has 1 to 7'), none.out);
   const eight = check(goal(Array.from({ length: 8 }, (_, i) => ac(i + 1, 'When `restoreVersion` runs, the history service shall return `6`.'))));
   assert.ok(errors(eight).includes('C6: 8 acceptance criteria; a goal has 1 to 7 (more means more than one PR: split it)'), eight.out);
+});
+
+test('C6: a [verified] tag in a criterion, with its quote, is not part of Covers', () => {
+  const r = check(cleanGoal().replace(/- AC1\. [^\n]*/, '- AC1. When a restore runs, the history service shall return version `6`. Covers: `listHistory`. [verified: src/services/history-service.js:3] `listHistory`'));
+  assert.equal(r.code, 0, r.out);
 });
 
 test('C6: a criterion may cover a section id from factory/sections.json', () => {
@@ -333,15 +361,15 @@ test('C1/C9: a clear request may leave ## Decisions empty, or say "None asked"',
   }
 });
 
-test('[proposed: <who>, <why>] is accepted on Change type, Size and One PR only, the values the agent estimates for the human to review', () => {
+test('[proposed: <who>, <why>] is accepted on Change type, Size, One PR and Implementation only, the values the agent estimates for the human to review', () => {
   const P = '[proposed: Claude, one service file]';
-  const ok = cleanGoal().replace(`- Change type: feature ${D}`, `- Change type: feature ${P}`).replace(`- Size: S ${D}`, `- Size: S ${P}`).replace(`- One PR: yes ${D}`, `- One PR: yes ${P}`);
+  const ok = cleanGoal().replace(`- Change type: feature ${D}`, `- Change type: feature ${P}\n- Implementation: restores in batches of 100 ${P}`).replace(`- Size: S ${D}`, `- Size: S ${P}`).replace(`- One PR: yes ${D}`, `- One PR: yes ${P}`);
   assert.equal(check(ok).code, 0, check(ok).out);
   const bad = ok.replace(`- Class: additive ${D}`, `- Class: additive ${P}`).replace(`- Size: S ${P}`, '- Size: S [proposed: Claude]');
   const at = (s) => bad.split('\n').findIndex((l) => l.startsWith(s)) + 1;
   assert.deepEqual(errors(check(bad)), [
     `C1 line ${at('- Size:')}: [proposed: Claude] needs who proposes it and why: [proposed: <who>, <why>]`,
-    `C1 line ${at('- Class:')}: [proposed] is only for Change type, Size and One PR; this field needs [verified], [decided] or [open]`,
+    `C1 line ${at('- Class:')}: [proposed] is only for Change type, Size, One PR and Implementation; this field needs [verified], [decided] or [open]`,
   ]);
 });
 

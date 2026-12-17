@@ -72,7 +72,7 @@ test('intake facts: consumers come from one factory impact on the matched ids, o
   assert.deepEqual(c.outside.map((o) => [o.consumer, o.source]), [['consumer:mobile-app', 'verified: factory/map/consumers.json:3']]);
 });
 
-test('intake facts: direct consumers, their tests and the target folder are listed in full; the rest is counted per section', (t) => {
+test('intake facts: up to 50 consumers in all, every file is named and nothing is counted', (t) => {
   const root = fixture(t, {
     'src/services/index.js': "export { listHistory } from './history-service';\nexport { fmt } from '../lib/format';\n",
     'src/services/history-view.js': "import router from '../api/history';\nexport default router;\n",
@@ -80,30 +80,35 @@ test('intake facts: direct consumers, their tests and the target folder are list
     'src/ui/fmt.test.js': "import { fmt } from '../services';\ntest('x', () => fmt);\n",
   });
   const c = facts(root, ['listHistory']).consumers;
-  assert.deepEqual(c.in_repo.map((f) => f.file), ['src/api/history.js', 'src/api/history.test.js', 'src/events/listeners.js', 'src/services/history-view.js', 'src/services/index.js']);
-  assert.deepEqual(c.more, [{ section: 'api', files: 1 }, { section: 'knowledge', files: 1 }, { section: 'quality', files: 1 }, { section: 'ui', files: 2 }]);
-  assert.match(runCli(root, ['intake', 'facts', 'listHistory']).out, /^ {2}section ui: 2 more$/m);
+  const j = JSON.parse(runCli(root, ['impact', 'src/services/history-service.js', '--json']).out);
+  assert.deepEqual(c.in_repo.map((f) => f.file), Object.values(j.impacted).flat().map((f) => f.file).sort());
+  assert.ok(c.in_repo.some((f) => f.file === 'src/ui/fmt.test.js'));
+  assert.deepEqual(c.more, []);
 });
 
-test('intake facts: past 30 direct consumers, impact\'s must_review and its 30 top-ranked consumers, and the targets\' folder are named; the rest, direct or not, is counted per section', (t) => {
-  const many = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
-  // a test in the target's folder that impact ranks low is still named
-  const root = fixture(t, { ...many, 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n" });
+test('intake facts: past 50 consumers, must_review, impact\'s 30 top-ranked, the targets\' folder and every test that uses a target or a direct consumer are named; the rest is counted per section', (t) => {
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
+  // a test in the target's folder, and a test of a direct consumer, both ranked low, are still named
+  const root = fixture(t, { ...many, 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n", 'src/ui/many/m59.test.js': "import { v } from './m59';\ntest('x', () => v);\n" });
   const c = facts(root, ['listHistory']).consumers;
   const j = JSON.parse(runCli(root, ['impact', 'src/services/history-service.js', '--json']).out);
   const impacted = Object.values(j.impacted).flat().map((f) => f.file);
   const top = new Set([...j.must_review.map((m) => m.file), ...j.candidates.map((x) => x.file).filter((f) => impacted.includes(f)).slice(0, 30)]);
   const named = c.in_repo.map((f) => f.file);
-  assert.ok(named.includes('src/services/routes.e2e.test.js'), named.join('\n'));
-  assert.ok(named.every((f) => top.has(f) || f.startsWith('src/services/')), named.join('\n'));
-  assert.ok(named.filter((f) => f.startsWith('src/ui/many/')).length < 35);
+  assert.ok(!top.has('src/ui/many/m59.test.js'), 'the test is below the cut');
+  for (const f of ['src/services/routes.e2e.test.js', 'src/ui/many/m59.test.js']) assert.ok(named.includes(f), named.join('\n'));
+  assert.ok(named.every((f) => top.has(f) || f.startsWith('src/services/') || f.endsWith('.test.js')), named.join('\n'));
+  assert.ok(named.filter((f) => f.startsWith('src/ui/many/')).length < 60);
   assert.equal(named.length + c.more.reduce((n, m) => n + m.files, 0), impacted.length);
 });
 
-test('intake facts: past 30 files impact could not read, they are counted per reason, not named', (t) => {
-  const rb = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`src/services/r${i}.rb`, 'def r\n  1\nend\n']));
+test('intake facts: past 30, files impact could not read are counted per reason, unresolved callers per kind and text mentions per folder', (t) => {
+  const rb = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`src/services/r${i}.rb`, '# history-service\ndef r\n  1\nend\n']));
   const c = facts(fixture(t, rb), ['listHistory']).consumers;
-  assert.deepEqual(c.to_confirm.filter((x) => /\.rb$|files not fully read/.test(x.item)), [{ item: '35 files not fully read', why: 'dynamic-import: 1, no-extractor-for-language: 34' }]);
+  assert.deepEqual(c.to_confirm.filter((x) => /\.rb|not fully read|mentions/.test(x.item)), [
+    { item: '35 files not fully read', why: 'dynamic-import: 1, no-extractor-for-language: 34' },
+    { item: '31 text mentions with no link', why: 'src/services: 31' },
+  ]);
 });
 
 test('intake facts: risk tags of the reached sections, from the cards', (t) => {

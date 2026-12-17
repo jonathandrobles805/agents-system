@@ -54,7 +54,7 @@
        [decided: <name>, YYYY-MM-DD, D<n>]    a choice a named person made in this conversation: D<n> is their answer in ## Decisions,
                                               or R<n> the line of ## Request that already states it
        [proposed: <who>, <why>]               a value Claude estimates and the human reviews at approval: only Change type
-                                              (when inferred), Size and One PR
+                                              (when inferred), Size, One PR and Implementation
        [open: <question>]                     not settled; the goal cannot be agreed while one is left
      A required row nobody decided stays [open] (or [verified], when it is a fact). Your own choice is never [decided].
      Add [accepted: reason] to a line to accept its warnings. Never invent a fact or default a decision. -->
@@ -63,7 +63,8 @@
 
 <!-- Change type is the check's: feature, fix, refactor, config, security or migration. Size is the header's (S/M/L).
      One PR: yes, or the proposed split (a goal is one PR; split it before anything else).
-     These are Claude's estimates: [proposed: <who>, <why>], unless the human stated them ([decided]). -->
+     These are Claude's estimates: [proposed: <who>, <why>], unless the human stated them ([decided]). An implementation
+     detail Claude chose instead of asking goes here too: "- Implementation: <choice> [proposed: <who>, <why>]". -->
 
 - Change type: {{feature|fix|refactor|config|security|migration}} [proposed: {{who}}, {{why}}]
 - Size: {{S|M|L}} [proposed: {{who}}, {{why}}]
@@ -87,12 +88,12 @@
 
 ## Consumers
 
-<!-- In the repo, as `factory intake facts` prints them: each file it names one line (direct consumers and their tests,
-     or past 30 direct ones impact's top-ranked; always the targets' folder, tests included), the rest counted per section
-     (`- section <id>: <n> more`); about 50 lines, and the check fails past 100. Outside: factory/map/consumers.json.
+<!-- In the repo, as `factory intake facts` prints them: up to 50 in all, every file one line; past that, each file it
+     names one line (impact's top-ranked, the targets' folder, every test of a target or a direct consumer), the rest
+     counted per section (`- section <id>: <n> more`); the check fails past 100 lines. Outside: factory/map/consumers.json.
      The check also runs impact on the files that define the contract's existing names (`factory intake facts`).
-     When impact's answer is partial or unknown: name every item it could not read (files may be counted per reason,
-     "<reason>: <n>", as facts prints them), as the fact impact gives ([verified: factory impact <the same targets>]),
+     When impact's answer is partial or unknown: name every item it could not read (or count them, files per reason,
+     callers per kind, mentions per folder, "<key>: <n>", as facts prints them), as the fact impact gives ([verified: factory impact <the same targets>]),
      or record what a person confirmed ([decided: …, D<n>]); never guess. -->
 
 - {{path}} [verified: factory impact {{targets}}]
@@ -103,7 +104,9 @@
 
 <!-- By rule: a removed or renamed name, a type or nullability change, a new required input, a changed meaning = breaking;
      an added optional name = additive. Only a break has the Breaking line (accepted or not, and how it is versioned),
-     a decision; delete it for an additive change. -->
+     a decision; delete it for an additive change. When `factory intake facts --change` says breaking and the goal says
+     additive, add "- Compatible: <how it is kept> [verified: path:line] `quote`". "- Rollout:", "- Platforms:" and
+     "- Cleanup:" rows: required for a config or migration change, written for any infrastructure or behaviour change. -->
 
 - Class: {{additive|breaking}} {{tag}}
 - Breaking: {{accepted or not, and how it is versioned}} [decided: {{name}}, {{YYYY-MM-DD}}, D{{n}}]

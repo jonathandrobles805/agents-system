@@ -16,6 +16,8 @@ import { impact, isTest } from '../impact.js';
 // Lists that can grow with the repo (candidates, rows, items to confirm) stop
 // here and say how many more there are; consumers are summarised, never cut.
 const CAP = 30;
+// A Consumers section this long still reads: up to it, every consumer is named.
+export const CONSUMERS_MAX = 50;
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/;
 // The languages the declaration rules below read, and lines that only bring a name in.
 const DECL_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|pyi?|go|graphql|gql|sol)$/;
@@ -142,17 +144,28 @@ function match(name, { map, files, resolve, rowsFor }) {
 }
 
 // The consumers a goal names (the check holds goals to the same rule); the rest is counted per section.
-// Always the targets' own folder, tests included. Then what a change most often touches: the direct
-// consumers and the tests that use them or a target beyond what a barrel re-exports; past CAP direct
-// ones, impact's must_review and its CAP top-ranked consumers instead, so the list stays readable.
+// Up to CONSUMERS_MAX in all, every one. Past it: the targets' own folder, impact's must_review and its
+// CAP top-ranked consumers, and every test that uses a target or a direct consumer beyond what a barrel
+// re-exports (a cut by rank drops tests a change breaks first).
 export function named(ids, r) {
   const all = Object.values(r.impacted).flat();
-  const direct = all.filter((f) => f.direct).map((f) => f.file);
-  const firsthand = new Set([...ids, ...direct]);
+  if (all.length <= CONSUMERS_MAX) return () => true;
+  const firsthand = new Set([...ids, ...all.filter((f) => f.direct).map((f) => f.file)]);
   const files = new Set(all.map((f) => f.file));
   const top = new Set([...r.must_review.map((m) => m.file), ...r.candidates.map((c) => c.file).filter((f) => files.has(f)).slice(0, CAP)]);
   const near = new Set(ids.map((t) => posix.dirname(t)));
-  return (f) => near.has(posix.dirname(f.file)) || (direct.length > CAP ? top.has(f.file) : f.direct || (isTest(f.file) && firsthand.has(f.via) && !f.weak));
+  return (f) => near.has(posix.dirname(f.file)) || top.has(f.file) || (isTest(f.file) && firsthand.has(f.via) && !f.weak);
+}
+
+// What impact could not read, counted: files per reason, unresolved callers per kind, text mentions per
+// folder. Past CAP a goal may give these counts instead of naming each item (the check accepts both).
+export function unreadCounts(u) {
+  const tally = (list, key) => {
+    const n = new Map();
+    for (const x of list) n.set(key(x), (n.get(key(x)) ?? 0) + 1);
+    return [...n].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  };
+  return { files: Object.entries(u.by_reason), unresolved_callers: tally(u.unresolved_callers, (c) => c.kind), mentions: tally(u.mentions, (m) => posix.dirname(m.file)) };
 }
 
 // What factory impact says about the ids: in-repo files with reasons, outside
@@ -179,12 +192,13 @@ function consumersOf(root, map, ids) {
     return { consumer, source: line >= 0 ? `verified: factory/map/consumers.json:${line + 1}` : source };
   });
   const u = r.unknown;
+  const tallies = unreadCounts(u);
+  const each = (key, what, one) => (u[key].length > CAP ? [{ item: `${u[key].length} ${what}`, why: tallies[key].map(([k, n]) => `${k}: ${n}`).join(', ') }] : u[key].map(one));
   const to_confirm = r.status === 'complete' ? [] : [
     ...u.targets.map((t) => ({ item: t.target, why: `not read (${t.reason})` })),
-    ...(u.files.length > CAP ? [{ item: `${u.files.length} files not fully read`, why: Object.entries(u.by_reason).map(([k, n]) => `${k}: ${n}`).join(', ') }]
-      : u.files.map((f) => ({ item: f.file, why: f.reason || `partial: ${f.partial.join(', ')}` }))),
-    ...u.unresolved_callers.map((c) => ({ item: c.at, why: `${c.kind}${c.detail ? ' ' + c.detail : ''}` })),
-    ...u.mentions.map((m) => ({ item: m.at, why: `names "${m.hit}" with no link` })),
+    ...each('files', 'files not fully read', (f) => ({ item: f.file, why: f.reason || `partial: ${f.partial.join(', ')}` })),
+    ...each('unresolved_callers', 'unresolved callers', (c) => ({ item: c.at, why: `${c.kind}${c.detail ? ' ' + c.detail : ''}` })),
+    ...each('mentions', 'text mentions with no link', (m) => ({ item: m.at, why: `names "${m.hit}" with no link` })),
   ];
   const confirm = capped(to_confirm);
   const risk = Object.entries(r.risk_tags).map(([tag, list]) => ({ tag, files: [...list].sort(), source }));
