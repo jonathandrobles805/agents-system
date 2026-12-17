@@ -114,3 +114,5 @@ Out of scope here: Steps 2–4 (triage, impact classification, plan). Intake han
 ## Status
 
 2026-12-16, after run 3 (`factory-core/eval/reports/2026-12-16-intake-real-run-3.md`): builds 1–4 done; the run-3 intake and check fixes landed (read to the root cause before one scope question, no questions on clear requests, edge-decision checklist, consumers listed directly and counted per section, warnings for a long Consumers list and a vague goal with no Decisions). Not ready: decision recall 0.46 against 0.9; run 4 measures these fixes.
+
+2026-12-16, after run 4 (`factory-core/eval/reports/2026-12-16-intake-real-run-4.md`): check fixes landed (C2 re-runs `intake facts --change`, "None asked" on clear goals, C9 open-text only in answers and agreed fields, targets'-folder tests named, past 30 direct consumers must_review plus the 30 top-ranked are named and the rest counted, unread files counted per reason, Consumers past 100 lines fails) and the skill's checklist, conservative delegation and no-edit rules. Not ready: decision recall 0.62 against 0.9; run 5 measures these fixes.
