@@ -87,6 +87,23 @@
       },
       "tested_by": "A script applies every change to a copy of the sample, confirms it applies and parses, and confirms the starting sample breaks no boundary. check_skill.js checks the record. Run for real at the end of Stage 5.",
       "owner_yes": "Robles, 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\""
+    },
+    "flow.json": {
+      "rules": [
+        "R24",
+        "R31",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "runner.js needs one place that says which step comes next and where a failure goes, so the order of the diagram is data that can be read and checked.",
+        "then_what": "runner.js must know every check name used here, so adding a step means adding its check function too; the phase reference files must use the same step numbers.",
+        "fit": "Step numbers, boxes and file names match PLAN.md section 8 and PHASE-1-FILES.md, and the idea path skips 1.2 to 1.4 as the diagram shows.",
+        "later": "Phases 2 to 4 add their steps to this same file in their own stages, so it grows; the phases list keeps each phase's first and approval step easy to find.",
+        "undo": "Easy to change while only runner.js reads it; harder once projects have saved progress that points at step numbers, so numbers are never reused.",
+        "simpler": "The order could live inside runner.js code, but then the arrows could not be read or checked against the diagram without reading code."
+      },
+      "tested_by": "runner.js loads it and refuses an unknown check name or a next step that does not exist; the Stage 2 runs walk both paths.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }

@@ -1,0 +1,102 @@
+{
+  "about": "Every step of the diagrams, what comes next, and where a failure or a No goes. scripts/runner.js follows this file. Step numbers match PLAN.md section 8.",
+  "max_tries": 3,
+  "max_tries_reason": "Three failed tries at one step means the problem is not a slip. The runner stops and asks the owner instead of looping.",
+  "phases": [
+    { "phase": 1, "name": "Discover", "first_step": "1.1", "approval_step": "1.11", "reference": "references/phase-1-discover.md" }
+  ],
+  "steps": [
+    {
+      "id": "1.1", "phase": 1, "title": "Is anything built?", "who": "owner",
+      "boxes": ["Your platform or idea", "Is anything built?"],
+      "do": "Ask the owner whether any code exists. Then run: runner.js init --path existing, or runner.js init --path idea.",
+      "writes": ["architecture/.state/progress.json"],
+      "check": "path_chosen",
+      "next": { "existing": "1.2", "idea": "1.5" }
+    },
+    {
+      "id": "1.2", "phase": 1, "title": "Make the map", "who": "script", "path": "existing",
+      "boxes": ["Make the map (from the notes)"],
+      "do": "Run: inspect_project.js map",
+      "writes": ["architecture/map.json"],
+      "check": "map_matches",
+      "next": "1.3", "on_fail": "1.2"
+    },
+    {
+      "id": "1.3", "phase": 1, "title": "Inspect the project", "who": "script", "path": "existing",
+      "boxes": ["Inspect the project", "Files and packages", "Database", "Screens and APIs", "Login and roles", "Hosting and tests"],
+      "do": "Run: inspect_project.js scan",
+      "writes": ["architecture/scan.json"],
+      "check": "scans_complete",
+      "next": "1.4", "on_fail": "1.3"
+    },
+    {
+      "id": "1.4", "phase": 1, "title": "What exists today, and follow one key action", "who": "reader", "path": "existing",
+      "boxes": ["What exists today", "Follow one key action"],
+      "do": "Start the Reader with agents/reader.md. Wait until it has written architecture/today.json, then run the check.",
+      "writes": ["architecture/today.json", "architecture/data/reader-notes.json"],
+      "check": "today_valid",
+      "renders": ["current-system-inventory.md"],
+      "next": "1.5", "on_fail": "1.4"
+    },
+    {
+      "id": "1.5", "phase": 1, "title": "What is still missing?", "who": "script",
+      "boxes": ["What is still missing?"],
+      "do": "Run: runner.js missing. It lists every required topic with no answer yet, and every open question.",
+      "writes": [],
+      "check": "missing_listed",
+      "next": "1.6"
+    },
+    {
+      "id": "1.6", "phase": 1, "title": "Ask you", "who": "owner",
+      "boxes": ["We must know", "Ask you", "Products you like"],
+      "do": "Ask the owner about the missing topics, at most three questions per message. Record each answer word for word in architecture/data/phase-1.json.",
+      "writes": ["architecture/data/phase-1.json"],
+      "check": "topics_covered",
+      "renders": ["project-overview.md", "reference-platforms.md"],
+      "next": "1.7", "on_fail": "1.6"
+    },
+    {
+      "id": "1.7", "phase": 1, "title": "Sort every answer", "who": "ai",
+      "boxes": ["Sort every answer", "Facts", "Guesses and conflicts"],
+      "do": "Sort everything into facts with proof and open questions. An open question is asked again, or the owner marks it unknown.",
+      "writes": ["architecture/data/phase-1.json"],
+      "check": "sorted",
+      "renders": ["findings.md", "open-questions.md"],
+      "next": "1.8", "on_fail": "1.5"
+    },
+    {
+      "id": "1.8", "phase": 1, "title": "List the problems", "who": "ai",
+      "boxes": ["Each problem needs", "List the problems"],
+      "do": "List each problem with where it is, what it causes and how sure we are. No fixes yet.",
+      "writes": ["architecture/data/phase-1.json"],
+      "check": "problems_listed",
+      "renders": ["initial-assessment.md"],
+      "next": "1.9", "on_fail": "1.8"
+    },
+    {
+      "id": "1.9", "phase": 1, "title": "Is every claim proven?", "who": "script",
+      "boxes": ["Is every claim proven?"],
+      "do": "Run the check. It runs check_proof.js on everything written so far.",
+      "writes": [],
+      "check": "proof",
+      "next": "1.10", "on_fail": { "existing": "1.4", "idea": "1.5" }
+    },
+    {
+      "id": "1.10", "phase": 1, "title": "One-page summary", "who": "ai",
+      "boxes": ["One-page summary"],
+      "do": "Write the summary in plain words into the summary field, show it to the owner in the chat, and ask whether they approve Phase 1.",
+      "writes": ["architecture/data/phase-1.json"],
+      "check": "summary_ready",
+      "next": "1.11", "on_fail": "1.10"
+    },
+    {
+      "id": "1.11", "phase": 1, "title": "Do you approve?", "who": "owner",
+      "boxes": ["Do you approve?", "Fix what is wrong", "Phase 2"],
+      "do": "The owner approves in their own terminal: runner.js approve 1 --by NAME. If the owner says no, run: runner.js reject --note \"what is wrong\", then fix it.",
+      "writes": ["architecture/.state/approvals.json"],
+      "check": "approved",
+      "next": "end-of-phase-1", "on_no": "1.9"
+    }
+  ]
+}
