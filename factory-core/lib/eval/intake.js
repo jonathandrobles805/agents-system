@@ -392,6 +392,9 @@ export function plant(it) {
   const g = copy();
   g.acceptance[0].text = 'The change is fast and user-friendly.';
   out.push({ fault: 'untestable-criterion', goal: g });
+  const d = copy();
+  d.acceptance[0].cite = `D${d.decisions.length + 1}`;
+  out.push({ fault: 'decision-without-entry', goal: d });
   return out;
 }
 
@@ -413,10 +416,17 @@ export function runCheck(cmd, planted, dir, by_fault = {}) {
 }
 
 // What rendering a goal needs from the repository at the base: factory impact
-// on the seeds and on the contract's files, and the day the PR was merged.
+// on the seeds and on the contract (its files, and where factory intake facts
+// finds its existing names defined, as the check does), and the day the PR was merged.
 async function goalFacts(wt, clone, it, factory) {
   const x = it.expected;
-  const sets = [x.seeds, x.contract.flatMap((c) => (c.at ? [c.at.replace(/:\d+$/, '')] : []))].filter((s) => s.length).map((s) => JSON.stringify([...new Set(s)].sort()));
+  const existing = x.contract.filter((c) => c.change !== 'add');
+  const f = existing.length ? await factory(wt, 'intake', 'facts', ...existing.map((c) => c.name.split(/→|->/)[0].trim()), '--json') : null;
+  if (f && f.code !== 0) throw new Error(`${it.id}: factory intake facts: ${f.stderr.trim() || `exit ${f.code}`}`);
+  const names = f ? JSON.parse(f.stdout).names : [];
+  const atless = new Set(existing.filter((c) => !c.at).map((c) => c.name.split(/→|->/)[0].trim()));
+  const defined = names.flatMap((n) => (n.status === 'matched' ? [n.matches[0].id] : n.status === 'ambiguous' && atless.has(n.name) ? n.matches.map((m) => m.id) : []));
+  const sets = [x.seeds, [...x.contract.flatMap((c) => (c.at ? [c.at.replace(/:\d+$/, '')] : [])), ...defined]].filter((s) => s.length).map((s) => JSON.stringify([...new Set(s)].sort()));
   const runs = [];
   for (const key of new Set(sets)) {
     const targets = JSON.parse(key);
@@ -433,16 +443,21 @@ async function goalFacts(wt, clone, it, factory) {
  * The gold goal holds the PR's consumers only; a goal lists every file impact
  * links, so the rest are added from `facts`, minus a consumer the plant dropped.
  * The PR is the owner's answer, so a partial impact answer is recorded as settled by them.
+ * A decided field cites the owner's answer behind it: its Decisions entry, else
+ * the request (R1); a row's `cite` overrides that, which is how a fault is planted.
  */
 export function renderGoal(goal, it, facts) {
-  const tag = (t) => `[${/^decided: [^,]+$/.test(t) ? `${t}, ${facts.date}` : t}]`;
+  const tag = (t, cite = 'R1') => `[${/^decided: [^,]+$/.test(t) ? `${t}, ${facts.date}, ${cite}` : t}]`;
   const owner = tag('decided: owner');
+  const entry = `[decided: owner, ${facts.date}]`;
+  const answer = (i) => (i >= 0 ? `D${i + 1}` : 'R1');
   const names = goal.contract.map((c) => `\`${c.name}\``).join(', ');
   const dropped = new Set((it.expected.consumers ?? []).filter((p) => !goal.consumers.some((c) => c.path === p)));
   const rows = goal.consumers.map((c) => ({ path: c.path, tag: tag(c.tag) }));
   for (const r of facts.runs) for (const path of r.linked) if (!dropped.has(path) && !rows.some((x) => x.path === path)) rows.push({ path, tag: `[verified: factory impact ${r.targets.join(' ')}]` });
   if (!rows.length) rows.push({ path: 'none', tag: `[verified: factory impact ${facts.runs[0].targets.join(' ')}]` });
-  const breaking = [...goal.decisions.filter((d) => COMPAT.has(d.category)).map((d) => d.answer), ...goal.security.filter((s) => COMPAT.has(s.risk)).map((s) => s.decision)][0];
+  const b = goal.decisions.findIndex((d) => COMPAT.has(d.category));
+  const breaking = b >= 0 ? goal.decisions[b].answer : goal.security.find((s) => COMPAT.has(s.risk))?.decision;
   return [
     `# Goal: ${goal.goal}`,
     '',
@@ -455,7 +470,7 @@ export function renderGoal(goal, it, facts) {
     '',
     '| Name | Type | Nullable | Example | Change | Tag |',
     '|---|---|---|---|---|---|',
-    ...goal.contract.map((c) => `| \`${c.name}\` | - | - | - | ${c.change} | ${tag(c.tag)} |`),
+    ...goal.contract.map((c) => `| \`${c.name}\` | - | - | - | ${c.change} | ${tag(c.tag, c.cite)} |`),
     '',
     '## Consumers',
     '',
@@ -465,19 +480,24 @@ export function renderGoal(goal, it, facts) {
     '## Compatibility',
     '',
     `- Class: ${goal.compatibility} ${owner}`,
-    ...(breaking ? [`- Breaking: ${breaking} ${owner}`] : []),
+    ...(breaking ? [`- Breaking: ${breaking} ${tag('decided: owner', answer(b))}`] : []),
     '',
     '## Security and privacy',
     '',
-    ...goal.security.map((s) => `- ${s.risk}: ${s.decision} ${tag(s.tag)}`),
+    ...goal.security.map((s) => `- ${s.risk}: ${s.decision} ${tag(s.tag, s.cite ?? answer(goal.decisions.findIndex((d) => d.category === s.risk)))}`),
+    ...[...new Set(facts.runs.flatMap((r) => Object.keys(r.risk)))].filter((t) => !goal.security.some((s) => s.risk === t)).sort().map((t) => `- ${t}: settled by the owner's PR ${owner}`),
     '',
     '## Acceptance criteria',
     '',
-    ...goal.acceptance.map((a, i) => `- AC${i + 1}. ${a.text} Expect: \`${it.expected.acceptance[i]?.literal}\`. Covers: ${names}. ${tag(a.tag)}`),
+    ...goal.acceptance.map((a, i) => `- AC${i + 1}. ${a.text} Expect: \`${it.expected.acceptance[i]?.literal}\`. Covers: ${names}. ${tag(a.tag, a.cite)}`),
     '',
     '## Decisions',
     '',
-    ...goal.decisions.map((d) => `- ${d.question} → ${d.answer} ${tag(d.tag)}`),
+    ...goal.decisions.map((d, i) => `- D${i + 1}: ${d.question} → ${d.answer} ${entry}`),
+    '',
+    '## Request',
+    '',
+    `- R1: "${it.request.split('\n')[0].replace(/"/g, "'")}" ${entry}`,
     '',
   ].join('\n');
 }
@@ -503,11 +523,12 @@ const SMELLS = [
   ['C3 impact answer not settled', 'C3', (md) => swap(md, /^- Impact is \w+: .*\n/m, '', 'every impact answer is complete')],
   ['C4 type change called additive', 'C4', (md) => swap(md.replace(/^- Breaking: .*\n/m, '').replace(/^- Class: \w+/m, '- Class: additive'), /^(\| `[^`]+` \| )- /m, '$1string → number ', 'no contract row')],
   ['C4 breaking without a decision', 'C4', (md) => swap(md.replace(/^- Breaking: .*\n/m, ''), /^- Class: \w+/m, '- Class: breaking', 'no Class line')],
+  // A contract row on a risk-tagged file the change reaches, and that tag's security row removed.
   ['C5 risk tag without a row', 'C5', (md, { facts, wt }) => {
-    const file = facts.runs.flatMap((r) => Object.values(r.risk)).flat().sort()[0];
+    const [tag, file] = facts.runs.flatMap((r) => Object.entries(r.risk).flatMap(([t, files]) => files.map((f) => [t, f]))).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1]))[0] ?? [];
     const lines = file ? (readText(join(wt, file)) ?? '').split('\n') : [];
     const line = lines.findIndex((l) => WORD.test(l));
-    return line < 0 ? 'no file the change reaches has a risk tag' : md.replace(/^(\|---.*)$/m, `$1\n| \`${WORD.exec(lines[line])[0]}\` | - | - | - | change | [verified: ${file}:${line + 1}] |`);
+    return line < 0 ? 'no file the change reaches has a risk tag' : md.replace(new RegExp(`^- ${tag}: .*\n`, 'm'), '').replace(/^(\|---.*)$/m, `$1\n| \`${WORD.exec(lines[line])[0]}\` | - | - | - | change | [verified: ${file}:${line + 1}] |`);
   }],
   ['C6 no shall', 'C6', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\bshall\b/gi, 'will') + e, 'no AC1')],
   ['C6 two responses', 'C6', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\bshall\b/i, 'shall log it and shall') + e, 'no AC1')],
@@ -529,6 +550,7 @@ const SMELLS = [
   ['C6 route with no failure case', 'C6', (md, { facts }) => swap(md.replace(/^(\|---.*)$/m, `$1\n| \`POST /intake-smell\` | - | - | - | add | [decided: owner, ${facts.date}] |`), AC1, (m, a, s, e) => `${a}When \`POST /intake-smell\` is called, the API shall respond \`200\`.${e}`, 'no AC1')],
   ['C7 glossary term not in the map', 'C7', (md, { facts }) => `${md}\n## Glossary\n\n- ledger entry: \`table:intake_smell_ledger\` [decided: owner, ${facts.date}]\n`],
   ['C8 more than one PR', 'C8', (md) => swap(md, /^- One PR: yes/m, '- One PR: no, the API and the UI', 'no One PR line')],
+  ['C9 decided tag that cites nothing', 'C9', (md) => swap(md, /^(- Change type: .*?\[decided: [^,\]]+, [\d-]+), [DR]\d+\]$/m, '$1]', 'no Change type line')],
   ['warning escape clause', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ' where possible.') + e, 'no AC1')],
   ['warning no fit criterion', 'warning', (md) => swap(md, AC1, (m, a, s, e) => a + s.replace(/\.$/, ', and stays fast.') + e, 'no AC1')],
 ];

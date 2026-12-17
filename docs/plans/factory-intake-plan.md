@@ -30,7 +30,7 @@ The rule from the owner's design stays the centre: **unknowns are facts in the c
 Every field carries exactly one tag:
 
 - `[verified: path:line]` or `[verified: factory <command>]`: a fact, with where it was read.
-- `[decided: <name>, <date>]`: a choice a named person made in this conversation.
+- `[decided: <name>, <date>, D<n>]`: a choice a named person made in this conversation, citing their answer in `## Decisions` (`- D<n>: <question> → <answer>`), or `R<n>`, the line of `## Request` that already states it. A required row nobody decided stays `[open]`, or `[verified]` when it is a fact (tightened 2026-12-16 after the first real run, `factory-core/eval/reports/2026-12-16-intake-real-run-1.md`: 37 of 93 decided tags had no answer behind them).
 - `[open: <question>]`: not settled yet. A goal with any `[open]` cannot be approved.
 
 New sections, after the existing ones:
@@ -40,7 +40,7 @@ New sections, after the existing ones:
 3. **Data source.** For each new value: stored (table and column), computed (from what), or missing (a decision).
 4. **Consumers.** In the repo: the files `factory impact` lists for the contract (verified). Outside the repo: from `factory/map/consumers.json`, and anything impact reports as unknown becomes an `[open]` item to confirm, never a guess.
 5. **Compatibility.** Computed by rule: removed or renamed field, type change, new required input, changed meaning of a value = breaking; added optional field = additive. Breaking needs a decided row: accepted or not, and how it is versioned.
-6. **Security and privacy.** One row per risk tag on a reached section (from the cards: auth, payments, secrets, migrations, plus wallet and marketplace tags). Each is decided.
+6. **Security and privacy.** One row per risk tag on a reached section (from the cards: auth, payments, secrets, migrations, plus wallet and marketplace tags). Each is decided, or verified when the code shows the change does not touch that behaviour.
 7. **Acceptance criteria.** `AC1..ACn`, n from 1 to 7, in EARS form, each ending in something a test can observe, with a literal expected value. Each names a contract or section id. Each `When` that takes outside input has an `If … then` failure case. Each later becomes exactly one done-criterion with a test name, as the spec rules already require.
 8. **Glossary.** Each domain term mapped to a code map id (`route:/api/history`, `table:transactions`, a file) or marked `new`.
 9. **Facts looked up** and **Decisions**: the two lists the tags point to, so a reviewer sees what was read and what was chosen.
@@ -70,12 +70,13 @@ Always a decision, never a default (per domain):
 
 - C1. Every field has exactly one tag; no `[open]` is left.
 - C2. Every `[verified: path:line]` resolves (the file and line exist and the quoted text is on that line); every `[verified: factory …]` re-runs and gives the same answer.
-- C3. Consumers include every in-repo file `factory impact` lists for the contract; an impact answer that is partial or unknown appears as a confirmed or decided row.
+- C3. Consumers include every in-repo file `factory impact` lists for the contract, which includes the files `factory intake facts` finds defining its existing names; an impact answer that is partial or unknown appears as a decided row, or as a verified row of that impact naming every item it could not read.
 - C4. Compatibility matches the rule table; a breaking change has a decided row.
-- C5. Every risk tag on a reached section has a decided security row.
+- C5. Every risk tag on a reached section has a security row: decided, or verified when the code shows the change does not touch that behaviour.
 - C6. 1 to 7 acceptance criteria; each matches an EARS pattern, names a contract or section id, and ends in a literal observable value; every `When` on outside input has an `If … then` case; every amount names an asset and decimals.
 - C7. Every glossary term resolves to a map id or is marked `new`.
 - C8. One PR (size rule).
+- C9. Every `[decided]` tag cites an entry that exists, given by the person it names; each Decisions entry has an answer.
 
 Warnings (never block): vague and escape words from INCOSE's lists ("fast", "user-friendly", "where possible", "etc.", "and/or", "as needed"), fixed or marked `[accepted: reason]`; an adjective with no fit criterion.
 
