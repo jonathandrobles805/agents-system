@@ -173,6 +173,23 @@
       },
       "tested_by": "One simple end-to-end run on the sample shop after all Stage 2 files exist, as the owner asked, plus check_skill.js now.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "scripts/inspect_project.js": {
+      "rules": [
+        "R26",
+        "R30",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "Nothing else makes the project map yet, and the five purple scans must give the Reader real files and lines instead of guesses.",
+        "then_what": "It must never change the project or copy a secret, so it records names, files and line numbers only; the Reader and check_proof.js then read the actual lines when a quote is needed.",
+        "fit": "runner.js calls checkMap and checkScan at steps 1.2 and 1.3, and the map format gives later stages the import graph that check_change.js needs for boundaries in Stage 5.",
+        "later": "Regex reading will miss unusual frameworks and languages; misses show up as empty scans that the Reader fills, and new patterns are added as real projects need them. If another skill starts making the map, a check of its map replaces this part through the change log.",
+        "undo": "Easy: it writes only map.json and scan.json, which can be deleted and made again.",
+        "simpler": "A full parser per language would be more exact, but it needs packages, which decision D3 rules out, and the Reader covers what patterns miss."
+      },
+      "tested_by": "One simple run on test-projects/shop-api at the end of Stage 2: all 13 files mapped, lodash marked unused, and the .env value nowhere in the output.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
