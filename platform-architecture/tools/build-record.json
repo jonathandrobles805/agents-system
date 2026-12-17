@@ -31,6 +31,33 @@
       },
       "tested_by": "check_skill.js now. Then the baseline run without the skill at the end of Stage 1, and the run with the skill at the end of Stage 2.",
       "owner_yes": "Robles, 2026-12-17: \"can you start impletmint and creating the files start profesisoanlly\""
+    },
+    "evals/existing-project.json": {
+      "rules": [
+        "R1",
+        "R2",
+        "R7",
+        "R8",
+        "R16",
+        "R20",
+        "R23",
+        "R24",
+        "R26",
+        "R30",
+        "R31",
+        "R32",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "The harder and more common case is a project that already exists, and only a real project shows whether the scan, the map and check_proof.js find what is actually there.",
+        "then_what": "It adds a 13-file sample project in test-projects/shop-api that must stay unchanged, and it fixes the planted quotes that check_proof.js and inspect_project.js are measured against in Stage 2.",
+        "fit": "It uses the same layout as idea-only.json, the step numbers and rules in PLAN.md, and the architecture/ file names that render.js will produce.",
+        "later": "A sample written by us can miss what messy real projects contain, so the owner's real project is still required at the end of Stage 2, and new problem types are added here as they appear.",
+        "undo": "Easy now. Once the baseline is run, changing the sample or its answers means running the baseline again.",
+        "simpler": "Using a public project was considered, but nobody would know its full list of problems, so missed findings could not be counted."
+      },
+      "tested_by": "A script confirms every planted quote and the secret are really in the sample. check_skill.js checks the record. The baseline run without the skill comes at the end of Stage 1.",
+      "owner_yes": ""
     }
   }
 }
