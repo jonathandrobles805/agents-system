@@ -62,3 +62,7 @@ Impact classification (Step 3), tickets and order (Step 4), and running the lane
 
 - The lane-0/1 spread gate does not apply to this sample: the 30 eval changes were picked because they needed decisions, and the blind labels themselves put only 33% in lanes 0–1.
 - The blind labeller's brief listed "a breaking change" under lane 3; the factory design (Step 2 table) does not. The script follows the design: an owner-accepted break to one contract is lane 2.
+
+## Status
+
+2026-12-17, closed by the owner: 77% agreement with blind labels (gate 80%) on 30 real goals, counting owner-accepted breaks as lane 2 per the design; 2/30 under-triaged, both from contracts the auto-initialised sections never declared (vendure entity and API, talisman analytics); all invariants pass (`factory-core/eval/reports/2026-12-17-triage-blind-labels.md`). Open: contract declaration in `factory init` for DB entities, API schemas and analytics events; proposed risk tags have some noise (payments on RBAC, auth on navigation).
