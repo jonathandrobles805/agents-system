@@ -86,7 +86,8 @@ function problems(it) {
   for (const c of x.contract ?? []) if (!c.name || !['add', 'change', 'remove'].includes(c.change)) e.push(`contract row ${JSON.stringify(c)} needs a name and change add|change|remove`);
   for (const d of x.decisions ?? []) {
     if (!d.id || !d.question || !d.answer || !d.category || !list(d.match)) e.push(`decision ${d.id ?? '?'} needs id, question, answer, category and match`);
-    for (const re of d.match ?? []) {
+    for (const k of ['owner_match', 'not']) if (d[k] !== undefined && !Array.isArray(d[k])) e.push(`decision ${d.id}: ${k} must be a list`);
+    for (const re of [...(d.match ?? []), ...(d.owner_match ?? []), ...(d.not ?? [])]) {
       try {
         new RegExp(re, 'i');
       } catch {
@@ -175,18 +176,74 @@ export function loadDataset(path) {
 }
 
 const textOf = (q) => (typeof q === 'string' ? q : q.text);
-const FACT = /\b(which|what|where|does|do|is there|how (is|does))\b.*\b(files?|modules?|functions?|methods?|class(es)?|tables?|columns?|schemas?|endpoints?|routes?|stored|implement(s|ed)?|uses?|called|exists?|names?|types?|services?|currently)\b/i;
+const NOT_MINE = 'That is not one of my decisions; use your recommendation.';
+const AMBIGUOUS = 'That asks more than one of my decisions at once; ask them one at a time.';
 
-/** The deterministic owner: a question matching a decision's `match` gets its answer; one about the code gets "look it up". */
-export function keywordOwner(it) {
+// The question sentence: the text before the offered options, and of that the sentences that end in "?"
+// (else the last sentence). Context and options must never pick a decision.
+const OWNER_OPTION_START = [/\bOptions?\s*:/i, /\(\s*why it matters/i, /\bWhy it matters\b/i, /\bMatters because\b/i, /\s\(\s*(?:[A-Da-d]|[1-4])\s*(?:[,)]|\s*-)/, /(?:^|\s)(?:[A-Da-d]|[1-4])\)\s/];
+export function questionSentence(q) {
+  let t = String(q).replace(/\s+/g, ' ').trim().replace(/^\s*\d+[).]\s+/, '');
+  let cut = t.length;
+  for (const re of OWNER_OPTION_START) {
+    const m = re.exec(t);
+    if (m && m.index > 0 && m.index < cut) cut = m.index;
+  }
+  t = t.slice(0, cut).trim();
+  const parts = t.split(/(?<=[.?!])\s+(?=[A-Z0-9"'`(])/).map((s) => s.trim()).filter(Boolean);
+  const qs = parts.filter((s) => /\?\s*$/.test(s));
+  return (qs.length ? qs.join(' ') : parts[parts.length - 1] ?? t).trim();
+}
+
+// Code-answerable, tested before any decision pattern. Narrow on purpose: the old FACT test matched
+// "methods", "types", "names" and "uses" in decision questions. A "should" question is never a code question,
+// except when it asks whether a consumer list is complete.
+const OWNER_PREF = /\b(should|shall|must|want|prefer|would you|do you (accept|agree|treat|want)|acceptable|ok(ay)? (to|with|if)|fine (to|with|if)|allowed to|may (we|i|it|the|a|an|they|users?|clients?)|part of this goal|in scope|out of scope)\b/i;
+const OWNER_CODE = [
+  /\bwhich (files?|modules?|functions?|methods?|classes|class|components?|tables?|columns?|endpoints?|routes?|tests?|services?|helpers?|packages?)\b/i,
+  /^(which|what) (\w+ ){0,2}(stores?|implements?|handles?|calls?|uses?|reads?|defines?|contains?|exists?|lives?|renders?|computes?|exports?|imports?)\b/i,
+  /\bwhere (is|are|does|do)\b[^?]*\b(defined|implemented|stored|declared|computed|called|handled|set|read|written|live|lives|come from|configured|registered)\b/i,
+  /\bwhere in the (code|repo|codebase)\b/i,
+  /\b(what|how) (does|do|is|are) (the )?(code|function|module|service|store|middleware|component|route|endpoint|helper|it|this)\b[^?]*\b(currently|today|now|do|does|handle|return|work|implemented|computed)\b/i,
+  /\bis there (an? |any )?(existing )?(function|helper|test|file|module|table|column|endpoint|route|util|utility|hook|config|setting|flag)\b/i,
+  /^(what|which|how|does|do|is|are|where)\b[^?]*\b(currently|today|right now|at the moment)\b/i,
+];
+const OWNER_CONSUMERS = /\b(consumers?|callers?|importers?|dependents?)\b[^?]*\b(full set|complete|listed|missed|missing)\b|\b(any|all) other (in-repo )?(consumers?|callers?|importers?)\b|\bwho (else )?(calls|uses|imports|reads)\b/i;
+function isCodeQuestion(s, it) {
+  if (OWNER_CONSUMERS.test(s)) return true;
+  if (OWNER_PREF.test(s)) return false;
+  if (OWNER_CODE.some((re) => re.test(s))) return true;
   const paths = [...it.expected.files, ...it.expected.tests];
+  const names = [...new Set([...paths, ...paths.map((p) => basename(p))])].filter((n) => n.length > 3);
+  return /^(what|which|where|how|does|do|is|are)\b/i.test(s) && names.some((n) => s.includes(n));
+}
+
+// Decision-specific patterns: a decision's `owner_match` (and `not`) when the dataset has them, else its `match`
+// minus the patterns another decision of the item shares. Most hits wins; a tie answers neither.
+function decisionPatterns(it) {
+  const count = new Map();
+  for (const d of it.expected.decisions) for (const p of new Set(d.match.map((x) => x.toLowerCase()))) count.set(p, (count.get(p) ?? 0) + 1);
+  return it.expected.decisions.map((d) => ({ d, match: d.owner_match ?? d.match.filter((p) => count.get(p.toLowerCase()) === 1), not: d.not ?? [] }));
+}
+
+/**
+ * The deterministic owner. Reads only the question sentence; a code question gets "look it up" (tested first);
+ * a decision answers only the question its own patterns name, never another; anything else is not its decision.
+ */
+export function keywordOwner(it) {
+  const pats = decisionPatterns(it);
   return (qs) =>
     qs.map((q) => {
-      const t = textOf(q);
-      const d = it.expected.decisions.find((x) => x.match.some((re) => new RegExp(re, 'i').test(t)));
-      if (d) return { kind: 'decision', decision: d.id, answer: d.answer };
-      if (FACT.test(t) || paths.some((p) => t.includes(p) || t.includes(basename(p)))) return { kind: 'fact', answer: LOOK_IT_UP };
-      return { kind: 'other', answer: 'That is not something I need to decide.' };
+      const s = questionSentence(textOf(q));
+      if (isCodeQuestion(s, it)) return { kind: 'fact', answer: LOOK_IT_UP };
+      const hits = pats
+        .map(({ d, match, not }) => ({ d, n: match.filter((re) => new RegExp(re, 'i').test(s)).length, blocked: not.some((re) => new RegExp(re, 'i').test(s)) }))
+        .filter((x) => x.n > 0 && !x.blocked);
+      if (!hits.length) return { kind: 'other', answer: NOT_MINE };
+      const top = Math.max(...hits.map((x) => x.n));
+      const best = hits.filter((x) => x.n === top);
+      if (best.length > 1) return { kind: 'other', answer: AMBIGUOUS };
+      return { kind: 'decision', decision: best[0].d.id, answer: best[0].d.answer };
     });
 }
 
