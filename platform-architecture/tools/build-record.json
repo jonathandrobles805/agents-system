@@ -279,6 +279,27 @@
       },
       "tested_by": "The simple end-of-stage run sends it three tool calls: an approve command and a Phase 1 edit to a project file must be blocked, and an edit inside architecture/data must pass.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "SKILL.md": {
+      "rules": [
+        "R11",
+        "R22",
+        "R24",
+        "R25",
+        "R30",
+        "R31",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "Claude reads SKILL.md first; it must say when to use the skill, the ground rules from the owner's notes, the loop, and where every other file is, without carrying every step itself.",
+        "then_what": "The description decides when the skill starts, so it names the triggers the baseline showed, such as asking for a tech stack; the hook it declares makes the guard active for the rest of the session.",
+        "fit": "It links directly to the one reference file and the Reader, as Anthropic's guide requires, uses ${CLAUDE_SKILL_DIR} for every command, and names the commands runner.js really has.",
+        "later": "Phases 2 to 4 add one reference file and one table row each, keeping it far under 500 lines; the hook looks for the skill in the two standard install folders, so another location needs the hook updated.",
+        "undo": "Easy: it is instructions and one hook declaration.",
+        "simpler": "A SKILL.md with no hook was simpler, but then nothing would stop Claude approving its own work during Phases 1 to 3."
+      },
+      "tested_by": "check_skill.js checks its name, description, length and links; the simple end-of-stage run follows it on the sample shop.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }

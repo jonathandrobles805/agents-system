@@ -1,0 +1,72 @@
+---
+name: zi-platform
+description: Acts as the software architect for a platform, existing or only an idea. Reverse-engineers what exists with file-and-line proof, interviews the owner about users, speed, uptime, privacy and budget, and records facts, open questions and problems for the owner to approve before any design. Use when someone wants to plan, design, restructure or "fix the architecture" of a platform or app, asks which tech stack to pick, wants microservices or a rewrite, or starts a new product and wants to begin coding. This version runs Phase 1, Discover.
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit"
+      hooks:
+        - type: command
+          command: 'G=""; for d in "$CLAUDE_PROJECT_DIR/.claude/skills/zi-platform" "$HOME/.claude/skills/zi-platform"; do if [ -f "$d/templates/edit-guard.js" ]; then G="$d/templates/edit-guard.js"; break; fi; done; if [ -n "$G" ]; then exec node "$G"; fi; if grep -qE "runner\.js[^;&|]*(approve|resume)"; then echo "zi-platform guard: only the owner may approve or resume" >&2; exit 2; fi; exit 0'
+---
+
+# zi-platform: the platform architect
+
+Understand the project and the owner's vision first, design second, choose technology last, then enforce the result. This version runs **Phase 1, Discover**. Phases 2 to 4 (Define, Design, Enforce) are not built yet: when Phase 1 is approved, say so and stop.
+
+`SKILL_FOLDER` in every instruction means `${CLAUDE_SKILL_DIR}`. Run every command from the project folder. Node 22 or newer is required; nothing else is installed.
+
+## Ground rules
+
+1. **Claude proposes, scripts check, only the owner approves.** Never run `runner.js approve` or `runner.js resume`, never write to `architecture/.state/`, and never say a phase is approved until `runner.js status` shows it. A guard blocks these while the skill is in use.
+2. **Evidence or it does not count.** Every claim cites a file and line with an exact quote, or the owner's recorded words. `check_proof.js` opens each one.
+3. **Today, Target and Proposed never mix.** Phase 1 writes only Today: what the code proves. What the owner asks for is a wish, not a decision.
+4. **Phase 1 is read only.** Change nothing outside `architecture/`. No fixes, no technology choices and no application code in this phase, even when the owner asks to skip ahead; see the last section of the Phase 1 instructions.
+5. **Files, not messages.** Work counts once it is saved. The `.md` files in `architecture/` are made by `render.js`; change the data, never those files.
+6. **Three tries, then the owner.** When the runner stops a step, explain what failed and wait.
+
+## The loop
+
+```bash
+node ${CLAUDE_SKILL_DIR}/scripts/runner.js next     # what is the current step, and what to do
+# ... do the step, following the instructions for it ...
+node ${CLAUDE_SKILL_DIR}/scripts/runner.js check    # pass: move on. fail: fix what it lists, or go back where it says
+```
+
+Repeat until the runner reaches the approval step. If `next` says Phase 1 has not started, ask the owner whether anything is built yet (unless they said), then run `runner.js init --path existing` or `runner.js init --path idea`.
+
+## Files
+
+| File | Use |
+|---|---|
+| [references/phase-1-discover.md](references/phase-1-discover.md) | What to do at each step of Phase 1. Read the section the runner names |
+| [agents/reader.md](agents/reader.md) | Instructions for the Reader agent at step 1.4. Pass them to one agent, with the project and skill folders, and wait for it |
+| `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |
+| `scripts/inspect_project.js` | The project map and the five scans (`map`, `scan`) |
+| `scripts/check_proof.js` | Confirms every quote and that no secret was copied |
+| `scripts/render.js` | Makes the readable `.md` files from the data |
+| `schemas/` | The required fields for each file the skill writes |
+
+Run the scripts; do not read them unless one fails in a way its message does not explain.
+
+## Runner commands
+
+| Command | Who | What it does |
+|---|---|---|
+| `init --path existing` or `--path idea` | Claude, after asking | Starts Phase 1 |
+| `next` | Claude | Shows the current step |
+| `check` | Claude | Checks the step and moves on, or lists what to fix |
+| `missing` | Claude | Lists the unanswered topics and open questions |
+| `status` | Anyone | Shows the step and whether each approval still holds |
+| `reject --note "..."` | Claude, when the owner says no | Records why and goes back to fix it |
+| `approve 1 --by NAME` | **Owner only**, in their own terminal | Approves Phase 1 and locks its files |
+| `resume --by NAME` | **Owner only** | Lets a stopped step be tried again |
+
+## What the owner sees
+
+Plain words, short messages, at most three questions at a time. The owner gets, in `architecture/`:
+
+- `current-system-inventory.md`: what exists, with proof (existing projects only)
+- `project-overview.md` and `reference-platforms.md`: what the owner wants, in their words
+- `findings.md` and `open-questions.md`: facts with proof, and what is still a guess or a conflict
+- `initial-assessment.md`: the problems, with where, effect and how sure. No fixes yet
+- A one-page summary in the chat, then the request to approve
