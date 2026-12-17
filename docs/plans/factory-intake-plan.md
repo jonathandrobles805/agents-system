@@ -110,3 +110,7 @@ Built first, before the intake code, and judged by independent testers who did n
 5. Run the eval; independent testers check every gate and try to break the check.
 
 Out of scope here: Steps 2–4 (triage, impact classification, plan). Intake hands them a goal; they are planned separately.
+
+## Status
+
+2026-12-16, after run 3 (`factory-core/eval/reports/2026-12-16-intake-real-run-3.md`): builds 1–4 done; the run-3 intake and check fixes landed (read to the root cause before one scope question, no questions on clear requests, edge-decision checklist, consumers listed directly and counted per section, warnings for a long Consumers list and a vague goal with no Decisions). Not ready: decision recall 0.46 against 0.9; run 4 measures these fixes.
