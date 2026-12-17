@@ -24,7 +24,10 @@ const OPTIONAL = {
   co_change: 'object[]',
   invariants: 'string[]',
   risk: 'object[]',
+  layer: 'string',
 };
+// The plan's layers, in build order (docs/plans/factory-plan-plan.md).
+export const LAYERS = ['contract', 'data', 'backend', 'api', 'regenerate', 'consumers', 'tests'];
 
 function typeOf(v) {
   if (Array.isArray(v)) {
@@ -82,6 +85,7 @@ export function validateCard(card, id, riskTags) {
       errors.push(`card "${id}": "${k}" has a blank entry`);
     }
   }
+  if (typeof card.layer === 'string' && !LAYERS.includes(card.layer)) errors.push(`card "${id}": "layer" must be one of ${LAYERS.join(', ')}`);
   if (Array.isArray(card.verify) && card.verify.length === 0) {
     errors.push(`card "${id}": "verify" needs at least one command that proves the section works`);
   }

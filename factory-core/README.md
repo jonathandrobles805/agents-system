@@ -205,6 +205,7 @@ It warns when a pattern matches no file (a dead pattern) or a section has no pat
 | `consumes` | no | Sections this one depends on. Must be real section ids. |
 | `co_change` | no | "If this changes, also update that": `{ when, also_update, why }`, both as path patterns. |
 | `invariants` | no | Rules that must always hold. |
+| `layer` | no | The layer `factory plan` puts the section's files in: `contract`, `data`, `backend`, `api`, `regenerate`, `consumers` or `tests`. Without it the section's id picks one. |
 | `risk` | no | `{ paths, tags }`. Tags must come from `risk_tags` in sections.json. `factory init` proposes rules for every section but docs, from whole words of a code file's path segments (`sessions/`, `RbacGuard.ts`, `billing-invoice.ts`; never `authority` or `tokens`): auth, payments, secrets, migrations. They carry `"status": "proposed"` and their `evidence`, skip tests, and are listed in init's review list for a person to check. |
 
 **Sub-section cards.** A top-level section must have a card. A sub-section may have its own (`factory/cards/ui.forms.json`). Any field it leaves out comes from the parent's card. The one exception is `risk`: risk rules from every card up the chain always add together. Adding a level can never quietly drop a risk tag.
@@ -654,6 +655,18 @@ The pool is ranked by impact's score (the ranker's `p` when calibrated), plus 1 
 Uses are identifier matches in code files, aliases (`import { a as b }`) and the names a file imports from a target included, with comments and strings skipped; route, event and key ids come from the map's own edges. A declaration's range is its whole body; any other use spans the function, class or object around it (the innermost brace block that is not an `if`, `for`, `while`, `switch`, `try` or `else`), or its own line at the top level. `--probe` runs only when `node_modules/.bin/tsc` and a `tsconfig.json` exist: in a scratch copy (the repo is never edited) it renames or removes the symbols in the targets, runs `tsc --noEmit` before and after (10 minutes each at most), and every new error is a `precise` line. Otherwise lines are `syntactic`, and `probe.reason` says why. The JSON holds `scope_version`, `goal`, `goal_sha256`, `lane`, `impact_status`, `probe`, `symbols`, `counts` and `entries` (`file`, `class`, `symbols`, `lines`, `evidence`: `precise`, `syntactic`, `named-by-goal` or `ranked`, `why`).
 
 `factory locate --check <locate.json> <edited.json>` fails (exit 1) when an edited list drops an entry the script found, moves it to a lower class, or loses one of its line ranges. Adding entries is fine.
+
+---
+
+## Step 4: plan the work (`factory plan`)
+
+`factory plan <goal.md> [--json]` writes the routing manifest, the handoff file later steps read (`docs/plans/factory-plan-plan.md`). A script, not an agent: it runs `factory triage` and `factory locate` and reads the section cards, so the same goal and map always give byte-identical output. Exit 0 when the plan has no problem, 1 when it lists one (a file no section owns, a card with no skill): the plan is still printed.
+
+Every Must change, Should change and Regenerate entry goes, with its lines, into one task per section and layer. The layers run in order: `contract` → `data` → `backend` → `api` → `regenerate` → `consumers` → `tests`. A file goes to `contract` when its path says schema or contract or a card's `contracts` lists it; a Regenerate entry goes to `regenerate`, a script task with no agent. Any other file takes its card's optional `layer`, or else its section's default: ui → consumers, api → api, backend, platform and security → backend, data → data, quality and knowledge → tests. A task waits for the tasks in earlier layers it shares a map link or a card contract with; a Regenerate task with no such link waits for every earlier task. In lanes 0 and 1 every agent file goes into one specialist task.
+
+Each task has its section's `owner_agent` and `skills`, and a `done_check`: the card's `verify` commands plus the acceptance criteria its files cover (`Covers:` names a symbol a file uses, or `section:<id>`). The `tests/quality` task runs locate's Verify-only files (`verify_only`) and takes every AC no other task covers. The manifest also holds `lane`, `risk_tags` and `reviewers` (from triage), `contract_version` (sha256 of the goal's Contract section), `constraints` (the Security and privacy rows and the touched cards' `invariants`), `acceptance`, `max_review_rounds` (2) and `problems`.
+
+`factory plan --check <manifest.json> <goal.md>` reruns the plan and fails (exit 1) when an edited manifest drops a file, a line range, a Verify-only file, a forced reviewer, an AC or a constraint, puts a file in two tasks, depends on a later layer, has a cycle or loses an order the script set, keeps an old `contract_version` after the Contract changed, or names an unknown section or layer, a task with no owner, skill or done-check, or a file outside the repo. Splitting, merging or adding tasks and files is fine.
 
 ---
 

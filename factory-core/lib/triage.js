@@ -24,6 +24,8 @@ const UNCOUNTED = ['quality', 'knowledge'];
 const AUTH = /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i;
 const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b/i;
 export const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
+// A field's text without its [verified: …] or [decided: …] tag and what follows it.
+export const untagged = (t) => t.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0];
 
 /** The lane for a goal ({ changeType, compatibility, files, sections: what it touches, authRow })  and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
@@ -112,7 +114,7 @@ export function triage(root, goalPath, prevPath = null, r = null) {
   const files = [...new Set([...targets, ...named])].sort();
   // A file no section owns is reported as "(no section)", never dropped from the count.
   const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
-  const authRow = (sections.get('Security and privacy')?.fields ?? []).map((f) => f.text.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0])
+  const authRow = (sections.get('Security and privacy')?.fields ?? []).map((f) => untagged(f.text))
     .map((t) => [t.split(':')[0].trim(), t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t])
     .find(([key, v]) => AUTH.test(`${key} ${v}`) && !NO_CHANGE.test(v))?.[0] ?? null;
   const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched, authRow };

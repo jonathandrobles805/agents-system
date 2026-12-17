@@ -20,6 +20,8 @@
 //                                    exit 0 lane chosen, 1 error
 //   factory locate <goal.md>         Step 3: every connected file's class and the lines to change  [--probe] [--json]
 //   factory locate --check <locate.json> <edited.json>   fail if an edit drops or downgrades a script entry
+//   factory plan <goal.md>           Step 4: the routing manifest, one task per section and layer, in order  [--json]
+//   factory plan --check <manifest.json> <goal.md>   fail if an edited manifest drops or breaks what the script required
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
@@ -54,6 +56,7 @@ const FLAGS = {
   intake: { '--change': 'C', '--json': false },
   triage: { '--prev': 'PATH', '--json': false },
   locate: { '--probe': false, '--check': false, '--json': false },
+  plan: { '--check': false, '--json': false },
   rank: {},
   'scope-check': { '--base': 'REF' },
   check: { '--base': 'REF' },
@@ -317,6 +320,19 @@ const commands = {
     const r = locate(root, resolve(process.cwd(), argv[1]), { probe: flag('--probe') });
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatLocate(r));
     return true;
+  },
+  async plan() {
+    const { checkPlan, formatPlan, plan } = await import('../lib/plan.js');
+    if (flag('--check')) {
+      if (argv.length !== 3) usageError('usage: factory plan --check <manifest.json> <goal.md>');
+      const edited = JSON.parse(readFileSync(resolve(process.cwd(), argv[1]), 'utf8'));
+      return report(checkPlan(root, edited, resolve(process.cwd(), argv[2])), 'The plan keeps everything the script required.');
+    }
+    if (argv.length !== 2) usageError('usage: factory plan <goal.md> [--json]');
+    const m = plan(root, resolve(process.cwd(), argv[1]));
+    console.log(flag('--json') ? JSON.stringify(m, null, 2) : formatPlan(m));
+    // A plan with a problem (a file no section owns, a card with no skill) is printed, never passed as ready.
+    return !m.problems.length;
   },
 
   async rank() {
