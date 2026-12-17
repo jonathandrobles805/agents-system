@@ -40,3 +40,7 @@ Date: 2026-12-17 · Status: approved by the owner ("Close at 3×", then Step 4),
 ## Not in this step
 
 Research, build, gate, review and release (Steps 5–9).
+
+## Status
+
+2026-12-17: passes the independent black-box test (`factory-core/eval/reports/2026-12-17-plan-black-box.md`). Determinism 30/30; coverage 2757/2757; order and routing 0 gaps; 24/24 planted faults refused; 6/6 valid edits accepted. 13 of 30 plans are refused because the eval repos have files no section owns, which is correct (`factory sections` also fails there). Real-PR fit is 53%, limited by Step 3's recall.
