@@ -99,7 +99,7 @@ function phase1Files(project) {
   if (today) files['current-system-inventory.md'] = NOTICE(['today.json', 'map.json']) + inventory(today, map);
   if (data) {
     if (Object.keys(data.topics ?? {}).length) files['project-overview.md'] = NOTICE(['data/phase-1.json']) + overview(data);
-    files['reference-platforms.md'] = NOTICE(['data/phase-1.json']) + references(data);
+    if (data.reference_platforms?.length || Object.keys(data.topics ?? {}).length) files['reference-platforms.md'] = NOTICE(['data/phase-1.json']) + references(data);
     if (data.facts?.length || data.open_questions?.length) {
       files['findings.md'] = NOTICE(['data/phase-1.json']) + findings(data);
       files['open-questions.md'] = NOTICE(['data/phase-1.json']) + openQuestions(data);

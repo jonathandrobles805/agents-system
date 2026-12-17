@@ -46,13 +46,13 @@ Only for projects that already have something built.
 | # | Box | Step | File that does it | What it does |
 |---|---|---|---|---|
 | + | Make the map (added from your notes) | 1.2 | `scripts/inspect_project.js` | Lists every file, import and export, and compares the list with the real files |
-| 3 | Inspect the project | 1.3 | `agents/reader.md` | Reads what the map cannot tell us. Changes nothing |
+| 3 | Inspect the project | 1.3 | `scripts/inspect_project.js` | Runs the five scans below. Changes nothing. What the scans miss, the Reader reads at step 1.4 |
 | 4 | Files and packages | 1.3 | `scripts/inspect_project.js` | Lists packages and versions |
 | 5 | Database | 1.3 | `scripts/inspect_project.js` | Lists tables, fields and links |
 | 6 | Screens and APIs | 1.3 | `scripts/inspect_project.js` | Lists pages and endpoints |
 | 7 | Login and roles | 1.3 | `scripts/inspect_project.js` | Lists how people sign in and what each role can do |
 | 8 | Hosting and tests | 1.3 | `scripts/inspect_project.js` | Lists where it runs and what is tested. Names of secrets only, never their values |
-| 9 | What exists today | 1.4 | `schemas/architecture.json`, `scripts/render.js` | Saves `today.json`, then makes `current-system-inventory.md` from it |
+| 9 | What exists today | 1.4 | `agents/reader.md`, `schemas/architecture.json`, `scripts/render.js` | The Reader writes `today.json` in the shared format, then `render.js` makes `current-system-inventory.md` from it |
 | 10 | Follow one key action | 1.4 | `agents/reader.md` | Follows one action from the screen to the database, with a file and line at each point |
 
 ### Section C: Ask you
@@ -113,10 +113,10 @@ After three failed tries at the same step, it stops and asks you.
 | 2 | `flow.json` | All the arrows |
 | 3 | `package.json` | None directly. It lets Node run the scripts |
 | 4 | `scripts/runner.js` | All. Also 2, 11, 22, 24 |
-| 5 | `scripts/inspect_project.js` | 4, 5, 6, 7, 8 and the added map |
+| 5 | `scripts/inspect_project.js` | 3, 4, 5, 6, 7, 8 and the added map |
 | 6 | `scripts/check_proof.js` | 20, 23 |
 | 7 | `scripts/render.js` | 9, 13, 14, 16, 17, 19 |
-| 8 | `agents/reader.md` | 3, 10 |
+| 8 | `agents/reader.md` | 9, 10 |
 | 9 | `references/phase-1-discover.md` | 13, 14, 15, 19, 21, 23 |
 | 10 | `schemas/architecture.json` | 9 |
 | 11 | `schemas/phase-1.json` | 12, 16, 17, 18 |
