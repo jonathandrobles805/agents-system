@@ -10,7 +10,7 @@ import { isAbsolute, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMap } from '../map/build.js';
 import { loadSections } from '../sections.js';
-import { facts } from './facts.js';
+import { facts, named } from './facts.js';
 
 const CLI = fileURLToPath(new URL('../../bin/factory.js', import.meta.url));
 // Section -> the rule a missing one breaks. The others may be absent.
@@ -35,7 +35,8 @@ const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*
 const ARROW = /→|->/;
 const MAP_ID = /^(route|env|table|event|key|consumer):/;
 const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:)/;
-// A Consumers row counting the indirect consumers of a section it does not list (factory intake facts), and the length past which a list is unreadable.
+// A Consumers row counting the consumers of a section that factory intake facts does not name, and the length past
+// which a list is hard to read (a warning; twice that, an error).
 const SUMMARY = /^section (.+): (\d+) more\b/;
 const CONSUMERS_MAX = 50;
 
@@ -285,10 +286,11 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     }
     reached.push({ j, targets: t });
     const counted = new Set();
+    const name = named(t, j);
     for (const f of fields('Consumers').filter((x) => SUMMARY.test(bare(x)) && impactTargets(tagOf(x)) === targets)) {
       const [, sec, n] = SUMMARY.exec(bare(f));
-      const rest = (j.impacted?.[sec] ?? []).filter((e) => !e.direct && !listed.has(e.file)).map((e) => e.file);
-      if (rest.length !== Number(n)) out.C3.push(`C3: "- section ${sec}: ${n} more" [verified: ${cmd}]: impact links ${rest.length} more indirect file(s) in section ${sec}`);
+      const rest = (j.impacted?.[sec] ?? []).filter((e) => !name(e) && !listed.has(e.file)).map((e) => e.file);
+      if (rest.length !== Number(n)) out.C3.push(`C3: "- section ${sec}: ${n} more" [verified: ${cmd}]: impact leaves ${rest.length} file(s) to count in section ${sec}`);
       for (const x of rest) counted.add(x);
     }
     const missing = sorted([...j.linked].filter((f) => !listed.has(f) && !counted.has(f) && !t.includes(f)));
@@ -303,12 +305,16 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       continue;
     }
     const u = j.unknown;
-    const unread = sorted(new Set([...u.targets.map((x) => x.target), ...[...u.files, ...u.unresolved_callers, ...u.mentions].map((x) => x.file), ...u.pack_errors.map((p) => p.id), ...u.packs_disabled]));
+    // Files not fully read may be counted per reason instead ("<reason>: <n>", as factory intake facts prints a long list).
+    const perReason = Object.entries(u.by_reason).every(([k, n]) => shown.some((f) => f.text.includes(`${k}: ${n}`)));
+    const unread = sorted(new Set([...u.targets.map((x) => x.target), ...[...(perReason ? [] : u.files), ...u.unresolved_callers, ...u.mentions].map((x) => x.file), ...u.pack_errors.map((p) => p.id), ...u.packs_disabled]));
     const unnamed = unread.filter((x) => !shown.some((f) => f.text.includes(x)));
     if (unnamed.length) out.C3.push(`C3: "- Impact is ${j.status}" [verified: ${cmd}] does not name ${unnamed.length} item${unnamed.length > 1 ? 's' : ''} impact could not read: ${list(unnamed)}`);
   }
 
-  if (fields('Consumers').length > CONSUMERS_MAX) warnings.push(`## Consumers has ${fields('Consumers').length} lines: list direct consumers and their tests, and count the rest as "- section <id>: <n> more" (factory intake facts)`);
+  const long = `name what factory intake facts names, and count the rest as "- section <id>: <n> more"`;
+  if (fields('Consumers').length > 2 * CONSUMERS_MAX) out.C3.push(`C3: ## Consumers has ${fields('Consumers').length} lines, past ${2 * CONSUMERS_MAX}: ${long}`);
+  else if (fields('Consumers').length > CONSUMERS_MAX) warnings.push(`## Consumers has ${fields('Consumers').length} lines: ${long}`);
   if (lines.some((l) => /^\s*[-*]\s+Request:\s*vague\b/i.test(l)) && !fields('Decisions').length) warnings.push('the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer');
 
   // C4: compatibility from the rule table (AIP-180, Stripe), and a decided row for a break.

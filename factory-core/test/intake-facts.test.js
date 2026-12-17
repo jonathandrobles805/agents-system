@@ -85,6 +85,26 @@ test('intake facts: direct consumers, their tests and the target folder are list
   assert.match(runCli(root, ['intake', 'facts', 'listHistory']).out, /^ {2}section ui: 2 more$/m);
 });
 
+test('intake facts: past 30 direct consumers, impact\'s top-ranked ones (must_review) and the targets\' folder are named; the rest, direct or not, is counted per section', (t) => {
+  const many = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
+  // a test in the target's folder that impact ranks low is still named
+  const root = fixture(t, { ...many, 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n" });
+  const c = facts(root, ['listHistory']).consumers;
+  const j = JSON.parse(runCli(root, ['impact', 'src/services/history-service.js', '--json']).out);
+  const top = new Set(j.must_review.map((m) => m.file));
+  const named = c.in_repo.map((f) => f.file);
+  assert.ok(named.includes('src/services/routes.e2e.test.js'), named.join('\n'));
+  assert.ok(named.every((f) => top.has(f) || f.startsWith('src/services/')), named.join('\n'));
+  assert.ok(named.filter((f) => f.startsWith('src/ui/many/')).length < 35);
+  assert.equal(named.length + c.more.reduce((n, m) => n + m.files, 0), Object.values(j.impacted).flat().length);
+});
+
+test('intake facts: past 30 files impact could not read, they are counted per reason, not named', (t) => {
+  const rb = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`src/services/r${i}.rb`, 'def r\n  1\nend\n']));
+  const c = facts(fixture(t, rb), ['listHistory']).consumers;
+  assert.deepEqual(c.to_confirm.filter((x) => /\.rb$|files not fully read/.test(x.item)), [{ item: '35 files not fully read', why: 'dynamic-import: 1, no-extractor-for-language: 34' }]);
+});
+
 test('intake facts: risk tags of the reached sections, from the cards', (t) => {
   const r = facts(fixture(t), ['canRead']);
   assert.deepEqual(r.risk_tags, [{ tag: 'auth', files: ['src/security/permissions.js'], source: 'verified: factory impact src/security/permissions.js' }]);

@@ -141,6 +141,19 @@ function match(name, { map, files, resolve, rowsFor }) {
   return [];
 }
 
+// The consumers a goal names (the check holds goals to the same rule); the rest is counted per section.
+// Always the targets' own folder, tests included. Then what a change most often touches: the direct
+// consumers and the tests that use them or a target beyond what a barrel re-exports; past CAP direct
+// ones, impact's top-ranked files instead, so the list stays readable.
+export function named(ids, r) {
+  const all = Object.values(r.impacted).flat();
+  const direct = all.filter((f) => f.direct).map((f) => f.file);
+  const firsthand = new Set([...ids, ...direct]);
+  const top = new Set(r.must_review.map((m) => m.file));
+  const near = new Set(ids.map((t) => posix.dirname(t)));
+  return (f) => near.has(posix.dirname(f.file)) || (direct.length > CAP ? top.has(f.file) : f.direct || (isTest(f.file) && firsthand.has(f.via) && !f.weak));
+}
+
 // What factory impact says about the ids: in-repo files with reasons, outside
 // consumers, risk tags, and a partial or unknown answer as items to confirm.
 // One run for all of them: each run searches the whole repo (its safety net).
@@ -149,11 +162,7 @@ function consumersOf(root, map, ids) {
   const source = command('impact', ...ids);
   const all = Object.entries(r.impacted).flatMap(([section, list]) => list.map((f) => ({ ...f, section }))).sort((a, b) => (a.file < b.file ? -1 : 1));
   const files = new Set(all.map((f) => f.file));
-  // Listed in full: what a change most often touches (direct consumers, the tests that use them or a
-  // target beyond what a barrel re-exports, the targets' own folder); the rest is counted per section.
-  const firsthand = new Set([...ids, ...all.filter((f) => f.direct).map((f) => f.file)]);
-  const near = new Set(ids.map((t) => posix.dirname(t)));
-  const full = (f) => f.direct || near.has(posix.dirname(f.file)) || (isTest(f.file) && firsthand.has(f.via) && !f.weak);
+  const full = named(ids, r);
   const in_repo = all.filter(full).map(({ file, reason, at }) => ({ file, reason, at }));
   const counts = new Map();
   for (const f of all.filter((x) => !full(x))) counts.set(f.section, (counts.get(f.section) ?? 0) + 1);
@@ -171,7 +180,8 @@ function consumersOf(root, map, ids) {
   const u = r.unknown;
   const to_confirm = r.status === 'complete' ? [] : [
     ...u.targets.map((t) => ({ item: t.target, why: `not read (${t.reason})` })),
-    ...u.files.map((f) => ({ item: f.file, why: f.reason || `partial: ${f.partial.join(', ')}` })),
+    ...(u.files.length > CAP ? [{ item: `${u.files.length} files not fully read`, why: Object.entries(u.by_reason).map(([k, n]) => `${k}: ${n}`).join(', ') }]
+      : u.files.map((f) => ({ item: f.file, why: f.reason || `partial: ${f.partial.join(', ')}` }))),
     ...u.unresolved_callers.map((c) => ({ item: c.at, why: `${c.kind}${c.detail ? ' ' + c.detail : ''}` })),
     ...u.mentions.map((m) => ({ item: m.at, why: `names "${m.hit}" with no link` })),
   ];

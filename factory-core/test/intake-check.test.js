@@ -151,6 +151,8 @@ test('C3: a partial answer may be a fact: [verified: factory impact <the same ta
   runCli(root, ['map', 'build']);
   const row = (text, tag) => cleanGoal(root).replace('\n\n## Compatibility', `\n- Impact is partial: ${text} ${tag}\n\n## Compatibility`);
   assert.equal(check(row('`src/services/tool.rb` is Ruby, which the map does not read', `[verified: ${IMPACT}]`), root).code, 0);
+  // or as counts per reason, the way factory intake facts prints a long list
+  assert.equal(check(row('1 file not fully read (no-extractor-for-language: 1)', `[verified: ${IMPACT}]`), root).code, 0);
   assert.deepEqual(errors(check(row('nothing else uses it', `[verified: ${IMPACT}]`), root)), [`C3: "- Impact is partial" [verified: ${IMPACT}] does not name 1 item impact could not read: src/services/tool.rb`]);
   assert.deepEqual(errors(check(row('`tool` is Ruby', '[verified: src/services/tool.rb:1]'), root)), [`C3: ${IMPACT} is partial: add "- Impact is partial: <what was confirmed> [decided: name, date, D<n>]", or "- Impact is partial: <each item it could not read> [verified: ${IMPACT}]", to Consumers`]);
 });
@@ -158,9 +160,26 @@ test('C3: a partial answer may be a fact: [verified: factory impact <the same ta
 test('C3: "- section <id>: <n> more" counts the indirect consumers of a section that are not listed; a direct one is listed by path', () => {
   const summed = (n) => cleanGoal().replace(`- src/ui/history.js [verified: ${IMPACT}]\n- src/ui/widget.js [verified: ${IMPACT}]`, `- section ui: ${n} more [verified: ${IMPACT}]`);
   assert.equal(check(summed(2)).code, 0, check(summed(2)).out);
-  assert.deepEqual(errors(check(summed(3))), [`C3: "- section ui: 3 more" [verified: ${IMPACT}]: impact links 2 more indirect file(s) in section ui`]);
+  assert.deepEqual(errors(check(summed(3))), [`C3: "- section ui: 3 more" [verified: ${IMPACT}]: impact leaves 2 file(s) to count in section ui`]);
   const direct = check(cleanGoal().replace(`- src/events/listeners.js [verified: ${IMPACT}]`, `- section backend: 1 more [verified: ${IMPACT}]`));
-  assert.deepEqual(errors(direct), [`C3: "- section backend: 1 more" [verified: ${IMPACT}]: impact links 0 more indirect file(s) in section backend`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/events/listeners.js`]);
+  assert.deepEqual(errors(direct), [`C3: "- section backend: 1 more" [verified: ${IMPACT}]: impact leaves 0 file(s) to count in section backend`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/events/listeners.js`]);
+});
+
+test('C3: a test in the targets\' folder is named, never counted', () => {
+  const root = makeFixture({ files: { 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n" } });
+  runCli(root, ['map', 'build']);
+  const counted = cleanGoal(root).replace(`- src/services/routes.e2e.test.js [verified: ${IMPACT}]`, `- section quality: 1 more [verified: ${IMPACT}]`);
+  assert.deepEqual(errors(check(counted, root)), [`C3: "- section quality: 1 more" [verified: ${IMPACT}]: impact leaves 0 file(s) to count in section quality`, `C3: ${IMPACT} links 1 file the Consumers do not list: src/services/routes.e2e.test.js`]);
+});
+
+test('C3: past 30 direct consumers, the goal names impact\'s top-ranked ones and counts the rest per section, as factory intake facts prints them', () => {
+  const many = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
+  const root = makeFixture({ files: many });
+  runCli(root, ['map', 'build']);
+  const c = JSON.parse(runCli(root, ['intake', 'facts', 'listHistory', '--json']).out).consumers;
+  const rows = [...c.in_repo.map((f) => `- ${f.file} [verified: ${IMPACT}]`), ...c.more.map((m) => `- section ${m.section}: ${m.files} more [verified: ${IMPACT}]`)];
+  const r = check(cleanGoal(root).replace(/(## Consumers\n\n)(?:- .*\n)+/, `$1${rows.join('\n')}\n`), root);
+  assert.equal(r.code, 0, r.out);
 });
 
 test('C3: consumers are checked against the files that define the contract names (factory intake facts), not only the seeds the goal chose', () => {
@@ -343,9 +362,11 @@ test('warnings never block: vague and escape words, adjectives with no fit crite
   assert.deepEqual(warnings(accepted), []);
 });
 
-test('warnings: a goal marked "Request: vague" with no Decisions, and a Consumers section over 50 lines', () => {
+test('a goal marked "Request: vague" with no Decisions warns; a Consumers section warns over 50 lines and fails over 100', () => {
   const vague = check(cleanGoal().replace('## What we want', '- Request: vague\n\n## What we want').replace(/## Decisions\n\n- D1:.*\n/, '## Decisions\n'));
   assert.ok(warnings(vague).includes('warning: the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer'), vague.out);
   const long = check(cleanGoal().replace('\n## Compatibility', `${`- docs/api.md [verified: ${IMPACT}]\n`.repeat(50)}\n## Compatibility`));
-  assert.ok(warnings(long).includes('warning: ## Consumers has 56 lines: list direct consumers and their tests, and count the rest as "- section <id>: <n> more" (factory intake facts)'), long.out);
+  assert.ok(warnings(long).includes('warning: ## Consumers has 56 lines: name what factory intake facts names, and count the rest as "- section <id>: <n> more"'), long.out);
+  const longer = check(cleanGoal().replace('\n## Compatibility', `${`- docs/api.md [verified: ${IMPACT}]\n`.repeat(95)}\n## Compatibility`));
+  assert.deepEqual(errors(longer), ['C3: ## Consumers has 101 lines, past 100: name what factory intake facts names, and count the rest as "- section <id>: <n> more"']);
 });
