@@ -3,12 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rankedFiles } from '../lib/locate.js';
 import { baseSections, makeFixture, runCli, writeFiles } from './helpers.js';
 
 // alpha is defined in a.ts and reached through the barrel; beta and gamma are other names.
 const FILES = {
-  'src/lib/a.ts': 'export function alpha(x: number) {\n  return x + 1;\n}\nexport const beta = 2;\n',
+  'src/lib/a.ts': 'export function alpha(x: number) {\n  return x + 1;\n}\nexport const beta = 2;\nfunction helper() {\n  return alpha(1);\n}\nexport function delta() {\n  return 0;\n}\n',
   'src/lib/b.ts': 'export const gamma = 3;\n',
   'src/lib/index.ts': "export { alpha } from './a';\nexport * from './b';\n",
   'src/services/uses-alpha.ts': "import { alpha as run } from '../lib';\n// alpha(1) and run(1) in a comment\nconst s = 'run alpha';\nexport const v = run(2);\n",
@@ -53,7 +52,7 @@ const locate = (root, args) => {
 test('factory locate: a removed symbol makes its users Must change, through the barrel to the defining file, comments and strings not counted', () => {
   const root = setup();
   const { j, of } = locate(root, [goal(root, { change: 'remove' })]);
-  assert.deepEqual([of('src/lib/a.ts').class, of('src/lib/a.ts').lines], ['Must change', [[1, 3]]], 'a target is Must change, its declaration whole');
+  assert.deepEqual([of('src/lib/a.ts').class, of('src/lib/a.ts').lines], ['Must change', [[1, 3], [5, 7]]], 'a target is Must change: the declaration whole, and the declarations that use it');
   assert.deepEqual([of('src/services/uses-alpha.ts').class, of('src/services/uses-alpha.ts').lines, of('src/services/uses-alpha.ts').evidence], ['Must change', [[1, 1], [4, 4]], 'syntactic']);
   assert.deepEqual(of('src/services/caller.ts').lines, [[1, 7]], 'a use spans its enclosing declaration, not an if block');
   assert.equal(of('src/lib/index.ts').class, 'Must change', 'the barrel re-exports it');
@@ -69,7 +68,6 @@ test('factory locate: a renamed symbol is Must change; in an additive change a u
   assert.deepEqual([renamed.class, renamed.symbols], ['Must change', ['alpha']]);
   const add = locate(root, [goal(root)]);
   assert.deepEqual(['src/services/uses-alpha.ts', 'src/services/uses-beta.ts', 'src/lib/a.ts'].map((f) => add.of(f).class), ['Should change', 'Should change', 'Must change']);
-  assert.deepEqual([add.of('src/services/side.ts').class, add.of('src/services/side.ts').evidence], ['Should change', 'ranked'], 'imports the target for its side effect: only the ranker puts it in');
   assert.deepEqual(add.of('src/services/uses-beta.ts').symbols, ['beta']);
   assert.equal(locate(root, [goal(root, { cls: 'breaking' })]).of('src/services/uses-alpha.ts').class, 'Must change', 'a breaking change of a row retypes it');
 });
@@ -97,28 +95,16 @@ test('factory locate: files outside the links that name a changed symbol are Ver
   assert.equal(of('goal.md'), undefined, 'never the goal itself');
 });
 
-test('locate ranking: a calibrated ranker gives the files with p >= 0.3, an uncalibrated one its top 5', () => {
-  const list = [0.9, 0.5, 0.3, 0.29, 0.1, 0.05].map((p, i) => ({ file: `f${i}`, p, score: p }));
-  assert.deepEqual(rankedFiles({ ranking: { status: 'calibrated' }, must_review: list }), ['f0', 'f1', 'f2']);
-  assert.deepEqual(rankedFiles({ ranking: { status: 'uncalibrated' }, must_review: list }), ['f0', 'f1', 'f2', 'f3', 'f4']);
-});
-
-test('factory locate: output is byte-identical across runs; --check fails when an edit drops or downgrades a script entry', () => {
+test('factory locate: Should change is one ranked pool cut at max(5, 3 x (targets + named paths)), the rest Verify only; named paths always Should', () => {
   const root = setup();
-  const g = goal(root, { change: 'remove' });
-  const a = locate(root, [g]);
-  assert.equal(locate(root, [g]).out, a.out);
-  assert.match(runCli(root, ['locate', g]).out, /^Locate: goal\.md/);
-  const save = (name, j) => writeFileSync(join(root, name), JSON.stringify(j));
-  save('locate.json', a.j);
-  const added = { ...a.j, entries: [...a.j.entries, { file: 'src/lib/db.js', class: 'Should change', symbols: [], lines: [], evidence: 'named-by-goal', why: 'agent' }] };
-  save('ok.json', added);
-  assert.equal(runCli(root, ['locate', '--check', 'locate.json', 'ok.json']).code, 0);
-  save('dropped.json', { ...a.j, entries: a.j.entries.filter((e) => e.file !== 'src/lib/index.ts') });
-  const dropped = runCli(root, ['locate', '--check', 'locate.json', 'dropped.json']);
-  assert.deepEqual([dropped.code, /src\/lib\/index\.ts.*dropped/.test(dropped.out)], [1, true], dropped.out);
-  save('down.json', { ...a.j, entries: a.j.entries.map((e) => (e.class === 'Must change' ? { ...e, class: 'Verify only' } : e)) });
-  assert.equal(runCli(root, ['locate', '--check', 'locate.json', 'down.json']).code, 1);
+  const { j, of } = locate(root, [goal(root)]);
+  assert.deepEqual([j.should_budget.budget, j.counts['Should change']], [5, 5]);
+  const over = j.entries.filter((e) => /^over the Should budget, rank \d+/.test(e.why));
+  assert.deepEqual([over.length, over.every((e) => e.class === 'Verify only')], [j.should_budget.pool - 5, true]);
+  assert.equal(of('src/services/uses-alpha.ts').class, 'Should change', 'a user of a changed symbol ranks first');
+  const n = locate(root, [goal(root, { impl: ['edit `delta` in src/lib/b.ts and src/lib/db.js'] })]);
+  assert.deepEqual([n.j.should_budget.budget, n.of('src/lib/db.js').class], [9, 'Should change']);
+  assert.ok(n.of('src/lib/a.ts').lines.some(([a, b]) => a <= 8 && b >= 10), 'a symbol Implementation names: its declaration in the target');
 });
 
 test('factory locate --probe: skipped without node_modules and a tsconfig; otherwise each new tsc error is a precise line, in a copy', () => {

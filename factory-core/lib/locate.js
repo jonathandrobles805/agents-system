@@ -13,7 +13,7 @@ import { parseChange } from './intake/facts.js';
 import { readMap } from './map/build.js';
 import { belowSyntactic, readText } from './map/coverage.js';
 import { ID, importTable, matchParen, skipString } from './map/extract.js';
-import { lineIndex, stringSpans, stripComments } from './map/source.js';
+import { CODE_EXT, lineIndex, stringSpans, stripComments } from './map/source.js';
 import { escape, findMentions, mentionTerms } from './mentions.js';
 import { listFiles } from './repo.js';
 import { PATH, readGoal, triage } from './triage.js';
@@ -21,10 +21,12 @@ import { PATH, readGoal, triage } from './triage.js';
 export const CLASSES = ['Must change', 'Regenerate', 'Should change', 'Verify only', 'No impact'];
 const BREAKS = new Set(['remove', 'rename', 'type']);
 const PROBE_MS = 10 * 60 * 1000;
-// Ranked co-change files: the ranker's p is calibrated, so 0.3 means about one in three changes with the targets; uncalibrated scores mean
-// nothing alone, so only the top 5. Either way a handful, inside the plan's 3x focus budget.
-const RANKED_P = 0.3;
-const RANKED_TOP = 5;
+// Should change is a budget, not a rule (the plan's focus: at most 3x the real change). Bonuses on impact's score:
+// a barrel or registry, and each changed symbol a file uses.
+const BUDGET_MIN = 5;
+const BUDGET_PER_FILE = 3;
+const BARREL_BONUS = 1;
+const SYMBOL_BONUS = 0.5;
 // What stands before a name that declares it: its whole body is then the range.
 const DECL = /(?:\b(?:function\*?|class|const|let|var|interface|type|enum|namespace|async|static|get|set|public|private|protected|readonly)\s+|^\s*)$/;
 // A block a statement opens, not a declaration: a use inside it spans the declaration around it.
@@ -35,8 +37,6 @@ const word = (n) => n.split('.').pop();
 // The module a path names: its stem, or its folder for an index file (`../lib` and `src/lib/index.ts` are both lib).
 const stem = (p) => posix.basename(p).replace(/\..*$/, '');
 const moduleName = (p) => (stem(p) === 'index' ? stem(posix.dirname(p)) : stem(p));
-
-export const rankedFiles = (r) => (r.ranking.status === 'calibrated' ? r.must_review.filter((m) => m.p >= RANKED_P) : r.must_review.slice(0, RANKED_TOP)).map((m) => m.file);
 
 // name -> { op, to }: the Contract rows (a `change` row retypes its name when the goal is breaking) and every `--change` an intake facts tag cites.
 function changedSymbols({ sections, fields, breaking }) {
@@ -143,7 +143,9 @@ export function locate(root, goalPath, { probe = false } = {}) {
   // Files no link reaches that name a changed symbol or a target's module: configs, JSON, generated code outside the map.
   const mentioned = new Set(findMentions(root, [...new Set([...names.map(word).filter((w) => w.length >= 3), ...targets.flatMap(mentionTerms)])], listFiles(root))
     .map((m) => m.file).filter((f) => f !== relative(root, goalPath)));
-  const ranked = new Set(rankedFiles(r));
+  const ranked = new Set(r.must_review.map((m) => m.file));
+  // Words the Implementation rows quote: in a target, their declarations are lines to read too.
+  const implNames = goal.fields.filter((f) => /^Implementation:/i.test(f.text)).flatMap((f) => [...f.text.matchAll(new RegExp(`\`(${ID})\``, 'g'))].map((m) => m[1]));
   const dirs = new Set(targets.map(posix.dirname));
   const barrel = (f) => BARREL.test(f) && g.outOf(f).some((e) => targets.includes(e.to) || dirs.has(posix.dirname(e.to)));
   const reshapes = [...symbols.values()].some((s) => ['add', 'rename', 'remove'].includes(s.op));
@@ -157,14 +159,15 @@ export function locate(root, goalPath, { probe = false } = {}) {
     u.lines.push(lines);
   };
   for (const f of files) {
-    const code = readText(join(root, f));
+    // Identifiers are read in code only: a README naming a symbol is a mention, not a use.
+    const code = CODE_EXT.test(f) ? readText(join(root, f)) : null;
     if (code === null) continue;
     // The names f takes from a target: an edge's names (through a barrel), else the imports whose path names the target's module.
     // The changed symbols too, by name and under an alias (`import { a as b }`).
     const edges = g.outOf(f, 'imports').filter((e) => targets.includes(e.to));
     const taken = new Set([...edges.flatMap((e) => e.names ?? []), ...symbols.keys()]);
     const mods = new Set(edges.map((e) => moduleName(e.to)));
-    const locals = new Map([...names.map((n) => [word(n), n]), ...[...importTable(code)].filter(([, e]) => taken.has(e.imported) || mods.has(moduleName(e.spec)))
+    const locals = new Map([...names.map((n) => [word(n), n]), ...(targets.includes(f) ? implNames.map((n) => [n, n]) : []), ...[...importTable(code)].filter(([, e]) => taken.has(e.imported) || mods.has(moduleName(e.spec)))
       .map(([as, e]) => [as, ['*', 'default'].includes(e.imported) ? as : e.imported])]);
     if (locals.size) for (const u of uses(code, locals)) hit(f, u.symbol, u.lines);
   }
@@ -176,6 +179,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
       files.add(file);
     }
   }
+  const impactScore = new Map(r.candidates.map((c) => [c.file, c.p ?? c.score]));
   const linked = (f) => targets.some((t) => g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f));
   const packNodes = new Set(targets.flatMap((t) => g.outOf(t).filter((e) => e.producer?.startsWith('pack:')).map((e) => e.to)));
   const packLinked = (f) => g.outOf(f).some((e) => e.producer?.startsWith('pack:') && (targets.includes(e.to) || packNodes.has(e.to)));
@@ -185,20 +189,31 @@ export function locate(root, goalPath, { probe = false } = {}) {
     const syms = [...(u?.symbols ?? [])].sort();
     const ops = syms.filter((s) => BREAKS.has(symbols.get(s)?.op)).map((s) => `${symbols.get(s).op} ${s}`);
     const precise = p.lines?.get(file);
-    const [cls, why] = targets.includes(file) ? ['Must change', 'a target of the goal']
+    let [cls, why, pool] = targets.includes(file) ? ['Must change', 'a target of the goal']
       : (node?.tags?.includes('generated') && (linked(file) || u || mentioned.has(file))) || (mentioned.has(file) && packLinked(file)) ? ['Regenerate', 'a generated file made from a target: regenerate it, never edit it']
         : precise ? ['Must change', 'tsc fails here once the contract changes']
           : ops.length ? ['Must change', `uses what the goal changes: ${ops.join(', ')}`]
             : named.has(file) ? ['Should change', 'named by the goal']
-              : u ? ['Should change', `uses ${syms.join(', ')}: callers are where a feature is wired in`]
-                : reshapes && barrel(file) ? ['Should change', 're-exports or registers the target\'s module, and a symbol is added, renamed or removed']
-                  : ranked.has(file) ? ['Should change', 'the ranker predicts it changes with the targets']
+              : u ? ['Should change', `uses ${syms.join(', ')}: callers are where a feature is wired in`, true]
+                : reshapes && barrel(file) ? ['Should change', 're-exports or registers the target\'s module, and a symbol is added, renamed or removed', true]
+                  : ranked.has(file) ? ['Should change', 'the ranker predicts it changes with the targets', true]
                     : linked(file) ? ['Verify only', 'linked to a target, uses none of its symbols']
-                      : mentioned.has(file) ? ['Verify only', 'names a changed symbol or a target\'s module, with no link the map can see']
+                      : mentioned.has(file) ? ['Should change', 'names a changed symbol or a target\'s module, with no link the map can see', true]
                         : !node || belowSyntactic(node.read) ? ['Verify only', `coverage ${node?.read ?? 'unread'}${node?.reason ? ` (${node.reason})` : ''}: the map cannot say it is safe`]
                           : ['No impact', 'in the blast radius, uses none of the changed symbols'];
     const evidence = precise ? 'precise' : u ? 'syntactic' : named.has(file) ? 'named-by-goal' : ranked.has(file) && cls === 'Should change' ? 'ranked' : 'syntactic';
-    return { file, class: cls, symbols: syms, lines: merge([...(precise ?? []), ...(u?.lines ?? [])]), evidence, why };
+    // Tests run whatever they use: they never take a Should slot.
+    if (pool && isTest(file)) [cls, why, pool] = ['Verify only', `a test: ${why}`, false];
+    const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length;
+    return { file, class: cls, symbols: syms, lines: merge([...(precise ?? []), ...(u?.lines ?? [])]), evidence, why, ...(pool ? { score } : {}) };
+  });
+  // The pool past the budget stays listed, as Verify only: never No impact.
+  // Named tests stay Should but do not grow the budget: the real change it estimates is code and config.
+  const budget = Math.max(BUDGET_MIN, BUDGET_PER_FILE * new Set([...targets, ...[...named].filter((f) => !isTest(f))]).size);
+  const pool = entries.filter((e) => e.score !== undefined).sort((a, b) => b.score - a.score || (a.file < b.file ? -1 : 1));
+  pool.forEach((e, i) => {
+    if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });
+    delete e.score;
   });
   // The tests of Must change files run, whatever they use.
   const must = new Set(entries.filter((e) => e.class === 'Must change').map((e) => e.file));
@@ -212,6 +227,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     goal_sha256: createHash('sha256').update(readFileSync(goalPath)).digest('hex'),
     lane: triage(root, goalPath, null, r).lane,
     impact_status: r.status,
+    should_budget: { budget, pool: pool.length, over: Math.max(0, pool.length - budget) },
     probe: { ran: p.ran, reason: p.reason },
     symbols: Object.fromEntries(symbols),
     counts: Object.fromEntries(CLASSES.map((c) => [c, entries.filter((e) => e.class === c).length])),
@@ -235,7 +251,7 @@ export function checkLocate(script, edited) {
 export function formatLocate(l) {
   return [
     `Locate: ${l.goal} (lane ${l.lane}, impact ${l.impact_status}; probe ${l.probe.ran ? 'ran' : 'not run'}: ${l.probe.reason})`,
-    Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · '),
+    `${Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · ')} (Should budget ${l.should_budget.budget}: ${l.should_budget.pool} ranked, ${l.should_budget.over} over it, now Verify only)`,
     ...CLASSES.slice(0, -1).flatMap((k) => {
       const list = l.entries.filter((e) => e.class === k);
       return list.length ? ['', `${k}:`, ...list.map((e) => `  ${e.file}${e.lines.length ? `  ${e.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(',')}` : ''}  (${e.evidence}; ${e.why})`)] : [];
