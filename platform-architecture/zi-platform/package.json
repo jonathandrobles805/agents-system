@@ -1,0 +1,7 @@
+{
+  "name": "zi-platform",
+  "private": true,
+  "type": "module",
+  "description": "Not a package. Tells Node that the skill's scripts use import, wherever the skill is installed.",
+  "engines": { "node": ">=22" }
+}

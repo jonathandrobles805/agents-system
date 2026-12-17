@@ -104,6 +104,21 @@
       },
       "tested_by": "runner.js loads it and refuses an unknown check name or a next step that does not exist; the Stage 2 runs walk both paths.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "package.json": {
+      "rules": [
+        "R34"
+      ],
+      "six_questions": {
+        "need": "Node must know the scripts in scripts/ and templates/ use import; without this file they break when the skill is installed outside a folder that already says so.",
+        "then_what": "Every script in the skill must use import and export, and none may use require; check_skill.js already runs node --check on each one.",
+        "fit": "It matches the owner's repository, whose own package.json also says type module, so the scripts behave the same inside and outside the repo.",
+        "later": "If a future script ever needs a package, this file is where it would be listed, and PLAN.md decision D3 would have to change first.",
+        "undo": "Easy: delete the file and rename the scripts to .mjs, but every path in flow.json and the references would change.",
+        "simpler": "Renaming the scripts to .mjs was considered, but it changes the 33 file names the owner already approved."
+      },
+      "tested_by": "check_skill.js parses it, and every script is run with node from outside the repository during the Stage 2 runs.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }

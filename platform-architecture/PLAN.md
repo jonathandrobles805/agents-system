@@ -483,7 +483,7 @@ Also build `tools/check_skill.js`, `tools/build-record.json` and the sample proj
 
 **Done when:**
 - [x] Every rule that a project can break, R1 to R34, has its planted mistake in `test-projects/planted-mistakes.md`: built now, or written down and built in the stage that creates its format
-- [ ] The first two tests have been run without the skill, and the results are saved as the baseline. This runs alongside Stage 2, because it uses no Stage 2 file. Stage 2 is not ticked done until it is saved
+- [x] The first two tests have been run without the skill, and the results are saved as the baseline. This runs alongside Stage 2, because it uses no Stage 2 file. Stage 2 is not ticked done until it is saved
 - [x] `check_skill.js` fails a deliberately bad skill
 
 ### Stage 2: The engine and Phase 1 (12 files)
