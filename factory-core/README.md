@@ -205,7 +205,7 @@ It warns when a pattern matches no file (a dead pattern) or a section has no pat
 | `consumes` | no | Sections this one depends on. Must be real section ids. |
 | `co_change` | no | "If this changes, also update that": `{ when, also_update, why }`, both as path patterns. |
 | `invariants` | no | Rules that must always hold. |
-| `risk` | no | `{ paths, tags }`. Tags must come from `risk_tags` in sections.json. |
+| `risk` | no | `{ paths, tags }`. Tags must come from `risk_tags` in sections.json. `factory init` proposes rules for every section but docs, from whole words of a code file's path segments (`sessions/`, `RbacGuard.ts`, `billing-invoice.ts`; never `authority` or `tokens`): auth, payments, secrets, migrations. They carry `"status": "proposed"` and their `evidence`, skip tests, and are listed in init's review list for a person to check. |
 
 **Sub-section cards.** A top-level section must have a card. A sub-section may have its own (`factory/cards/ui.forms.json`). Any field it leaves out comes from the parent's card. The one exception is `risk`: risk rules from every card up the chain always add together. Adding a level can never quietly drop a risk tag.
 
@@ -633,7 +633,7 @@ How well it does (`eval/intake/README.md`): on the intake dataset it catches all
 
 Files are the impact targets plus every repo path the goal's Contract and Implementation rows name. Sections are the sections of those files (a file no section owns counts as `(no section)`), not every section impact reaches; `quality` (tests) and `knowledge` (docs) never count.
 
-Then: a partial impact raises lane 0 or 1 by one and never pushes 2 to 3 (partial is normal on a real repo), an unknown one means lane 2 or higher, and `--prev` keeps the higher of the two lanes. The JSON holds `lane`, `lane_name`, `reasons` (every rule that fired), `runs` (the lane's steps), `reviewers` (`routed`: the sections counted; `forced_by_risk`: each risk tag and its reviewer, `null` when none is configured) and `impact_status`. Reviewers default to security for auth, payments and secrets, data for migrations; `"risk_reviewers": {"auth": "identity"}` in `sections.json` overrides them.
+A `Security and privacy` row that names an auth, permission, role or session change, or personal data, counts as the `auth` risk tag (lane 2 or higher, security reviewer), unless its value is `none`, `no change` or `unchanged`. Then: a partial impact raises lane 0 or 1 by one and never pushes 2 to 3 (partial is normal on a real repo), an unknown one means lane 2 or higher, and `--prev` keeps the higher of the two lanes. The JSON holds `lane`, `lane_name`, `reasons` (every rule that fired), `runs` (the lane's steps), `reviewers` (`routed`: the sections counted; `forced_by_risk`: each risk tag and its reviewer, `null` when none is configured) and `impact_status`. Reviewers default to security for auth, payments and secrets, data for migrations; `"risk_reviewers": {"auth": "identity"}` in `sections.json` overrides them.
 
 ---
 

@@ -89,10 +89,10 @@ const fixture = (() => {
   };
 })();
 
-function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [] } = {}) {
+function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [], security = [] } = {}) {
   const D = '[decided: Ana, 2026-12-16, D1]';
   const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '', '## Consumers', '',
-    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), ''].join('\n');
+    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), '', '## Security and privacy', '', ...security.map((x) => `- ${x} ${D}`), ''].join('\n');
   writeFileSync(join(root, 'goal.md'), text);
   return 'goal.md';
 }
@@ -137,6 +137,17 @@ test('factory triage: compatibility is breaking only when its value says so', ()
   assert.equal(lane({ compat: ['Breaking: no', 'Compatible: not breaking, no breaking change'] }), 0);
   assert.equal(lane({ compat: ['Breaking: yes, accepted as v2'] }), 3);
   assert.equal(lane({ cls: 'breaking' }), 3);
+});
+
+test('factory triage: a Security and privacy row that names an auth, permission or session change, or personal data, is an auth risk', () => {
+  const root = fixture();
+  const t = (security) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], { security })]).j;
+  const d = t(['Idle timeout: the session is still destroyed', 'Risk tags: none on the reached sections']);
+  assert.deepEqual([d.lane, d.reviewers.forced_by_risk], [2, [{ tag: 'auth', reviewer: 'security' }]]);
+  assert.ok(d.reasons.includes('Security and privacy names an auth change: Idle timeout'), d.reasons.join('; '));
+  assert.equal(t(['pii: the export now holds personal data']).lane, 2);
+  assert.equal(t(['Roles and permissions: only admins may restore']).lane, 2);
+  for (const none of ['Permissions: none', 'auth: no change', 'Session handling: unchanged; the cookie stays', 'Risk tags: none on the reached sections', 'Signing: what is signed stays the same']) assert.equal(t([none]).lane, 0, none);
 });
 
 test('factory triage: sections.json risk_reviewers overrides the default reviewer', () => {

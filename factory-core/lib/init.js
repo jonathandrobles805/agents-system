@@ -23,6 +23,40 @@ import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
 import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './init/ladder.js';
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
+import { isTest } from './impact.js';
+import { isCode } from './map/coverage.js';
+
+// Risk words, matched against whole words of a path segment ("auth-guard", "RbacGuard", "sessions/"; never "authority" or "tokens").
+const RISK_WORDS = [
+  ['auth', /^(?:auth|sessions?|login|logout|passwords?|permissions?|rbac|roles?|oauth|jwt)$/],
+  ['payments', /^(?:payments?|billing|invoices?|charges?|stripe|refunds?)$/],
+  ['secrets', /^(?:secrets?|credentials?|vault|kms)$/],
+  ['migrations', /^migrations?$/],
+];
+// What impact's isTest calls a test, as patterns: a proposed folder rule never tags its tests.
+const NOT_TESTS = ['!**/__tests__/**', '!**/__mocks__/**', '!**/e2e/**', '!**/test/**', '!**/tests/**', '!**/*.test.*', '!**/*.spec.*', '!**/*.e2e.*'];
+const wordsOf = (seg) => seg.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').toLowerCase().split(/[^a-z0-9]+/);
+
+// Proposed risk rules for a section's code files (not tests, docs or images), by path words: a person reviews them, like the other proposals.
+function riskProposals(files, given) {
+  const found = new Map();
+  for (const f of files.filter((x) => isCode(x) && !isTest(x))) {
+    const segs = f.split('/');
+    segs.forEach((seg, i) => {
+      for (const [tag, re] of RISK_WORDS) {
+        const word = wordsOf(seg).find((w) => re.test(w));
+        if (!word || given.some((r) => r.tags.includes(tag) && matchesAny(f, r.paths))) continue;
+        if (!found.has(tag)) found.set(tag, new Map());
+        found.get(tag).set(i < segs.length - 1 ? `${segs.slice(0, i + 1).join('/')}/**` : f, word);
+      }
+    });
+  }
+  return [...found].sort(([a], [b]) => cmp(a, b)).map(([tag, m]) => {
+    const dirs = [...m.keys()].filter((p) => p.endsWith('/**')).map((p) => p.slice(0, -2));
+    const paths = [...m.keys()].filter((p) => !dirs.some((d) => p !== `${d}**` && p.startsWith(d))).sort(cmp);
+    return { paths: [...paths, ...NOT_TESTS], tags: [tag], status: 'proposed', evidence: `path words: ${[...new Set(paths.map((p) => m.get(p)))].sort(cmp).join(', ')}` };
+  });
+}
 
 export const DEFAULT_IGNORE = [
   '**/node_modules/**',
@@ -239,8 +273,12 @@ function where(ev) {
 const depthOf = (p) => (p ? p.replace(/\/(\*\*?)?$/, '').split('/').length : 0);
 const prefixOf = (p, depth) => p.replace(/\/(\*\*?)?$/, '').split('/').slice(0, depth).join('/');
 
-function reviewItems({ entries, conflicts, unread }) {
+function reviewItems({ entries, conflicts, unread, risks = [] }) {
   const items = [];
+  for (const { section, rule } of risks) {
+    const paths = rule.paths.filter((p) => !p.startsWith('!'));
+    items.push({ kind: 'risk', path: '', files: paths.length, text: `proposed risk: ${rule.tags[0]} in ${section}: ${paths.length} path(s), e.g. ${paths.slice(0, 3).join(', ')} (${rule.evidence})` });
+  }
   const byFile = new Map();
   for (const u of unread) {
     if (!byFile.has(u.file)) byFile.set(u.file, []);
@@ -331,6 +369,8 @@ function card(id, sectionPaths, files) {
   if (id === 'platform' && files.some((f) => /(^|\/)\.env[^/]*$/.test(f))) {
     risk.push({ paths: ['**/.env*'], tags: ['secrets'] });
   }
+  // Docs describe risky code without being it (MDX even counts as code).
+  if (id !== 'knowledge') risk.push(...riskProposals(files.filter((f) => matchesAny(f, sectionPaths)), risk));
   return {
     section: id,
     owner_agent: `${id}-agent`,
@@ -411,9 +451,10 @@ export function init(root, { force = false, check = false } = {}) {
   const result = placeAll(files, ev, keep);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files)]));
   // Written by people after the first run: created when missing, never replaced.
   const peopleFiles = [
-    ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(card(s, result.paths[s], files))]),
+    ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s])]),
     ['factory/map/declared.json', json([])],
     ['factory/map/consumers.json', json([])],
     ['factory/map/settings.json', json({ ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS })],
@@ -472,7 +513,7 @@ export function init(root, { force = false, check = false } = {}) {
   for (const e of result.entries) counts[e.status]++;
   log.push('');
   log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced. Why each one: ${PROVENANCE_FILE}.`);
-  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread });
+  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, risks: SECTION_ORDER.flatMap((section) => cards[section].risk.filter((r) => r.status === 'proposed').map((rule) => ({ section, rule }))) });
   if (review.lines.length) {
     log.push('');
     log.push(`To review (${review.total} item(s), largest first; "needs a section" must be added to factory/sections.json by a person):`);

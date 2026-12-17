@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { init, DEFAULT_IGNORE, proposeSections, packageSection } from '../lib/init.js';
 import { checkSections } from '../lib/sections.js';
 import { tempDir } from './helpers.js';
+import { matchesAny } from '../lib/glob.js';
 
 function repo(files) {
   const root = tempDir('v3init-');
@@ -186,4 +187,33 @@ test('root files: tool dotfiles and config formats go to platform, docs and imag
   assert.ok(paths.knowledge.includes('demo.png'));
   assert.ok(paths.knowledge.includes('CONTRIBUTING.md'));
   assert.deepEqual(entries.filter((e) => e.status === 'unplaced').map((e) => e.pattern), ['weird.bin']);
+});
+
+test('risk: init proposes risk tags in any section from whole words of path segments, never on tests', () => {
+  const { root, log } = run({
+    'package.json': '{"name":"app"}',
+    'src/services/sessions/store.ts': 'export const s = 1;\n',
+    'src/services/sessions/store.test.ts': 'test("x", () => {});\n',
+    'src/services/RbacGuard.ts': 'export const g = 1;\n',
+    'src/services/billing-invoice.ts': 'export const b = 1;\n',
+    'src/services/vault_client.ts': 'export const v = 1;\n',
+    'src/services/user-migration.ts': 'export const m = 1;\n',
+    'src/services/authority.ts': 'export const a = 1;\n',
+    'src/services/tokens.ts': 'export const t = 1;\n',
+    'src/services/__tests__/login.ts': 'export const l = 1;\n',
+    'src/services/assets/loginBackground.png': 'png',
+    'docs/guides/auth.md': '# Auth\n',
+    'docs/guides/session.mdx': '# Sessions\n',
+  });
+  const card = JSON.parse(readFileSync(join(root, 'factory/cards/backend.json'), 'utf8'));
+  const tags = (f) => card.risk.filter((r) => r.status === 'proposed' && matchesAny(f, r.paths)).flatMap((r) => r.tags).sort();
+  assert.deepEqual(tags('src/services/sessions/store.ts'), ['auth']);
+  assert.deepEqual(tags('src/services/RbacGuard.ts'), ['auth']);
+  assert.deepEqual(tags('src/services/billing-invoice.ts'), ['payments']);
+  assert.deepEqual(tags('src/services/vault_client.ts'), ['secrets']);
+  assert.deepEqual(tags('src/services/user-migration.ts'), ['migrations']);
+  for (const f of ['src/services/authority.ts', 'src/services/tokens.ts', 'src/services/sessions/store.test.ts', 'src/services/__tests__/login.ts']) assert.deepEqual(tags(f), [], f);
+  assert.ok(card.risk.every((r) => r.status !== 'proposed' || r.evidence), 'each proposal says why');
+  assert.ok(!log.some((l) => /proposed risk: .* in knowledge|loginBackground/.test(l)), 'only code files are tagged');
+  assert.ok(log.some((l) => /proposed risk: auth in backend: 2 path\(s\)/.test(l)), log.join('\n'));
 });

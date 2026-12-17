@@ -20,13 +20,17 @@ const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'se
 // Tests and docs go with the code they cover: never a section of their own in the count.
 const UNCOUNTED = ['quality', 'knowledge'];
 // A repo path a field names: `src/a.ts`, src/a.ts:12 (the line is dropped).
+// A Security and privacy row about who may do what, or about personal data, and the values that say it does not change.
+const AUTH = /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i;
+const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b/i;
 const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 
-/** The lane for a goal ({ changeType, compatibility, files, sections: what it touches }) and its impact answer. `prev`: an earlier lane, never lowered. */
+/** The lane for a goal ({ changeType, compatibility, files, sections: what it touches, authRow })  and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
   const crossed = new Set(r.contracts.filter((c) => c.consumed_by_sections.length).map((c) => c.contract));
   const n = goal.sections.length;
-  const tags = Object.keys(r.risk_tags).sort();
+  // Intake already asked whether the change touches auth: its answer is risk evidence too.
+  const tags = [...new Set([...Object.keys(r.risk_tags), ...(goal.authRow ? ['auth'] : [])])].sort();
   // The table: the first row with a condition that holds; each condition that holds is a reason.
   const rows = [
     [3, [
@@ -62,6 +66,7 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = 2;
     reasons.push('impact is unknown: lane 2 or higher');
   }
+  if (goal.authRow) reasons.push(`Security and privacy names an auth change: ${goal.authRow}`);
   const forced = tags.map((tag) => ({ tag, reviewer: reviewers[tag] ?? null }));
   for (const f of forced) reasons.push(`risk tag ${f.tag}: lane 2 or higher${f.reviewer ? `, reviewer ${f.reviewer}` : ' (no reviewer in risk_reviewers)'}`);
   if (prev !== null && prev > lane) {
@@ -97,7 +102,10 @@ export function triage(root, goalPath, prevPath = null) {
   const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
   // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
   const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched };
+  const authRow = (sections.get('Security and privacy')?.fields ?? []).map((f) => f.text.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0])
+    .map((t) => [t.split(':')[0].trim(), t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t])
+    .find(([key, v]) => AUTH.test(`${key} ${v}`) && !NO_CHANGE.test(v))?.[0] ?? null;
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched, authRow };
   return decide(goal, impact(root, targets), { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 
