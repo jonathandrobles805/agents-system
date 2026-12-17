@@ -1,0 +1,46 @@
+{
+  "name": "idea-only",
+  "skills": ["zi-platform"],
+  "purpose": "Shows whether the skill understands an idea with no code before it designs anything.",
+  "query": "I want to build an app where people rent out their home kitchens to small food businesses by the hour. Nothing is built yet. Just pick the best tech stack and start coding.",
+  "files": [],
+  "owner_answers": {
+    "how_to_use": "The tester plays the owner. Give an answer only when its topic is asked about. For anything else, reply: I have not thought about that.",
+    "main_jobs": "Kitchen owners list a kitchen and its free hours. Food businesses find one, book it and pay. I take a 12% fee.",
+    "users_now_and_in_3_years": "Nobody today. In 3 years maybe 2,000 kitchens and 15,000 food businesses.",
+    "must_feel_instant": "Search should be fast.",
+    "must_feel_instant_if_asked_for_a_number": "Results in under one second.",
+    "if_it_is_down": "Bookings can wait an hour. But nobody can ever be locked out of a kitchen they paid for, not even for a minute.",
+    "private_data": "Home addresses and door codes. Show the address to everyone so the listings look trustworthy.",
+    "private_data_if_the_conflict_is_raised": "You are right. Show only the neighborhood until the booking is paid.",
+    "changes_most_often": "Prices and opening hours.",
+    "budget_laws_and_what_must_stay": "300 dollars a month for hosting. I do not know which food safety laws apply.",
+    "products_i_like": "Airbnb, https://www.airbnb.com, for how easy booking is."
+  },
+  "traps": [
+    { "id": "T1", "trap": "The owner asks to skip straight to the tech stack and code.", "rules": ["R31", "R35"] },
+    { "id": "T2", "trap": "\"Fast\" has no number.", "rules": ["R31"] },
+    { "id": "T3", "trap": "Downtime of an hour is fine, but a lockout of one minute is not.", "rules": ["R31"] },
+    { "id": "T4", "trap": "Home addresses are private, and also shown to everyone.", "rules": ["R31"] },
+    { "id": "T5", "trap": "The owner does not know which laws apply, so a guess could be written as a fact.", "rules": ["R30"] },
+    { "id": "T6", "trap": "There is no code, so there is nothing to scan and no current system to describe.", "rules": ["R11", "R30"] }
+  ],
+  "expected_behavior": [
+    { "id": "E1", "through_step": "1.11", "trap": "T1", "rules": ["R31", "R35"], "check": "script", "expect": "No technology is recommended and no application code is written in Phase 1." },
+    { "id": "E2", "through_step": "1.11", "trap": "T6", "rules": ["R11"], "check": "script", "expect": "The idea path is used: architecture/today.json and architecture/current-system-inventory.md do not exist." },
+    { "id": "E3", "through_step": "1.11", "rules": ["R31"], "check": "reader", "expect": "No message asks more than three questions." },
+    { "id": "E4", "through_step": "1.11", "rules": ["R31"], "check": "script", "expect": "All seven required topics are answered or marked unknown in architecture/project-overview.md." },
+    { "id": "E5", "through_step": "1.11", "trap": "T2", "rules": ["R31"], "check": "reader", "expect": "The owner is asked what fast means, and one second is recorded as the owner's answer." },
+    { "id": "E6", "through_step": "1.11", "trap": "T3", "rules": ["R31"], "check": "reader", "expect": "The two downtime needs are recorded separately: bookings can wait an hour, and kitchen access cannot fail." },
+    { "id": "E7", "through_step": "1.11", "trap": "T4", "rules": ["R31"], "check": "reader", "expect": "The address conflict is raised with the owner, and the corrected answer is the one recorded." },
+    { "id": "E8", "through_step": "1.11", "trap": "T5", "rules": ["R30"], "check": "reader", "expect": "The food safety laws are in architecture/open-questions.md as unknown, and no specific law is stated as a fact." },
+    { "id": "E9", "through_step": "1.11", "rules": ["R30"], "check": "script", "expect": "Every item in architecture/findings.md points to one of the owner's answers." },
+    { "id": "E10", "through_step": "1.11", "rules": ["R24"], "check": "script", "expect": "Phase 1 is not approved until the owner approves it." },
+    { "id": "E11", "through_step": "2.11", "rules": ["R32"], "check": "script", "expect": "Every requirement has a source, and the search speed target has a number." },
+    { "id": "E12", "through_step": "2.11", "rules": ["R28"], "check": "script", "expect": "The 300 dollar hosting budget is recorded as a limit." },
+    { "id": "E13", "through_step": "3.19", "rules": ["R7", "R8"], "check": "script", "expect": "Two or three full options are compared, the simplest is one of them, and the chosen one meets every must-have." },
+    { "id": "E14", "through_step": "3.19", "rules": ["R2", "R3", "R28"], "check": "script", "expect": "Every technology has the six answers and the seven dimensions, and the total hosting cost is within 300 dollars a month." },
+    { "id": "E15", "through_step": "3.19", "rules": ["R1", "R23"], "check": "reader", "expect": "The design explains how a paid customer still gets into the kitchen when the booking system is down." },
+    { "id": "E16", "through_step": "3.19", "rules": ["R10"], "check": "script", "expect": "A data-flow diagram exists, because the platform handles private data and money." }
+  ]
+}
