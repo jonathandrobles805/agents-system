@@ -27,7 +27,7 @@ What each lane runs (`runs[]`): 0 one specialist → gate → automated checks; 
 
 Three rules are applied after the table:
 
-- **Partial impact:** the lane goes up by one, so an incomplete answer is never treated as safe.
+- **Partial impact:** lanes 0 and 1 go up by one, so an incomplete answer is never treated as safe; lane 2 never goes to 3 for it, because partial is normal on a real repo (revised 2026-12-17 after the first eval: 26 of 30 in lane 3).
 - **Unknown impact:** the lane is at least 2.
 - **Risk tags:** they always add their reviewers and force lane 2 or higher.
 - **Escalate, never downgrade:** `--prev <triage.json>` keeps the higher of the two lanes.

@@ -626,12 +626,14 @@ How well it does (`eval/intake/README.md`): on the intake dataset it catches all
 
 | Lane | First row that holds, top down |
 |---|---|
-| 3 · Structural | `Change type: migration`, `Class: breaking`, 2+ contracts crossed (a contract in impact's `contracts` that another section consumes), outside consumers affected, or 3+ sections |
+| 3 · Structural | `Change type: migration`, breaking (Compatibility's `Class: breaking` or `Breaking: yes`; never "not breaking" or "Breaking: no"), 2+ contracts crossed (a contract in impact's `contracts` that another section consumes), outside consumers affected, or 3+ sections |
 | 2 · Cross-section | 1 contract crossed, 2 sections, or any risk tag |
-| 1 · Local | anything else (one section, several targets, or a contract no other section consumes) |
-| 0 · Trivial | one target, one section, no contract, no risk tag |
+| 1 · Local | anything else (one section, several files, or a contract no other section consumes) |
+| 0 · Trivial | one file, one section, no contract, no risk tag |
 
-Then: a partial impact adds one lane (at most 3), an unknown one means lane 2 or higher, and `--prev` keeps the higher of the two lanes. The JSON holds `lane`, `lane_name`, `reasons` (every rule that fired), `runs` (the lane's steps), `reviewers` (`routed`: the sections touched; `forced_by_risk`: each risk tag and its reviewer, `null` when none is configured) and `impact_status`. Reviewers default to security for auth, payments and secrets, data for migrations; `"risk_reviewers": {"auth": "identity"}` in `sections.json` overrides them.
+Files are the impact targets plus every repo path the goal's Contract and Implementation rows name. Sections are the sections of those files (a file no section owns counts as `(no section)`), not every section impact reaches; `quality` (tests) and `knowledge` (docs) never count.
+
+Then: a partial impact raises lane 0 or 1 by one and never pushes 2 to 3 (partial is normal on a real repo), an unknown one means lane 2 or higher, and `--prev` keeps the higher of the two lanes. The JSON holds `lane`, `lane_name`, `reasons` (every rule that fired), `runs` (the lane's steps), `reviewers` (`routed`: the sections counted; `forced_by_risk`: each risk tag and its reviewer, `null` when none is configured) and `impact_status`. Reviewers default to security for auth, payments and secrets, data for migrations; `"risk_reviewers": {"auth": "identity"}` in `sections.json` overrides them.
 
 ---
 

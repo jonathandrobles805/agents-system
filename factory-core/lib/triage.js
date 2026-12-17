@@ -2,9 +2,10 @@
 // script, not an agent: the lane follows from the goal's fields and one
 // `factory impact` on the goal's own impact targets, so the same goal always
 // gets the same lane.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { impact } from './impact.js';
-import { loadSections } from './sections.js';
+import { classify, isWithin, loadSections } from './sections.js';
 import { parse } from './intake/check.js';
 
 const NAMES = ['Trivial', 'Local', 'Cross-section', 'Structural'];
@@ -16,11 +17,15 @@ const RUNS = [
   ['research comparing options', 'architecture decision', 'full plan', 'specialists', 'gate', 'full review'],
 ];
 const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'security', migrations: 'data' };
+// Tests and docs go with the code they cover: never a section of their own in the count.
+const UNCOUNTED = ['quality', 'knowledge'];
+// A repo path a field names: `src/a.ts`, src/a.ts:12 (the line is dropped).
+const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 
-/** The lane for a goal ({ changeType, compatibility, targets }) and its impact answer. `prev`: an earlier lane, never lowered. */
+/** The lane for a goal ({ changeType, compatibility, files, sections: what it touches }) and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
   const crossed = new Set(r.contracts.filter((c) => c.consumed_by_sections.length).map((c) => c.contract));
-  const n = r.sections.length;
+  const n = goal.sections.length;
   const tags = Object.keys(r.risk_tags).sort();
   // The table: the first row with a condition that holds; each condition that holds is a reason.
   const rows = [
@@ -36,10 +41,10 @@ export function decide(goal, r, reviewers, prev = null) {
       [n === 2, '2 sections touched'],
       [tags.length > 0, `risk tag(s): ${tags.join(', ')}`],
     ]],
-    [0, [[goal.targets.length === 1 && n === 1 && !r.contracts.length, 'one file, one section, no contract, no risk tag']]],
+    [0, [[goal.files.length === 1 && n <= 1 && !r.contracts.length, 'one file, one section, no contract, no risk tag']]],
   ];
   let lane = 1;
-  let reasons = [`${goal.targets.length} target(s) in ${n} section(s)${r.contracts.length ? ', a contract no other section consumes' : ''}`];
+  let reasons = [`${goal.files.length} file(s) in ${goal.sections.join(', ') || 'no counted section'}${r.contracts.length ? ', a contract no other section consumes' : ''}`];
   for (const [l, conds] of rows) {
     const fired = conds.filter(([holds]) => holds).map(([, why]) => why);
     if (fired.length) {
@@ -48,8 +53,9 @@ export function decide(goal, r, reviewers, prev = null) {
     }
   }
   // Applied after the table, in the plan's order.
-  if (r.status === 'partial') {
-    lane = Math.min(3, lane + 1);
+  // Partial is normal on a real repo: it lifts the small lanes only, so it is never silently safe nor inflated.
+  if (r.status === 'partial' && lane < 2) {
+    lane += 1;
     reasons.push('impact is partial: one lane up');
   }
   if (r.status === 'unknown' && lane < 2) {
@@ -62,7 +68,7 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = prev;
     reasons.push(`previous triage was lane ${prev}: never downgraded`);
   }
-  return { lane, lane_name: NAMES[lane], reasons, runs: RUNS[lane], reviewers: { routed: r.sections, forced_by_risk: forced }, impact_status: r.status };
+  return { lane, lane_name: NAMES[lane], reasons, runs: RUNS[lane], reviewers: { routed: goal.sections, forced_by_risk: forced }, impact_status: r.status };
 }
 
 /** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json. Throws on anything it cannot read. */
@@ -83,8 +89,16 @@ export function triage(root, goalPath, prevPath = null) {
     }
     if (![0, 1, 2, 3].includes(prev)) throw new Error(`--prev ${prevPath} holds no lane 0-3`);
   }
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: value(/^Class:\s*(\w+)/i), targets };
-  return decide(goal, impact(root, targets), { ...DEFAULT_REVIEWERS, ...loadSections(root).riskReviewers }, prev);
+  const tree = loadSections(root);
+  const named = [...(sections.get('Contract')?.fields ?? []), ...fields.filter((f) => /^Implementation:/i.test(f.text))]
+    .flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p)));
+  const files = [...new Set([...targets, ...named])].sort();
+  // A file no section owns is reported as "(no section)", never dropped from the count.
+  const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
+  // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
+  const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched };
+  return decide(goal, impact(root, targets), { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 
 export function formatTriage(t) {

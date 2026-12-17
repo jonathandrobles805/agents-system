@@ -7,8 +7,9 @@ import { decide } from '../lib/triage.js';
 import { baseSections, makeFixture, runCli } from './helpers.js';
 
 // An impact answer with only the fields triage reads.
-const r = (o = {}) => ({ status: 'complete', sections: ['backend'], risk_tags: {}, contracts: [], outside_consumers: [], ...o });
-const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', targets: ['src/a.js'], ...o });
+const r = (o = {}) => ({ status: 'complete', risk_tags: {}, contracts: [], outside_consumers: [], ...o });
+// The goal as triage reads it: `files` and `sections` are what the change touches.
+const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', files: ['src/a.js'], sections: ['backend'], ...o });
 const contract = (id, by = ['ui']) => ({ contract: id, section: 'api', file: 'src/api/x.js', consumed_by_sections: by });
 const REVIEWERS = { auth: 'security', migrations: 'data' };
 const laneOf = (g, i, prev) => decide(goal(g), r(i), REVIEWERS, prev).lane;
@@ -18,15 +19,15 @@ test('triage: lane 3 for migration, breaking, 2+ contracts, outside consumers or
   assert.equal(laneOf({ compatibility: 'breaking' }), 3);
   assert.equal(laneOf({}, { contracts: [contract('a'), contract('b')] }), 3);
   assert.equal(laneOf({}, { outside_consumers: [{ consumer: 'consumer:mobile-app' }] }), 3);
-  assert.equal(laneOf({}, { sections: ['api', 'backend', 'ui'] }), 3);
-  const d = decide(goal({ changeType: 'migration' }), r({ sections: ['a', 'b', 'c'] }), REVIEWERS);
+  assert.equal(laneOf({ sections: ['api', 'backend', 'ui'] }), 3);
+  const d = decide(goal({ changeType: 'migration', sections: ['a', 'b', 'c'] }), r(), REVIEWERS);
   assert.deepEqual(d.reasons, ['change type is migration', '3 sections touched']);
   assert.equal(d.lane_name, 'Structural');
 });
 
 test('triage: lane 2 for one contract crossed, 2 sections or a risk tag', () => {
   assert.equal(laneOf({}, { contracts: [contract('a'), { ...contract('a'), file: 'src/api/y.js' }] }), 2);
-  assert.equal(laneOf({}, { sections: ['api', 'backend'] }), 2);
+  assert.equal(laneOf({ sections: ['api', 'backend'] }), 2);
   assert.equal(laneOf({}, { risk_tags: { auth: ['src/a.js'] } }), 2);
 });
 
@@ -35,16 +36,18 @@ test('triage: a contract no other section consumes is not crossed, but is not tr
 });
 
 test('triage: lane 1 for one section and several files, lane 0 for one file', () => {
-  assert.equal(laneOf({ targets: ['src/a.js', 'src/b.js'] }), 1);
+  assert.equal(laneOf({ files: ['src/a.js', 'src/b.js'] }), 1);
+  assert.equal(laneOf({ sections: [] }), 0, 'a docs-only or tests-only change');
   const d = decide(goal(), r(), REVIEWERS);
   assert.equal(d.lane, 0);
   assert.equal(d.lane_name, 'Trivial');
   assert.deepEqual(d.reasons, ['one file, one section, no contract, no risk tag']);
 });
 
-test('triage: partial impact adds one lane, never past 3', () => {
+test('triage: partial impact raises lanes 0 and 1 by one, and never pushes 2 to 3', () => {
   assert.equal(laneOf({}, { status: 'partial' }), 1);
-  assert.equal(laneOf({}, { status: 'partial', sections: ['a', 'b'] }), 3);
+  assert.equal(laneOf({ files: ['a', 'b'] }, { status: 'partial' }), 2);
+  assert.equal(laneOf({ sections: ['a', 'b'] }, { status: 'partial' }), 2);
   assert.equal(laneOf({ changeType: 'migration' }, { status: 'partial' }), 3);
   assert.ok(decide(goal(), r({ status: 'partial' }), REVIEWERS).reasons.includes('impact is partial: one lane up'));
 });
@@ -56,7 +59,7 @@ test('triage: unknown impact means lane 2 or higher', () => {
 
 test('triage: a risk tag forces lane 2 and its reviewer; an unmapped tag is reported, not dropped', () => {
   const d = decide(goal(), r({ status: 'partial', risk_tags: { pii: ['src/a.js'], auth: ['src/a.js'] } }), REVIEWERS);
-  assert.equal(d.lane, 3);
+  assert.equal(d.lane, 2);
   assert.deepEqual(d.reviewers, { routed: ['backend'], forced_by_risk: [{ tag: 'auth', reviewer: 'security' }, { tag: 'pii', reviewer: null }] });
   assert.ok(d.reasons.includes('risk tag pii: lane 2 or higher (no reviewer in risk_reviewers)'));
 });
@@ -86,10 +89,10 @@ const fixture = (() => {
   };
 })();
 
-function goalFile(root, targets, { changeType = 'fix', cls = 'additive' } = {}) {
+function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [] } = {}) {
   const D = '[decided: Ana, 2026-12-16, D1]';
-  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, '', '## Consumers', '',
-    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ''].join('\n');
+  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '', '## Consumers', '',
+    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), ''].join('\n');
   writeFileSync(join(root, 'goal.md'), text);
   return 'goal.md';
 }
@@ -116,6 +119,24 @@ test('factory triage: the targets of every impact tag go into one impact; --prev
   assert.equal(j.lane, 3);
   writeFileSync(join(root, 'prev.json'), JSON.stringify({ lane: 2 }));
   assert.equal(triageJson(root, [goalFile(root, ['src/events/listeners.js']), '--prev', 'prev.json']).j.lane, 2);
+});
+
+test('factory triage: tests and docs are not sections touched; paths an Implementation row names are files touched', () => {
+  const root = fixture();
+  const one = triageJson(root, [goalFile(root, ['src/events/listeners.js', 'src/ui/history.test.js', 'docs/api.md'])]).j;
+  assert.deepEqual(one.reviewers.routed, ['backend']);
+  const unowned = triageJson(root, [goalFile(root, ['src/events/listeners.js'], { impl: ['add `factory/cards/ui.json`'] })]).j;
+  assert.deepEqual([unowned.lane, unowned.reviewers.routed], [2, ['(no section)', 'backend']]);
+  const named = triageJson(root, [goalFile(root, ['src/events/listeners.js'], { impl: ['also edit `src/events/index.js` and src/lib/format.js:1'] })]).j;
+  assert.deepEqual([named.lane, named.reasons], [1, ['3 file(s) in backend']]);
+});
+
+test('factory triage: compatibility is breaking only when its value says so', () => {
+  const root = fixture();
+  const lane = (o) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], o)]).j.lane;
+  assert.equal(lane({ compat: ['Breaking: no', 'Compatible: not breaking, no breaking change'] }), 0);
+  assert.equal(lane({ compat: ['Breaking: yes, accepted as v2'] }), 3);
+  assert.equal(lane({ cls: 'breaking' }), 3);
 });
 
 test('factory triage: sections.json risk_reviewers overrides the default reviewer', () => {
