@@ -178,21 +178,50 @@ export function loadDataset(path) {
 const textOf = (q) => (typeof q === 'string' ? q : q.text);
 const NOT_MINE = 'That is not one of my decisions; use your recommendation.';
 const AMBIGUOUS = 'That asks more than one of my decisions at once; ask them one at a time.';
+const ONE_AT_A_TIME = 'Ask me one question at a time.';
+const repeatAnswer = (a) => `My answer was: ${a} Beyond that, use your recommendation.`;
 
 // The question sentence: the text before the offered options, and of that the sentences that end in "?"
 // (else the last sentence). Context and options must never pick a decision.
 const OWNER_OPTION_START = [/\bOptions?\s*:/i, /\(\s*why it matters/i, /\bWhy it matters\b/i, /\bMatters because\b/i, /\s\(\s*(?:[A-Da-d]|[1-4])\s*(?:[,)]|\s*-)/, /(?:^|\s)(?:[A-Da-d]|[1-4])\)\s/];
-export function questionSentence(q) {
-  let t = String(q).replace(/\s+/g, ' ').trim().replace(/^\s*\d+[).]\s+/, '');
+// "e.g." and "..." never end a sentence; a "Q2 (scope):" label is not part of the question; a short or
+// anaphoric question ("Fix which?", "What should it do instead?") is read with the sentence before it.
+const OWNER_ABBREV = /\b(e\.g|i\.e|etc|vs|cf|approx)\./gi;
+const OWNER_LABEL = /^Q\d+\b[^:?]{0,60}:\s*/i;
+const OWNER_ANAPHORIC = /^(fix which|which way|which one|which of (them|these)|what instead|why|how so)\b|\b(do|be done) instead\b/i;
+const wordCount = (s) => s.split(/\s+/).filter(Boolean).length;
+const protect = (s) => s.replace(/\.\.\./g, '\u2026').replace(OWNER_ABBREV, (m) => m.replace(/\./g, '\u2024'));
+function splitQuestion(q) {
+  const t = String(q).replace(/\s+/g, ' ').trim().replace(/^\s*\d+[).]\s+/, '');
   let cut = t.length;
   for (const re of OWNER_OPTION_START) {
     const m = re.exec(t);
     if (m && m.index > 0 && m.index < cut) cut = m.index;
   }
-  t = t.slice(0, cut).trim();
-  const parts = t.split(/(?<=[.?!])\s+(?=[A-Z0-9"'`(])/).map((s) => s.trim()).filter(Boolean);
-  const qs = parts.filter((s) => /\?\s*$/.test(s));
-  return (qs.length ? qs.join(' ') : parts[parts.length - 1] ?? t).trim();
+  const parts = protect(t.slice(0, cut).trim()).split(/(?<=[.?!])\s+(?=[A-Z0-9"'`(])/).map((x) => x.replace(/\u2024/g, '.').trim()).filter(Boolean);
+  return { parts, rest: t.slice(cut) };
+}
+export function questionSentence(q) {
+  const { parts } = splitQuestion(q);
+  const qi = parts.map((x, i) => (/\?\s*$/.test(x) ? i : -1)).filter((i) => i >= 0);
+  if (!qi.length) return (parts[parts.length - 1] ?? '').replace(OWNER_LABEL, '').trim();
+  return qi
+    .map((i) => {
+      const own = parts[i].replace(OWNER_LABEL, '').trim();
+      return (wordCount(own) <= 3 || OWNER_ANAPHORIC.test(own)) && i > 0 ? `${parts[i - 1].replace(OWNER_LABEL, '').trim()} ${own}` : own;
+    })
+    .join(' ')
+    .trim();
+}
+// Several questions in one call: two "Q<n>:" labels, two question sentences, or a question after the options.
+const OWNER_QLABELS = /(?:^|\s)Q\d+\b[^:?]{0,60}:/g;
+const OWNER_QSTART = /(?:^|[.!?)]\s+|:\s+)(Should|What|Which|How|When|Where|Who|Do|Does|Did|Is|Are|May|Can|Must|If|Would|Will|Shall)\b[^?]{3,}\?/;
+export function isBundle(q) {
+  const t = String(q).replace(/\s+/g, ' ');
+  if ((t.match(OWNER_QLABELS) ?? []).length >= 2) return true;
+  const { parts, rest } = splitQuestion(q);
+  if (parts.filter((x) => /\?\s*$/.test(x) && wordCount(x.replace(OWNER_LABEL, '')) >= 4).length >= 2) return true;
+  return OWNER_QSTART.test(protect(rest));
 }
 
 // Code-answerable, tested before any decision pattern. Narrow on purpose: the old FACT test matched
@@ -227,13 +256,17 @@ function decisionPatterns(it) {
 }
 
 /**
- * The deterministic owner. Reads only the question sentence; a code question gets "look it up" (tested first);
- * a decision answers only the question its own patterns name, never another; anything else is not its decision.
+ * The deterministic owner. Reads only the question sentence; a call that bundles several questions gets
+ * "ask me one question at a time"; a code question gets "look it up" (tested first); a decision answers only
+ * the question its own patterns name, never another, and asked again it repeats its answer and delegates the
+ * rest; anything else is not its decision. One owner per item: it remembers the decisions it gave.
  */
 export function keywordOwner(it) {
   const pats = decisionPatterns(it);
+  const given = new Set();
   return (qs) =>
     qs.map((q) => {
+      if (isBundle(textOf(q))) return { kind: 'other', answer: ONE_AT_A_TIME };
       const s = questionSentence(textOf(q));
       if (isCodeQuestion(s, it)) return { kind: 'fact', answer: LOOK_IT_UP };
       const hits = pats
@@ -243,7 +276,10 @@ export function keywordOwner(it) {
       const top = Math.max(...hits.map((x) => x.n));
       const best = hits.filter((x) => x.n === top);
       if (best.length > 1) return { kind: 'other', answer: AMBIGUOUS };
-      return { kind: 'decision', decision: best[0].d.id, answer: best[0].d.answer };
+      const d = best[0].d;
+      const again = given.has(d.id);
+      given.add(d.id);
+      return { kind: 'decision', decision: d.id, answer: again ? repeatAnswer(d.answer) : d.answer, ...(again ? { repeat: true } : {}) };
     });
 }
 
