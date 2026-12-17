@@ -67,6 +67,7 @@ factory eval gate scores.json plants.json precision.json --against baseline-scor
 | `reports/2026-12-16-intake-real-run-4.md` | Step 1 intake, run 4 on held-out set 4 (12 items): check 12/12, over-asking 1.0, isolation clean; adjudicated decision recall 0.62 (7 never asked, 1 different design), keyword owner misroutes 8/21. Not ready |
 | `reports/2026-12-17-intake-real-run-5.md` | Step 1 intake, final run on held-out set 5 with a model owner: outcome-only recall 0.74 (gate 0.9) — 7 intake misses, 0 owner misroutes; every other gate passes (over-asking 0.33, consumers 12/12, check 12/12). Gate fails |
 | `reports/2026-12-17-triage-blind-labels.md` | Step 2 triage, 5 runs on 30 real goals vs blind labels (goal + diff): agreement 70% (77% with the design's lane for owner-accepted breaks), under-triage 2/30, both from undeclared contracts in auto-initialised sections; all invariants pass |
+| `reports/2026-12-17-locate-vs-merged-prs.md` | Step 3 locate, 4 runs on 30 goals vs their merged PRs: at focus ≤ 3× (median 2.4×) strict file recall 0.64; at 20× it reached 0.85; 16 changed files never listed or No impact (9 config/JSON/generated absent from the map, 7 with no symbol link); Must-change line overlap 0.51; invariants and determinism pass |
 
 Reports are copied verbatim. They cover public repositories only. Private projects are measured the same way, but their reports stay out of this public repository.
 
