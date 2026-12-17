@@ -54,3 +54,7 @@ The measurement uses the 30 goals already labelled for triage, so no new runners
 ## Not in this step
 
 Tickets, order and the routing manifest (Step 4), and running anything (Step 5 and later).
+
+## Status
+
+2026-12-17, closed by the owner at the short list ("Close at 3×, fix the 16 later"): on 30 goals vs their merged PRs, focus median 2.4× with strict file recall 0.64 (0.85 at 20×), Must-change line overlap 0.51, invariants and determinism pass (`factory-core/eval/reports/2026-12-17-locate-vs-merged-prs.md`). Open: 16 of 116 changed files are never listed or No impact — 9 config, JSON or generated files the map does not read, 7 with no code link; the Should ranking is the limit (recall at a fixed 3× list is 0.62). Misses are caught later by builder expansion requests and the gate's scope check on the real diff.
