@@ -14,7 +14,7 @@ import { loadSections } from '../sections.js';
 import { impact, isTest } from '../impact.js';
 
 // Lists that can grow with the repo (candidates, rows, items to confirm) stop
-// here and say how many more there are; consumers are never cut.
+// here and say how many more there are; consumers are summarised, never cut.
 const CAP = 30;
 const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/;
 // The languages the declaration rules below read, and lines that only bring a name in.
@@ -147,8 +147,17 @@ function match(name, { map, files, resolve, rowsFor }) {
 function consumersOf(root, map, ids) {
   const r = impact(root, ids, { map });
   const source = command('impact', ...ids);
-  const in_repo = Object.values(r.impacted).flat().map(({ file, reason, at }) => ({ file, reason, at })).sort((a, b) => (a.file < b.file ? -1 : 1));
-  const files = new Set(in_repo.map((f) => f.file));
+  const all = Object.entries(r.impacted).flatMap(([section, list]) => list.map((f) => ({ ...f, section }))).sort((a, b) => (a.file < b.file ? -1 : 1));
+  const files = new Set(all.map((f) => f.file));
+  // Listed in full: what a change most often touches (direct consumers, the tests that use them or a
+  // target beyond what a barrel re-exports, the targets' own folder); the rest is counted per section.
+  const firsthand = new Set([...ids, ...all.filter((f) => f.direct).map((f) => f.file)]);
+  const near = new Set(ids.map((t) => posix.dirname(t)));
+  const full = (f) => f.direct || near.has(posix.dirname(f.file)) || (isTest(f.file) && firsthand.has(f.via) && !f.weak);
+  const in_repo = all.filter(full).map(({ file, reason, at }) => ({ file, reason, at }));
+  const counts = new Map();
+  for (const f of all.filter((x) => !full(x))) counts.set(f.section, (counts.get(f.section) ?? 0) + 1);
+  const more = [...counts].sort().map(([section, n]) => ({ section, files: n }));
   // consumers.json links a consumer to a file too, which impact does not walk.
   const outsideIds = new Set([
     ...r.outside_consumers.map((c) => c.consumer),
@@ -168,7 +177,7 @@ function consumersOf(root, map, ids) {
   ];
   const confirm = capped(to_confirm);
   const risk = Object.entries(r.risk_tags).map(([tag, list]) => ({ tag, files: [...list].sort(), source }));
-  return { targets: ids, status: r.status, source, in_repo, outside, to_confirm: confirm.list, ...(confirm.more ? { to_confirm_more: confirm.more } : {}), risk };
+  return { targets: ids, status: r.status, source, in_repo, more, all, outside, to_confirm: confirm.list, ...(confirm.more ? { to_confirm_more: confirm.more } : {}), risk };
 }
 
 function parseChange(change, names) {
@@ -199,10 +208,10 @@ function compatibility(root, map, change, c, names, { found, consumers, rowsFor 
   // Only the consumers that use the name itself break (not every importer of its file).
   const word = c.name.split('.').pop();
   const mine = ids.join() === consumers?.targets.join() ? consumers : consumersOf(root, map, ids);
-  const users = IDENT.test(c.name) ? new Set(findMentions(root, [word], mine.in_repo.map((f) => f.file)).map((h) => h.file)) : null;
+  const users = IDENT.test(c.name) ? new Set(findMentions(root, [word], mine.all.map((f) => f.file)).map((h) => h.file)) : null;
   return {
     ...out,
-    breaks: mine.in_repo.filter((f) => !users || users.has(f.file)).map(({ file, at: where }) => ({ file, at: where, source: mine.source })),
+    breaks: mine.all.filter((f) => !users || users.has(f.file)).map(({ file, at: where }) => ({ file, at: where, source: mine.source })),
     outside_breaks: mine.outside,
     ...(mine.status === 'complete' ? {} : { open: `impact on ${c.name} was ${mine.status}: confirm what it could not read (${mine.source.slice('verified: '.length)})` }),
   };
@@ -238,7 +247,7 @@ export function facts(root, names, { change = null } = {}) {
   }
   return {
     names: [...found.values()],
-    consumers: consumers && (({ risk, ...x }) => x)(consumers),
+    consumers: consumers && (({ risk, all, ...x }) => x)(consumers),
     risk_tags: consumers?.risk ?? [],
     contract,
     compatibility: c ? compatibility(root, map, change, c, names, { found, consumers, rowsFor }) : null,
@@ -260,8 +269,9 @@ export function formatFacts(r) {
   const c = r.consumers;
   if (c) {
     out.push('', `Consumers (impact ${c.status}) [${c.source}]:`);
-    if (!c.in_repo.length && !c.outside.length) out.push(c.status === 'complete' ? '  none found (every code file in scope was read)' : '  none found among read files');
+    if (!c.in_repo.length && !c.more.length && !c.outside.length) out.push(c.status === 'complete' ? '  none found (every code file in scope was read)' : '  none found among read files');
     for (const f of c.in_repo) out.push(`  ${f.file}  (${f.reason}, ${f.at})`);
+    for (const m of c.more) out.push(`  section ${m.section}: ${m.files} more`);
     for (const o of c.outside) out.push(`  outside: ${o.consumer} [${o.source}]`);
     for (const x of c.to_confirm) out.push(`  [open: confirm ${x.item}: ${x.why}]`);
     out.push(...more(c.to_confirm_more));

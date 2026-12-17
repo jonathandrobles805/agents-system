@@ -34,8 +34,8 @@ const FILES = {
   'src/services/loader.js': 'export const load = (name) => import(name);\n',
 };
 
-function fixture(t) {
-  const root = makeFixture({ files: FILES });
+function fixture(t, extra = {}) {
+  const root = makeFixture({ files: { ...FILES, ...extra } });
   mkdirSync(join(root, 'factory/map'), { recursive: true });
   writeFileSync(join(root, 'factory/map/map.json'), serialize(buildMap(root, { packs: [xproc] })));
   t.after(() => cleanup(root));
@@ -70,6 +70,19 @@ test('intake facts: consumers come from one factory impact on the matched ids, o
   assert.equal(c.status, 'partial');
   assert.ok(c.to_confirm.some((x) => x.item === 'src/services/loader.js'), JSON.stringify(c.to_confirm));
   assert.deepEqual(c.outside.map((o) => [o.consumer, o.source]), [['consumer:mobile-app', 'verified: factory/map/consumers.json:3']]);
+});
+
+test('intake facts: direct consumers, their tests and the target folder are listed in full; the rest is counted per section', (t) => {
+  const root = fixture(t, {
+    'src/services/index.js': "export { listHistory } from './history-service';\nexport { fmt } from '../lib/format';\n",
+    'src/services/history-view.js': "import router from '../api/history';\nexport default router;\n",
+    'src/api/history.test.js': "import router from './history';\ntest('x', () => router);\n",
+    'src/ui/fmt.test.js': "import { fmt } from '../services';\ntest('x', () => fmt);\n",
+  });
+  const c = facts(root, ['listHistory']).consumers;
+  assert.deepEqual(c.in_repo.map((f) => f.file), ['src/api/history.js', 'src/api/history.test.js', 'src/events/listeners.js', 'src/services/history-view.js', 'src/services/index.js']);
+  assert.deepEqual(c.more, [{ section: 'api', files: 1 }, { section: 'knowledge', files: 1 }, { section: 'quality', files: 1 }, { section: 'ui', files: 2 }]);
+  assert.match(runCli(root, ['intake', 'facts', 'listHistory']).out, /^ {2}section ui: 2 more$/m);
 });
 
 test('intake facts: risk tags of the reached sections, from the cards', (t) => {
