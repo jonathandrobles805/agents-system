@@ -18,8 +18,8 @@ Date: 2026-12-17 · Status: approved by the owner ("go ahead"), 2026-12-17 · Bu
 
 | Lane | Rule |
 |---|---|
-| 3 · Structural | Change type `migration`, or Compatibility breaking, or 2+ contracts crossed, or outside consumers affected, or 3+ sections |
-| 2 · Cross-section | 1 contract crossed, or 2 sections, or any risk tag |
+| 3 · Structural | Change type `migration`, or 2+ contracts crossed, or outside consumers affected, or 3+ sections |
+| 2 · Cross-section | 1 contract crossed, or Compatibility breaking (an owner-accepted break changes a contract), or 2 sections, or any risk tag |
 | 1 · Local | one section, several files |
 | 0 · Trivial | one file, one section, no contract, no risk tag |
 
@@ -27,7 +27,7 @@ What each lane runs (`runs[]`): 0 one specialist → gate → automated checks; 
 
 Three rules are applied after the table:
 
-- **Partial impact:** lanes 0 and 1 go up by one, so an incomplete answer is never treated as safe; lane 2 never goes to 3 for it, because partial is normal on a real repo (revised 2026-12-17 after the first eval: 26 of 30 in lane 3).
+- **Partial impact:** lane 0 goes to 1, so an incomplete answer always gets a reviewer; it raises nothing else, because partial is normal on a real repo (revised 2026-12-17 after evals 1–3: one lane up put 26 of 30 in lane 3, then lifted five local changes to lane 2). A breaking change is lane 2, not 3: the design's lane 3 is new modules, migrations and several contracts or services.
 - **Unknown impact:** the lane is at least 2.
 - **Risk tags:** they always add their reviewers and force lane 2 or higher.
 - **Escalate, never downgrade:** `--prev <triage.json>` keeps the higher of the two lanes.
@@ -45,7 +45,7 @@ Risk-tag reviewers default to:
 
 1. **Invariants hold on every case:**
    - a risk tag means lane 2 or higher, with its reviewer;
-   - `migration` or breaking means lane 3;
+   - `migration` means lane 3, and breaking means lane 2 or higher;
    - partial impact is never lower than the same complete impact would be;
    - `--prev` never lowers the lane;
    - the same input always gives byte-identical output.

@@ -14,9 +14,8 @@ const contract = (id, by = ['ui']) => ({ contract: id, section: 'api', file: 'sr
 const REVIEWERS = { auth: 'security', migrations: 'data' };
 const laneOf = (g, i, prev) => decide(goal(g), r(i), REVIEWERS, prev).lane;
 
-test('triage: lane 3 for migration, breaking, 2+ contracts, outside consumers or 3+ sections', () => {
+test('triage: lane 3 for migration, 2+ contracts, outside consumers or 3+ sections', () => {
   assert.equal(laneOf({ changeType: 'migration' }), 3);
-  assert.equal(laneOf({ compatibility: 'breaking' }), 3);
   assert.equal(laneOf({}, { contracts: [contract('a'), contract('b')] }), 3);
   assert.equal(laneOf({}, { outside_consumers: [{ consumer: 'consumer:mobile-app' }] }), 3);
   assert.equal(laneOf({ sections: ['api', 'backend', 'ui'] }), 3);
@@ -29,6 +28,8 @@ test('triage: lane 2 for one contract crossed, 2 sections or a risk tag', () => 
   assert.equal(laneOf({}, { contracts: [contract('a'), { ...contract('a'), file: 'src/api/y.js' }] }), 2);
   assert.equal(laneOf({ sections: ['api', 'backend'] }), 2);
   assert.equal(laneOf({}, { risk_tags: { auth: ['src/a.js'] } }), 2);
+  assert.equal(laneOf({ compatibility: 'breaking' }), 2);
+  assert.equal(laneOf({ compatibility: 'breaking' }, { outside_consumers: [{ consumer: 'consumer:mobile-app' }] }), 3);
 });
 
 test('triage: a contract no other section consumes is not crossed, but is not trivial', () => {
@@ -44,17 +45,17 @@ test('triage: lane 1 for one section and several files, lane 0 for one file', ()
   assert.deepEqual(d.reasons, ['one file, one section, no contract, no risk tag']);
 });
 
-test('triage: partial impact raises lanes 0 and 1 by one, and never pushes 2 to 3', () => {
+test('triage: partial impact only stops a change from being trivial', () => {
   assert.equal(laneOf({}, { status: 'partial' }), 1);
-  assert.equal(laneOf({ files: ['a', 'b'] }, { status: 'partial' }), 2);
+  assert.equal(laneOf({ files: ['a', 'b'] }, { status: 'partial' }), 1);
   assert.equal(laneOf({ sections: ['a', 'b'] }, { status: 'partial' }), 2);
   assert.equal(laneOf({ changeType: 'migration' }, { status: 'partial' }), 3);
-  assert.ok(decide(goal(), r({ status: 'partial' }), REVIEWERS).reasons.includes('impact is partial: one lane up'));
+  assert.ok(decide(goal(), r({ status: 'partial' }), REVIEWERS).reasons.includes('impact is partial: not trivial'));
 });
 
 test('triage: unknown impact means lane 2 or higher', () => {
   assert.equal(laneOf({}, { status: 'unknown' }), 2);
-  assert.equal(laneOf({ compatibility: 'breaking' }, { status: 'unknown' }), 3);
+  assert.equal(laneOf({ changeType: 'migration' }, { status: 'unknown' }), 3);
 });
 
 test('triage: a risk tag forces lane 2 and its reviewer; an unmapped tag is reported, not dropped', () => {
@@ -135,8 +136,8 @@ test('factory triage: compatibility is breaking only when its value says so', ()
   const root = fixture();
   const lane = (o) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], o)]).j.lane;
   assert.equal(lane({ compat: ['Breaking: no', 'Compatible: not breaking, no breaking change'] }), 0);
-  assert.equal(lane({ compat: ['Breaking: yes, accepted as v2'] }), 3);
-  assert.equal(lane({ cls: 'breaking' }), 3);
+  assert.equal(lane({ compat: ['Breaking: yes, accepted as v2'] }), 2);
+  assert.equal(lane({ cls: 'breaking' }), 2);
 });
 
 test('factory triage: a Security and privacy row that names an auth, permission or session change, or personal data, is an auth risk', () => {

@@ -35,13 +35,13 @@ export function decide(goal, r, reviewers, prev = null) {
   const rows = [
     [3, [
       [goal.changeType === 'migration', 'change type is migration'],
-      [goal.compatibility === 'breaking', 'compatibility is breaking'],
       [crossed.size >= 2, `${crossed.size} contracts crossed`],
       [r.outside_consumers.length > 0, `${r.outside_consumers.length} outside consumer(s) affected`],
       [n >= 3, `${n} sections touched`],
     ]],
     [2, [
       [crossed.size === 1, `contract ${[...crossed][0]} crossed`],
+      [goal.compatibility === 'breaking', 'compatibility is breaking: a contract changes'],
       [n === 2, '2 sections touched'],
       [tags.length > 0, `risk tag(s): ${tags.join(', ')}`],
     ]],
@@ -57,10 +57,10 @@ export function decide(goal, r, reviewers, prev = null) {
     }
   }
   // Applied after the table, in the plan's order.
-  // Partial is normal on a real repo: it lifts the small lanes only, so it is never silently safe nor inflated.
-  if (r.status === 'partial' && lane < 2) {
-    lane += 1;
-    reasons.push('impact is partial: one lane up');
+  // Partial is normal on a real repo: it only stops a change from being trivial, so a reviewer always sees it.
+  if (r.status === 'partial' && lane === 0) {
+    lane = 1;
+    reasons.push('impact is partial: not trivial');
   }
   if (r.status === 'unknown' && lane < 2) {
     lane = 2;
