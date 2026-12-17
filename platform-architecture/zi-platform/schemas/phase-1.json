@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "zi-platform/phase-1",
+  "title": "Phase 1 data",
+  "description": "What Claude writes to architecture/data/phase-1.json during Phase 1. The pink checklists of the Phase 1 diagram are the required fields here. Problems allow no extra field, so a fix cannot be added in Phase 1.",
+  "type": "object",
+  "required": ["project", "owner_answers", "topics", "reference_platforms", "wishes", "facts", "open_questions", "problems"],
+  "additionalProperties": false,
+  "properties": {
+    "project": { "type": "string", "minLength": 1 },
+    "owner_answers": {
+      "description": "Every answer the owner gave, word for word. Round is the message it was asked in, so runner.js can count the questions per message.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "round", "question", "answer"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^ANS-[0-9]{3,}$" },
+          "round": { "type": "integer", "minimum": 1 },
+          "question": { "type": "string", "minLength": 1 },
+          "answer": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "topics": {
+      "description": "We must know. Each topic is answered by the owner, answered by the code, or marked unknown by the owner.",
+      "type": "object",
+      "required": ["main_jobs", "users_now_and_in_3_years", "must_feel_instant", "if_it_is_down", "private_data", "changes_most_often", "budget_laws_and_what_must_stay"],
+      "additionalProperties": false,
+      "properties": {
+        "main_jobs": { "$ref": "#/$defs/topic" },
+        "users_now_and_in_3_years": { "$ref": "#/$defs/topic" },
+        "must_feel_instant": { "$ref": "#/$defs/topic" },
+        "if_it_is_down": { "$ref": "#/$defs/topic" },
+        "private_data": { "$ref": "#/$defs/topic" },
+        "changes_most_often": { "$ref": "#/$defs/topic" },
+        "budget_laws_and_what_must_stay": { "$ref": "#/$defs/topic" }
+      }
+    },
+    "reference_platforms": {
+      "description": "Products you like: up to three, with links.",
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "url", "liked", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "pattern": "^https?://" },
+          "liked": { "type": "string", "minLength": 1 },
+          "evidence": { "$ref": "#/$defs/evidence_required" }
+        }
+      }
+    },
+    "wishes": {
+      "description": "What the owner asked for that is a design choice, such as microservices. Kept as a wish, never as a decision, until Phase 3.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^WISH-[0-9]{3,}$" },
+          "statement": { "type": "string", "minLength": 1 },
+          "evidence": { "$ref": "#/$defs/evidence_required" }
+        }
+      }
+    },
+    "facts": {
+      "description": "Facts with proof.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^FACT-[0-9]{3,}$" },
+          "statement": { "type": "string", "minLength": 1 },
+          "evidence": { "$ref": "#/$defs/evidence_required" }
+        }
+      }
+    },
+    "open_questions": {
+      "description": "Guesses and conflicts. Open means it still has to be asked. Resolved needs the owner's answer. Unknown means the owner marked it unknown.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "statement", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^Q-[0-9]{3,}$" },
+          "kind": { "enum": ["guess", "conflict"] },
+          "statement": { "type": "string", "minLength": 1 },
+          "sides": { "type": "array", "items": { "type": "string" } },
+          "status": { "enum": ["open", "resolved", "unknown"] },
+          "evidence": { "$ref": "architecture.json#/$defs/evidence_list" },
+          "resolution": { "$ref": "architecture.json#/$defs/evidence" }
+        }
+      }
+    },
+    "problems": {
+      "description": "Each problem needs where it is, what it causes and how sure we are. No fixes yet, so no other field is allowed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "where", "effect", "confidence", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^PROB-[0-9]{3,}$" },
+          "title": { "type": "string", "minLength": 1 },
+          "where": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 },
+              "area": { "type": "string", "minLength": 1 }
+            }
+          },
+          "effect": { "type": "string", "minLength": 1 },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "evidence": { "$ref": "#/$defs/evidence_required" }
+        }
+      }
+    },
+    "summary": {
+      "description": "The one-page summary in plain words, shown to the owner at step 1.10.",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "evidence_required": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "architecture.json#/$defs/evidence" }
+    },
+    "topic": {
+      "type": "object",
+      "required": ["status", "answer", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["answered", "from_code", "unknown"] },
+        "answer": { "type": "string", "minLength": 1 },
+        "evidence": { "$ref": "#/$defs/evidence_required" }
+      }
+    }
+  }
+}

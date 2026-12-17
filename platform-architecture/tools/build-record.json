@@ -136,6 +136,23 @@
       },
       "tested_by": "runner.js validates today.json against it at step 1.4; the Stage 2 runs include a today.json with a missing field and with an extra field, which must both be rejected.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "schemas/phase-1.json": {
+      "rules": [
+        "R30",
+        "R31",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "The pink checklists must be enforced by a script, not remembered, so each one becomes a required field that runner.js can check.",
+        "then_what": "Owner answers must be recorded word for word with an ID and a round number, so check_proof.js can confirm every quote and runner.js can count questions per message.",
+        "fit": "It reuses the evidence shape from schemas/architecture.json, and the seven topic names match the owner_answers keys in both evals.",
+        "later": "A topic list fixed in a file can miss what an unusual platform needs, so the owner can add detail to any answer, and new topics are added through the change log.",
+        "undo": "Medium: saved phase-1.json files would need updating if a required field were renamed, so fields are only added.",
+        "simpler": "Letting Claude write free text was simpler, but then nothing could prove that a topic was asked, a problem has a confidence, or no fix slipped in."
+      },
+      "tested_by": "runner.js validates architecture/data/phase-1.json at steps 1.6 to 1.10; the Stage 2 runs include a problem with a fix field and a topic with no evidence, which must be rejected.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
