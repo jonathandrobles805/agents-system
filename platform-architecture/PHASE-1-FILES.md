@@ -1,15 +1,15 @@
 # Phase 1 · Discover: which file does each box
 
-Goes with `PLAN.md` version 1.2. Status: approved.
+Goes with `PLAN.md` version 1.3. Status: approved.
 
-**The short version:** the diagram has 24 boxes. **11 of the skill's 32 files** run them.
+**The short version:** the diagram has 24 boxes. **12 of the skill's 33 files** run them.
 
 ## Contents
 
 1. How to read this
 2. The diagram, section by section
 3. The arrows
-4. The 11 files and what each one does
+4. The 12 files and what each one does
 5. What runs in order and what runs together
 6. Where the other 21 files go
 
@@ -105,21 +105,22 @@ Only for projects that already have something built.
 
 After three failed tries at the same step, it stops and asks you.
 
-## 4. The 11 files and what each one does
+## 4. The 12 files and what each one does
 
 | # | File | Boxes it works on |
 |---|---|---|
 | 1 | `SKILL.md` | All. Also starts box 1 |
 | 2 | `flow.json` | All the arrows |
-| 3 | `scripts/runner.js` | All. Also 2, 11, 22, 24 |
-| 4 | `scripts/inspect_project.js` | 4, 5, 6, 7, 8 and the added map |
-| 5 | `scripts/check_proof.js` | 20, 23 |
-| 6 | `scripts/render.js` | 9, 13, 14, 16, 17, 19 |
-| 7 | `agents/reader.md` | 3, 10 |
-| 8 | `references/phase-1-discover.md` | 13, 14, 15, 19, 21, 23 |
-| 9 | `schemas/architecture.json` | 9 |
-| 10 | `schemas/phase-1.json` | 12, 16, 17, 18 |
-| 11 | `templates/edit-guard.js` | 22 |
+| 3 | `package.json` | None directly. It lets Node run the scripts |
+| 4 | `scripts/runner.js` | All. Also 2, 11, 22, 24 |
+| 5 | `scripts/inspect_project.js` | 4, 5, 6, 7, 8 and the added map |
+| 6 | `scripts/check_proof.js` | 20, 23 |
+| 7 | `scripts/render.js` | 9, 13, 14, 16, 17, 19 |
+| 8 | `agents/reader.md` | 3, 10 |
+| 9 | `references/phase-1-discover.md` | 13, 14, 15, 19, 21, 23 |
+| 10 | `schemas/architecture.json` | 9 |
+| 11 | `schemas/phase-1.json` | 12, 16, 17, 18 |
+| 12 | `templates/edit-guard.js` | 22 |
 
 **What Claude reads in Phase 1:** `SKILL.md`, `phase-1-discover.md` and, inside the Reader's own separate context, `reader.md`. The scripts run without being read. The schemas are read by the scripts.
 

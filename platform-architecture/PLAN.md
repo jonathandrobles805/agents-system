@@ -1,8 +1,8 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 1.2
+Version: 1.3
 Status: Approved
-Approved by: Robles ("lets start building one by one")
+Approved by: Robles ("keep goign keeo wrkign do phase 1 and overcome any challenge")
 Approved on: 2026-12-17
 
 ## Contents
@@ -184,7 +184,7 @@ A script can see that an answer is blank, or names a part that does not exist. I
 
 ### How this is enforced while we build
 
-1. Files are built one at a time. The next one waits for the owner's yes.
+1. Files are built one at a time, in the order of section 10. The next one waits for the owner's yes, unless the owner gave a standing yes for the stage. With a standing yes, each file still gets its record, check and commit, and the owner reviews the whole stage before it is ticked done.
 2. Before a file is written, `tools/build-record.json` gets the rules it serves, the six answers and how it is tested.
 3. `node tools/check_skill.js` runs after every file. It fails if a file is not in this plan, belongs to a later stage, has no record, has a blank answer, or if this plan changed without a new approved version.
 4. At the end of each stage, a separate agent that did not write the files checks them against section 3.
@@ -237,12 +237,13 @@ The checker proves that the answers exist. The owner and the separate agent judg
 
 ## 6. The skill's files
 
-32 files.
+33 files.
 
 ```text
 zi-platform/
 ├── SKILL.md
 ├── flow.json
+├── package.json
 ├── agents/
 │   ├── reader.md
 │   └── challenger.md
@@ -285,6 +286,7 @@ zi-platform/
 |---|---|
 | `SKILL.md` | Explains the loop: get the step, do it, check it, stop for approval |
 | `flow.json` | Every step, what comes next, and where a failure goes |
+| `package.json` | Tells Node the scripts use `import`, wherever the skill is installed. It lists no packages |
 | `agents/reader.md` | Reads what the map and scans cannot tell us |
 | `agents/challenger.md` | Tries to prove the design wrong, without seeing the designer's chat |
 | `references/design-rules.md` | The six questions, the seven dimensions and the three validation levels |
@@ -308,7 +310,7 @@ zi-platform/
 | `templates/edit-guard.js` | The Claude Code hook that blocks approvals by Claude and edits that break a guardrail |
 | `evals/*.json` | The three tests that show whether the skill works |
 
-Kept outside the skill: `PLAN.md`, `CLAUDE.md`, `tools/check_skill.js`, `tools/build-record.json` and `test-projects/`.
+Kept outside the skill: `PLAN.md`, `CLAUDE.md`, `tools/check_skill.js`, `tools/build-record.json`, `test-projects/` (with `planted-mistakes.md`) and `baseline/`, which holds the runs without the skill.
 
 **The Reviewer** already exists, so it is not rebuilt. `phase-4-enforce.md` says what it must check. In a project without it, the skill starts a fresh agent with those same instructions.
 
@@ -452,7 +454,7 @@ A skill only acts while someone is using it, so the lasting checks live inside t
 
 | When | What | Effect |
 |---|---|---|
-| While Claude works | `edit-guard.js` | Blocks the edit, or the approval |
+| While Claude works | `edit-guard.js` | Blocks the edit, or the approval. In Phases 1 to 3 it runs as a hook declared in `SKILL.md`, so nothing in the project's own files changes. Step 4.1 installs it in the project |
 | Before code merges | `architecture-check.yml`, which runs `check_change.js` | Fails the check when a rule is broken, warns on drift |
 | Before code merges | Reviewer | Reports what scripts cannot check |
 | On a schedule | `detect_drift.js` | Warns about drift |
@@ -465,7 +467,7 @@ A skill only acts while someone is using it, so the lasting checks live inside t
 
 ## 10. Build stages
 
-Current stage: **1** (starts when the owner approves this plan)
+Current stage: **2**
 
 **Every stage starts with** the six questions answered for anything new, and the rules it must meet listed.
 
@@ -473,20 +475,21 @@ Current stage: **1** (starts when the owner approves this plan)
 
 ### Stage 1: Tests first (3 files)
 
-- [ ] `evals/idea-only.json`
-- [ ] `evals/existing-project.json`
-- [ ] `evals/broken-architecture.json`
+- [x] `evals/idea-only.json`
+- [x] `evals/existing-project.json`
+- [x] `evals/broken-architecture.json`
 
 Also build `tools/check_skill.js`, `tools/build-record.json` and the sample projects in `test-projects/`, with the planted mistakes from section 3.
 
 **Done when:**
-- [ ] Every rule that a project can break, R1 to R34, has its planted mistake ready
-- [ ] The first two tests have been run without the skill, and the results are saved as the baseline
-- [ ] `check_skill.js` fails a deliberately bad skill
+- [x] Every rule that a project can break, R1 to R34, has its planted mistake in `test-projects/planted-mistakes.md`: built now, or written down and built in the stage that creates its format
+- [ ] The first two tests have been run without the skill, and the results are saved as the baseline. This runs alongside Stage 2, because it uses no Stage 2 file. Stage 2 is not ticked done until it is saved
+- [x] `check_skill.js` fails a deliberately bad skill
 
-### Stage 2: The engine and Phase 1 (11 files)
+### Stage 2: The engine and Phase 1 (12 files)
 
 - [ ] `flow.json`
+- [ ] `package.json`
 - [ ] `schemas/architecture.json`
 - [ ] `schemas/phase-1.json`
 - [ ] `scripts/runner.js`
@@ -600,3 +603,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.0 | 2026-12-17 | First draft | Agreed in planning | Never approved |
 | 1.1 | 2026-12-17 | Added the owner's rules and second-order thinking. Added the Reader, Challenger, map check, three architecture files, limits, migration plans and change checks. Python and YAML became JavaScript and JSON. Renamed to `zi-platform` | The owner's notes are the rules the build must follow | |
 | 1.2 | 2026-12-17 | This skill makes the project map for now, so `check_map.js` was removed (32 files). Phase 1 is named Discover. Added the build record and the one-file-at-a-time check | The map skill does not exist yet. The owner asked how the rules are enforced while building | Robles |
+| 1.3 | 2026-12-17 | The owner can give a standing yes for a stage. Added `package.json` (33 files). The edit guard runs from `SKILL.md` in Phases 1 to 3. Planted mistakes listed in one file. The baseline runs alongside Stage 2 | The owner asked to keep building Phase 1 without stopping. Node needs to know the scripts use `import`. Phase 1 must not change project files. Eight rules need formats from later stages | Robles |
