@@ -29,7 +29,7 @@ const OPEN_TEXT = /\b(still open|open points?|TBD)\b/i;
 const DECIDED = /^([^,]+),\s*\d{4}-\d{2}-\d{2}(?:,\s*([DR]\d+))?$/;
 const CHANGE_TYPES = ['feature', 'fix', 'refactor', 'config', 'security', 'migration'];
 // The commands C2 may re-run: they only read. Value: the flags each accepts.
-const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json'] };
+const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json', '--change'] };
 // A tag's value may hold brackets of its own: file-based routes (`src/api/[id]/route.ts`).
 const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
 const ARROW = /→|->/;
@@ -136,6 +136,8 @@ function parse(text) {
       else cur.fields.push({ line: i + 1, text: raw.trim(), cells: Object.fromEntries(cur.header.map((k, n) => [k, cells[n] ?? ''])) });
     } else if (/^\s{2,}\S/.test(raw) && cur.fields.length && !cur.fields.at(-1).cells) cur.fields.at(-1).text += ' ' + raw.trim();
   });
+  // A clear request may record that nothing was asked.
+  if (sections.has('Decisions')) sections.get('Decisions').fields = sections.get('Decisions').fields.filter((f) => !/^none asked\b/i.test(f.text));
   for (const s of sections.values()) for (const f of s.fields) f.tags = [...f.text.matchAll(TAG)].map((m) => ({ kind: m[1], value: m[2].trim() }));
   return { sections, lines };
 }
@@ -431,13 +433,15 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       else if (entries.get(cite).refused) out.C9.push(`C9 line ${f.line}: cites ${cite}, whose answer declines the question ("not one of my decisions") and records no "so: <option>": ask again in other words, or leave the field [open]`);
     }
   }
-  // An agreed goal leaves nothing open outside the tags either. The request is the requester's words, not the goal's.
+  // An agreed goal leaves nothing open outside the tags either. The request is the requester's words, a logged
+  // question is quoted as asked (only its answer counts), and what is not in this goal is not open.
   if (lines.some((l) => /^\s*[-*]\s+Status:\s*agreed\b/i.test(l))) {
     let heading = null;
     lines.forEach((l, i) => {
       const h = /^#+\s+(.+?)\s*$/.exec(l);
       if (h) heading = h[1];
-      const m = !h && heading !== 'Request' && OPEN_TEXT.exec(l);
+      const said = heading === 'Decisions' ? l.split(ARROW).slice(1).join(' ') : l;
+      const m = !h && !['Request', 'Not in this goal'].includes(heading) && OPEN_TEXT.exec(said);
       if (m) out.C9.push(`C9 line ${i + 1}: the goal is agreed, but "${m[1]}" is left here: settle it (a decision, or a fact), or set Status: draft and tag the field [open]`);
     });
   }

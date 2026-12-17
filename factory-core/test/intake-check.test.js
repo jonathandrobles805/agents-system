@@ -124,6 +124,11 @@ test('C2: a path:line must hold its quoted text, and a factory command re-runs a
   ]);
 });
 
+test('C2: factory intake facts --change is a read-only command, re-run like the others', () => {
+  const r = check(cleanGoal().replace('\n\n## Decisions', '\n- Removing it is `breaking` [verified: factory intake facts listHistory --change remove:listHistory]\n\n## Decisions'));
+  assert.equal(r.code, 0, r.out);
+});
+
 test('a path with brackets (a file-based route) is one tag, read and re-run whole', () => {
   const root = makeFixture({ files: { 'src/api/[id]/route.js': "import { listHistory } from '../../services/history-service';\nexport const GET = () => listHistory();\n" } });
   runCli(root, ['map', 'build']);
@@ -290,8 +295,23 @@ test('C9: an agreed goal holds no "still open", "open point" or "TBD" text anywh
   const at = hidden.split('\n').findIndex((l) => l.startsWith('People can undo')) + 1;
   assert.deepEqual(errors(check(hidden)), [`C9 line ${at}: the goal is agreed, but "Still open" is left here: settle it (a decision, or a fact), or set Status: draft and tag the field [open]`]);
   assert.equal(check(hidden.replace('Status: agreed', 'Status: draft')).code, 0);
+  // a logged question is quoted as asked, and what is out of scope is not open: only answers and agreed fields count
+  const quoted = agreed.replace('→ No: a restore', '(is undo of undo still open?) → No: a restore').replace('## Change type and size', '## Not in this goal\n\n- Undoing a restore stays an open point for later.\n\n## Change type and size');
+  assert.equal(check(quoted).code, 0, check(quoted).out);
+  const answer = agreed.replace('→ No: a restore makes a new version', '→ TBD');
+  assert.deepEqual(errors(check(answer)).filter((e) => e.startsWith('C9')), [`C9 line ${answer.split('\n').findIndex((l) => l.startsWith('- D1:')) + 1}: the goal is agreed, but "TBD" is left here: settle it (a decision, or a fact), or set Status: draft and tag the field [open]`]);
   // the template's heading is not an open point
   assert.equal(check(agreed.replace('People can undo a change.', 'People can undo a change.\n\n## Open points settled during discussion\n\n- None.')).code, 0);
+});
+
+test('C1/C9: a clear request may leave ## Decisions empty, or say "None asked"', () => {
+  const clear = cleanGoal().replaceAll(D, '[decided: Ana, 2026-12-16, R1]').replace(/- D1: .*\n/, '- None asked: the request states every choice.\n')
+    .replace('## What we want', '- Request: clear\n\n## What we want').concat(`\n## Request\n\n> People can undo a change.\n\n- R1: "People can undo a change." ${ENTRY}\n`);
+  for (const goal of [clear, clear.replace(/- None asked.*\n/, '')]) {
+    const r = check(goal);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(warnings(r), []);
+  }
 });
 
 test('[proposed: <who>, <why>] is accepted on Change type, Size and One PR only, the values the agent estimates for the human to review', () => {
