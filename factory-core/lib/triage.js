@@ -1,0 +1,98 @@
+// `factory triage <goal.md>`: Step 2 of docs/plans/factory-triage-plan.md. A
+// script, not an agent: the lane follows from the goal's fields and one
+// `factory impact` on the goal's own impact targets, so the same goal always
+// gets the same lane.
+import { readFileSync } from 'node:fs';
+import { impact } from './impact.js';
+import { loadSections } from './sections.js';
+import { parse } from './intake/check.js';
+
+const NAMES = ['Trivial', 'Local', 'Cross-section', 'Structural'];
+// Steps 3-5 of the factory, as the plan names them; a higher lane never runs fewer.
+const RUNS = [
+  ['run (Step 5)', 'review'],
+  ['impact classification (Step 3)', 'run (Step 5)', 'review'],
+  ['impact classification (Step 3)', 'tickets and order (Step 4)', 'run (Step 5)', 'review'],
+  ['impact classification (Step 3)', 'tickets and order (Step 4)', 'run (Step 5)', 'review'],
+];
+const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'security', migrations: 'data' };
+
+/** The lane for a goal ({ changeType, compatibility, targets }) and its impact answer. `prev`: an earlier lane, never lowered. */
+export function decide(goal, r, reviewers, prev = null) {
+  const crossed = new Set(r.contracts.filter((c) => c.consumed_by_sections.length).map((c) => c.contract));
+  const n = r.sections.length;
+  const tags = Object.keys(r.risk_tags).sort();
+  // The table: the first row with a condition that holds; each condition that holds is a reason.
+  const rows = [
+    [3, [
+      [goal.changeType === 'migration', 'change type is migration'],
+      [goal.compatibility === 'breaking', 'compatibility is breaking'],
+      [crossed.size >= 2, `${crossed.size} contracts crossed`],
+      [r.outside_consumers.length > 0, `${r.outside_consumers.length} outside consumer(s) affected`],
+      [n >= 3, `${n} sections touched`],
+    ]],
+    [2, [
+      [crossed.size === 1, `contract ${[...crossed][0]} crossed`],
+      [n === 2, '2 sections touched'],
+      [tags.length > 0, `risk tag(s): ${tags.join(', ')}`],
+    ]],
+    [0, [[goal.targets.length === 1 && n === 1 && !r.contracts.length, 'one file, one section, no contract, no risk tag']]],
+  ];
+  let lane = 1;
+  let reasons = [`${goal.targets.length} target(s) in ${n} section(s)${r.contracts.length ? ', a contract no other section consumes' : ''}`];
+  for (const [l, conds] of rows) {
+    const fired = conds.filter(([holds]) => holds).map(([, why]) => why);
+    if (fired.length) {
+      [lane, reasons] = [l, fired];
+      break;
+    }
+  }
+  // Applied after the table, in the plan's order.
+  if (r.status === 'partial') {
+    lane = Math.min(3, lane + 1);
+    reasons.push('impact is partial: one lane up');
+  }
+  if (r.status === 'unknown' && lane < 2) {
+    lane = 2;
+    reasons.push('impact is unknown: lane 2 or higher');
+  }
+  const forced = tags.map((tag) => ({ tag, reviewer: reviewers[tag] ?? null }));
+  for (const f of forced) reasons.push(`risk tag ${f.tag}: lane 2 or higher${f.reviewer ? `, reviewer ${f.reviewer}` : ' (no reviewer in risk_reviewers)'}`);
+  if (prev !== null && prev > lane) {
+    lane = prev;
+    reasons.push(`previous triage was lane ${prev}: never downgraded`);
+  }
+  return { lane, lane_name: NAMES[lane], reasons, runs: RUNS[lane], reviewers: { routed: r.sections, forced_by_risk: forced }, impact_status: r.status };
+}
+
+/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json. Throws on anything it cannot read. */
+export function triage(root, goalPath, prevPath = null) {
+  const { sections } = parse(readFileSync(goalPath, 'utf8'));
+  const fields = [...sections.values()].flatMap((s) => s.fields);
+  const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
+  const targets = [...new Set(fields.flatMap((f) => f.tags)
+    .filter((t) => t.kind === 'verified' && /^factory\s+impact\s/.test(t.value))
+    .flatMap((t) => t.value.split(/\s+/).slice(2).filter((w) => !w.startsWith('-'))))].sort();
+  if (!targets.length) throw new Error(`${goalPath} has no [verified: factory impact …] tag to take targets from`);
+  let prev = null;
+  if (prevPath) {
+    try {
+      prev = JSON.parse(readFileSync(prevPath, 'utf8')).lane;
+    } catch (e) {
+      throw new Error(`--prev ${prevPath} cannot be read: ${e.message}`);
+    }
+    if (![0, 1, 2, 3].includes(prev)) throw new Error(`--prev ${prevPath} holds no lane 0-3`);
+  }
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: value(/^Class:\s*(\w+)/i), targets };
+  return decide(goal, impact(root, targets), { ...DEFAULT_REVIEWERS, ...loadSections(root).riskReviewers }, prev);
+}
+
+export function formatTriage(t) {
+  const reviewers = t.reviewers.forced_by_risk.map((f) => `${f.reviewer ?? 'none'} (${f.tag})`);
+  return [
+    `Lane ${t.lane} · ${t.lane_name} (impact ${t.impact_status})`,
+    ...t.reasons.map((x) => `  because ${x}`),
+    `Runs: ${t.runs.join(', ')}`,
+    `Reviewers: sections ${t.reviewers.routed.join(', ') || 'none'}; risk ${reviewers.join(', ') || 'none'}`,
+  ].join('\n');
+}

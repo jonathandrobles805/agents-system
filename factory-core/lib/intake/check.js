@@ -124,7 +124,7 @@ export function criterionProblems(body, { names = null, sectionIds = [] } = {}) 
 // ---- the goal file ----
 // The tagged sections, and the lines with comments blanked (not removed, so line numbers stay true).
 // A section's "> " lines are its quote: in ## Request, the request as given.
-function parse(text) {
+export function parse(text) {
   const lines = text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, '')).split('\n');
   const sections = new Map();
   let cur = null;

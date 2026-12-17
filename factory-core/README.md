@@ -21,6 +21,7 @@ factory map skips                  # every file the map did not scan, and why
 factory packs                      # the framework packs detected, with their evidence
 factory intake check goal.md       # Step 1: is this goal clear enough to build? (rules C1-C9)
 factory intake facts AddonService  # what intake needs for a name: ids, consumers, risk, contract
+factory triage goal.md             # Step 2: which lane (0-3), which steps run, which reviewers
 ```
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
@@ -28,7 +29,7 @@ factory intake facts AddonService  # what intake needs for a name: ids, consumer
 ### Command-line rules
 
 - `factory`, `factory --help` and `factory -h` print the help and exit 0. `--help` after a command prints that command's usage and flags (`factory impact --help`, `factory eval replay --help`).
-- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json --allow-partial`, `intake check <goal.md>`, `rank train`, `map check --base <ref>`, `map skips --reason R --json` (R must be one of the reasons below), `packs --json`, `scope-check --base <ref>`, `check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
+- Every command accepts `--repo <path>` (default: the current folder's repository). Other flags belong to one command: `init --force` or `init --check`, `impact --depth N --json --allow-partial`, `intake check <goal.md>`, `triage <goal.md> --prev triage.json --json`, `rank train`, `map check --base <ref>`, `map skips --reason R --json` (R must be one of the reasons below), `packs --json`, `scope-check --base <ref>`, `check --base <ref>`. An unknown flag exits 1 and lists the valid ones.
 - `--depth` must be a whole number of 1 or more.
 - `impact` takes paths as you'd type them: `src/a.js`, `./src/a.js`, or an absolute path inside the repository.
 - Exit codes: 0 = passed, 1 = a check failed, an error, or the command was used wrongly. `factory impact` also uses 3 = the answer is **partial** and 4 = the answer is **unknown** (see "How complete an answer is"); `--allow-partial` turns 3 and 4 into 0. Output is never cut short, even when piped (`factory impact x --json | jq`).
@@ -616,6 +617,21 @@ Every field (a `- ` line, with indented continuation lines, or a table row) carr
 Warnings (never block): INCOSE R7 vague words, R8 escape clauses, R9 open-ended clauses, R10 fillers, NASA ARM option words, R26 absolutes, a vague verb after "shall" (Paska), an adjective or comparative with no fit criterion (Volere: a number with a unit), a pronoun subject (R24), a passive response (R2), a condition after the response, an amount word with no asset, a `When` on what looks like outside input with no failure criterion in the goal, an added contract row with no Nullable, a Consumers section over 50 lines, a goal marked `- Request: vague` with no Decisions entry.
 
 How well it does (`eval/intake/README.md`): on the intake dataset it catches all 333 planted faulty goals (including 43 each whose `[decided]` tag cites no Decisions entry, whose R line paraphrases the request, whose `[decided]` cites a declined answer, and whose agreed goal hides a "Still open" point) and passes all 43 clean ones. On 30 hand-labelled criteria from a public Kiro spec, its blocking sentence rules raise no false flag.
+
+---
+
+## Step 2: pick the lane (`factory triage`)
+
+`factory triage <goal.md> [--prev triage.json] [--json]` reads an agreed goal, runs one `factory impact` on the targets of all its `[verified: factory impact …]` tags, and prints the lane (`docs/plans/factory-triage-plan.md`). A script, not an agent: the same goal and map always give byte-identical output. Exit 0 when a lane is chosen, 1 on an error (no impact tag, an unreadable goal or `--prev`).
+
+| Lane | First row that holds, top down |
+|---|---|
+| 3 · Structural | `Change type: migration`, `Class: breaking`, 2+ contracts crossed (a contract in impact's `contracts` that another section consumes), outside consumers affected, or 3+ sections |
+| 2 · Cross-section | 1 contract crossed, 2 sections, or any risk tag |
+| 1 · Local | anything else (one section, several targets, or a contract no other section consumes) |
+| 0 · Trivial | one target, one section, no contract, no risk tag |
+
+Then: a partial impact adds one lane (at most 3), an unknown one means lane 2 or higher, and `--prev` keeps the higher of the two lanes. The JSON holds `lane`, `lane_name`, `reasons` (every rule that fired), `runs` (the lane's steps), `reviewers` (`routed`: the sections touched; `forced_by_risk`: each risk tag and its reviewer, `null` when none is configured) and `impact_status`. Reviewers default to security for auth, payments and secrets, data for migrations; `"risk_reviewers": {"auth": "identity"}` in `sections.json` overrides them.
 
 ---
 

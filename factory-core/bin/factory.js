@@ -16,6 +16,8 @@
 //   factory intake facts <names...>  the facts intake needs for the names a request mentions: map ids,
 //                                    consumers, risk tags, contract rows, compatibility  [--change C] [--json]
 //                                    C: add:<name> | remove:<name> | rename:<a>:<b> | type:<name>:<type>
+//   factory triage <goal.md>         Step 2: pick the goal's lane (0-3), its steps and reviewers  [--prev triage.json] [--json]
+//                                    exit 0 lane chosen, 1 error
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
@@ -48,6 +50,7 @@ const FLAGS = {
   packs: { '--json': false },
   impact: { '--depth': 'N', '--json': false, '--allow-partial': false },
   intake: { '--change': 'C', '--json': false },
+  triage: { '--prev': 'PATH', '--json': false },
   rank: {},
   'scope-check': { '--base': 'REF' },
   check: { '--base': 'REF' },
@@ -289,6 +292,14 @@ const commands = {
     const { facts, formatFacts } = await import('../lib/intake/facts.js');
     const r = facts(root, names, { change: opt('--change') });
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatFacts(r));
+    return true;
+  },
+
+  async triage() {
+    if (argv.length !== 2) usageError('usage: factory triage <goal.md> [--prev triage.json] [--json]');
+    const { formatTriage, triage } = await import('../lib/triage.js');
+    const r = triage(root, resolve(process.cwd(), argv[1]), opt('--prev') && resolve(process.cwd(), opt('--prev')));
+    console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatTriage(r));
     return true;
   },
 

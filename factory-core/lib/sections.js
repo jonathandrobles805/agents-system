@@ -31,8 +31,8 @@ export function validateSections(raw) {
   if (!raw || typeof raw !== 'object') return ['the file must hold a JSON object'];
   if (raw.version !== 1) errors.push('"version" must be 1');
   for (const k of Object.keys(raw)) {
-    if (!['version', 'ignore', 'risk_tags', 'aliases', 'sections'].includes(k)) {
-      errors.push(`unknown top-level field "${k}" (valid: version, ignore, risk_tags, aliases, sections)`);
+    if (!['version', 'ignore', 'risk_tags', 'risk_reviewers', 'aliases', 'sections'].includes(k)) {
+      errors.push(`unknown top-level field "${k}" (valid: version, ignore, risk_tags, risk_reviewers, aliases, sections)`);
     }
   }
   if (raw.ignore !== undefined && !isStringArray(raw.ignore)) {
@@ -40,6 +40,10 @@ export function validateSections(raw) {
   }
   if (raw.risk_tags !== undefined && !isStringArray(raw.risk_tags)) {
     errors.push('"risk_tags" must be a list of words');
+  }
+  const reviewers = raw.risk_reviewers;
+  if (reviewers !== undefined && (typeof reviewers !== 'object' || Array.isArray(reviewers) || !Object.values(reviewers).every((v) => typeof v === 'string'))) {
+    errors.push('"risk_reviewers" must map a risk tag to a reviewer, e.g. {"auth": "security"}');
   }
   if (raw.aliases !== undefined) {
     if (typeof raw.aliases !== 'object' || Array.isArray(raw.aliases)) {
@@ -108,6 +112,7 @@ function buildTree(raw) {
     nodes,
     ignore: raw.ignore || [],
     riskTags: raw.risk_tags || DEFAULT_RISK_TAGS,
+    riskReviewers: raw.risk_reviewers || {},
     aliases: raw.aliases || {},
   };
 }
