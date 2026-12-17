@@ -16,7 +16,6 @@ import { readGoal, triage, untagged } from './triage.js';
 const SECTION_LAYER = { ui: 'consumers', api: 'api', backend: 'backend', data: 'data', quality: 'tests', knowledge: 'tests', platform: 'backend', security: 'backend' };
 const CHANGES = ['Must change', 'Regenerate', 'Should change'];
 const SCHEMA = /(?:^|[/._-])(?:schema|contract)s?(?:[/._-]|$)/i;
-const NONE = '(no section)';
 const outside = (f) => posix.isAbsolute(f) || /^\.\.(?:\/|$)/.test(posix.normalize(f));
 const rank = (layer) => LAYERS.indexOf(layer);
 
@@ -35,16 +34,20 @@ export function plan(root, goalPath) {
   const t = triage(root, goalPath);
   const g = indexMap(readMap(root));
   const cards = new Map();
-  const card = (s) => cards.get(s) ?? cards.set(s, (s !== NONE && resolveCard(root, tree, s)) || {}).get(s);
+  const card = (s) => cards.get(s) ?? cards.set(s, resolveCard(root, tree, s) ?? {}).get(s);
   const contracts = [...tree.nodes.keys()].flatMap((s) => (card(s).contracts ?? []).map((c) => [c.id, c.files]));
   const contractsOf = (files) => contracts.filter(([, pats]) => files.some((f) => matchesAny(f, pats))).map(([id]) => id);
   const layerOf = (e, s) => (e.class === 'Regenerate' ? 'regenerate'
     : SCHEMA.test(e.file) || contractsOf([e.file]).length ? 'contract' : card(s).layer ?? SECTION_LAYER[s.split('.')[0]] ?? null);
   const groups = new Map();
   const group = (section, layer) => groups.get(`${layer}/${section}`) ?? groups.set(`${layer}/${section}`, { id: `${layer}/${section}`, section, layer, files: [] }).get(`${layer}/${section}`);
+  // A file no section owns has no card to route it: it waits in `unowned` for an agent to place it.
+  const unowned = [];
   for (const e of l.entries.filter((x) => CHANGES.includes(x.class))) {
-    const s = classify(tree, e.file).section ?? NONE;
-    group(s, layerOf(e, s)).files.push({ file: e.file, class: e.class, lines: e.lines });
+    const s = classify(tree, e.file).section;
+    const f = { file: e.file, class: e.class, lines: e.lines };
+    if (s) group(s, layerOf(e, s)).files.push(f);
+    else unowned.push(f);
   }
   // The quality test task runs the Verify-only files and proves the ACs no file covers.
   group('quality', 'tests');
@@ -92,6 +95,7 @@ export function plan(root, goalPath) {
       ...sections.flatMap((s) => (card(s).invariants ?? []).map((text) => ({ from: `card ${s}`, text })))],
     acceptance,
     verify_only: { task: home.id, files: verify },
+    unowned,
     tasks: out,
   };
   m.problems = problems(m, m, tree);
@@ -106,8 +110,10 @@ function problems(script, m, tree) {
   const holder = new Map(); // file -> the tasks that list it
   for (const t of m.tasks) for (const f of t.files) holder.set(f.file, [...(holder.get(f.file) ?? []), t]);
   for (const [f, hs] of holder) if (hs.length > 1) errors.push(`${f} is in ${hs.map((t) => t.id).join(' and ')}: a file belongs to exactly one task`);
-  for (const f of script.tasks.flatMap((t) => t.files)) {
-    const now = holder.get(f.file)?.[0].files.find((x) => x.file === f.file);
+  const unowned = m.unowned ?? [];
+  if (unowned.length) errors.push(`${unowned.length} files belong to no section: ${unowned.map((f) => f.file).join(', ')}`);
+  for (const f of [...script.tasks.flatMap((t) => t.files), ...script.unowned]) {
+    const now = holder.get(f.file)?.[0].files.find((x) => x.file === f.file) ?? unowned.find((x) => x.file === f.file);
     if (!now) errors.push(`${f.file} (${f.class}) was dropped: an agent may add files and tasks, never remove one`);
     else if (f.lines.some(([a, b]) => !(now.lines ?? []).some(([c, d]) => c <= a && d >= b))) errors.push(`${f.file} lost a line range the script found`);
   }
@@ -115,7 +121,6 @@ function problems(script, m, tree) {
   if (!tasks.has(m.verify_only?.task)) errors.push(`verify_only names task ${m.verify_only?.task}, which is not in the plan`);
   for (const r of script.reviewers.forced_by_risk) if (!m.reviewers?.forced_by_risk?.some((x) => x.tag === r.tag && x.reviewer === r.reviewer)) errors.push(`the risk reviewer ${r.reviewer} (${r.tag}) was dropped`);
   for (const r of m.reviewers?.forced_by_risk ?? []) if (!r.reviewer) errors.push(`risk tag ${r.tag} has no reviewer: add one to "risk_reviewers" in sections.json`);
-  for (const a of script.acceptance) if (!m.tasks.some((t) => t.done_check?.acceptance?.includes(a.id))) errors.push(`${a.id} is in no task's done-check`);
   for (const c of script.constraints) if (!m.constraints?.some((x) => x.text === c.text)) errors.push(`the constraint "${c.text}" (${c.from}) was dropped`);
   for (const f of m.verify_only?.files ?? []) if (outside(f)) errors.push(`verify_only: ${f} is outside the repo`);
   for (const t of m.tasks) {
@@ -129,9 +134,24 @@ function problems(script, m, tree) {
       else if (rank(tasks.get(d).layer) > rank(t.layer)) errors.push(`${t.id} depends on ${d}, a later layer (${tasks.get(d).layer} runs after ${t.layer})`);
     }
   }
+  // An empty done-check is the error: the ACs it dropped follow from it.
+  if (m.tasks.every((t) => t.done_check?.commands?.length)) {
+    for (const a of script.acceptance) if (!m.tasks.some((t) => t.done_check?.acceptance?.includes(a.id))) errors.push(`${a.id} is in no task's done-check`);
+  }
   const reach = (from, to, seen = new Set()) => (tasks.get(from)?.depends_on ?? []).some((d) => d === to || (!seen.has(d) && seen.add(d) && reach(d, to, seen)));
-  const cycle = m.tasks.find((t) => reach(t.id, t.id));
-  if (cycle) errors.push(`a dependency cycle: ${cycle.id} waits for itself`);
+  const done = new Set();
+  const walk = (id, path) => {
+    if (path.includes(id)) return [...path.slice(path.indexOf(id)), id];
+    if (done.has(id) || !tasks.has(id)) return null;
+    for (const d of tasks.get(id).depends_on) {
+      const c = walk(d, [...path, id]);
+      if (c) return c;
+    }
+    done.add(id);
+    return null;
+  };
+  const cycle = m.tasks.map((t) => walk(t.id, [])).find(Boolean);
+  if (cycle) errors.push(`a dependency cycle: ${cycle.join(' → ')}`);
   // What the script ordered stays ordered, however an agent splits or merges tasks.
   const anchors = (t) => [...new Set([...t.files.map((f) => holder.get(f.file)?.[0].id), t.id === script.verify_only.task ? m.verify_only?.task : null].filter(Boolean))];
   const scripted = new Map(script.tasks.map((t) => [t.id, t]));

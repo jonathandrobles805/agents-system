@@ -331,7 +331,7 @@ const commands = {
     if (argv.length !== 2) usageError('usage: factory plan <goal.md> [--json]');
     const m = plan(root, resolve(process.cwd(), argv[1]));
     console.log(flag('--json') ? JSON.stringify(m, null, 2) : formatPlan(m));
-    // A plan with a problem (a file no section owns, a card with no skill) is printed, never passed as ready.
+    // A plan with a problem (files no section owns, a card with no skill) is printed, never passed as ready.
     return !m.problems.length;
   },
 

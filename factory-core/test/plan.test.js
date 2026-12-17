@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LAYERS, validateCard } from '../lib/cards.js';
 import { checkPlan, plan } from '../lib/plan.js';
-import { baseCards, makeFixture, runCli, tempDir } from './helpers.js';
+import { baseCards, commitAll, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
 
 // alpha (backend) is removed: the API route and the UI view use it; the API's schema is named; a.gen.ts is made from it.
 const FILES = {
@@ -54,6 +54,23 @@ test('plan: every Must, Should and Regenerate entry is in exactly one task with 
   assert.equal(m.verify_only.task, 'tests/quality');
   assert.ok(m.verify_only.files.includes('src/lib/beta.test.ts'));
   assert.deepEqual(m.problems, []);
+});
+
+test('plan: files no section owns are one problem line, in no task, and stay required', () => {
+  const root = setup();
+  writeFiles(root, { 'lib/b.ts': "import { alpha } from '../src/lib/a';\nexport const b = alpha;\n", 'lib/c.ts': "import { alpha } from '../src/lib/a';\nexport const c = alpha;\n" });
+  commitAll(root);
+  runCli(root, ['map', 'build']);
+  const g = goal(root);
+  const m = plan(root, g);
+  assert.deepEqual(m.problems, ['2 files belong to no section: lib/b.ts, lib/c.ts']);
+  assert.deepEqual(m.unowned.map((f) => f.file), ['lib/b.ts', 'lib/c.ts']);
+  assert.ok(m.tasks.every((t) => LAYERS.includes(t.layer) && t.section !== '(no section)'));
+  const e = clone(m);
+  task(e, 'backend/backend').files.push(e.unowned.shift());
+  assert.deepEqual(checkPlan(root, e, g).errors, ['1 files belong to no section: lib/c.ts'], 'an agent may place one in a task');
+  e.unowned = [];
+  assert.match(checkPlan(root, e, g).errors[0], /^lib\/c\.ts \(Must change\) was dropped/);
 });
 
 test('plan: layers from section, card and contract; tasks grouped by section x layer and in layer order', () => {
@@ -115,10 +132,21 @@ test('plan --check: refuses each of the 8 planted faults with a clear message', 
   fault((e) => { task(e, 'consumers/ui').files = []; }, /^src\/ui\/view\.ts \(Must change\) was dropped/);
   fault((e) => { e.reviewers.forced_by_risk = []; }, /^the risk reviewer security \(auth\) was dropped/);
   fault((e) => { task(e, 'api/api').depends_on = []; task(e, 'contract/api').depends_on = ['api/api']; }, /^contract\/api depends on api\/api, a later layer/);
-  fault((e) => { task(e, 'backend/backend').depends_on = ['api/api']; task(e, 'api/api').layer = 'backend'; }, /^a dependency cycle: /);
+  fault((e) => { task(e, 'backend/backend').depends_on = ['api/api']; task(e, 'api/api').layer = 'backend'; }, /^a dependency cycle: backend\/backend → api\/api → backend\/backend$/);
   fault(() => {}, /^the goal's Contract changed since this plan \(contract_version .+\): make a new plan/, goal(root, { example: 'alpha(2)', file: 'goal2.md' }));
   fault((e) => { task(e, 'consumers/ui').section = 'mobile'; }, /^consumers\/ui: unknown section "mobile"/);
   fault((e) => { task(e, 'api/api').done_check.commands = []; }, /^api\/api has no done-check/);
+  // An empty done-check is reported as that, not as the ACs it held.
+  const empty = clone(m);
+  task(empty, 'consumers/ui').done_check = { commands: [], acceptance: [] };
+  const emptyErrs = checkPlan(root, empty, g).errors;
+  assert.ok(emptyErrs.includes('consumers/ui has no done-check (the section card\'s "verify")') && !emptyErrs.some((x) => /^AC\d/.test(x)), emptyErrs.join(' | '));
+  // A cycle across layers is named as a cycle, and its later-layer edge too.
+  const across = clone(m);
+  task(across, 'backend/backend').depends_on = ['api/api'];
+  const errs = checkPlan(root, across, g).errors;
+  assert.ok(errs.includes('a dependency cycle: backend/backend → api/api → backend/backend'), errs.join(' | '));
+  assert.ok(errs.some((x) => /^backend\/backend depends on api\/api, a later layer/.test(x)));
   fault((e) => { task(e, 'api/api').files.push({ file: '../other/x.ts', class: 'Should change', lines: [] }); }, /^api\/api: \.\.\/other\/x\.ts is outside the repo/);
   // Rules beyond the 8 faults: a file in two tasks, a risk tag with no reviewer, lines lost.
   fault((e) => { task(e, 'api/api').files.push(clone(task(e, 'consumers/ui').files[0])); }, /^src\/ui\/view\.ts is in api\/api and consumers\/ui: a file belongs to exactly one task/);
