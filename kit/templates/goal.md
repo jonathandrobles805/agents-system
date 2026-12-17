@@ -87,11 +87,13 @@
 
 ## Consumers
 
-<!-- In the repo, as `factory intake facts` prints them: direct consumers and their tests one line each, the rest counted
-     per section (`- section <id>: <n> more`); about 50 lines at most. Outside: factory/map/consumers.json.
+<!-- In the repo, as `factory intake facts` prints them: each file it names one line (direct consumers and their tests,
+     or past 30 direct ones impact's top-ranked; always the targets' folder, tests included), the rest counted per section
+     (`- section <id>: <n> more`); about 50 lines, and the check fails past 100. Outside: factory/map/consumers.json.
      The check also runs impact on the files that define the contract's existing names (`factory intake facts`).
-     When impact's answer is partial or unknown: name every item it could not read, as the fact impact gives
-     ([verified: factory impact <the same targets>]), or record what a person confirmed ([decided: …, D<n>]); never guess. -->
+     When impact's answer is partial or unknown: name every item it could not read (files may be counted per reason,
+     "<reason>: <n>", as facts prints them), as the fact impact gives ([verified: factory impact <the same targets>]),
+     or record what a person confirmed ([decided: …, D<n>]); never guess. -->
 
 - {{path}} [verified: factory impact {{targets}}]
 - section {{id}}: {{n}} more [verified: factory impact {{targets}}]
@@ -137,8 +139,9 @@
 
 <!-- One entry per question asked, numbered; the answer word for word. An answer that does not fit its question is not
      an entry: ask once more in other words. "Use your recommendation" (or "My answer was: X Beyond that, use your
-     recommendation.") is an answer: write "→ <their words>; so: <the option you recommended>". A bare "not one of my
-     decisions" settles nothing and is never cited. Leave a field [open] only when no usable answer came. -->
+     recommendation.") is an answer: write "→ <their words>; so: <the conservative option>". A bare "not one of my
+     decisions" settles nothing and is never cited. Leave a field [open] only when no usable answer came. Never edit a
+     logged question. A clear request with nothing asked: leave this section empty, or write "- None asked." -->
 
 - D1: {{question}} → {{their answer}} [decided: {{name}}, {{YYYY-MM-DD}}]
 
