@@ -39,6 +39,10 @@
 
 ## Open points settled during discussion
 
+<!-- Every delegated decision ("use your recommendation": → delegated: <the option chosen> (D<n>)) and every [proposed]
+     value, so the human sees at approval what Claude chose for them. Nothing here is still open: an agreed goal holds no
+     open point outside the [open] tags. -->
+
 - {{question that came up}} → {{what we decided}}
 
 <!-- Intake (checked by `factory intake check`, rules C1-C9, when factory-core is installed). In the sections below every
@@ -47,6 +51,8 @@
        [verified: factory <command>]          a fact a read-only factory command gives (impact, sections, cards, packs, map skips, intake facts)
        [decided: <name>, YYYY-MM-DD, D<n>]    a choice a named person made in this conversation: D<n> is their answer in ## Decisions,
                                               or R<n> the line of ## Request that already states it
+       [proposed: <who>, <why>]               a value Claude estimates and the human reviews at approval: only Change type
+                                              (when inferred), Size and One PR
        [open: <question>]                     not settled; the goal cannot be agreed while one is left
      A required row nobody decided stays [open] (or [verified], when it is a fact). Your own choice is never [decided].
      Add [accepted: reason] to a line to accept its warnings. Never invent a fact or default a decision. -->
@@ -54,11 +60,12 @@
 ## Change type and size
 
 <!-- Change type is the check's: feature, fix, refactor, config, security or migration. Size is the header's (S/M/L).
-     One PR: yes, or the proposed split (a goal is one PR; split it before anything else). -->
+     One PR: yes, or the proposed split (a goal is one PR; split it before anything else).
+     These are Claude's estimates: [proposed: <who>, <why>], unless the human stated them ([decided]). -->
 
-- Change type: {{feature|fix|refactor|config|security|migration}} {{tag}}
-- Size: {{S|M|L}} {{tag}}
-- One PR: {{yes}} {{tag}}
+- Change type: {{feature|fix|refactor|config|security|migration}} [proposed: {{who}}, {{why}}]
+- Size: {{S|M|L}} [proposed: {{who}}, {{why}}]
+- One PR: {{yes}} [proposed: {{who}}, {{why}}]
 
 ## Contract
 
@@ -125,13 +132,17 @@
 ## Decisions
 
 <!-- One entry per question asked, numbered; the answer word for word. An answer that does not fit its question is not
-     an entry: ask once more in other words, then leave the field [open]. "Use your recommendation" is an answer:
-     write "→ <their words>; so: <the option you recommended>". -->
+     an entry: ask once more in other words. "Use your recommendation" (or "My answer was: X Beyond that, use your
+     recommendation.") is an answer: write "→ <their words>; so: <the option you recommended>". A bare "not one of my
+     decisions" settles nothing and is never cited. Leave a field [open] only when no usable answer came. -->
 
 - D1: {{question}} → {{their answer}} [decided: {{name}}, {{YYYY-MM-DD}}]
 
 ## Request
 
-<!-- What the request already states, quoted, so a field can cite it (R<n>) instead of asking. Delete if it states no choice. -->
+<!-- The request exactly as the human gave it, as "> " lines; then what it already states, each R<n> a word-for-word piece
+     of it, so a field can cite it (R<n>) instead of asking. Delete the R lines if it states no choice. -->
 
-- R1: "{{the requester's words}}" [decided: {{name}}, {{YYYY-MM-DD}}]
+> {{the request, word for word}}
+
+- R1: "{{the requester's words, copied from the request above}}" [decided: {{name}}, {{YYYY-MM-DD}}]
