@@ -81,15 +81,24 @@ export function decide(goal, r, reviewers, prev = null) {
   return { lane, lane_name: NAMES[lane], reasons, runs: RUNS[lane], reviewers: { routed: goal.sections, forced_by_risk: forced }, impact_status: r.status };
 }
 
-/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json. Throws on anything it cannot read. */
-export function triage(root, goalPath, prevPath = null) {
+/** The goal's sections, its impact targets, whether it is breaking, and the repo paths the fields `pick` chooses (default: Contract and Implementation rows) name. */
+export function readGoal(root, goalPath, pick = (s, all) => [...(s.get('Contract')?.fields ?? []), ...all.filter((f) => /^Implementation:/i.test(f.text))]) {
   const { sections } = parse(readFileSync(goalPath, 'utf8'));
   const fields = [...sections.values()].flatMap((s) => s.fields);
-  const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   const targets = [...new Set(fields.flatMap((f) => f.tags)
     .filter((t) => t.kind === 'verified' && /^factory\s+impact\s/.test(t.value))
     .flatMap((t) => t.value.split(/\s+/).slice(2).filter((w) => !w.startsWith('-'))))].sort();
   if (!targets.length) throw new Error(`${goalPath} has no [verified: factory impact …] tag to take targets from`);
+  const named = [...new Set(pick(sections, fields).flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p))))].sort();
+  // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
+  const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
+  return { sections, fields, targets, named, breaking };
+}
+
+/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
+export function triage(root, goalPath, prevPath = null, r = null) {
+  const { sections, fields, targets, named, breaking } = readGoal(root, goalPath);
+  const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   let prev = null;
   if (prevPath) {
     try {
@@ -100,18 +109,14 @@ export function triage(root, goalPath, prevPath = null) {
     if (![0, 1, 2, 3].includes(prev)) throw new Error(`--prev ${prevPath} holds no lane 0-3`);
   }
   const tree = loadSections(root);
-  const named = [...(sections.get('Contract')?.fields ?? []), ...fields.filter((f) => /^Implementation:/i.test(f.text))]
-    .flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p)));
   const files = [...new Set([...targets, ...named])].sort();
   // A file no section owns is reported as "(no section)", never dropped from the count.
   const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
-  // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
-  const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
   const authRow = (sections.get('Security and privacy')?.fields ?? []).map((f) => f.text.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0])
     .map((t) => [t.split(':')[0].trim(), t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t])
     .find(([key, v]) => AUTH.test(`${key} ${v}`) && !NO_CHANGE.test(v))?.[0] ?? null;
   const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched, authRow };
-  return decide(goal, impact(root, targets), { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
+  return decide(goal, r ?? impact(root, targets),{ ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 
 export function formatTriage(t) {

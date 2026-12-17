@@ -205,7 +205,7 @@ function consumersOf(root, map, ids) {
   return { targets: ids, status: r.status, source, in_repo, more, all, outside, to_confirm: confirm.list, ...(confirm.more ? { to_confirm_more: confirm.more } : {}), risk };
 }
 
-function parseChange(change, names) {
+export function parseChange(change, names) {
   const m = /^(add|remove|rename|type):(.+)$/.exec(change);
   if (!m) throw new Error(`unknown change "${change}". Use ${CHANGE_USAGE}`);
   const [, op, rest] = m;

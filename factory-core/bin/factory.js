@@ -18,6 +18,8 @@
 //                                    C: add:<name> | remove:<name> | rename:<a>:<b> | type:<name>:<type>
 //   factory triage <goal.md>         Step 2: pick the goal's lane (0-3), its steps and reviewers  [--prev triage.json] [--json]
 //                                    exit 0 lane chosen, 1 error
+//   factory locate <goal.md>         Step 3: every connected file's class and the lines to change  [--probe] [--json]
+//   factory locate --check <locate.json> <edited.json>   fail if an edit drops or downgrades a script entry
 //   factory rank train               learn the impact order from this repo's history: factory/map/ranker.json
 //   factory scope-check --base REF   CI: changed files must be in the job's plan
 //   factory check [--base REF]       sections + cards + map check together (for CI)
@@ -51,6 +53,7 @@ const FLAGS = {
   impact: { '--depth': 'N', '--json': false, '--allow-partial': false },
   intake: { '--change': 'C', '--json': false },
   triage: { '--prev': 'PATH', '--json': false },
+  locate: { '--probe': false, '--check': false, '--json': false },
   rank: {},
   'scope-check': { '--base': 'REF' },
   check: { '--base': 'REF' },
@@ -300,6 +303,19 @@ const commands = {
     const { formatTriage, triage } = await import('../lib/triage.js');
     const r = triage(root, resolve(process.cwd(), argv[1]), opt('--prev') && resolve(process.cwd(), opt('--prev')));
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatTriage(r));
+    return true;
+  },
+
+  async locate() {
+    const { checkLocate, formatLocate, locate } = await import('../lib/locate.js');
+    const read = (p) => JSON.parse(readFileSync(resolve(process.cwd(), p), 'utf8'));
+    if (flag('--check')) {
+      if (argv.length !== 3) usageError('usage: factory locate --check <locate.json> <edited.json>');
+      return report(checkLocate(read(argv[1]), read(argv[2])), 'Every entry the script found is kept.');
+    }
+    if (argv.length !== 2) usageError('usage: factory locate <goal.md> [--probe] [--json]');
+    const r = locate(root, resolve(process.cwd(), argv[1]), { probe: flag('--probe') });
+    console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatLocate(r));
     return true;
   },
 

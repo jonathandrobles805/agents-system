@@ -37,8 +37,8 @@ const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*
 const SPAN = '(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)';
 // A [verified] tag and the text it quotes.
 const QUOTED = `\\[verified:\\s*(?:[^[\\]]|\\[[^[\\]]*\\])*\\]\\s*${SPAN}`;
-const ARROW = /→|->/;
-const MAP_ID = /^(route|env|table|event|key|consumer):/;
+export const ARROW = /→|->/;
+export const MAP_ID = /^(route|env|table|event|key|consumer):/;
 const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:)/;
 // A Consumers row counting the consumers of a section that factory intake facts does not name, and the length past
 // which a list is hard to read (a warning; twice that, an error).

@@ -637,6 +637,24 @@ A `Security and privacy` row that names an auth, permission, role or session cha
 
 ---
 
+## Step 3: find what must change (`factory locate`)
+
+`factory locate <goal.md> [--probe] [--json]` turns an agreed goal into a list of files, each with one class, the changed symbols it uses and the line ranges a builder reads (`docs/plans/factory-locate-plan.md`). A script, not an agent: the same goal and map always give byte-identical output. It runs one `factory impact` on the goal's targets; the changed symbols are the Contract rows (`remove`, `a → b` for a rename, `add`, and `change`, which counts as a retype when Compatibility is breaking) and every `--change` an intake facts tag cites.
+
+| Class | Rule |
+|---|---|
+| Must change | a target, or it uses a removed, renamed or retyped symbol (by name, or a new tsc error) |
+| Regenerate | a generated file (the map's `generated` tag) linked to a target or using a changed symbol |
+| Should change | a path the Implementation, Contract or acceptance criteria rows name, not forced |
+| Verify only | uses a changed symbol in a way that does not break (`add`, a non-breaking `change`), a test of a Must change file, or a file the map could not read (`unread`, `text-only`) |
+| No impact | in the blast radius, uses none of the changed symbols |
+
+Uses are identifier matches, aliases (`import { a as b }`) included, with comments and strings skipped; route, event and key ids come from the map's own edges. In a target, a declaration's range is its whole body. `--probe` runs only when `node_modules/.bin/tsc` and a `tsconfig.json` exist: in a scratch copy (the repo is never edited) it renames or removes the symbols in the targets, runs `tsc --noEmit` before and after (10 minutes each at most), and every new error is a `precise` line. Otherwise lines are `syntactic`, and `probe.reason` says why. The JSON holds `scope_version`, `goal`, `goal_sha256`, `lane`, `impact_status`, `probe`, `symbols`, `counts` and `entries` (`file`, `class`, `symbols`, `lines`, `evidence`: `precise`, `syntactic` or `named-by-goal`, `why`).
+
+`factory locate --check <locate.json> <edited.json>` fails (exit 1) when an edited list drops an entry the script found, moves it to a lower class, or loses one of its line ranges. Adding entries is fine.
+
+---
+
 ## Not built yet
 
 - **Part 4, single source of truth per contract:** an OpenAPI schema and typed config, with generated code and a CI check that it is up to date.
