@@ -153,6 +153,26 @@
       },
       "tested_by": "runner.js validates architecture/data/phase-1.json at steps 1.6 to 1.10; the Stage 2 runs include a problem with a fix field and a topic with no evidence, which must be rejected.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "scripts/runner.js": {
+      "rules": [
+        "R11",
+        "R24",
+        "R25",
+        "R30",
+        "R31",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "Someone must make the diagram's order binding, so a step cannot be skipped, a failed check sends the work back where the diagram says, and only the owner can approve.",
+        "then_what": "It depends on inspect_project.js, check_proof.js and render.js at check time, so they must export checkMap, checkScan, checkProof and renderPhase1; approval needs a real terminal, so the owner must run it outside Claude.",
+        "fit": "It reads flow.json for every arrow, validates against both schemas with a small built-in validator, saves progress in architecture/.state so a new chat can resume, and adds no package.",
+        "later": "Phases 2 to 4 add check functions here, which makes the file grow; if it passes about 800 lines the checks move to their own files through a plan change.",
+        "undo": "Medium: saved progress files depend on its format, which carries a format number so a later version can convert them.",
+        "simpler": "Letting Claude follow the order from instructions alone was simpler, but the baseline runs show Claude skips steps when nothing stops it."
+      },
+      "tested_by": "One simple end-to-end run on the sample shop after all Stage 2 files exist, as the owner asked, plus check_skill.js now.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }

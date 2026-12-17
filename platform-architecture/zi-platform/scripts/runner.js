@@ -1,0 +1,623 @@
+#!/usr/bin/env node
+// runner.js: follows flow.json one step at a time, checks each step before moving on, and records the owner's approval.
+//
+//   node runner.js init --path existing|idea   start Phase 1 in the project (the current folder, or --project DIR)
+//   node runner.js next                        say what the current step is and what to do
+//   node runner.js check                       check the current step; move on if it passes
+//   node runner.js missing                     list the topics and questions that still need the owner
+//   node runner.js status                      where the project is, and whether approvals still hold
+//   node runner.js reject --note "TEXT"        the owner said no at an approval step: record it and go back
+//   node runner.js approve 1 --by NAME         OWNER ONLY, in the owner's own terminal
+//   node runner.js resume --by NAME            OWNER ONLY: continue after three failed tries
+//   node runner.js verify                      exit 1 if an approved file changed after approval
+//
+// Every command takes --project DIR (default: the current folder). Output is plain text for Claude and the owner.
+// Exit code: 0 = done or passed, 1 = failed or refused, 2 = wrong command.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FLOW = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'flow.json'), 'utf8'));
+
+// One page of plain words is about 450 words; fewer than 40 cannot cover what was found.
+const SUMMARY_MAX_WORDS = 450;
+const SUMMARY_MIN_WORDS = 40;
+// The owner's own rule: three questions at a time.
+const MAX_QUESTIONS_PER_ROUND = 3;
+
+// ---------- small helpers ----------
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const exists = (file) => fs.existsSync(file);
+const now = () => new Date().toISOString();
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
+  fs.renameSync(temp, file);
+}
+
+export function paths(project) {
+  const arch = path.join(project, 'architecture');
+  return {
+    project,
+    arch,
+    progress: path.join(arch, '.state', 'progress.json'),
+    approvals: path.join(arch, '.state', 'approvals.json'),
+    data: path.join(arch, 'data', 'phase-1.json'),
+    today: path.join(arch, 'today.json'),
+    map: path.join(arch, 'map.json'),
+    scan: path.join(arch, 'scan.json'),
+  };
+}
+
+const stepById = (id) => FLOW.steps.find((s) => s.id === id);
+const pick = (value, pathKind) => (value && typeof value === 'object' ? value[pathKind] : value);
+
+// ---------- JSON Schema subset ----------
+// Supports the parts the skill's schemas use: type, const, enum, required, properties, additionalProperties,
+// items, minItems, maxItems, minLength, minProperties, minimum, pattern, oneOf and $ref (inside a file or to another schema).
+
+const schemaCache = new Map();
+function loadSchema(name) {
+  if (!schemaCache.has(name)) schemaCache.set(name, readJson(path.join(SKILL_DIR, 'schemas', name)));
+  return schemaCache.get(name);
+}
+
+function resolveRef(ref, fileName) {
+  const [file, pointer = ''] = ref.split('#');
+  const target = file || fileName;
+  let node = loadSchema(target);
+  for (const key of pointer.split('/').filter(Boolean)) node = node[key];
+  if (!node) throw new Error(`schema reference ${ref} in ${fileName} points to nothing`);
+  return { node, fileName: target };
+}
+
+const typeOf = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : Number.isInteger(v) ? 'integer' : typeof v);
+
+function check(schema, value, where, fileName, errors) {
+  if (schema.$ref) {
+    const { node, fileName: next } = resolveRef(schema.$ref, fileName);
+    return check(node, value, where, next, errors);
+  }
+  if (schema.oneOf) {
+    const results = schema.oneOf.map((option) => {
+      const found = [];
+      check(option, value, where, fileName, found);
+      return found;
+    });
+    const passing = results.filter((r) => r.length === 0).length;
+    if (passing !== 1) {
+      const closest = results.reduce((a, b) => (b.length < a.length ? b : a));
+      errors.push(...(passing === 0 ? closest : [`${where}: matches more than one allowed shape`]));
+    }
+    return;
+  }
+  if (schema.const !== undefined && value !== schema.const) errors.push(`${where}: must be "${schema.const}"`);
+  if (schema.enum && !schema.enum.includes(value)) errors.push(`${where}: must be one of ${schema.enum.join(', ')}, not "${value}"`);
+  if (schema.type) {
+    const actual = typeOf(value);
+    const ok = schema.type === actual || (schema.type === 'number' && actual === 'integer');
+    if (!ok) return errors.push(`${where}: must be ${schema.type === 'array' ? 'a list' : `a ${schema.type}`}, not ${actual}`);
+  }
+  if (typeof value === 'string') {
+    if (schema.minLength && value.trim().length < schema.minLength) errors.push(`${where}: is empty or too short`);
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) errors.push(`${where}: "${value}" does not have the required form (${schema.pattern})`);
+  }
+  if (typeof value === 'number' && schema.minimum !== undefined && value < schema.minimum) errors.push(`${where}: must be at least ${schema.minimum}`);
+  if (Array.isArray(value)) {
+    if (schema.minItems && value.length < schema.minItems) errors.push(`${where}: needs at least ${schema.minItems}`);
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) errors.push(`${where}: allows at most ${schema.maxItems}, has ${value.length}`);
+    if (schema.items) value.forEach((item, i) => check(schema.items, item, `${where}[${i}]`, fileName, errors));
+  }
+  if (typeOf(value) === 'object') {
+    for (const key of schema.required ?? []) if (!(key in value)) errors.push(`${where}: missing "${key}"`);
+    if (schema.minProperties && Object.keys(value).length < schema.minProperties) errors.push(`${where}: needs at least ${schema.minProperties} field`);
+    for (const [key, item] of Object.entries(value)) {
+      if (schema.properties?.[key]) check(schema.properties[key], item, `${where}.${key}`, fileName, errors);
+      else if (schema.additionalProperties === false) errors.push(`${where}: has a field "${key}" that is not allowed`);
+    }
+  }
+}
+
+export function validate(schemaName, value, label) {
+  const errors = [];
+  check(loadSchema(schemaName), value, label, schemaName, errors);
+  return errors;
+}
+
+// ---------- other scripts, loaded when a check needs them ----------
+
+async function sibling(name) {
+  const file = path.join(SKILL_DIR, 'scripts', name);
+  if (!exists(file)) throw new Error(`scripts/${name} is missing from the skill`);
+  return import(pathToFileURL(file).href);
+}
+
+// ---------- state ----------
+
+function loadProgress(p) {
+  if (!exists(p.progress)) return null;
+  return readJson(p.progress);
+}
+
+function saveProgress(p, progress, event, detail = '') {
+  progress.history.push({ at: now(), step: progress.step, event, detail });
+  writeJson(p.progress, progress);
+}
+
+function loadApprovals(p) {
+  return exists(p.approvals) ? readJson(p.approvals) : { phases: {} };
+}
+
+function listArchFiles(p) {
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== '.state') walk(full);
+      } else out.push(path.relative(p.arch, full).split(path.sep).join('/'));
+    }
+  };
+  if (exists(p.arch)) walk(p.arch);
+  return out.sort();
+}
+
+const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+// D8: an approval covers the exact contents of the files. Any change, addition or removal ends it.
+export function approvalChanges(p, phase) {
+  const record = loadApprovals(p).phases[phase];
+  if (!record) return null;
+  const changes = [];
+  const current = listArchFiles(p);
+  for (const [file, hash] of Object.entries(record.files)) {
+    const full = path.join(p.arch, file);
+    if (!exists(full)) changes.push(`${file} was removed`);
+    else if (sha(full) !== hash) changes.push(`${file} changed`);
+  }
+  for (const file of current) if (!(file in record.files)) changes.push(`${file} was added`);
+  return changes;
+}
+
+// ---------- the checks named in flow.json ----------
+
+function loadData(p, problems) {
+  if (!exists(p.data)) {
+    problems.push('architecture/data/phase-1.json does not exist yet.');
+    return null;
+  }
+  try {
+    const data = readJson(p.data);
+    problems.push(...validate('phase-1.json', data, 'phase-1.json'));
+    return data;
+  } catch (error) {
+    problems.push(`architecture/data/phase-1.json is not valid JSON: ${error.message}`);
+    return null;
+  }
+}
+
+function duplicateIds(list, label, problems) {
+  const seen = new Set();
+  for (const item of list ?? []) {
+    if (seen.has(item.id)) problems.push(`${label}: the ID ${item.id} is used twice.`);
+    seen.add(item.id);
+  }
+}
+
+function ownerEvidenceIds(evidence) {
+  return (evidence ?? []).filter((e) => e.type === 'owner').map((e) => e.answer);
+}
+
+export const CHECKS = {
+  path_chosen(ctx) {
+    return ['existing', 'idea'].includes(ctx.progress.path) ? [] : ['No path chosen. Run: runner.js init --path existing, or --path idea.'];
+  },
+
+  async map_matches(ctx) {
+    if (!exists(ctx.p.map)) return ['architecture/map.json does not exist. Run: inspect_project.js map'];
+    const inspect = await sibling('inspect_project.js');
+    return inspect.checkMap(ctx.p.project);
+  },
+
+  async scans_complete(ctx) {
+    if (!exists(ctx.p.scan)) return ['architecture/scan.json does not exist. Run: inspect_project.js scan'];
+    const inspect = await sibling('inspect_project.js');
+    return inspect.checkScan(ctx.p.project);
+  },
+
+  async today_valid(ctx) {
+    if (!exists(ctx.p.today)) {
+      return ['architecture/today.json does not exist. The Reader must write it; its reply alone does not count (rule R25).'];
+    }
+    let today;
+    try {
+      today = readJson(ctx.p.today);
+    } catch (error) {
+      return [`architecture/today.json is not valid JSON: ${error.message}`];
+    }
+    const problems = validate('architecture.json', today, 'today.json');
+    if (problems.length) return problems;
+    if (today.kind !== 'today') problems.push(`today.json: kind must be "today", not "${today.kind}" (rule R11).`);
+    const partIds = new Set(today.parts.map((x) => x.id));
+    duplicateIds(today.parts, 'today.json parts', problems);
+    const needsCode = (list, label) => list.forEach((item, i) => {
+      if (!(item.evidence ?? []).some((e) => e.type === 'code')) {
+        problems.push(`today.json ${label}[${i}] (${item.id ?? item.name ?? item.what}): no code evidence. Today holds only what the code proves.`);
+      }
+    });
+    needsCode(today.parts, 'parts');
+    needsCode(today.data, 'data');
+    needsCode(today.hosting, 'hosting');
+    needsCode(today.dependencies.filter((d) => d.used), 'dependencies');
+    for (const c of today.connections) {
+      for (const end of [c.from, c.to]) if (!partIds.has(end)) problems.push(`today.json connection ${c.from} -> ${c.to}: ${end} is not a part.`);
+    }
+    for (const d of today.data) if (!partIds.has(d.store)) problems.push(`today.json data "${d.name}": store ${d.store} is not a part.`);
+    if (today.key_actions.length === 0) problems.push('today.json: no key action was followed (step 1.4).');
+    for (const action of today.key_actions) {
+      action.steps.forEach((s, i) => {
+        if (!partIds.has(s.part)) problems.push(`${action.id} step ${i + 1}: ${s.part} is not a part.`);
+        if (!(s.evidence ?? []).some((e) => e.type === 'code')) problems.push(`${action.id} step ${i + 1}: no file and line proves it.`);
+      });
+    }
+    if (problems.length) return problems;
+    const proof = await sibling('check_proof.js');
+    return proof.checkProof(ctx.p.project, { only: ['today.json'] }).problems;
+  },
+
+  missing_listed(ctx) {
+    printMissing(ctx.p, ctx.progress);
+    return [];
+  },
+
+  topics_covered(ctx) {
+    const problems = [];
+    const data = loadData(ctx.p, problems);
+    if (!data) return problems;
+    const answers = new Map(data.owner_answers.map((a) => [a.id, a]));
+    duplicateIds(data.owner_answers, 'owner_answers', problems);
+    for (const [name, topic] of Object.entries(data.topics)) {
+      const owner = ownerEvidenceIds(topic.evidence);
+      for (const id of owner) if (!answers.has(id)) problems.push(`topic ${name}: ${id} is not in owner_answers.`);
+      if (topic.status === 'from_code') {
+        if (ctx.progress.path !== 'existing') problems.push(`topic ${name}: an idea has no code, so it cannot be answered from code.`);
+        if (!topic.evidence.some((e) => e.type === 'code')) problems.push(`topic ${name}: marked from_code but cites no code.`);
+      } else if (owner.length === 0) {
+        problems.push(`topic ${name}: marked ${topic.status} but cites no owner answer. Only the owner can answer it or mark it unknown.`);
+      }
+    }
+    const perRound = new Map();
+    for (const a of data.owner_answers) perRound.set(a.round, (perRound.get(a.round) ?? 0) + 1);
+    for (const [round, count] of perRound) {
+      if (count > MAX_QUESTIONS_PER_ROUND) problems.push(`Round ${round} asked ${count} questions. The limit is ${MAX_QUESTIONS_PER_ROUND} per message.`);
+    }
+    return problems;
+  },
+
+  sorted(ctx) {
+    const problems = [];
+    const data = loadData(ctx.p, problems);
+    if (!data) return problems;
+    duplicateIds(data.facts, 'facts', problems);
+    duplicateIds(data.open_questions, 'open_questions', problems);
+    duplicateIds(data.wishes, 'wishes', problems);
+    const open = data.open_questions.filter((q) => q.status === 'open');
+    if (open.length) problems.push(`Still open, so ask the owner again or let the owner mark them unknown: ${open.map((q) => q.id).join(', ')}.`);
+    for (const q of data.open_questions) {
+      if (q.kind === 'conflict' && (q.sides ?? []).length < 2) problems.push(`${q.id}: a conflict needs both sides written down.`);
+      if (q.status === 'resolved' && q.resolution?.type !== 'owner') problems.push(`${q.id}: resolved, but not by an owner answer.`);
+      if (q.status === 'unknown' && !ownerEvidenceIds([q.resolution]).length) problems.push(`${q.id}: only the owner can mark it unknown; cite that answer in resolution.`);
+    }
+    return problems;
+  },
+
+  problems_listed(ctx) {
+    const problems = [];
+    const data = loadData(ctx.p, problems);
+    if (!data) return problems;
+    duplicateIds(data.problems, 'problems', problems);
+    for (const prob of data.problems) {
+      if (prob.where.file && !exists(path.join(ctx.p.project, prob.where.file))) problems.push(`${prob.id}: ${prob.where.file} does not exist.`);
+      if (ctx.progress.path === 'idea' && prob.where.file) problems.push(`${prob.id}: an idea has no files; use "area" instead.`);
+    }
+    return problems;
+  },
+
+  async proof(ctx) {
+    const problems = [];
+    loadData(ctx.p, problems);
+    if (problems.length) return problems;
+    const proof = await sibling('check_proof.js');
+    return proof.checkProof(ctx.p.project).problems;
+  },
+
+  summary_ready(ctx) {
+    const problems = [];
+    const data = loadData(ctx.p, problems);
+    if (!data) return problems;
+    const words = (data.summary ?? '').trim().split(/\s+/).filter(Boolean).length;
+    if (words < SUMMARY_MIN_WORDS) problems.push(`The summary has ${words} words. Write at least ${SUMMARY_MIN_WORDS}.`);
+    if (words > SUMMARY_MAX_WORDS) problems.push(`The summary has ${words} words. One page is at most ${SUMMARY_MAX_WORDS}.`);
+    return problems;
+  },
+
+  approved(ctx) {
+    const changes = approvalChanges(ctx.p, String(ctx.step.phase));
+    if (changes === null) return ['Waiting for the owner to approve in their own terminal.'];
+    return changes.map((c) => `Approval no longer holds: ${c}.`);
+  },
+};
+
+for (const step of FLOW.steps) {
+  if (!CHECKS[step.check]) throw new Error(`flow.json step ${step.id} names an unknown check "${step.check}"`);
+  for (const target of [step.next, step.on_fail, step.on_no].flatMap((t) => (t && typeof t === 'object' ? Object.values(t) : [t]))) {
+    if (target && !target.startsWith('end-of-') && !stepById(target)) throw new Error(`flow.json step ${step.id} points to ${target}, which does not exist`);
+  }
+}
+
+// ---------- commands ----------
+
+function requireProgress(p) {
+  const progress = loadProgress(p);
+  if (!progress) {
+    console.log('Phase 1 has not started here. Ask the owner whether anything is built, then run: runner.js init --path existing, or --path idea.');
+    process.exit(1);
+  }
+  return progress;
+}
+
+function countCodeFiles(project) {
+  let count = 0;
+  const skip = new Set(['.git', 'node_modules', 'architecture', '.claude']);
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skip.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(js|jsx|ts|tsx|mjs|cjs|py|go|rs|rb|java|kt|php|cs|swift)$/.test(entry.name)) count += 1;
+    }
+  };
+  walk(project);
+  return count;
+}
+
+function init(p, args) {
+  const choice = args.path;
+  if (!['existing', 'idea'].includes(choice)) return fail('Use --path existing (something is built) or --path idea (nothing is built).');
+  const progress = loadProgress(p);
+  if (progress && progress.step !== '1.1') return fail(`Phase 1 already started here, at step ${progress.step}. Run: runner.js next`);
+  const codeFiles = countCodeFiles(p.project);
+  if (choice === 'idea' && codeFiles > 0) console.log(`Note: this folder has ${codeFiles} code files. Make sure the owner said nothing is built.`);
+  if (choice === 'existing' && codeFiles === 0) return fail('This folder has no code files, so use --path idea, or run from the project folder (or pass --project DIR).');
+  const fresh = { format: 1, path: choice, step: '1.1', tries: {}, blocked: null, history: [] };
+  if (!exists(p.data)) {
+    writeJson(p.data, { project: path.basename(path.resolve(p.project)), owner_answers: [], topics: {}, reference_platforms: [], wishes: [], facts: [], open_questions: [], problems: [] });
+  }
+  fresh.step = pick(stepById('1.1').next, choice);
+  saveProgress(p, fresh, 'init', `path ${choice}`);
+  console.log(`Phase 1 started on the ${choice} path.`);
+  return showNext(p, fresh);
+}
+
+function showNext(p, progress) {
+  const changes = approvalChanges(p, '1');
+  if (changes?.length) console.log(`WARNING: Phase 1 was approved, but ${changes.join('; ')}. The approval no longer holds; the owner must approve again.\n`);
+  if (progress.blocked) {
+    console.log(`STOP. Step ${progress.blocked.step} failed ${FLOW.max_tries} times. Tell the owner what failed and ask how to go on.`);
+    console.log(`Last problems: ${progress.blocked.reason}`);
+    console.log('Only the owner can continue, by running: runner.js resume --by NAME');
+    return 1;
+  }
+  if (progress.step.startsWith('end-of-')) {
+    console.log(`Phase ${progress.step.split('-').at(-1)} is approved. The next phase is not available in this version of the skill.`);
+    return 0;
+  }
+  const step = stepById(progress.step);
+  const phase = FLOW.phases.find((ph) => ph.phase === step.phase);
+  console.log(`Step ${step.id}: ${step.title}`);
+  console.log(`Who: ${step.who}`);
+  console.log(`Do: ${step.do}`);
+  if (step.writes.length) console.log(`Writes: ${step.writes.join(', ')}`);
+  console.log(`Instructions: ${phase.reference}, section "Step ${step.id}"`);
+  if (step.check === 'approved') console.log('Then stop and wait. Never run the approve command yourself.');
+  else console.log('When it is done, run: runner.js check');
+  return 0;
+}
+
+async function runCheck(p, progress) {
+  if (progress.blocked) return showNext(p, progress);
+  if (progress.step.startsWith('end-of-')) return showNext(p, progress);
+  const step = stepById(progress.step);
+  const ctx = { p, progress, step };
+  let problems;
+  try {
+    problems = await CHECKS[step.check](ctx);
+  } catch (error) {
+    problems = [`The check itself failed: ${error.message}`];
+  }
+
+  if (step.check === 'approved' && problems.length) {
+    problems.forEach((x) => console.log(`WAIT  ${x}`));
+    return 1;
+  }
+  if (problems.length === 0) {
+    progress.tries[step.id] = 0;
+    if (step.renders?.length) {
+      const render = await sibling('render.js');
+      const written = render.renderPhase1(p.project);
+      console.log(`Rendered: ${written.join(', ')}`);
+    }
+    const next = pick(step.next, progress.path);
+    progress.step = next;
+    saveProgress(p, progress, 'pass', step.id);
+    console.log(`PASS  Step ${step.id}: ${step.title}`);
+    return showNext(p, progress);
+  }
+
+  progress.tries[step.id] = (progress.tries[step.id] ?? 0) + 1;
+  problems.forEach((x) => console.log(`FAIL  ${x}`));
+  if (progress.tries[step.id] >= FLOW.max_tries) {
+    progress.blocked = { step: step.id, reason: problems.slice(0, 3).join(' | ') };
+    saveProgress(p, progress, 'blocked', `${problems.length} problems`);
+    console.log('');
+    return showNext(p, progress) || 1;
+  }
+  const back = pick(step.on_fail, progress.path) ?? step.id;
+  progress.step = back;
+  saveProgress(p, progress, 'fail', `${problems.length} problems`);
+  console.log(`\nTry ${progress.tries[step.id]} of ${FLOW.max_tries} for step ${step.id}.${back !== step.id ? ` Back to step ${back}: ${stepById(back).title}.` : ' Fix the problems above, then run: runner.js check'}`);
+  return 1;
+}
+
+function printMissing(p, progress) {
+  const data = exists(p.data) ? readJson(p.data) : { topics: {}, open_questions: [] };
+  const required = loadSchema('phase-1.json').properties.topics.required;
+  const missing = required.filter((t) => !data.topics?.[t]);
+  const open = (data.open_questions ?? []).filter((q) => q.status === 'open');
+  if (missing.length === 0 && open.length === 0) {
+    console.log('Nothing is missing. Every required topic is answered or marked unknown, and no question is open.');
+    return;
+  }
+  if (missing.length) {
+    console.log('Topics with no answer yet:');
+    missing.forEach((t) => console.log(`  - ${t.replaceAll('_', ' ')}`));
+    if (progress?.path === 'existing') console.log('First check whether the map, the scans or today.json already answer any of them; record those as from_code instead of asking.');
+  }
+  if (open.length) {
+    console.log('Open questions to ask again:');
+    open.forEach((q) => console.log(`  - ${q.id}: ${q.statement}`));
+  }
+  console.log(`Ask at most ${MAX_QUESTIONS_PER_ROUND} questions per message.`);
+}
+
+// The owner's commands need a real terminal and a typed confirmation, so a tool call cannot run them by itself.
+async function confirmByOwner(what) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.log(`Refused: ${what} must be run by the owner in their own terminal. Claude must never run it (rule R24).`);
+    return false;
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await new Promise((resolve) => rl.question(`Type "yes" to confirm that you, the owner, ${what}: `, resolve));
+  rl.close();
+  return answer.trim().toLowerCase() === 'yes';
+}
+
+async function approve(p, progress, args) {
+  const phase = args._[1];
+  const meta = FLOW.phases.find((ph) => String(ph.phase) === phase);
+  if (!meta) return fail(`Unknown phase "${phase}". Use: runner.js approve 1 --by NAME`);
+  if (!args.by) return fail('Say who approves: --by NAME');
+  if (progress.step !== meta.approval_step) return fail(`Phase ${phase} is at step ${progress.step}, not at its approval step ${meta.approval_step}. Finish the steps first.`);
+  const recheck = FLOW.steps.filter((s) => s.phase === meta.phase && s.id !== meta.approval_step && !['path_chosen', 'missing_listed'].includes(s.check) && (!s.path || s.path === progress.path));
+  for (const step of recheck) {
+    const problems = await CHECKS[step.check]({ p, progress, step });
+    if (problems.length) return fail(`Cannot approve: step ${step.id} no longer passes.\n${problems.map((x) => `  - ${x}`).join('\n')}`);
+  }
+  if (!(await confirmByOwner(`approve Phase ${phase} as it is now`))) return fail('Not approved.');
+  const approvals = loadApprovals(p);
+  const files = Object.fromEntries(listArchFiles(p).map((f) => [f, sha(path.join(p.arch, f))]));
+  approvals.phases[phase] = { by: args.by, at: now(), files };
+  writeJson(p.approvals, approvals);
+  progress.step = pick(stepById(meta.approval_step).next, progress.path);
+  saveProgress(p, progress, 'approved', `phase ${phase} by ${args.by}`);
+  console.log(`Phase ${phase} approved by ${args.by}. ${Object.keys(files).length} files are locked; changing any of them ends the approval.`);
+  return 0;
+}
+
+function reject(p, progress, args) {
+  const step = stepById(progress.step);
+  if (!step?.on_no) return fail(`Step ${progress.step} is not an approval step, so there is nothing to reject.`);
+  if (!args.note) return fail('Record what the owner said is wrong: --note "TEXT"');
+  progress.step = step.on_no;
+  progress.tries[step.on_no] = 0;
+  saveProgress(p, progress, 'owner said no', args.note);
+  console.log(`Recorded: the owner said no ("${args.note}"). Fix it, then the proof and the summary are checked again.`);
+  return showNext(p, progress);
+}
+
+async function resume(p, progress, args) {
+  if (!progress.blocked) return fail('Nothing is blocked.');
+  if (!args.by) return fail('Say who decides: --by NAME');
+  if (!(await confirmByOwner(`let step ${progress.blocked.step} be tried again`))) return fail('Still blocked.');
+  progress.tries[progress.blocked.step] = 0;
+  progress.blocked = null;
+  saveProgress(p, progress, 'resumed', `by ${args.by}`);
+  return showNext(p, progress);
+}
+
+function status(p, progress) {
+  console.log(`Path: ${progress.path}. Current step: ${progress.step}${progress.blocked ? ' (blocked, waiting for the owner)' : ''}.`);
+  const approvals = loadApprovals(p).phases;
+  for (const meta of FLOW.phases) {
+    const changes = approvalChanges(p, String(meta.phase));
+    if (changes === null) console.log(`Phase ${meta.phase} (${meta.name}): not approved.`);
+    else if (changes.length) console.log(`Phase ${meta.phase} (${meta.name}): approved by ${approvals[meta.phase].by}, but no longer holds: ${changes.join('; ')}.`);
+    else console.log(`Phase ${meta.phase} (${meta.name}): approved by ${approvals[meta.phase].by} on ${approvals[meta.phase].at}, unchanged since.`);
+  }
+  return 0;
+}
+
+function verify(p) {
+  let broken = false;
+  for (const meta of FLOW.phases) {
+    const changes = approvalChanges(p, String(meta.phase));
+    if (changes?.length) {
+      broken = true;
+      console.log(`Phase ${meta.phase}: ${changes.join('; ')}.`);
+    }
+  }
+  console.log(broken ? 'An approval no longer holds.' : 'Every approval still holds.');
+  return broken ? 1 : 0;
+}
+
+function fail(message) {
+  console.log(message);
+  return 1;
+}
+
+function parseArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const value = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[(i += 1)] : true;
+      args[key] = value;
+    } else args._.push(a);
+  }
+  return args;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const p = paths(path.resolve(typeof args.project === 'string' ? args.project : process.cwd()));
+  const command = args._[0];
+  switch (command) {
+    case 'init': return init(p, args);
+    case 'next': return showNext(p, requireProgress(p));
+    case 'check': return runCheck(p, requireProgress(p));
+    case 'missing': printMissing(p, loadProgress(p)); return 0;
+    case 'status': return status(p, requireProgress(p));
+    case 'approve': return approve(p, requireProgress(p), args);
+    case 'reject': return reject(p, requireProgress(p), args);
+    case 'resume': return resume(p, requireProgress(p), args);
+    case 'verify': return verify(p);
+    default:
+      console.log('Commands: init, next, check, missing, status, reject, verify. Owner only: approve, resume. See the top of runner.js.');
+      return 2;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then((code) => process.exit(code ?? 0), (error) => {
+    console.log(`runner.js stopped: ${error.message}`);
+    process.exit(1);
+  });
+}
