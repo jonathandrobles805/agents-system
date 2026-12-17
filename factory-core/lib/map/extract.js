@@ -174,7 +174,7 @@ export function findStringConstants(code) {
 }
 
 // ---------- small parsing helpers (comments are already stripped) ----------
-function skipString(code, i) {
+export function skipString(code, i) {
   const q = code[i];
   i++;
   while (i < code.length) {

@@ -23,7 +23,7 @@ const UNCOUNTED = ['quality', 'knowledge'];
 // A Security and privacy row about who may do what, or about personal data, and the values that say it does not change.
 const AUTH = /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i;
 const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b/i;
-const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
+export const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 
 /** The lane for a goal ({ changeType, compatibility, files, sections: what it touches, authRow })  and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
@@ -81,18 +81,18 @@ export function decide(goal, r, reviewers, prev = null) {
   return { lane, lane_name: NAMES[lane], reasons, runs: RUNS[lane], reviewers: { routed: goal.sections, forced_by_risk: forced }, impact_status: r.status };
 }
 
-/** The goal's sections, its impact targets, whether it is breaking, and the repo paths the fields `pick` chooses (default: Contract and Implementation rows) name. */
-export function readGoal(root, goalPath, pick = (s, all) => [...(s.get('Contract')?.fields ?? []), ...all.filter((f) => /^Implementation:/i.test(f.text))]) {
-  const { sections } = parse(readFileSync(goalPath, 'utf8'));
+/** The goal's sections and lines, its impact targets, whether it is breaking, and the repo paths its Contract and Implementation rows name. */
+export function readGoal(root, goalPath) {
+  const { sections, lines } = parse(readFileSync(goalPath, 'utf8'));
   const fields = [...sections.values()].flatMap((s) => s.fields);
   const targets = [...new Set(fields.flatMap((f) => f.tags)
     .filter((t) => t.kind === 'verified' && /^factory\s+impact\s/.test(t.value))
     .flatMap((t) => t.value.split(/\s+/).slice(2).filter((w) => !w.startsWith('-'))))].sort();
   if (!targets.length) throw new Error(`${goalPath} has no [verified: factory impact …] tag to take targets from`);
-  const named = [...new Set(pick(sections, fields).flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p))))].sort();
+  const named = [...new Set([...(sections.get('Contract')?.fields ?? []), ...fields.filter((f) => /^Implementation:/i.test(f.text))].flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p))))].sort();
   // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
   const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
-  return { sections, fields, targets, named, breaking };
+  return { sections, lines, fields, targets, named, breaking };
 }
 
 /** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
