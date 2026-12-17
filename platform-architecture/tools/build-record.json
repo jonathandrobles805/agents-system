@@ -190,6 +190,22 @@
       },
       "tested_by": "One simple run on test-projects/shop-api at the end of Stage 2: all 13 files mapped, lodash marked unused, and the .env value nowhere in the output.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "scripts/check_proof.js": {
+      "rules": [
+        "R30",
+        "R35"
+      ],
+      "six_questions": {
+        "need": "A claim with a made-up file, line or owner quote must never pass, and the baseline run showed claims written with no file and line at all.",
+        "then_what": "Every quote the Reader or Claude writes must be copied exactly from the code or the owner's recorded answer, which makes writing slower but lets the owner trust each line of the findings.",
+        "fit": "It reads evidence in the one shape both schemas use, imports listFiles from inspect_project.js so both skip the same folders, and runner.js calls it at steps 1.4 and 1.9.",
+        "later": "Code changes after Phase 1 will break old line numbers; it reports where the quote moved, and Phase 4 can rerun it to show which findings went stale.",
+        "undo": "Easy: it only reads and reports.",
+        "simpler": "Checking only that the cited file exists was simpler, but a real file with an invented quote would pass, which is the mistake rule R30 exists to catch."
+      },
+      "tested_by": "The simple end-of-stage run passes on correct evidence, and one deliberately wrong quote must be reported with its file and line.",
+      "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
     }
   }
 }
