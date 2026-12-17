@@ -62,6 +62,11 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = 1;
     reasons.push('impact is partial: not trivial');
   }
+  // A file no section owns has no card and no risk rules: nothing says it is safe.
+  if (goal.sections.includes('(no section)') && lane < 2) {
+    lane = 2;
+    reasons.push('a file no section owns: lane 2 or higher');
+  }
   if (r.status === 'unknown' && lane < 2) {
     lane = 2;
     reasons.push('impact is unknown: lane 2 or higher');

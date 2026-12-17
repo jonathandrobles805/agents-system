@@ -28,6 +28,7 @@ What each lane runs (`runs[]`): 0 one specialist → gate → automated checks; 
 Three rules are applied after the table:
 
 - **Partial impact:** lane 0 goes to 1, so an incomplete answer always gets a reviewer; it raises nothing else, because partial is normal on a real repo (revised 2026-12-17 after evals 1–3: one lane up put 26 of 30 in lane 3, then lifted five local changes to lane 2). A breaking change is lane 2, not 3: the design's lane 3 is new modules, migrations and several contracts or services.
+- **A file no section owns:** lane 2 or higher; it has no card and no risk rules, so nothing says it is safe.
 - **Unknown impact:** the lane is at least 2.
 - **Risk tags:** they always add their reviewers and force lane 2 or higher.
 - **Escalate, never downgrade:** `--prev <triage.json>` keeps the higher of the two lanes.
@@ -55,3 +56,9 @@ Risk-tag reviewers default to:
 ## Not in this step
 
 Impact classification (Step 3), tickets and order (Step 4), and running the lanes (Step 5 and later).
+
+
+## Measurement notes (2026-12-17)
+
+- The lane-0/1 spread gate does not apply to this sample: the 30 eval changes were picked because they needed decisions, and the blind labels themselves put only 33% in lanes 0–1.
+- The blind labeller's brief listed "a breaking change" under lane 3; the factory design (Step 2 table) does not. The script follows the design: an owner-accepted break to one contract is lane 2.

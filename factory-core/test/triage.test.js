@@ -53,6 +53,12 @@ test('triage: partial impact only stops a change from being trivial', () => {
   assert.ok(decide(goal(), r({ status: 'partial' }), REVIEWERS).reasons.includes('impact is partial: not trivial'));
 });
 
+test('triage: a file no section owns means lane 2 or higher', () => {
+  const d = decide(goal({ sections: ['(no section)'] }), r(), REVIEWERS);
+  assert.equal(d.lane, 2);
+  assert.ok(d.reasons.includes('a file no section owns: lane 2 or higher'));
+});
+
 test('triage: unknown impact means lane 2 or higher', () => {
   assert.equal(laneOf({}, { status: 'unknown' }), 2);
   assert.equal(laneOf({ changeType: 'migration' }, { status: 'unknown' }), 3);
