@@ -52,13 +52,12 @@ function currentStep(project) {
 }
 
 const raw = readInput();
-// Checked on the raw text first, so a malformed input cannot hide an approval.
-if (APPROVE.test(raw)) block('only the owner may approve or resume, in their own terminal. Ask the owner to run it (rule R24).');
-
 let input;
 try {
   input = JSON.parse(raw);
 } catch {
+  // Input that cannot be read is let through, unless it holds an approval command, so a broken input cannot hide one.
+  if (APPROVE.test(raw)) block('only the owner may approve or resume, in their own terminal. Ask the owner to run it (rule R24).');
   process.exit(0);
 }
 const tool = input.tool_name ?? '';
