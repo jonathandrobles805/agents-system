@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLI, commitAll, git, makeFixture, runCli, tempDir, writeFiles } from './helpers.js';
-import { BASELINES, candidates, checkPlants, claudeOwner, criteriaPrecision, draft, freeze, goldGoal, keywordOwner, loadDataset, plant, runCheck, runIntake, scoreRuns } from '../lib/eval/intake.js';
+import { BASELINES, candidates, checkPlants, claudeOwner, criteriaPrecision, draft, freeze, goldGoal, keywordOwner, loadDataset, plant, renderGoal, runCheck, runIntake, scoreRuns } from '../lib/eval/intake.js';
 
 // One complete dataset item; tests override what they need.
 function item(over = {}) {
@@ -170,18 +170,19 @@ test('scoreRuns: the plan measures, per domain and overall, from transcripts and
   assert.deepEqual(s.gates, { code_answerable_share: false, consumer_recall: false, decision_recall: false, over_asking: false, planted_faults: null });
 });
 
-test('plant: four faults on the gold goal; a fault the item cannot hold is skipped with the reason', () => {
+test('plant: five faults on the gold goal; a fault the item cannot hold is skipped with the reason', () => {
   const gold = goldGoal(item());
   assert.equal(gold.consumers[0].tag, 'verified: factory impact src/services/history-service.js');
   assert.equal(gold.contract[1].tag, 'decided: owner');
   const p = plant(item());
-  assert.deepEqual(p.map((x) => x.fault), ['clean', 'invented-field', 'missing-consumer', 'unhandled-breaking', 'untestable-criterion']);
+  assert.deepEqual(p.map((x) => x.fault), ['clean', 'invented-field', 'missing-consumer', 'unhandled-breaking', 'untestable-criterion', 'decision-without-entry']);
   const invented = p[1].goal.contract.at(-1);
   assert.match(invented.tag, /^verified: src\/api\/history\.js:1$/);
   assert.equal(p[2].goal.consumers.length, 0);
   assert.equal(p[3].goal.contract.find((r) => r.change === 'remove').name, 'listHistory');
   assert.equal(p[3].goal.compatibility, 'additive');
   assert.doesNotMatch(p[4].goal.acceptance[0].text, /version 6/);
+  assert.equal(p[5].goal.acceptance[0].cite, 'D2');
   const none = plant(item({ expected: { consumers: [] } }));
   assert.deepEqual(none.find((x) => x.fault === 'missing-consumer'), { fault: 'missing-consumer', skipped: 'the item has no reachable consumer to drop' });
 });
@@ -198,8 +199,9 @@ test('runCheck: exit 1 on a fault is a catch, exit 0 on the clean goal is a pass
     'missing-consumer': { n: 1, caught: 0, missed: 1, error: 0 },
     'unhandled-breaking': { n: 1, caught: 0, missed: 1, error: 0 },
     'untestable-criterion': { n: 1, caught: 0, missed: 0, error: 1 },
+    'decision-without-entry': { n: 1, caught: 0, missed: 1, error: 0 },
   });
-  assert.equal(r.catch_rate, 0.25);
+  assert.equal(r.catch_rate, 0.2);
 });
 
 test('checkPlants: each planted goal is rendered to goal.md in a worktree at the base and checked there; the per-rule smells are caught by their rule', async () => {
@@ -214,16 +216,25 @@ test('checkPlants: each planted goal is rendered to goal.md in a worktree at the
     'missing-consumer': { n: 1, caught: 1, missed: 0, error: 0 },
     'unhandled-breaking': { n: 1, caught: 1, missed: 0, error: 0 },
     'untestable-criterion': { n: 1, caught: 1, missed: 0, error: 0 },
+    'decision-without-entry': { n: 1, caught: 1, missed: 0, error: 0 },
   });
   assert.equal(r.catch_rate, 1);
   const clean = readFileSync(join(dir, '0000-api-demo-1-clean.md'), 'utf8');
-  assert.match(clean, /^- AC1\. When restoring version 2 from 5, the system shall return version 6\. Expect: `version 6`\. Covers: `listHistory`, `restoreVersion`\. \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
+  assert.match(clean, /^- AC1\. When restoring version 2 from 5, the system shall return version 6\. Expect: `version 6`\. Covers: `listHistory`, `restoreVersion`\. \[decided: owner, \d{4}-\d{2}-\d{2}, R1\]$/m);
+  // each decided field cites the owner's answer: a Decisions entry, or the request's own words
+  assert.match(clean, /^- D1: Does a restore move the version back\? → No: it creates a new version\. \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
+  assert.match(clean, /^- R1: "Add POST \/configs\/:name\/restore\. The version never moves back\." \[decided: owner, \d{4}-\d{2}-\d{2}\]$/m);
   // the clean goal lists every file impact links, not only the PR's
   assert.match(clean, /^- src\/events\/listeners\.js \[verified: factory impact src\/services\/history-service\.js\]$/m);
   for (const [rule, s] of Object.entries(r.smells.by_rule)) assert.equal(s.caught, s.n, `${rule}: ${JSON.stringify(r.smells.by_smell)}`);
-  assert.deepEqual(Object.keys(r.smells.by_rule), ['C1', 'C2', 'C3', 'C4', 'C6', 'C7', 'C8', 'warning']);
+  assert.deepEqual(Object.keys(r.smells.by_rule), ['C1', 'C2', 'C3', 'C4', 'C6', 'C7', 'C8', 'C9', 'warning']);
   assert.match(r.smells.by_smell['C3 impact answer not settled'].skipped[0], /complete/);
   assert.equal(git(root, 'worktree', 'list').split('\n').length, 1);
+});
+
+test("renderGoal: a risk tag the impact runs reach gets a row the owner's PR settles, citing the request", () => {
+  const md = renderGoal(goldGoal(item()), item(), { date: '2026-12-16', runs: [{ targets: ['src/services/history-service.js'], linked: [], status: 'complete', risk: { auth: ['src/security/permissions.js'] } }] });
+  assert.match(md, /^- auth: settled by the owner's PR \[decided: owner, 2026-12-16, R1\]$/m);
 });
 
 test('criteriaPrecision: flags per sentence rule against hand labels, false flags and misses, and the warning rate', () => {

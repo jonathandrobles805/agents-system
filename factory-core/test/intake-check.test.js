@@ -1,4 +1,4 @@
-// `factory intake check <goal.md>`: the "clear enough" rules C1-C8 of
+// `factory intake check <goal.md>`: the "clear enough" rules C1-C9 of
 // docs/plans/factory-intake-plan.md, on the fixture repository.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeFixture, runCli } from './helpers.js';
 
-const D = '[decided: Ana, 2026-12-16]';
+// A field's decision cites the entry behind it; the entry itself is the person's answer.
+const D = '[decided: Ana, 2026-12-16, D1]';
+const ENTRY = '[decided: Ana, 2026-12-16]';
 const IMPACT = 'factory impact src/services/history-service.js';
 
 const fixture = (() => {
@@ -67,7 +69,7 @@ function cleanGoal(root = fixture()) {
     '',
     '## Decisions',
     '',
-    `- A restore makes a new version; it never moves the version back ${D}`,
+    `- D1: Does a restore move the version back? → No: a restore makes a new version ${ENTRY}`,
     '',
   ].join('\n');
 }
@@ -92,12 +94,12 @@ test('C1: every field has exactly one tag, no [open] is left, and each tag is we
       .replace(`- Size: S ${D}`, '- Size: S')
       .replace(`- One PR: yes ${D}`, `- One PR: yes ${D} [verified: factory sections]`)
       .replace(`- Class: additive ${D}`, '- Class: additive [open: is the restore route public?]')
-      .replace(`moves the version back ${D}`, 'moves the version back [decided: Ana]'),
+      .replace(`makes a new version ${ENTRY}`, 'makes a new version [decided: Ana]'),
   );
   assert.equal(r.code, 1);
   assert.deepEqual(errors(r).filter((e) => e.startsWith('C1')), [
-    'C1 line 10: needs exactly one tag ([verified: …], [decided: name, date] or [open: …]); it has none',
-    'C1 line 11: needs exactly one tag ([verified: …], [decided: name, date] or [open: …]); it has 2',
+    'C1 line 10: needs exactly one tag ([verified: …], [decided: name, date, D<n>] or [open: …]); it has none',
+    'C1 line 11: needs exactly one tag ([verified: …], [decided: name, date, D<n>] or [open: …]); it has 2',
     'C1 line 31: still open: is the restore route public?',
     'C1 line 50: [decided: Ana] needs a name and a date (YYYY-MM-DD)',
   ]);
@@ -136,7 +138,33 @@ test('C3: consumers include every file factory impact links to the contract, and
   const root = makeFixture({ files: { 'src/services/tool.rb': 'def tool\n  1\nend\n' } });
   runCli(root, ['map', 'build']);
   const partial = check(cleanGoal(root).replace('| change | [verified: src/services/history-service.js:3] |', '| change | [verified: src/services/history-service.js:3] |\n| `tool` | method | - | - | change | [verified: src/services/tool.rb:1] |'), root);
-  assert.ok(errors(partial).some((e) => /^C3: factory impact src\/services\/history-service\.js src\/services\/tool\.rb is (partial|unknown): add "- Impact is (partial|unknown): <what was confirmed> \[decided: name, date\]" to Consumers$/.test(e)), partial.out);
+  assert.ok(errors(partial).some((e) => /^C3: factory impact src\/services\/history-service\.js src\/services\/tool\.rb is (partial|unknown): add "- Impact is (partial|unknown): <what was confirmed> \[decided: name, date, D<n>\]", or "- Impact is \1: <each item it could not read> \[verified: factory impact src\/services\/history-service\.js src\/services\/tool\.rb\]", to Consumers$/.test(e)), partial.out);
+});
+
+test('C3: a partial answer may be a fact: [verified: factory impact <the same targets>] naming every item impact could not read', () => {
+  const root = makeFixture({ files: { 'src/services/tool.rb': 'def tool\n  1\nend\n' } });
+  runCli(root, ['map', 'build']);
+  const row = (text, tag) => cleanGoal(root).replace('\n\n## Compatibility', `\n- Impact is partial: ${text} ${tag}\n\n## Compatibility`);
+  assert.equal(check(row('`src/services/tool.rb` is Ruby, which the map does not read', `[verified: ${IMPACT}]`), root).code, 0);
+  assert.deepEqual(errors(check(row('nothing else uses it', `[verified: ${IMPACT}]`), root)), [`C3: "- Impact is partial" [verified: ${IMPACT}] does not name 1 item impact could not read: src/services/tool.rb`]);
+  assert.deepEqual(errors(check(row('`tool` is Ruby', '[verified: src/services/tool.rb:1]'), root)), [`C3: ${IMPACT} is partial: add "- Impact is partial: <what was confirmed> [decided: name, date, D<n>]", or "- Impact is partial: <each item it could not read> [verified: ${IMPACT}]", to Consumers`]);
+});
+
+test('C3: consumers are checked against the files that define the contract names (factory intake facts), not only the seeds the goal chose', () => {
+  // `listHistory` is quoted at its import in the route file, the symptom, so impact was seeded there
+  const seed = 'factory impact src/api/history.js';
+  const linked = Object.values(JSON.parse(runCli(fixture(), ['impact', 'src/api/history.js', '--json']).out).impacted).flat().map((e) => e.file).sort();
+  const goal = cleanGoal().replace('[verified: src/services/history-service.js:3]', '[verified: src/api/history.js:3]').replace(/(## Consumers\n\n)(?:- .*\n)+/, `$1${linked.map((f) => `- ${f} [verified: ${seed}]\n`).join('')}`);
+  assert.deepEqual(errors(check(goal)), ['C3: factory impact src/api/history.js src/services/history-service.js links 1 file the Consumers do not list: src/events/listeners.js']);
+  // a name declared in two files, with no line to say which: both are the contract
+  const root = makeFixture({ files: { 'src/lib/legacy.js': 'export function listHistory() {}\n', 'src/ui/legacy-view.js': "import { listHistory } from '@/lib/legacy';\nexport const v = listHistory;\n" } });
+  runCli(root, ['map', 'build']);
+  const ambiguous = check(cleanGoal(root).replace('| change | [verified: src/services/history-service.js:3] |', `| change | ${D} |`), root);
+  assert.deepEqual(errors(ambiguous), ['C3: factory impact src/lib/legacy.js src/services/history-service.js links 1 file the Consumers do not list: src/ui/legacy-view.js']);
+  // a name found nowhere is reported, but a missing map entry is not the goal's error
+  const unknown = check(cleanGoal().replace('| `listHistory` | function | - | - | change | [verified: src/services/history-service.js:3] |', `| \`listHistory\` | function | - | - | change | [verified: src/services/history-service.js:3] |\n| \`readLedger\` | function | - | - | change | ${D} |`));
+  assert.equal(unknown.code, 0, unknown.out);
+  assert.deepEqual(warnings(unknown), ['warning: `readLedger` is in neither the map nor the code (factory intake facts), so which file defines it is unknown: tag its contract row [verified: path:line] where it is declared']);
 });
 
 test('C4: compatibility follows the rule table, and a breaking change needs a decided row', () => {
@@ -149,12 +177,13 @@ test('C4: compatibility follows the rule table, and a breaking change needs a de
   assert.equal(declared.code, 0, declared.out);
 });
 
-test('C5: every risk tag on a reached section has a decided security row', () => {
+test('C5: every risk tag on a reached section has a security row: a decision, or a fact', () => {
   const goal = cleanGoal().replace('| `listHistory` | function | - | - | change | [verified: src/services/history-service.js:3] |', '| `canRead` | function | - | - | change | [verified: src/security/permissions.js:1] |');
   const r = check(goal);
-  assert.deepEqual(errors(r).filter((e) => e.startsWith('C5')), ['C5: risk tag "auth" (src/security/permissions.js) is on a reached section: add "- auth: <decision> [decided: name, date]" to Security and privacy']);
-  const verified = check(goal.replace('## Security and privacy\n', '## Security and privacy\n\n- auth: [verified: src/security/permissions.js:1] `canRead`\n'));
-  assert.ok(errors(verified).includes('C5 line 35: a security row is a decision: tag it [decided: name, date]'), verified.out);
+  assert.deepEqual(errors(r).filter((e) => e.startsWith('C5')), ['C5: risk tag "auth" (src/security/permissions.js) is on a reached section: add "- auth: <decision> [decided: name, date, D<n>]", or the fact that the change does not touch it [verified: …], to Security and privacy']);
+  // the code can show the change does not touch the risky behaviour: then the row is a fact
+  const verified = check(goal.replace('## Security and privacy\n', '## Security and privacy\n\n- auth: `canRead` still runs before every route [verified: src/api/history.js:4] `canRead`\n'));
+  assert.deepEqual(errors(verified).filter((e) => e.startsWith('C5')), []);
 });
 
 test('C6: 1 to 7 criteria, each EARS with one shall, a literal, a contract or section named, failure cases for outside input, amounts with decimals', () => {
@@ -187,6 +216,11 @@ test('C6: 1 to 7 criteria, each EARS with one shall, a literal, a contract or se
   assert.ok(errors(eight).includes('C6: 8 acceptance criteria; a goal has 1 to 7 (more means more than one PR: split it)'), eight.out);
 });
 
+test('C6: a criterion may cover a section id from factory/sections.json', () => {
+  const r = check(cleanGoal().replace(/- AC1\. [^\n]*/, `- AC1. When a restore runs, the history service shall return version \`6\`. Covers: section:backend. ${D}`));
+  assert.equal(r.code, 0, r.out);
+});
+
 test('C7: every glossary term resolves to a map id or is marked new', () => {
   const r = check(cleanGoal().replace('- history: `route:/api/history` [verified: src/api/history.js:4] `/history`', `- history: \`route:/api/history\` [verified: src/api/history.js:4] \`/history\`\n- ledger: \`table:ledger\` ${D}\n- snapshot: new ${D}\n- blank: ${D}`));
   assert.deepEqual(errors(r), [
@@ -200,6 +234,26 @@ test('C8: one PR, and the change type is one of the plan\'s', () => {
   assert.deepEqual(errors(r), [
     'C8: Change type must be one of feature, fix, refactor, config, security, migration',
     'C8: One PR is "no, split into the route and the UI": a goal is one PR; split it and check each part',
+  ]);
+});
+
+test('C9: every [decided] tag cites a Decisions entry (D<n>) or a Request quote (R<n>) by the same person, and each entry is well formed', () => {
+  const text = cleanGoal()
+    .replace(`- Size: S ${D}`, `- Size: S ${ENTRY}`)
+    .replace(`- One PR: yes ${D}`, '- One PR: yes [decided: Ana, 2026-12-16, D7]')
+    .replace(`- Class: additive ${D}`, '- Class: additive [decided: Bo, 2026-12-16, D1]')
+    .replace(/(- AC2\. .*?)\[decided: [^\]]+\]/, '$1[decided: Ana, 2026-12-16, R1]')
+    .replace(`version ${ENTRY}`, `version ${ENTRY}\n- D2: Who may restore? → ${ENTRY}\n- Restores are cheap ${ENTRY}\n- D1: Is a restore logged? → Yes ${ENTRY}`)
+    .concat(`\n## Request\n\n- R1: "People can undo a change." ${ENTRY}\n- R2: people can undo ${ENTRY}\n`);
+  const at = (s) => text.split('\n').findIndex((l) => l.includes(s)) + 1;
+  assert.deepEqual(errors(check(text)), [
+    `C9 line ${at('- D2:')}: a Decisions entry is "D<n>: <question> → <answer>", with an answer`,
+    `C9 line ${at('Restores are cheap')}: a Decisions entry is "D<n>: <question> → <answer>", with an answer`,
+    `C9 line ${at('Is a restore logged')}: D1 is numbered twice`,
+    `C9 line ${at('- R2:')}: a Request entry is R<n>: "<the requester's words, quoted>"`,
+    `C9 line ${at('- Size:')}: [decided: Ana, 2026-12-16] cites no decision: add the D<n> of its ## Decisions entry, or the R<n> of the ## Request line that states it`,
+    `C9 line ${at('- One PR:')}: cites D7, which is not in ## Decisions`,
+    `C9 line ${at('- Class:')}: cites D1, which Ana decided, not Bo`,
   ]);
 });
 

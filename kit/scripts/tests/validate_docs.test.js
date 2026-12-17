@@ -307,7 +307,8 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
 // ---------------------------------------------------------------------------- goals: `factory intake check` (intake plan step 4)
 
 const FACTORY = path.resolve(KIT, '..', 'factory-core', 'bin', 'factory.js');
-const D = '[decided: Ana, 2026-12-16]';
+const D = '[decided: Ana, 2026-12-16, D1]';
+const ENTRY = '[decided: Ana, 2026-12-16]';
 // Every template line that holds a placeholder, by its start, filled for makeRepo's PaymentService. A new placeholder
 // line in the template has no entry and fails the fill, so the template and this goal cannot drift apart.
 const FILL = [
@@ -326,7 +327,8 @@ const FILL = [
   ['- AC2.', `- AC2. If \`refund\` is called with an unknown id, then the PaymentService shall throw \`not found\`. ${D}`],
   ['- {{term}}', '- refund: `src/payment.ts` [verified: src/payment.ts:6] `async refund`'],
   ['- {{what was read}}', '- Where refunds go → the db [verified: src/payment.ts:7] `this.db.refund(id)`'],
-  ['- {{question}}', `- What does an unknown id return? → a refusal ${D}`],
+  ['- D1:', `- D1: What does an unknown id return? → a refusal ${ENTRY}`],
+  ['- R1:', `- R1: "A refund names the id it refunded." ${ENTRY}`],
 ];
 function filledGoal() {
   return fs.readFileSync(path.join(KIT, 'templates', 'goal.md'), 'utf8').split('\n').flatMap((line) => {

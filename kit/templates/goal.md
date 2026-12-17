@@ -41,12 +41,14 @@
 
 - {{question that came up}} → {{what we decided}}
 
-<!-- Intake (checked by `factory intake check`, rules C1-C8, when factory-core is installed). In the sections below every
+<!-- Intake (checked by `factory intake check`, rules C1-C9, when factory-core is installed). In the sections below every
      field (a `- ` line or a table row) carries exactly one tag:
        [verified: path:line] `quoted text`   a fact read in the code (the quote must be on that line)
        [verified: factory <command>]          a fact a read-only factory command gives (impact, sections, cards, packs, map skips, intake facts)
-       [decided: <name>, YYYY-MM-DD]          a choice a named person made in this conversation
+       [decided: <name>, YYYY-MM-DD, D<n>]    a choice a named person made in this conversation: D<n> is their answer in ## Decisions,
+                                              or R<n> the line of ## Request that already states it
        [open: <question>]                     not settled; the goal cannot be agreed while one is left
+     A required row nobody decided stays [open] (or [verified], when it is a fact). Your own choice is never [decided].
      Add [accepted: reason] to a line to accept its warnings. Never invent a fact or default a decision. -->
 
 ## Change type and size
@@ -77,24 +79,28 @@
 ## Consumers
 
 <!-- In the repo: every file `factory impact` links to the contract, one line each. Outside: factory/map/consumers.json.
-     When impact's answer is partial or unknown, say what was confirmed, as a decision; never guess. -->
+     The check also runs impact on the files that define the contract's existing names (`factory intake facts`).
+     When impact's answer is partial or unknown: name every item it could not read, as the fact impact gives
+     ([verified: factory impact <the same targets>]), or record what a person confirmed ([decided: …, D<n>]); never guess. -->
 
 - {{path}} [verified: factory impact {{targets}}]
-- Impact is {{partial|unknown}}: {{what was confirmed}} [decided: {{name}}, {{YYYY-MM-DD}}]
+- Impact is {{partial|unknown}}: {{each item impact could not read}} [verified: factory impact {{targets}}]
 
 ## Compatibility
 
 <!-- By rule: a removed or renamed name, a type or nullability change, a new required input, a changed meaning = breaking;
-     an added optional name = additive. A break needs the Breaking line: accepted or not, and how it is versioned. -->
+     an added optional name = additive. Only a break has the Breaking line (accepted or not, and how it is versioned),
+     a decision; delete it for an additive change. -->
 
 - Class: {{additive|breaking}} {{tag}}
-- Breaking: {{accepted or not, and how it is versioned}} [decided: {{name}}, {{YYYY-MM-DD}}]
+- Breaking: {{accepted or not, and how it is versioned}} [decided: {{name}}, {{YYYY-MM-DD}}, D{{n}}]
 
 ## Security and privacy
 
-<!-- One row per risk tag on a reached section (auth, payments, secrets, migrations, pii, wallet and marketplace tags). Always decided. -->
+<!-- One row per risk tag on a reached section (auth, payments, secrets, migrations, pii, wallet and marketplace tags):
+     [verified] when the code shows the change does not touch that behaviour, else a person's decision. -->
 
-- {{risk tag}}: {{decision}} [decided: {{name}}, {{YYYY-MM-DD}}]
+- {{risk tag}}: {{decision, or what the code shows}} {{tag}}
 
 ## Acceptance criteria
 
@@ -118,4 +124,14 @@
 
 ## Decisions
 
-- {{question}} → {{answer}} [decided: {{name}}, {{YYYY-MM-DD}}]
+<!-- One entry per question asked, numbered; the answer word for word. An answer that does not fit its question is not
+     an entry: ask once more in other words, then leave the field [open]. "Use your recommendation" is an answer:
+     write "→ <their words>; so: <the option you recommended>". -->
+
+- D1: {{question}} → {{their answer}} [decided: {{name}}, {{YYYY-MM-DD}}]
+
+## Request
+
+<!-- What the request already states, quoted, so a field can cite it (R<n>) instead of asking. Delete if it states no choice. -->
+
+- R1: "{{the requester's words}}" [decided: {{name}}, {{YYYY-MM-DD}}]

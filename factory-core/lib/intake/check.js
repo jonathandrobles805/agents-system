@@ -1,4 +1,4 @@
-// `factory intake check <goal.md>`: the "clear enough" rules C1-C8 of
+// `factory intake check <goal.md>`: the "clear enough" rules C1-C9 of
 // docs/plans/factory-intake-plan.md over the goal file grammar (README, "The
 // goal file"). A script, not an agent: it only re-runs read-only factory
 // commands. Structure rules block; word lists only warn, because word lists
@@ -10,11 +10,15 @@ import { isAbsolute, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMap } from '../map/build.js';
 import { loadSections } from '../sections.js';
+import { facts } from './facts.js';
 
 const CLI = fileURLToPath(new URL('../../bin/factory.js', import.meta.url));
 // Section -> the rule a missing one breaks. The others may be absent.
 const REQUIRED = { 'Change type and size': 'C8', Contract: 'C4', Consumers: 'C3', Compatibility: 'C4', 'Security and privacy': 'C5', 'Acceptance criteria': 'C6' };
-const TAGGED = new Set([...Object.keys(REQUIRED), 'Data source', 'Glossary', 'Facts looked up', 'Decisions']);
+const TAGGED = new Set([...Object.keys(REQUIRED), 'Data source', 'Glossary', 'Facts looked up', 'Decisions', 'Request']);
+// The lists a [decided] tag cites (C9): a person's answer in this conversation, or the request's own words.
+const ENTRIES = { Decisions: ['D', /^D(\d+):\s*\S.*?\s(?:→|->)\s*\S/, 'a Decisions entry is "D<n>: <question> → <answer>", with an answer'], Request: ['R', /^R(\d+):\s*"[^"]*\S[^"]*"$/, 'a Request entry is R<n>: "<the requester\'s words, quoted>"'] };
+const DECIDED = /^([^,]+),\s*\d{4}-\d{2}-\d{2}(?:,\s*([DR]\d+))?$/;
 const CHANGE_TYPES = ['feature', 'fix', 'refactor', 'config', 'security', 'migration'];
 // The commands C2 may re-run: they only read. Value: the flags each accepts.
 const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json'] };
@@ -139,9 +143,9 @@ const linesOf = (abs) => {
 };
 const list = (files, n = 20) => `${files.slice(0, n).join(', ')}${files.length > n ? `, and ${files.length - n} more` : ''}`;
 
-/** Runs C1-C8 on a goal file's text in the repository at `root`. `cache` keeps factory answers across calls on one repository state. */
+/** Runs C1-C9 on a goal file's text in the repository at `root`. `cache` keeps factory answers across calls on one repository state. */
 export function checkGoal(root, text, { cache = new Map() } = {}) {
-  const out = { C1: [], C2: [], C3: [], C4: [], C5: [], C6: [], C7: [], C8: [] };
+  const out = { C1: [], C2: [], C3: [], C4: [], C5: [], C6: [], C7: [], C8: [], C9: [] };
   const warnings = [];
   const sections = parse(text);
   const fields = (name) => sections.get(name)?.fields ?? [];
@@ -167,10 +171,10 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     for (const f of s.fields) {
       const main = f.tags.filter((t) => t.kind !== 'accepted');
       const at = `C1 line ${f.line}`;
-      if (main.length !== 1) out.C1.push(`${at}: needs exactly one tag ([verified: …], [decided: name, date] or [open: …]); it has ${main.length || 'none'}`);
+      if (main.length !== 1) out.C1.push(`${at}: needs exactly one tag ([verified: …], [decided: name, date, D<n>] or [open: …]); it has ${main.length || 'none'}`);
       for (const t of main) {
         if (t.kind === 'open') out.C1.push(`${at}: still open: ${t.value}`);
-        if (t.kind === 'decided' && !/^[^,]+,\s*\d{4}-\d{2}-\d{2}$/.test(t.value)) out.C1.push(`${at}: [decided: ${t.value}] needs a name and a date (YYYY-MM-DD)`);
+        if (t.kind === 'decided' && !DECIDED.test(t.value)) out.C1.push(`${at}: [decided: ${t.value}] needs a name and a date (YYYY-MM-DD)`);
         if (t.kind === 'verified' && !/^factory\s+\S/.test(t.value) && !/^[^\s:]+:\d+(-\d+)?$/.test(t.value)) out.C1.push(`${at}: [verified: ${t.value}] is neither path:line nor factory <command>`);
       }
       if (f.tags.some((t) => t.kind === 'accepted' && !t.value)) out.C1.push(`${at}: [accepted: …] needs a reason`);
@@ -220,18 +224,38 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
   }
 
   // C3: every file impact links to the contract, or to a target a consumer row cites, is a consumer.
+  // The contract is where its names are defined (factory intake facts), whatever the goal seeded impact with.
   const contract = fields('Contract').filter((f) => f.cells);
-  const contractFiles = contract.flatMap((f) => /^([^\s:]+):\d+/.exec(tagOf(f)?.kind === 'verified' ? tagOf(f).value : '')?.[1] ?? []);
+  const atLine = (f) => /^([^\s:]+):\d+/.exec(tagOf(f)?.kind === 'verified' ? tagOf(f).value : '')?.[1] ?? null;
+  const contractFiles = contract.flatMap((f) => atLine(f) ?? []);
   const contractIds = contract.map((f) => unquote(f.cells.name ?? '')).filter((n) => MAP_ID.test(n));
-  const runs = [];
-  if (contractFiles.length || contractIds.length) runs.push(sorted(new Set([...contractFiles, ...contractIds])));
-  for (const f of fields('Consumers')) {
-    const t = tagOf(f);
-    const words = t?.kind === 'verified' ? t.value.split(/\s+/) : [];
-    if (words[1] === 'impact') runs.push(sorted(new Set(words.slice(2).filter((w) => !w.startsWith('-')))));
+  const existing = contract.filter((f) => f.cells.change !== 'add').map((f) => ({ f, name: unquote(f.cells.name ?? '').split(ARROW)[0].trim() })).filter((x) => x.name && !MAP_ID.test(x.name));
+  const defined = [];
+  if (existing.length) {
+    try {
+      const found = new Map(facts(root, existing.map((x) => x.name)).names.map((n) => [n.name, n]));
+      // A row verified at a line says where its name lives; else every place facts finds it, so no consumer is dropped.
+      for (const { f, name } of existing) {
+        const n = found.get(name);
+        const fix = 'tag its contract row [verified: path:line] where it is declared';
+        if (n.status === 'matched') defined.push(n.matches[0].id);
+        else if (atLine(f)) continue;
+        else if (n.more) out.C3.push(`C3: \`${name}\` is declared in more than ${n.matches.length} places (factory intake facts): ${fix}`);
+        else if (n.status === 'ambiguous') defined.push(...n.matches.map((m) => m.id));
+        else warnings.push(`\`${name}\` is in neither the map nor the code (factory intake facts), so which file defines it is unknown: ${fix}`);
+      }
+    } catch (err) {
+      out.C3.push(`C3: factory intake facts failed, so the files that define the contract are unknown (${err.message})`);
+    }
   }
+  const runs = [];
+  if (contractFiles.length || contractIds.length || defined.length) runs.push(sorted(new Set([...contractFiles, ...contractIds, ...defined])));
+  const impactTargets = (t) => {
+    const words = t?.kind === 'verified' ? t.value.split(/\s+/) : [];
+    return words[1] === 'impact' ? JSON.stringify(sorted(new Set(words.slice(2).filter((w) => !w.startsWith('-'))))) : null;
+  };
+  for (const t of fields('Consumers').map((f) => impactTargets(tagOf(f))).filter(Boolean)) runs.push(JSON.parse(t));
   const listed = new Set(fields('Consumers').map(consumerPath));
-  const settled = (status) => fields('Consumers').some((f) => new RegExp(`^Impact is ${status}\\b`, 'i').test(bare(f)) && ['decided', 'verified'].includes(tagOf(f)?.kind));
   const reached = [];
   if (sections.has('Consumers') && !runs.length) out.C3.push('C3: nothing to run factory impact on: tag a contract row [verified: path:line], or a consumer [verified: factory impact <file>]');
   for (const targets of new Set(runs.map((r) => JSON.stringify(r)))) {
@@ -245,7 +269,19 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     reached.push({ j, targets: t });
     const missing = sorted([...j.linked].filter((f) => !listed.has(f) && !t.includes(f)));
     if (missing.length) out.C3.push(`C3: ${cmd} links ${missing.length} file${missing.length > 1 ? 's' : ''} the Consumers do not list: ${list(missing)}`);
-    if (j.status !== 'complete' && !settled(j.status)) out.C3.push(`C3: ${cmd} is ${j.status}: add "- Impact is ${j.status}: <what was confirmed> [decided: name, date]" to Consumers`);
+    if (j.status === 'complete') continue;
+    // A partial answer is settled by a person's decision, or as a fact: impact's own answer, naming all it could not read.
+    const rows = fields('Consumers').filter((f) => new RegExp(`^Impact is ${j.status}\\b`, 'i').test(bare(f)));
+    const shown = rows.filter((f) => impactTargets(tagOf(f)) === targets);
+    if (rows.some((f) => tagOf(f)?.kind === 'decided')) continue;
+    if (!shown.length) {
+      out.C3.push(`C3: ${cmd} is ${j.status}: add "- Impact is ${j.status}: <what was confirmed> [decided: name, date, D<n>]", or "- Impact is ${j.status}: <each item it could not read> [verified: ${cmd}]", to Consumers`);
+      continue;
+    }
+    const u = j.unknown;
+    const unread = sorted(new Set([...u.targets.map((x) => x.target), ...[...u.files, ...u.unresolved_callers, ...u.mentions].map((x) => x.file), ...u.pack_errors.map((p) => p.id), ...u.packs_disabled]));
+    const unnamed = unread.filter((x) => !shown.some((f) => f.text.includes(x)));
+    if (unnamed.length) out.C3.push(`C3: "- Impact is ${j.status}" [verified: ${cmd}] does not name ${unnamed.length} item${unnamed.length > 1 ? 's' : ''} impact could not read: ${list(unnamed)}`);
   }
 
   // C4: compatibility from the rule table (AIP-180, Stripe), and a decided row for a break.
@@ -269,24 +305,24 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     if ((breaks.length || cls === 'breaking') && !fields('Compatibility').some((f) => /^Breaking:/i.test(bare(f)) && tagOf(f)?.kind === 'decided')) out.C4.push('C4: a breaking change needs "- Breaking: <accepted or not, and how it is versioned> [decided: name, date]" in Compatibility');
   }
 
-  // C5: a decided security row per risk tag on a section the change reaches:
+  // C5: a security row per risk tag on a section the change reaches:
   // a target's, or a direct dependent's (two hops reach a security section from almost anywhere).
+  // A row is a decision, or a fact when the code shows the change does not touch the risky behaviour.
   const security = fields('Security and privacy');
-  for (const f of security) if (tagOf(f) && tagOf(f).kind !== 'decided') out.C5.push(`C5 line ${f.line}: a security row is a decision: tag it [decided: name, date]`);
   const keys = new Set(security.map((f) => /^`?([\w-]+)`?\s*:/.exec(bare(f))?.[1]).filter(Boolean));
   const risks = new Map();
   for (const { j, targets } of reached) {
     const near = new Set([...targets, ...Object.values(j.impacted ?? {}).flat().filter((e) => e.direct).map((e) => e.file)]);
     for (const [tag, files] of Object.entries(j.risk_tags ?? {})) for (const file of files) if (near.has(file)) risks.set(tag, new Set([...(risks.get(tag) ?? []), file]));
   }
-  for (const [tag, files] of [...risks].sort()) if (!keys.has(tag)) out.C5.push(`C5: risk tag "${tag}" (${list(sorted(files))}) is on a reached section: add "- ${tag}: <decision> [decided: name, date]" to Security and privacy`);
+  for (const [tag, files] of [...risks].sort()) if (!keys.has(tag)) out.C5.push(`C5: risk tag "${tag}" (${list(sorted(files))}) is on a reached section: add "- ${tag}: <decision> [decided: name, date, D<n>]", or the fact that the change does not touch it [verified: …], to Security and privacy`);
 
   // C6: 1 to 7 criteria in EARS, traced and testable; outside input has a failure case.
   const acs = fields('Acceptance criteria');
   const names = contract.map((f) => unquote(f.cells.name ?? ''));
   let sectionIds = [];
   try {
-    sectionIds = Object.keys(loadSections(root).sections ?? {});
+    sectionIds = [...loadSections(root).nodes.keys()];
   } catch (err) {
     out.C6.push(`C6: the sections cannot be read, so no section:<id> resolves (${err.message})`);
   }
@@ -336,6 +372,31 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     const pr = get('One PR');
     if (!pr) out.C8.push('C8: "- One PR: yes" is missing (a goal is one PR)');
     else if (!/^yes\b/i.test(pr)) out.C8.push(`C8: One PR is "${pr}": a goal is one PR; split it and check each part`);
+  }
+
+  // C9: a [decided] tag cites the answer behind it, a Decisions entry or a Request quote, given by the person it names.
+  const entries = new Map();
+  for (const [name, [prefix, shape, usage]] of Object.entries(ENTRIES)) {
+    for (const f of fields(name)) {
+      const id = shape.exec(bare(f))?.[1];
+      const t = tagOf(f);
+      const by = t?.kind === 'decided' && DECIDED.exec(t.value)?.[1].trim();
+      if (!id) out.C9.push(`C9 line ${f.line}: ${usage}`);
+      else if (!by) out.C9.push(`C9 line ${f.line}: ${prefix}${id} is what a person said: tag it [decided: name, date]`);
+      else if (entries.has(prefix + id)) out.C9.push(`C9 line ${f.line}: ${prefix}${id} is numbered twice`);
+      else entries.set(prefix + id, by);
+    }
+  }
+  for (const [name, s] of sections) {
+    if (ENTRIES[name]) continue;
+    for (const f of s.fields) {
+      const t = tagOf(f);
+      const [, by, cite] = (t?.kind === 'decided' && DECIDED.exec(t.value)) || [];
+      if (!by) continue;
+      if (!cite) out.C9.push(`C9 line ${f.line}: [decided: ${t.value}] cites no decision: add the D<n> of its ## Decisions entry, or the R<n> of the ## Request line that states it`);
+      else if (!entries.has(cite)) out.C9.push(`C9 line ${f.line}: cites ${cite}, which is not in ## ${cite[0] === 'D' ? 'Decisions' : 'Request'}`);
+      else if (entries.get(cite) !== by.trim()) out.C9.push(`C9 line ${f.line}: cites ${cite}, which ${entries.get(cite)} decided, not ${by.trim()}`);
+    }
   }
   return { errors: Object.values(out).flat(), warnings };
 }

@@ -35,7 +35,7 @@ export const RESEARCH_HEADER = ["question", "slug", "date", "commit"];
 export const SUMMARY_FROM = "2026-11-27";
 const SUMMARY_DATE_FIELD = { progress: "started", review: "date" };
 /**
- * Goals dated from this day on are run through factory-core's `factory intake check` (rules C1-C8 of
+ * Goals dated from this day on are run through factory-core's `factory intake check` (rules C1-C9 of
  * docs/plans/factory-intake-plan.md). Older goals were written before the template had its sections, so no old lane fails.
  */
 export const INTAKE_FROM = "2026-12-16";
