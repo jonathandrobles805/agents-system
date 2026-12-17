@@ -85,18 +85,19 @@ test('intake facts: direct consumers, their tests and the target folder are list
   assert.match(runCli(root, ['intake', 'facts', 'listHistory']).out, /^ {2}section ui: 2 more$/m);
 });
 
-test('intake facts: past 30 direct consumers, impact\'s top-ranked ones (must_review) and the targets\' folder are named; the rest, direct or not, is counted per section', (t) => {
+test('intake facts: past 30 direct consumers, impact\'s must_review and its 30 top-ranked consumers, and the targets\' folder are named; the rest, direct or not, is counted per section', (t) => {
   const many = Object.fromEntries(Array.from({ length: 35 }, (_, i) => [`src/ui/many/m${String(i).padStart(2, '0')}.js`, "import { listHistory } from '../../services/history-service';\nexport const v = listHistory;\n"]));
   // a test in the target's folder that impact ranks low is still named
   const root = fixture(t, { ...many, 'src/services/routes.e2e.test.js': "import router from '../api/history';\ntest('x', () => router);\n" });
   const c = facts(root, ['listHistory']).consumers;
   const j = JSON.parse(runCli(root, ['impact', 'src/services/history-service.js', '--json']).out);
-  const top = new Set(j.must_review.map((m) => m.file));
+  const impacted = Object.values(j.impacted).flat().map((f) => f.file);
+  const top = new Set([...j.must_review.map((m) => m.file), ...j.candidates.map((x) => x.file).filter((f) => impacted.includes(f)).slice(0, 30)]);
   const named = c.in_repo.map((f) => f.file);
   assert.ok(named.includes('src/services/routes.e2e.test.js'), named.join('\n'));
   assert.ok(named.every((f) => top.has(f) || f.startsWith('src/services/')), named.join('\n'));
   assert.ok(named.filter((f) => f.startsWith('src/ui/many/')).length < 35);
-  assert.equal(named.length + c.more.reduce((n, m) => n + m.files, 0), Object.values(j.impacted).flat().length);
+  assert.equal(named.length + c.more.reduce((n, m) => n + m.files, 0), impacted.length);
 });
 
 test('intake facts: past 30 files impact could not read, they are counted per reason, not named', (t) => {

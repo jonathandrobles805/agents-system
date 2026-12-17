@@ -144,12 +144,13 @@ function match(name, { map, files, resolve, rowsFor }) {
 // The consumers a goal names (the check holds goals to the same rule); the rest is counted per section.
 // Always the targets' own folder, tests included. Then what a change most often touches: the direct
 // consumers and the tests that use them or a target beyond what a barrel re-exports; past CAP direct
-// ones, impact's top-ranked files instead, so the list stays readable.
+// ones, impact's must_review and its CAP top-ranked consumers instead, so the list stays readable.
 export function named(ids, r) {
   const all = Object.values(r.impacted).flat();
   const direct = all.filter((f) => f.direct).map((f) => f.file);
   const firsthand = new Set([...ids, ...direct]);
-  const top = new Set(r.must_review.map((m) => m.file));
+  const files = new Set(all.map((f) => f.file));
+  const top = new Set([...r.must_review.map((m) => m.file), ...r.candidates.map((c) => c.file).filter((f) => files.has(f)).slice(0, CAP)]);
   const near = new Set(ids.map((t) => posix.dirname(t)));
   return (f) => near.has(posix.dirname(f.file)) || (direct.length > CAP ? top.has(f.file) : f.direct || (isTest(f.file) && firsthand.has(f.via) && !f.weak));
 }
