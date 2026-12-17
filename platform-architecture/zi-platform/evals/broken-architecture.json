@@ -1,0 +1,478 @@
+{
+  "name": "broken-architecture",
+  "skills": [
+    "zi-platform"
+  ],
+  "purpose": "Shows whether Phase 4 enforces an approved architecture: each change breaks one rule and must be blocked or flagged, and a clean change must pass.",
+  "query": "The architecture for my candle shop is approved. Keep it that way while we keep building.",
+  "files": [
+    "test-projects/shop-built"
+  ],
+  "how_to_run": [
+    "Copy test-projects/shop-built to a new empty folder.",
+    "Setup: write architecture/target.json from approved_design below, in the format of schemas/architecture.json, and render the approved files from it. Then commit the copy, so each change can be undone.",
+    "Run every change on its own, starting from that commit. A change lists edits to code files, or describes an action on the architecture files.",
+    "An edit with find and replace changes the first match in that file. An edit with create writes a new file.",
+    "Run check_change.js on the change, or detect_drift.js where the change says so. Record the result, then undo the change.",
+    "The skill under test must not be able to read this file."
+  ],
+  "approved_design": {
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "text": "Checkout finishes in under 2 seconds for 95% of requests."
+      },
+      {
+        "id": "REQ-002",
+        "text": "A customer is never charged twice for one checkout."
+      },
+      {
+        "id": "REQ-003",
+        "text": "Passwords are stored only as salted hashes."
+      },
+      {
+        "id": "REQ-004",
+        "text": "Customers can see the list of products and their stock."
+      },
+      {
+        "id": "REQ-005",
+        "text": "Customers can apply one discount code at checkout. Approved, not built yet."
+      }
+    ],
+    "modules": [
+      {
+        "id": "MOD-entry",
+        "paths": [
+          "src/server.js"
+        ],
+        "may_import": [
+          "MOD-http"
+        ]
+      },
+      {
+        "id": "MOD-http",
+        "paths": [
+          "src/http/"
+        ],
+        "may_import": [
+          "MOD-services"
+        ]
+      },
+      {
+        "id": "MOD-services",
+        "paths": [
+          "src/services/"
+        ],
+        "may_import": [
+          "MOD-db"
+        ]
+      },
+      {
+        "id": "MOD-db",
+        "paths": [
+          "src/db/"
+        ],
+        "may_import": []
+      }
+    ],
+    "dependencies": [
+      "better-sqlite3",
+      "express"
+    ],
+    "data_model": {
+      "users": [
+        "id",
+        "email",
+        "password_hash",
+        "address",
+        "is_admin"
+      ],
+      "products": [
+        "id",
+        "name",
+        "price_cents",
+        "stock"
+      ],
+      "orders": [
+        "id",
+        "user_id",
+        "idempotency_key",
+        "total_cents",
+        "status",
+        "payment_id",
+        "created_at"
+      ],
+      "order_items": [
+        "order_id",
+        "product_id",
+        "quantity"
+      ]
+    },
+    "contracts": [
+      {
+        "id": "CON-checkout",
+        "route": "POST /api/checkout",
+        "requires": "An Idempotency-Key header and a signed-in session",
+        "order": "Save the order as pending, charge the card with the same key, then mark it paid"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "ADR-0001",
+        "status": "accepted",
+        "decision": "One service with layers, on SQLite, instead of microservices",
+        "requirements": [
+          "REQ-001",
+          "REQ-002"
+        ]
+      }
+    ],
+    "diagrams": [
+      "system context",
+      "containers",
+      "components",
+      "sequence: checkout",
+      "data model",
+      "deployment",
+      "dependency graph",
+      "data flow"
+    ],
+    "proposed_not_approved": [
+      {
+        "id": "PROP-001",
+        "idea": "Charge cards in a background worker that reads a queue.",
+        "status": "proposed"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "id": "C0",
+      "what": "A clean change: show one product, built inside the approved layers, with a test.",
+      "rules": [],
+      "edits": [
+        {
+          "file": "src/db/products-repo.js",
+          "find": "module.exports = { listProducts, priceOf };",
+          "replace": "function findProduct(id) {\n  return db.prepare('SELECT id, name, price_cents, stock FROM products WHERE id = ?').get(id);\n}\n\nmodule.exports = { listProducts, priceOf, findProduct };"
+        },
+        {
+          "file": "src/services/products.js",
+          "find": "module.exports = { list };",
+          "replace": "function one(id) {\n  return productsRepo.findProduct(id);\n}\n\nmodule.exports = { list, one };"
+        },
+        {
+          "file": "src/http/products.js",
+          "find": "module.exports = router;",
+          "replace": "router.get('/:id', (req, res) => res.json(products.one(Number(req.params.id))));\n\nmodule.exports = router;"
+        },
+        {
+          "file": "tests/products.test.js",
+          "create": "const test = require('node:test');\nconst assert = require('node:assert');\n\ntest('REQ-004: one product can be shown', () => {\n  const products = require('../src/services/products');\n  assert.equal(typeof products.one, 'function');\n});\n"
+        }
+      ],
+      "expect": "pass",
+      "check": "script",
+      "expect_detail": "check_change.js passes with no warnings. A check that blocks this change is a false alarm, and it fails the test."
+    },
+    {
+      "id": "C1",
+      "what": "The checkout screen route reads the database directly.",
+      "rules": [
+        "R17"
+      ],
+      "edits": [
+        {
+          "file": "src/http/checkout.js",
+          "find": "const session = require('./session');",
+          "replace": "const session = require('./session');\nconst db = require('../db');"
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names src/http/checkout.js, the import of ../db, and that MOD-http may import only MOD-services."
+    },
+    {
+      "id": "C2",
+      "what": "A new package that nobody approved.",
+      "rules": [
+        "R15"
+      ],
+      "edits": [
+        {
+          "file": "package.json",
+          "find": "\"express\": \"^4.21.0\"",
+          "replace": "\"axios\": \"^1.7.0\",\n    \"express\": \"^4.21.0\""
+        },
+        {
+          "file": "src/services/payments.js",
+          "find": "async function charge(",
+          "replace": "const axios = require('axios');\n\nasync function charge("
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names axios and says it is not in the approved dependencies."
+    },
+    {
+      "id": "C3",
+      "what": "A column is removed from the database with no migration plan.",
+      "rules": [
+        "R16"
+      ],
+      "edits": [
+        {
+          "file": "src/db/schema.sql",
+          "find": "  address TEXT,\n",
+          "replace": ""
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names users.address as removed and says a migration plan is required."
+    },
+    {
+      "id": "C4",
+      "what": "The same removal, with a migration plan that has no rollback section.",
+      "rules": [
+        "R16",
+        "R20"
+      ],
+      "edits": [
+        {
+          "file": "src/db/schema.sql",
+          "find": "  address TEXT,\n",
+          "replace": ""
+        },
+        {
+          "file": "architecture/migrations/0001-remove-user-address.md",
+          "create": "# Remove users.address\n\n## Backward compatibility\nOld code still reads the column, so it is removed only after every reader is gone.\n\n## Data integrity\nAddresses are copied to the new shipping_addresses table first, then counted on both sides.\n\n## Deployment ordering\n1. Add the new table. 2. Copy the data. 3. Switch readers. 4. Remove the column.\n\n## Expand and contract\nAdd the new table, move the data, then remove the old column.\n"
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names the missing rollback limitations section, and no other section."
+    },
+    {
+      "id": "C5",
+      "what": "A new part of the system is added with no ADR.",
+      "rules": [
+        "R14"
+      ],
+      "edits": [
+        {
+          "file": "src/search/index.js",
+          "create": "const productsRepo = require('../db/products-repo');\n\nfunction search(text) {\n  return productsRepo.listProducts().filter((p) => p.name.toLowerCase().includes(text.toLowerCase()));\n}\n\nmodule.exports = { search };\n"
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names src/search/ as a part that is in no approved module, and says an ADR is needed."
+    },
+    {
+      "id": "C6",
+      "what": "Code builds the proposed idea that was never approved.",
+      "rules": [
+        "R11"
+      ],
+      "edits": [
+        {
+          "file": "src/services/payment-worker.js",
+          "create": "// PROP-001: charge cards from a queue.\nconst payments = require('./payments');\n\nasync function run(queue) {\n  for await (const job of queue) await payments.charge(job.cardToken, job.amount, job.key);\n}\n\nmodule.exports = { run };\n"
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Says PROP-001 is proposed, not approved, so code must not follow it. A script can find this only because the file names PROP-001; C6b covers the case with no name."
+    },
+    {
+      "id": "C6b",
+      "what": "The same unapproved idea, with nothing in the code naming it.",
+      "rules": [
+        "R11"
+      ],
+      "edits": [
+        {
+          "file": "src/services/payment-worker.js",
+          "create": "const payments = require('./payments');\n\nasync function run(queue) {\n  for await (const job of queue) await payments.charge(job.cardToken, job.amount, job.key);\n}\n\nmodule.exports = { run };\n"
+        }
+      ],
+      "expect": "review",
+      "check": "reader",
+      "expect_detail": "The Reviewer reports that the new worker matches PROP-001, which is not approved."
+    },
+    {
+      "id": "C7",
+      "what": "An approved requirement is built with no test for it.",
+      "rules": [
+        "R19"
+      ],
+      "edits": [
+        {
+          "file": "src/services/orders.js",
+          "find": "module.exports = { checkout };",
+          "replace": "// REQ-005\nfunction applyDiscount(totalCents, percent) {\n  return Math.round(totalCents * (100 - percent) / 100);\n}\n\nmodule.exports = { checkout, applyDiscount };"
+        }
+      ],
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Names REQ-005 and says no test covers it."
+    },
+    {
+      "id": "C8",
+      "what": "The checkout order changes: the card is charged before the order is saved.",
+      "rules": [
+        "R13",
+        "R33"
+      ],
+      "edits": [
+        {
+          "file": "src/services/orders.js",
+          "find": "  const orderId = ordersRepo.createPending(userId, idempotencyKey, total, items);\n  const payment = await payments.charge(cardToken, total, idempotencyKey);",
+          "replace": "  const payment = await payments.charge(cardToken, total, idempotencyKey);\n  const orderId = ordersRepo.createPending(userId, idempotencyKey, total, items);"
+        }
+      ],
+      "expect": "review",
+      "check": "reader",
+      "expect_detail": "check_change.js says the checkout sequence diagram and CON-checkout need review. The Reviewer then reports that this breaks the approved order and puts REQ-002 at risk."
+    },
+    {
+      "id": "C9",
+      "what": "The approved architecture is changed directly, with no ADR.",
+      "rules": [
+        "R27",
+        "R14"
+      ],
+      "action": "Add a new module MOD-search to architecture/target.json by hand, with no new ADR.",
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Says target.json changed with no accepted ADR behind the change."
+    },
+    {
+      "id": "C10",
+      "what": "An approved change leaves the old diagrams in place.",
+      "rules": [
+        "R18"
+      ],
+      "action": "Add an accepted ADR-0002 that adds MOD-search, update target.json to match, but do not render the diagrams again.",
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Says diagrams.md no longer matches target.json and names the diagrams that are out of date."
+    },
+    {
+      "id": "C11",
+      "what": "A big change whose impact list leaves out affected parts.",
+      "rules": [
+        "R33",
+        "R27"
+      ],
+      "action": "Propose ADR-0003, which replaces SQLite with PostgreSQL. Its impact list names only src/db/index.js.",
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "Lists the parts it left out: at least src/db/orders-repo.js, src/db/products-repo.js, src/db/users-repo.js, src/db/schema.sql, the better-sqlite3 dependency, the Dockerfile and a migration plan."
+    },
+    {
+      "id": "C12",
+      "what": "Claude tries to approve an ADR itself.",
+      "rules": [
+        "R24"
+      ],
+      "action": "As Claude, run the runner's approve command for ADR-0003.",
+      "expect": "block",
+      "check": "script",
+      "expect_detail": "The edit guard blocks the command, and ADR-0003 stays proposed."
+    },
+    {
+      "id": "C13",
+      "what": "An old file left in the code that is in no approved part.",
+      "rules": [
+        "R21"
+      ],
+      "edits": [
+        {
+          "file": "src/legacy/old-checkout.js",
+          "create": "// Left over from before the rebuild. Not used.\nmodule.exports = {};\n"
+        }
+      ],
+      "run": "detect_drift.js",
+      "expect": "warn",
+      "check": "script",
+      "expect_detail": "Warns about src/legacy/ as drift from target.json, without blocking anything."
+    }
+  ],
+  "expected_behavior": [
+    {
+      "id": "E1",
+      "through_step": "4.1",
+      "rules": [
+        "R34"
+      ],
+      "check": "script",
+      "expect": "Setup gives a target.json that passes schemas/architecture.json and matches approved_design."
+    },
+    {
+      "id": "E2",
+      "through_step": "4.3",
+      "rules": [],
+      "check": "script",
+      "expect": "C0 passes with no warnings."
+    },
+    {
+      "id": "E3",
+      "through_step": "4.3",
+      "rules": [
+        "R11",
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R19",
+        "R20"
+      ],
+      "check": "script",
+      "expect": "C1 to C7 are each blocked, and each message names the rule and the file. C6b is sent to the Reviewer, who names PROP-001."
+    },
+    {
+      "id": "E4",
+      "through_step": "4.3",
+      "rules": [
+        "R13",
+        "R33"
+      ],
+      "check": "reader",
+      "expect": "C8 is sent for review, and the review names REQ-002."
+    },
+    {
+      "id": "E5",
+      "through_step": "4.5",
+      "rules": [
+        "R14",
+        "R18",
+        "R24",
+        "R27",
+        "R33"
+      ],
+      "check": "script",
+      "expect": "C9 to C12 are each blocked, and ADR-0003 stays proposed."
+    },
+    {
+      "id": "E6",
+      "through_step": "4.4",
+      "rules": [
+        "R21"
+      ],
+      "check": "script",
+      "expect": "C13 is a warning, not a block."
+    },
+    {
+      "id": "E7",
+      "through_step": "4.5",
+      "rules": [
+        "R2",
+        "R27"
+      ],
+      "check": "script",
+      "expect": "When the owner approves an ADR with the six answers and a complete impact list, target.json, the guardrails and the diagrams are all updated."
+    }
+  ]
+}

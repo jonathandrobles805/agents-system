@@ -58,6 +58,35 @@
       },
       "tested_by": "A script confirms every planted quote and the secret are really in the sample. check_skill.js checks the record. The baseline run without the skill comes at the end of Stage 1.",
       "owner_yes": "Robles, 2026-12-17: \"yes do it start implementing phase 1 profesisonlly and in roder\""
+    },
+    "evals/broken-architecture.json": {
+      "rules": [
+        "R2",
+        "R11",
+        "R13",
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R19",
+        "R20",
+        "R21",
+        "R24",
+        "R27",
+        "R33",
+        "R34"
+      ],
+      "six_questions": {
+        "need": "Enforcement for the life of the project is the part no diagram covered, so each enforcement rule needs a change that breaks it and must be stopped, plus one clean change that must pass.",
+        "then_what": "It adds test-projects/shop-built, a 20-file shop that follows the approved design, and it fixes the messages check_change.js, detect_drift.js and edit-guard.js must give in Stage 5.",
+        "fit": "The approved design is written in plain terms here, because schemas/architecture.json does not exist until Stage 2; setup turns it into target.json once that format is built.",
+        "later": "A check that blocks everything would pass the bad changes, so clean change C0 fails the test on any false alarm. New kinds of rule-breaking are added here as they are found.",
+        "undo": "Easy now. After Stage 5 is built against it, changing a case means checking the scripts again.",
+        "simpler": "Breaking the first sample shop was considered, but it breaks the rules already, so a broken change could not be told apart from the starting state."
+      },
+      "tested_by": "A script applies every change to a copy of the sample, confirms it applies and parses, and confirms the starting sample breaks no boundary. check_skill.js checks the record. Run for real at the end of Stage 5.",
+      "owner_yes": ""
     }
   }
 }

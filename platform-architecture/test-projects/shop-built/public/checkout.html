@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <body>
+    <h1>Checkout</h1>
+    <form id="checkout">
+      <button type="submit">Pay now</button>
+    </form>
+    <script>
+      const key = crypto.randomUUID();
+      document.getElementById('checkout').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const cart = JSON.parse(localStorage.getItem('cart'));
+        await fetch('/api/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          body: JSON.stringify({ items: cart.items, cardToken: cart.cardToken }),
+        });
+      });
+    </script>
+  </body>
+</html>
