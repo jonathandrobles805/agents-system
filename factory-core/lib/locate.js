@@ -24,9 +24,15 @@ const PROBE_MS = 10 * 60 * 1000;
 // Should change is a budget, not a rule (the plan's focus: at most 3x the real change). Bonuses on impact's score:
 // a barrel or registry, and each changed symbol a file uses.
 const BUDGET_MIN = 5;
-const BUDGET_PER_FILE = 3;
+const BUDGET_PER_FILE = 2;
 const BARREL_BONUS = 1;
 const SYMBOL_BONUS = 0.5;
+const EVIDENCE_BONUS = 0.25;
+// The ranker's p is calibrated, so 0.3 means about one in three changes with the targets; uncalibrated scores mean nothing alone: top 3 only.
+const RANKED_P = 0.3;
+const RANKED_TOP = 3;
+// Sections whose paths are planned edits; any other section's paths (Consumers, Facts looked up, Glossary, Decisions) are evidence.
+const PLANNED = /^##\s+(?:Contract|Acceptance criteria|Goal|Scope|What we want|Done looks like)\b/;
 // What stands before a name that declares it: its whole body is then the range.
 const DECL = /(?:\b(?:function\*?|class|const|let|var|interface|type|enum|namespace|async|static|get|set|public|private|protected|readonly)\s+|^\s*)$/;
 // A block a statement opens, not a declaration: a use inside it spans the declaration around it.
@@ -37,6 +43,8 @@ const word = (n) => n.split('.').pop();
 // The module a path names: its stem, or its folder for an index file (`../lib` and `src/lib/index.ts` are both lib).
 const stem = (p) => posix.basename(p).replace(/\..*$/, '');
 const moduleName = (p) => (stem(p) === 'index' ? stem(posix.dirname(p)) : stem(p));
+
+export const rankedFiles = (r) => (r.ranking.status === 'calibrated' ? r.must_review.filter((m) => m.p >= RANKED_P) : r.must_review.slice(0, RANKED_TOP)).map((m) => m.file);
 
 // name -> { op, to }: the Contract rows (a `change` row retypes its name when the goal is breaking) and every `--change` an intake facts tag cites.
 function changedSymbols({ sections, fields, breaking }) {
@@ -135,22 +143,30 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const symbols = changedSymbols(goal);
   const targets = goal.targets.filter((t) => map.nodes[t]?.kind === 'file');
   const p = probe ? probeTsc(root, targets, symbols) : { ran: false, reason: 'not asked (--probe): lines are syntactic' };
+  // planned: Should, outside the budget; sized: the Implementation and Contract paths the budget counts; evidence: ranked candidates.
+  const named = { planned: new Set(), sized: new Set(), evidence: new Set() };
   let sec = '';
-  // Not "Not in this goal", nor the row listing what impact could not read.
-  const named = new Set(goal.lines.flatMap((l) => (/^##\s/.test(l) ? ((sec = l), []) : /^##\s+Not in this goal\b/.test(sec) || /^\s*-\s*Impact is \w+:/.test(l) ? [] : l.match(PATH) ?? []))
-    .filter((f) => existsSync(join(root, f))));
+  for (const l of goal.lines) {
+    if (/^##\s/.test(l)) sec = l;
+    if (/^##\s/.test(l) || /^##\s+Not in this goal\b/.test(sec) || /^\s*-\s*Impact is \w+:/.test(l)) continue;
+    const impl = /^\s*[-*]\s+Implementation:/i.test(l) || /^##\s+Contract\b/.test(sec);
+    for (const f of (l.match(PATH) ?? []).filter((x) => existsSync(join(root, x)))) {
+      named[impl || PLANNED.test(sec) ? 'planned' : 'evidence'].add(f);
+      if (impl) named.sized.add(f);
+    }
+  }
   const names = [...symbols.keys()].filter((n) => !MAP_ID.test(n));
   // Files no link reaches that name a changed symbol or a target's module: configs, JSON, generated code outside the map.
   const mentioned = new Set(findMentions(root, [...new Set([...names.map(word).filter((w) => w.length >= 3), ...targets.flatMap(mentionTerms)])], listFiles(root))
     .map((m) => m.file).filter((f) => f !== relative(root, goalPath)));
-  const ranked = new Set(r.must_review.map((m) => m.file));
+  const ranked = new Set(rankedFiles(r));
   // Words the Implementation rows quote: in a target, their declarations are lines to read too.
   const implNames = goal.fields.filter((f) => /^Implementation:/i.test(f.text)).flatMap((f) => [...f.text.matchAll(new RegExp(`\`(${ID})\``, 'g'))].map((m) => m[1]));
   const dirs = new Set(targets.map(posix.dirname));
   const barrel = (f) => BARREL.test(f) && g.outOf(f).some((e) => targets.includes(e.to) || dirs.has(posix.dirname(e.to)));
   const reshapes = [...symbols.values()].some((s) => ['add', 'rename', 'remove'].includes(s.op));
   // Every connected file, and every one the map cannot see into: never left out.
-  const files = new Set([...targets, ...named, ...mentioned, ...ranked, ...r.candidates.map((c) => c.file), ...r.unknown.files.map((f) => f.file), ...r.unknown.mentions.map((m) => m.file),
+  const files = new Set([...targets, ...named.planned, ...named.evidence, ...mentioned, ...ranked, ...r.candidates.map((c) => c.file), ...r.unknown.files.map((f) => f.file), ...r.unknown.mentions.map((m) => m.file),
     ...(p.lines?.keys() ?? []), ...(reshapes ? Object.keys(map.nodes).filter(barrel) : [])]);
   const found = new Map(); // file -> { symbols, lines }
   const hit = (file, symbol, lines) => {
@@ -193,23 +209,24 @@ export function locate(root, goalPath, { probe = false } = {}) {
       : (node?.tags?.includes('generated') && (linked(file) || u || mentioned.has(file))) || (mentioned.has(file) && packLinked(file)) ? ['Regenerate', 'a generated file made from a target: regenerate it, never edit it']
         : precise ? ['Must change', 'tsc fails here once the contract changes']
           : ops.length ? ['Must change', `uses what the goal changes: ${ops.join(', ')}`]
-            : named.has(file) ? ['Should change', 'named by the goal']
+            : isTest(file) && (named.planned.has(file) || named.evidence.has(file)) ? ['Verify only', 'a test the goal names: it runs, it is not a file to change']
+              : named.planned.has(file) ? ['Should change', 'named by the goal']
               : u ? ['Should change', `uses ${syms.join(', ')}: callers are where a feature is wired in`, true]
                 : reshapes && barrel(file) ? ['Should change', 're-exports or registers the target\'s module, and a symbol is added, renamed or removed', true]
                   : ranked.has(file) ? ['Should change', 'the ranker predicts it changes with the targets', true]
+                    : named.evidence.has(file) ? ['Should change', 'named in the goal as evidence (Glossary, Consumers, Facts or Decisions)', true]
                     : linked(file) ? ['Verify only', 'linked to a target, uses none of its symbols']
                       : mentioned.has(file) ? ['Should change', 'names a changed symbol or a target\'s module, with no link the map can see', true]
                         : !node || belowSyntactic(node.read) ? ['Verify only', `coverage ${node?.read ?? 'unread'}${node?.reason ? ` (${node.reason})` : ''}: the map cannot say it is safe`]
                           : ['No impact', 'in the blast radius, uses none of the changed symbols'];
-    const evidence = precise ? 'precise' : u ? 'syntactic' : named.has(file) ? 'named-by-goal' : ranked.has(file) && cls === 'Should change' ? 'ranked' : 'syntactic';
+    const evidence = precise ? 'precise' : u ? 'syntactic' : named.planned.has(file) || named.evidence.has(file) ? 'named-by-goal' : ranked.has(file) && cls === 'Should change' ? 'ranked' : 'syntactic';
     // Tests run whatever they use: they never take a Should slot.
     if (pool && isTest(file)) [cls, why, pool] = ['Verify only', `a test: ${why}`, false];
-    const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length;
+    const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length + (named.evidence.has(file) ? EVIDENCE_BONUS : 0);
     return { file, class: cls, symbols: syms, lines: merge([...(precise ?? []), ...(u?.lines ?? [])]), evidence, why, ...(pool ? { score } : {}) };
   });
   // The pool past the budget stays listed, as Verify only: never No impact.
-  // Named tests stay Should but do not grow the budget: the real change it estimates is code and config.
-  const budget = Math.max(BUDGET_MIN, BUDGET_PER_FILE * new Set([...targets, ...[...named].filter((f) => !isTest(f))]).size);
+  const budget = Math.max(BUDGET_MIN, BUDGET_PER_FILE * new Set([...targets, ...[...named.sized].filter((f) => !isTest(f) && CODE_EXT.test(f))]).size);
   const pool = entries.filter((e) => e.score !== undefined).sort((a, b) => b.score - a.score || (a.file < b.file ? -1 : 1));
   pool.forEach((e, i) => {
     if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });

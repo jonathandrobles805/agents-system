@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rankedFiles } from '../lib/locate.js';
 import { baseSections, makeFixture, runCli, writeFiles } from './helpers.js';
 
 // alpha is defined in a.ts and reached through the barrel; beta and gamma are other names.
@@ -78,24 +79,27 @@ test('factory locate: a barrel of the target\'s module is Should change when a s
   assert.notEqual(locate(root, [goal(root)]).of('src/index.ts')?.class, 'Should change');
 });
 
-test('factory locate: a path the goal names anywhere but Not in this goal is Should change; an unread file is never No impact', () => {
+test('factory locate: a path Implementation, Contract or acceptance criteria name is Should change, one only Glossary names a candidate, a named test Verify only; an unread file is never No impact', () => {
   const root = setup();
-  const { of } = locate(root, [goal(root, { impl: ['also edit `src/lib/b.ts`'], ac: ['AC1. When x, the `alpha` shall return `1`, see src/services/uses-gamma.ts.'], glossary: ['db: `src/lib/db.js`'], out: ['src/ui/widget.js'], partial: ['src/ui/old.js'] })]);
+  const { of } = locate(root, [goal(root, { impl: ['also edit `src/lib/b.ts` and `src/services/uses-alpha.test.ts`'], ac: ['AC1. When x, the `alpha` shall return `1`, see src/services/uses-gamma.ts.'], glossary: ['db: `src/lib/db.js`'], out: ['src/ui/widget.js'], partial: ['src/ui/old.js'] })]);
   assert.deepEqual([of('src/lib/b.ts').class, of('src/lib/b.ts').evidence], ['Should change', 'named-by-goal']);
-  assert.deepEqual(['src/services/uses-gamma.ts', 'src/lib/db.js'].map((f) => of(f).class), ['Should change', 'Should change']);
+  assert.equal(of('src/services/uses-gamma.ts').class, 'Should change');
+  assert.deepEqual([of('src/lib/db.js').why, of('src/lib/db.js').evidence], ['named in the goal as evidence (Glossary, Consumers, Facts or Decisions)', 'named-by-goal'], 'a ranked candidate, not straight Should');
+  assert.equal(of('src/services/uses-alpha.test.ts').class, 'Verify only', 'a named test is never Should');
   assert.deepEqual([of('src/ui/widget.js'), of('src/ui/old.js')], [undefined, undefined], 'not Not in this goal, nor what impact could not read');
   assert.equal(of('src/services/skip.ts').class, 'Verify only');
   assert.match(of('src/services/skip.ts').why, /unread/);
 });
 
-test('factory locate: files outside the links that name a changed symbol are Verify only, or Regenerate when generated', () => {
+test('factory locate: files outside the links that name a changed symbol are ranked candidates, or Regenerate when generated', () => {
   const root = setup();
   const { of } = locate(root, [goal(root)]);
-  assert.deepEqual(['config/flags.json', 'gen/client.ts', 'src/lib/types.gen.ts'].map((f) => of(f)?.class), ['Verify only', 'Verify only', 'Regenerate']);
+  for (const f of ['config/flags.json', 'gen/client.ts']) assert.match(`${of(f).class}: ${of(f).why}`, /^(?:Should change|Verify only): (?:over the Should budget, rank \d+: )?names a changed symbol/, f);
+  assert.equal(of('src/lib/types.gen.ts').class, 'Regenerate');
   assert.equal(of('goal.md'), undefined, 'never the goal itself');
 });
 
-test('factory locate: Should change is one ranked pool cut at max(5, 3 x (targets + named paths)), the rest Verify only; named paths always Should', () => {
+test('factory locate: Should change is one ranked pool cut at max(5, 2 x (targets + Implementation and Contract code paths)), the rest Verify only; named paths always Should', () => {
   const root = setup();
   const { j, of } = locate(root, [goal(root)]);
   assert.deepEqual([j.should_budget.budget, j.counts['Should change']], [5, 5]);
@@ -103,8 +107,14 @@ test('factory locate: Should change is one ranked pool cut at max(5, 3 x (target
   assert.deepEqual([over.length, over.every((e) => e.class === 'Verify only')], [j.should_budget.pool - 5, true]);
   assert.equal(of('src/services/uses-alpha.ts').class, 'Should change', 'a user of a changed symbol ranks first');
   const n = locate(root, [goal(root, { impl: ['edit `delta` in src/lib/b.ts and src/lib/db.js'] })]);
-  assert.deepEqual([n.j.should_budget.budget, n.of('src/lib/db.js').class], [9, 'Should change']);
+  assert.deepEqual([n.j.should_budget.budget, n.of('src/lib/db.js').class], [6, 'Should change']);
   assert.ok(n.of('src/lib/a.ts').lines.some(([a, b]) => a <= 8 && b >= 10), 'a symbol Implementation names: its declaration in the target');
+});
+
+test('locate ranking: the ranker enters the pool with a calibrated p >= 0.3, or its top 3 when uncalibrated', () => {
+  const list = [0.9, 0.5, 0.3, 0.29, 0.1].map((p, i) => ({ file: `f${i}`, p, score: p }));
+  assert.deepEqual(rankedFiles({ ranking: { status: 'calibrated' }, must_review: list }), ['f0', 'f1', 'f2']);
+  assert.deepEqual(rankedFiles({ ranking: { status: 'uncalibrated' }, must_review: list.slice(1) }), ['f1', 'f2', 'f3']);
 });
 
 test('factory locate --probe: skipped without node_modules and a tsconfig; otherwise each new tsc error is a precise line, in a copy', () => {
