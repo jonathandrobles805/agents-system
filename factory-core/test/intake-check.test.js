@@ -105,6 +105,16 @@ test('C1: every field has exactly one tag, no [open] is left, and each tag is we
   ]);
 });
 
+test('C1: a placeholder ({{…}}, TBD) fails in a field, but a logged question, the request and a verified quote stay as written', () => {
+  const quoted = cleanGoal()
+    .replace('Does a restore move the version back?', 'Should the toast say "Restored {{version}}" or TBD?')
+    .replace('emits `history.updated` [verified: src/services/history-service.js:6]', 'emits `history.updated` [verified: src/services/history-service.js:6] `history.updated`')
+    .concat(`\n## Request\n\n> Show "Restored {{version}}".\n\n- R1: "Show "Restored {{version}}"." ${ENTRY}\n`);
+  assert.equal(check(quoted).code, 0, check(quoted).out);
+  const field = cleanGoal().replace(`- Size: S ${D}`, `- Size: {{size}} ${D}`);
+  assert.deepEqual(errors(check(field)).filter((e) => e.startsWith('C1')), ['C1 line 10: holds a placeholder (TBD or {{…}})']);
+});
+
 test('C2: a path:line must hold its quoted text, and a factory command re-runs and gives the same answer', () => {
   const r = check(
     cleanGoal()
@@ -220,6 +230,19 @@ test('C4: a config or migration change says its rollout, supported platforms and
   assert.deepEqual(errors(check(goal)), ['C4: a config or migration change needs "- Rollout: …", "- Platforms: …" and "- Cleanup: …" in Compatibility, each asked or read in the code (missing: Rollout, Platforms, Cleanup)']);
   const rows = goal.replace(`- Class: additive ${D}`, `- Class: additive ${D}\n- Rollout: behind an off-by-default flag ${D}\n- Platforms: Node 20 and 22 ${D}\n- Cleanup: none, nothing is stored ${D}`);
   assert.equal(check(rows).code, 0, check(rows).out);
+});
+
+test('C4: a database column, entity field or migration in the Contract or Implementation needs a decided Migration or Breaking row, not bare additive', () => {
+  const impl = cleanGoal().replace(`- One PR: yes ${D}`, `- One PR: yes ${D}\n- Implementation: store it in a new database column \`restored_from\` [proposed: Claude, one table]`);
+  const fail = 'C4: the goal adds a database column, entity field or migration (Implementation): add "- Migration: <accepted as breaking or not, and how existing data is migrated> [decided: name, date, D<n>]" (or a decided "- Breaking:" row) to Compatibility';
+  assert.deepEqual(errors(check(impl)), [fail]);
+  assert.equal(check(impl.replace(`- Class: additive ${D}`, `- Class: additive ${D}\n- Migration: not breaking; old rows get null ${D}`)).code, 0);
+  const row = cleanGoal().replace('| `restoreVersion` | number \\| null |', '| `restoreVersion` | entity column |');
+  assert.deepEqual(errors(check(row)), [fail.replace('(Implementation)', '(Contract)')]);
+  const migration = cleanGoal().replace('- Change type: feature', '- Change type: migration');
+  assert.ok(errors(check(migration)).includes(fail.replace('(Implementation)', '(Change type)')));
+  // a UI table column is no database change
+  assert.equal(check(cleanGoal().replace(`- One PR: yes ${D}`, `- One PR: yes ${D}\n- Implementation: a new column in the history table view [proposed: Claude, one file]`)).code, 0);
 });
 
 test('C4: compatibility follows the rule table, and a breaking change needs a decided row', () => {

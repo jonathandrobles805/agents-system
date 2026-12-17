@@ -45,6 +45,8 @@ const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:
 const SUMMARY = /^section (.+): (\d+) more\b/;
 // Rows a config or migration change must hold in Compatibility (the skill's checklist).
 const ROLLOUT_ROWS = ['Rollout', 'Platforms', 'Cleanup'];
+// A stored-schema change: whether old data and readers survive it is the owner's call, never bare "additive".
+const SCHEMA = /\bmigrations?\b|\b(?:database|db|entity)\b[^.;]*\b(?:columns?|fields?)\b|\b(?:columns?|fields?)\b[^.;]*\b(?:database|db|entity)\b/i;
 
 // ---- the criterion grammar (EARS, Mavin et al. 2009) and its word lists ----
 const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|once|twice';
@@ -202,7 +204,8 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
         if (t.kind === 'verified' && !/^factory\s+\S/.test(t.value) && !/^[^\s:]+:\d+(-\d+)?$/.test(t.value)) out.C1.push(`${at}: [verified: ${t.value}] is neither path:line nor factory <command>`);
       }
       if (f.tags.some((t) => t.kind === 'accepted' && !t.value)) out.C1.push(`${at}: [accepted: …] needs a reason`);
-      if (/\{\{|\bTBD\b/.test(f.text)) out.C1.push(`${at}: holds a placeholder (TBD or {{…}})`);
+      // The request and a logged question are quoted as given, and a verified quote is the code's own text: never edited.
+      if (!ENTRIES[name] && /\{\{|\bTBD\b/.test(f.text.replace(new RegExp(QUOTED, 'g'), ''))) out.C1.push(`${at}: holds a placeholder (TBD or {{…}})`);
     }
   }
 
@@ -350,6 +353,12 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     if (cited && cls === 'additive' && !kept) out.C4.push(`C4: ${cited.value} classes this change breaking, but Compatibility says additive: accept the break ("- Class: breaking" and "- Breaking: <accepted, and how it is versioned> [decided: name, date, D<n>]"), or say how compatibility is kept ("- Compatible: <how> [verified: path:line] \`quote\`")`);
     const change = fields('Change type and size').map((f) => /^Change type:\s*(\w+)/i.exec(bare(f))?.[1]).find(Boolean);
     const missing = ROLLOUT_ROWS.filter((k) => !fields('Compatibility').some((f) => new RegExp(`^${k}:\\s*\\S`, 'i').test(bare(f))));
+    const schema = [
+      ['Change type', change === 'migration'],
+      ['Contract', contract.some((f) => f.cells.change !== 'remove' && SCHEMA.test(f.cells.type ?? ''))],
+      ['Implementation', fields('Change type and size').some((f) => /^Implementation:/.test(bare(f)) && SCHEMA.test(bare(f)))],
+    ].filter(([, hit]) => hit).map(([where]) => where);
+    if (schema.length && !fields('Compatibility').some((f) => /^(?:Migration|Breaking):/i.test(bare(f)) && tagOf(f)?.kind === 'decided')) out.C4.push(`C4: the goal adds a database column, entity field or migration (${schema.join(', ')}): add "- Migration: <accepted as breaking or not, and how existing data is migrated> [decided: name, date, D<n>]" (or a decided "- Breaking:" row) to Compatibility`);
     if (['config', 'migration'].includes(change) && missing.length) out.C4.push(`C4: a config or migration change needs ${ROLLOUT_ROWS.map((k) => `"- ${k}: …"`).join(', ').replace(/, (?=[^,]+$)/, ' and ')} in Compatibility, each asked or read in the code (missing: ${missing.join(', ')})`);
   }
 
