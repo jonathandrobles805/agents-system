@@ -578,7 +578,7 @@ The sections of `kit/templates/goal.md` stay as they are and are not checked. Th
 
 | Section | Each field is | Example |
 |---|---|---|
-| `Change type and size` | `- Change type: feature\|fix\|refactor\|config\|security\|migration`, `- Size: S\|M\|L` (optional), `- One PR: yes` | `- One PR: yes [decided: Ana, 2026-12-16, R1]` |
+| `Change type and size` | `- Change type: feature\|fix\|refactor\|config\|security\|migration`, `- Size: S\|M\|L` (optional), `- One PR: yes` | `- One PR: yes [proposed: Claude, one service file]` |
 | `Contract` | a table row: `Name \| Type \| Nullable \| Example \| Change \| Tag`. Change is add, change or remove. A rename is `old → new` in Name, a type change `string → number` in Type; Nullable is yes, no, or `required` (an input the caller must send); `-` when not known | ``| `limit` \| int \| yes \| `20` \| add \| [decided: Ana, 2026-12-16, D2] \|`` |
 | `Data source` | `- <value>: stored in …, computed from …, or missing` | |
 | `Consumers` | `- <path> [verified: factory impact <targets>]`, `- none [verified: factory impact <targets>]`, and when an answer is not complete `- Impact is partial: …`, either a person's decision or `[verified: factory impact <the same targets>]` naming every item impact could not read | |
@@ -588,13 +588,14 @@ The sections of `kit/templates/goal.md` stay as they are and are not checked. Th
 | `Glossary` | `- <term>: <map id, a file, or new>` | ``- history: `route:/api/history` [verified: src/api/history.js:4] `/history` `` |
 | `Facts looked up` | `- <what was read → what it says>` | |
 | `Decisions` | `- D<n>: <question> → <the person's answer>`, tagged `[decided: <name>, <date>]` | `- D1: Who may restore? → Only admins. [decided: Ana, 2026-12-16]` |
-| `Request` | `- R<n>: "<the requester's words>"`, tagged `[decided: <name>, <date>]`: what a clear request already states | `- R1: "Only admins may restore a version." [decided: Ana, 2026-12-16]` |
+| `Request` | the request as given, as `> ` lines, then `- R<n>: "<the requester's words>"`, tagged `[decided: <name>, <date>]`: what it already states, word for word | `- R1: "Only admins may restore a version." [decided: Ana, 2026-12-16]` |
 
 Every field (a `- ` line, with indented continuation lines, or a table row) carries exactly one tag:
 
 - `[verified: path:line]` (or `path:a-b`): a fact. The quoted text is the backticked text right after the tag, else a contract row's name, else the field's first backticked text.
 - `[verified: factory <command>]`: a fact the command gives. Only `impact`, `sections`, `cards`, `packs`, `map skips` and `intake facts` are re-run; any other command is refused.
 - `[decided: <name>, <YYYY-MM-DD>, D<n>]` (or `R<n>`): a choice a named person made, citing their answer in `## Decisions` (or the line of `## Request` that states it). The entries themselves carry `[decided: <name>, <YYYY-MM-DD>]`.
+- `[proposed: <who>, <why>]`: a value the agent estimates and the human reviews at approval; only on the `Change type`, `Size` and `One PR` rows.
 - `[open: <question>]`: not settled; the goal is not clear while one is left.
 - `[accepted: <reason>]` (in addition): the person accepts the line's warnings.
 
@@ -602,7 +603,7 @@ Every field (a `- ` line, with indented continuation lines, or a table row) carr
 
 | Rule | Blocks when |
 |---|---|
-| C1 | a field has no tag or more than one, an `[open]` is left, a tag is malformed, or a field holds `TBD` / `{{…}}` |
+| C1 | a field has no tag or more than one, an `[open]` is left, a tag is malformed, a `[proposed]` is on a row other than Change type, Size or One PR, or a field holds `TBD` / `{{…}}` |
 | C2 | a `path:line` does not exist or does not hold its quote; a factory command is not read-only; a consumer is not among the files the cited `factory impact` links; a backticked value is not in the cited command's output |
 | C3 | a file `factory impact` links to the contract (the files of its `[verified: path:line]` rows, its map-id names, and where `factory intake facts` finds each existing name defined: every candidate when it is ambiguous and the row has no line) or to a consumer row's cited targets is not a consumer; an existing name with no line is declared in more than 30 places (one in neither the map nor the code only warns); an answer that is partial or unknown has no `Impact is …` row that is decided, or verified by that same `factory impact` and naming every item it could not read; there is nothing to run impact on |
 | C4 | the rule table (AIP-180, Stripe: removed, renamed, type or nullability changed, new required input = breaking) says breaking but Class says additive; a break has no decided `Breaking:` row; a Change value is not add, change or remove |
@@ -610,11 +611,11 @@ Every field (a `- ` line, with indented continuation lines, or a table row) carr
 | C6 | not 1 to 7 criteria; a criterion has no "shall" or more than one, an `If` without `, then`, a condition with no comma before the subject, no literal expected value after "shall" (a number, `code`, "text", null, true/false, empty, a number word) nor an `Expect:`; names no contract row or `section:<id>`; an amount (`1.5 ETH`, `$3`) without its decimals; a criterion whose condition names a route or event row has no criterion with a failure condition (`If … then`, or not / invalid / missing / fails …) naming that row |
 | C7 | a glossary term maps to something that is neither in the map nor a file, and is not `new` |
 | C8 | One PR is not yes, it is missing, or the change type is not one of the six |
-| C9 | a `[decided]` tag cites no `D<n>` or `R<n>`, cites one that is not there, or names another person than the entry; a Decisions entry is not `D<n>: <question> → <answer>` with an answer, or a Request entry not `R<n>: "<quote>"` |
+| C9 | a `[decided]` tag cites no `D<n>` or `R<n>`, cites one that is not there, or names another person than the entry; a Decisions entry is not `D<n>: <question> → <answer>` with an answer, or a Request entry not `R<n>: "<quote>"`; an R line is not word for word in the request as given (or the request is not there); a `[decided]` cites an answer that declines ("not one of my decisions") with no `so: <option>`; a goal with `Status: agreed` holds "still open", "open point" or "TBD" text anywhere outside `## Request` |
 
 Warnings (never block): INCOSE R7 vague words, R8 escape clauses, R9 open-ended clauses, R10 fillers, NASA ARM option words, R26 absolutes, a vague verb after "shall" (Paska), an adjective or comparative with no fit criterion (Volere: a number with a unit), a pronoun subject (R24), a passive response (R2), a condition after the response, an amount word with no asset, a `When` on what looks like outside input with no failure criterion in the goal, an added contract row with no Nullable.
 
-How well it does (`eval/intake/README.md`): on the intake dataset it catches all 204 planted faulty goals (including 43 whose `[decided]` tag cites no Decisions entry) and passes all 43 clean ones. On 30 hand-labelled criteria from a public Kiro spec, its blocking sentence rules raise no false flag.
+How well it does (`eval/intake/README.md`): on the intake dataset it catches all 333 planted faulty goals (including 43 each whose `[decided]` tag cites no Decisions entry, whose R line paraphrases the request, whose `[decided]` cites a declined answer, and whose agreed goal hides a "Still open" point) and passes all 43 clean ones. On 30 hand-labelled criteria from a public Kiro spec, its blocking sentence rules raise no false flag.
 
 ---
 

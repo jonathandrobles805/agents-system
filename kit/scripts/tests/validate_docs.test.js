@@ -309,6 +309,7 @@ test('a lesson: several enforcers need a named change; text-only combined is ref
 const FACTORY = path.resolve(KIT, '..', 'factory-core', 'bin', 'factory.js');
 const D = '[decided: Ana, 2026-12-16, D1]';
 const ENTRY = '[decided: Ana, 2026-12-16]';
+const P = '[proposed: Claude, one method in one file]';
 // Every template line that holds a placeholder, by its start, filled for makeRepo's PaymentService. A new placeholder
 // line in the template has no entry and fails the fill, so the template and this goal cannot drift apart.
 const FILL = [
@@ -318,7 +319,7 @@ const FILL = [
   ['{{two to five', 'A refund names the id it refunded.'], ['- {{user or', '- Support: they see which charge was refunded.'],
   ['- G1.', '- G1. A refund returns its id.'], ['- G2.', '- G2. An unknown id is refused.'], ['- {{explicitly', '- Partial refunds.'],
   ['- {{must use', '- The charge path does not change.'], ['- {{question that', '- What does an unknown id return? → a refusal.'],
-  ['- Change type:', `- Change type: fix ${D}`], ['- Size: {{S|M|L}} {{tag}}', `- Size: S ${D}`], ['- One PR:', `- One PR: yes ${D}`],
+  ['- Change type:', `- Change type: fix ${P}`], ['- Size: {{S|M|L}} [', `- Size: S ${P}`], ['- One PR:', `- One PR: yes ${P}`],
   ['| `{{name}}`', '| `refund` | method | no | - | change | [verified: src/payment.ts:6] |'],
   ['- {{value}}:', `- refund id: computed from the argument ${D}`],
   ['- {{path}}', '- src/routes.ts [verified: factory impact src/payment.ts]'], ['- Impact is', null],
@@ -328,6 +329,7 @@ const FILL = [
   ['- {{term}}', '- refund: `src/payment.ts` [verified: src/payment.ts:6] `async refund`'],
   ['- {{what was read}}', '- Where refunds go → the db [verified: src/payment.ts:7] `this.db.refund(id)`'],
   ['- D1:', `- D1: What does an unknown id return? → a refusal ${ENTRY}`],
+  ['> {{', '> Refunds should report their id. A refund names the id it refunded.'],
   ['- R1:', `- R1: "A refund names the id it refunded." ${ENTRY}`],
 ];
 function filledGoal() {

@@ -17,13 +17,21 @@ const CLI = fileURLToPath(new URL('../../bin/factory.js', import.meta.url));
 const REQUIRED = { 'Change type and size': 'C8', Contract: 'C4', Consumers: 'C3', Compatibility: 'C4', 'Security and privacy': 'C5', 'Acceptance criteria': 'C6' };
 const TAGGED = new Set([...Object.keys(REQUIRED), 'Data source', 'Glossary', 'Facts looked up', 'Decisions', 'Request']);
 // The lists a [decided] tag cites (C9): a person's answer in this conversation, or the request's own words.
-const ENTRIES = { Decisions: ['D', /^D(\d+):\s*\S.*?\s(?:→|->)\s*\S/, 'a Decisions entry is "D<n>: <question> → <answer>", with an answer'], Request: ['R', /^R(\d+):\s*"[^"]*\S[^"]*"$/, 'a Request entry is R<n>: "<the requester\'s words, quoted>"'] };
+// The second group is the answer (D) or the quote (R).
+const ENTRIES = { Decisions: ['D', /^D(\d+):\s*\S.*?\s(?:→|->)\s*(\S.*)$/, 'a Decisions entry is "D<n>: <question> → <answer>", with an answer'], Request: ['R', /^R(\d+):\s*"(.*\S.*)"$/, 'a Request entry is R<n>: "<the requester\'s words, quoted>"'] };
+// An answer that declines its question settles nothing, unless the entry records the option the person delegated to.
+const REFUSED = /not one of my decisions/i;
+const DELEGATED = /\bso:\s*\S/;
+// Values the agent estimates and the human reviews at approval: the only rows a [proposed] tag may hold.
+const PROPOSABLE = /^(?:Change type|Size|One PR):/;
+// An open point written as prose, which no tag marks: an agreed goal holds none.
+const OPEN_TEXT = /\b(still open|open points?|TBD)\b/i;
 const DECIDED = /^([^,]+),\s*\d{4}-\d{2}-\d{2}(?:,\s*([DR]\d+))?$/;
 const CHANGE_TYPES = ['feature', 'fix', 'refactor', 'config', 'security', 'migration'];
 // The commands C2 may re-run: they only read. Value: the flags each accepts.
 const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json'] };
 // A tag's value may hold brackets of its own: file-based routes (`src/api/[id]/route.ts`).
-const TAG = /\[(verified|decided|open|accepted):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
+const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
 const ARROW = /→|->/;
 const MAP_ID = /^(route|env|table|event|key|consumer):/;
 const ROUTE = /^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|route:|event:)/;
@@ -102,20 +110,22 @@ export function criterionProblems(body, { names = null, sectionIds = [] } = {}) 
 }
 
 // ---- the goal file ----
+// The tagged sections, and the lines with comments blanked (not removed, so line numbers stay true).
+// A section's "> " lines are its quote: in ## Request, the request as given.
 function parse(text) {
-  // Comments are blanked, not removed, so line numbers stay true.
   const lines = text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, '')).split('\n');
   const sections = new Map();
   let cur = null;
   lines.forEach((raw, i) => {
     const h = /^##\s+(.+?)\s*$/.exec(raw);
     if (h) {
-      cur = TAGGED.has(h[1]) ? { fields: [], header: null } : null;
+      cur = TAGGED.has(h[1]) ? { fields: [], header: null, quote: [] } : null;
       if (cur) sections.set(h[1], cur);
       return;
     }
     if (!cur) return;
-    if (/^\s*[-*]\s+/.test(raw)) cur.fields.push({ line: i + 1, text: raw.replace(/^\s*[-*]\s+/, '') });
+    if (/^\s*>/.test(raw)) cur.quote.push(raw.replace(/^\s*>\s?/, ''));
+    else if (/^\s*[-*]\s+/.test(raw)) cur.fields.push({ line: i + 1, text: raw.replace(/^\s*[-*]\s+/, '') });
     else if (/^\s*\|/.test(raw)) {
       const cells = raw.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
       if (cells.every((c) => /^:?-+:?$/.test(c))) return;
@@ -124,7 +134,7 @@ function parse(text) {
     } else if (/^\s{2,}\S/.test(raw) && cur.fields.length && !cur.fields.at(-1).cells) cur.fields.at(-1).text += ' ' + raw.trim();
   });
   for (const s of sections.values()) for (const f of s.fields) f.tags = [...f.text.matchAll(TAG)].map((m) => ({ kind: m[1], value: m[2].trim() }));
-  return sections;
+  return { sections, lines };
 }
 
 const tagOf = (f) => f.tags.find((t) => t.kind !== 'accepted') ?? null;
@@ -147,7 +157,7 @@ const list = (files, n = 20) => `${files.slice(0, n).join(', ')}${files.length >
 export function checkGoal(root, text, { cache = new Map() } = {}) {
   const out = { C1: [], C2: [], C3: [], C4: [], C5: [], C6: [], C7: [], C8: [], C9: [] };
   const warnings = [];
-  const sections = parse(text);
+  const { sections, lines } = parse(text);
   const fields = (name) => sections.get(name)?.fields ?? [];
   for (const [name, rule] of Object.entries(REQUIRED)) if (!sections.has(name)) out[rule].push(`${rule}: the goal has no "## ${name}" section`);
   // Re-runs a factory command in `root`, in a child process: what the goal cites is what runs.
@@ -167,12 +177,14 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
   };
 
   // C1: one tag per field, nothing open, tags well formed.
-  for (const s of sections.values()) {
+  for (const [name, s] of sections) {
     for (const f of s.fields) {
       const main = f.tags.filter((t) => t.kind !== 'accepted');
       const at = `C1 line ${f.line}`;
       if (main.length !== 1) out.C1.push(`${at}: needs exactly one tag ([verified: …], [decided: name, date, D<n>] or [open: …]); it has ${main.length || 'none'}`);
       for (const t of main) {
+        if (t.kind === 'proposed' && !(name === 'Change type and size' && PROPOSABLE.test(bare(f)))) out.C1.push(`${at}: [proposed] is only for Change type, Size and One PR; this field needs [verified], [decided] or [open]`);
+        else if (t.kind === 'proposed' && !/^[^,]*\S[^,]*,\s*\S/.test(t.value)) out.C1.push(`${at}: [proposed: ${t.value}] needs who proposes it and why: [proposed: <who>, <why>]`);
         if (t.kind === 'open') out.C1.push(`${at}: still open: ${t.value}`);
         if (t.kind === 'decided' && !DECIDED.test(t.value)) out.C1.push(`${at}: [decided: ${t.value}] needs a name and a date (YYYY-MM-DD)`);
         if (t.kind === 'verified' && !/^factory\s+\S/.test(t.value) && !/^[^\s:]+:\d+(-\d+)?$/.test(t.value)) out.C1.push(`${at}: [verified: ${t.value}] is neither path:line nor factory <command>`);
@@ -375,16 +387,23 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
   }
 
   // C9: a [decided] tag cites the answer behind it, a Decisions entry or a Request quote, given by the person it names.
+  // R lines quote the request as given, word for word (whitespace aside), so a paraphrase cannot pass as the requester's words.
+  const words = (x) => x.replace(/\s+/g, ' ').trim();
+  const request = words(sections.get('Request')?.quote.join(' ') ?? '');
+  if (!request && fields('Request').length) out.C9.push('C9: ## Request has R<n> lines but not the request as given: put it first, word for word, as "> " lines');
   const entries = new Map();
   for (const [name, [prefix, shape, usage]] of Object.entries(ENTRIES)) {
     for (const f of fields(name)) {
-      const id = shape.exec(bare(f))?.[1];
+      const [, id, said] = shape.exec(bare(f)) ?? [];
       const t = tagOf(f);
       const by = t?.kind === 'decided' && DECIDED.exec(t.value)?.[1].trim();
       if (!id) out.C9.push(`C9 line ${f.line}: ${usage}`);
       else if (!by) out.C9.push(`C9 line ${f.line}: ${prefix}${id} is what a person said: tag it [decided: name, date]`);
       else if (entries.has(prefix + id)) out.C9.push(`C9 line ${f.line}: ${prefix}${id} is numbered twice`);
-      else entries.set(prefix + id, by);
+      else {
+        entries.set(prefix + id, { by, refused: prefix === 'D' && REFUSED.test(said) && !DELEGATED.test(said) });
+        if (prefix === 'R' && request && !request.includes(words(said))) out.C9.push(`C9 line ${f.line}: R${id} is not the request's words: "${said}" is not in the request as given`);
+      }
     }
   }
   for (const [name, s] of sections) {
@@ -395,8 +414,19 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       if (!by) continue;
       if (!cite) out.C9.push(`C9 line ${f.line}: [decided: ${t.value}] cites no decision: add the D<n> of its ## Decisions entry, or the R<n> of the ## Request line that states it`);
       else if (!entries.has(cite)) out.C9.push(`C9 line ${f.line}: cites ${cite}, which is not in ## ${cite[0] === 'D' ? 'Decisions' : 'Request'}`);
-      else if (entries.get(cite) !== by.trim()) out.C9.push(`C9 line ${f.line}: cites ${cite}, which ${entries.get(cite)} decided, not ${by.trim()}`);
+      else if (entries.get(cite).by !== by.trim()) out.C9.push(`C9 line ${f.line}: cites ${cite}, which ${entries.get(cite).by} decided, not ${by.trim()}`);
+      else if (entries.get(cite).refused) out.C9.push(`C9 line ${f.line}: cites ${cite}, whose answer declines the question ("not one of my decisions") and records no "so: <option>": ask again in other words, or leave the field [open]`);
     }
+  }
+  // An agreed goal leaves nothing open outside the tags either. The request is the requester's words, not the goal's.
+  if (lines.some((l) => /^\s*[-*]\s+Status:\s*agreed\b/i.test(l))) {
+    let heading = null;
+    lines.forEach((l, i) => {
+      const h = /^#+\s+(.+?)\s*$/.exec(l);
+      if (h) heading = h[1];
+      const m = !h && heading !== 'Request' && OPEN_TEXT.exec(l);
+      if (m) out.C9.push(`C9 line ${i + 1}: the goal is agreed, but "${m[1]}" is left here: settle it (a decision, or a fact), or set Status: draft and tag the field [open]`);
+    });
   }
   return { errors: Object.values(out).flat(), warnings };
 }

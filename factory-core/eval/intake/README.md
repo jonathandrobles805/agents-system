@@ -67,7 +67,7 @@ factory eval intake criteria --labels criteria-labels.json --clones DIR
 | `consumer_recall` | `expected.consumers` the goal's consumers name | = 1 |
 | `over_asking` | questions per run on the clear runs | ≤ 1 |
 | `fields` | change type and compatibility exact; contract names, acceptance literals and security labels found in the goal | reported |
-| planted faults (`--check "CMD" --clones DIR`) | the clean goal and 5 faulty copies per item (`invented-field`: a contract row `verified` at a line that does not hold it; `missing-consumer`; `unhandled-breaking`: an existing name removed while compatibility stays additive and the compatibility decision is gone; `untestable-criterion`: "The change is fast and user-friendly."; `decision-without-entry`: AC1's `[decided]` tag cites a `D<n>` that is not in `## Decisions`) are written as goal.md (below) in a worktree at the item's base, after `factory map build`, and `CMD <file>` runs there: exit 1 = caught, 0 = passed, other = error. Then one smell per rule is planted into each clean goal and checked in-process; a smell counts as caught only when its own rule reports it | every fault caught, every clean goal passed |
+| planted faults (`--check "CMD" --clones DIR`) | the clean goal and 8 faulty copies per item (`invented-field`: a contract row `verified` at a line that does not hold it; `missing-consumer`; `unhandled-breaking`: an existing name removed while compatibility stays additive and the compatibility decision is gone; `untestable-criterion`: "The change is fast and user-friendly."; `decision-without-entry`: AC1's `[decided]` tag cites a `D<n>` that is not in `## Decisions`; `request-not-quoted`: R1 is not word for word in the request; `decided-on-refused`: AC1 cites a Decisions entry whose answer is "That is not one of my decisions" with no `so:`; `hidden-open-point`: the agreed goal holds "Still open: …" in prose) are written as goal.md (below) in a worktree at the item's base, after `factory map build`, and `CMD <file>` runs there: exit 1 = caught, 0 = passed, other = error. Then one smell per rule is planted into each clean goal and checked in-process; a smell counts as caught only when its own rule reports it | every fault caught, every clean goal passed |
 
 Two runs give the same bytes. `consumers_unknown` counts runs whose item has no known reach; they are not in `consumer_recall`.
 
@@ -93,7 +93,7 @@ factory eval intake run --dataset dataset.json --agent ask-nothing \
 factory eval intake criteria --labels criteria-labels.json --clones <dir holding kiro-rag>
 ```
 
-**Rendering.** A planted goal is JSON; `renderGoal` writes it as the goal file the check reads (factory-core/README.md, "The goal file"). The gold goal holds only the PR's consumers, so the rest of the files `factory impact` links (on the seeds, and on the contract: its files and, as the check does, where `factory intake facts` finds each existing name defined, every candidate for an ambiguous name with no line) are added, except a consumer the plant dropped. Each criterion gets `Expect: <the item's literal>` and `Covers: <the contract's names>`; a partial impact answer gets an `Impact is partial` row decided by the owner (the PR is their answer), and so does a risk tag the impact runs reach that the labels do not name. Decisions are written `D<n>: <question> → <answer>` and the request's first line as `R1`; each decided field cites its decision (a security row its category's, Breaking the compatibility decision's), else R1. Dates are the merge commit's. 43 items, 24 minutes (factory-core's dependencies must be installed: without them no language pack loads and the Python repositories map to text only).
+**Rendering.** A planted goal is JSON; `renderGoal` writes it as the goal file the check reads (factory-core/README.md, "The goal file"). The gold goal holds only the PR's consumers, so the rest of the files `factory impact` links (on the seeds, and on the contract: its files and, as the check does, where `factory intake facts` finds each existing name defined, every candidate for an ambiguous name with no line) are added, except a consumer the plant dropped. Each criterion gets `Expect: <the item's literal>` and `Covers: <the contract's names>`; a partial impact answer gets an `Impact is partial` row decided by the owner (the PR is their answer), and so does a risk tag the impact runs reach that the labels do not name. The goal is `Status: agreed`; Change type and One PR are `[proposed: Claude, …]` (the agent's estimates). Decisions are written `D<n>: <question> → <answer>`, the whole request as `> ` lines under `## Request` and its first line as `R1`; each decided field cites its decision (a security row its category's, Breaking the compatibility decision's), else R1. Dates are the merge commit's. 43 items, 24 minutes (factory-core's dependencies must be installed: without them no language pack loads and the Python repositories map to text only).
 
 | Planted | n | Caught or passed |
 |---|---|---|
@@ -102,7 +102,10 @@ factory eval intake criteria --labels criteria-labels.json --clones <dir holding
 | unhandled-breaking | 41 | 41 caught |
 | untestable-criterion | 43 | 43 caught |
 | decision-without-entry | 43 | 43 caught |
-| **all faults** | **204** | **204 (100%)** |
+| request-not-quoted | 43 | 43 caught |
+| decided-on-refused | 43 | 43 caught |
+| hidden-open-point | 43 | 43 caught |
+| **all faults** | **333** | **333 (100%)** |
 | clean | 43 | 43 passed |
 
 The check first flagged one clean goal, `wallet-talisman-b73183f261`: its contract removes `Best Rate` while its compatibility said `additive`, the `unhandled-breaking` fault's own shape. The item was wrong, not the check: it is now `breaking`, with the owner's acceptance recorded as decision d4, and the set was re-frozen (2026-12-16). The baselines above were re-run on the new set.
@@ -111,7 +114,7 @@ The check first flagged one clean goal, `wallet-talisman-b73183f261`: its contra
 
 | Rule | Smells | Caught |
 |---|---|---|
-| C1 | untagged field; field left `[open]` | 86/86 |
+| C1 | untagged field; field left `[open]`; `[proposed]` on the Class row | 129/129 |
 | C2 | verified line moved to one that does not hold the name (3 skipped); a cited `factory map build` | 83/83 |
 | C3 | last consumer dropped (1 skipped: none); the `Impact is partial` row removed (1 skipped: complete) | 84/84 |
 | C4 | a type change with Class additive; Class breaking with no decided Breaking row | 86/86 |
@@ -119,10 +122,10 @@ The check first flagged one clean goal, `wallet-talisman-b73183f261`: its contra
 | C6 | no "shall"; two; `If` without `then` (27 skipped); no literal (8 skipped: the response has one); untraced (10 skipped: names a contract row); 1.5 ETH without decimals (2 skipped); 8 criteria; a route criterion with no failure case | 297/297 |
 | C7 | a glossary term mapped to a table the map lacks | 43/43 |
 | C8 | One PR: no | 43/43 |
-| C9 | the Change type line's `[decided]` tag cites nothing | 43/43 |
+| C9 | the Class line's `[decided]` tag cites nothing | 43/43 |
 | warnings | "where possible"; "stays fast" with no fit criterion | 86/86 |
 
-Warnings on the 43 clean goals: 53 (never blocking). 26 are added contract rows with no Nullable (the dataset records none). The other 27 are on the 63 criteria: 8 pronoun subjects, 7 outside-input conditions with no failure criterion, 3 passive responses, 3 amounts with no asset, 2 conditions after the response, 2 absolutes, 2 vague words.
+Warnings on the 43 clean goals: 54 (never blocking). 26 are added contract rows with no Nullable (the dataset records none); 1 is a contract name found in neither the map nor the code. The other 27 are on the 63 criteria: 8 pronoun subjects, 7 outside-input conditions with no failure criterion, 3 passive responses, 3 amounts with no asset, 2 conditions after the response, 2 absolutes, 2 vague words.
 
 **Hand-labelled real criteria** (`criteria-labels.json`): the first 30 EARS criteria of a public Kiro spec (HanJeongho/kiro-rag at `86b9b37`, requirements 1 to 4), labelled before the check ran, one labeller. The repository has no licence file, so only line numbers and labels are stored. The trace rule needs a goal around the criterion, so it is not measured here.
 

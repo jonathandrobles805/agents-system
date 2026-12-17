@@ -244,7 +244,7 @@ test('C9: every [decided] tag cites a Decisions entry (D<n>) or a Request quote 
     .replace(`- Class: additive ${D}`, '- Class: additive [decided: Bo, 2026-12-16, D1]')
     .replace(/(- AC2\. .*?)\[decided: [^\]]+\]/, '$1[decided: Ana, 2026-12-16, R1]')
     .replace(`version ${ENTRY}`, `version ${ENTRY}\n- D2: Who may restore? → ${ENTRY}\n- Restores are cheap ${ENTRY}\n- D1: Is a restore logged? → Yes ${ENTRY}`)
-    .concat(`\n## Request\n\n- R1: "People can undo a change." ${ENTRY}\n- R2: people can undo ${ENTRY}\n`);
+    .concat(`\n## Request\n\n> People can undo a change.\n\n- R1: "People can undo a change." ${ENTRY}\n- R2: people can undo ${ENTRY}\n`);
   const at = (s) => text.split('\n').findIndex((l) => l.includes(s)) + 1;
   assert.deepEqual(errors(check(text)), [
     `C9 line ${at('- D2:')}: a Decisions entry is "D<n>: <question> → <answer>", with an answer`,
@@ -254,6 +254,47 @@ test('C9: every [decided] tag cites a Decisions entry (D<n>) or a Request quote 
     `C9 line ${at('- Size:')}: [decided: Ana, 2026-12-16] cites no decision: add the D<n> of its ## Decisions entry, or the R<n> of the ## Request line that states it`,
     `C9 line ${at('- One PR:')}: cites D7, which is not in ## Decisions`,
     `C9 line ${at('- Class:')}: cites D1, which Ana decided, not Bo`,
+  ]);
+});
+
+test('C9: ## Request holds the request as given ("> " lines), and each R<n> quotes it word for word', () => {
+  const goal = (request, quote) => cleanGoal().replace(/(- AC2\. .*?)\[decided: [^\]]+\]/, '$1[decided: Ana, 2026-12-16, R1]').concat(`\n## Request\n\n${request}- R1: "${quote}" ${ENTRY}\n`);
+  const request = '> Let people undo a change: a "restore" makes\n> a new version.\n\n';
+  // word for word, across the request's line breaks, inner quotes included
+  assert.equal(check(goal(request, 'a "restore" makes a new version.')).code, 0);
+  const text = goal(request, 'a restore creates a new version');
+  const at = text.split('\n').findIndex((l) => l.startsWith('- R1:')) + 1;
+  assert.deepEqual(errors(check(text)), [`C9 line ${at}: R1 is not the request's words: "a restore creates a new version" is not in the request as given`]);
+  assert.deepEqual(errors(check(goal('', 'a restore makes a new version.'))), ['C9: ## Request has R<n> lines but not the request as given: put it first, word for word, as "> " lines']);
+});
+
+test('C9: a [decided] tag may not cite an answer that declines its question, unless the entry records the delegated choice ("so: <option>")', () => {
+  const refused = `- D2: Who may restore? → That is not one of my decisions; use your recommendation. ${ENTRY}`;
+  const text = cleanGoal().replace(`- Class: additive ${D}`, '- Class: additive [decided: Ana, 2026-12-16, D2]').replace(/(- D1: .*)$/m, `$1\n${refused}`);
+  const at = text.split('\n').findIndex((l) => l.startsWith('- Class:')) + 1;
+  assert.deepEqual(errors(check(text)), [`C9 line ${at}: cites D2, whose answer declines the question ("not one of my decisions") and records no "so: <option>": ask again in other words, or leave the field [open]`]);
+  assert.equal(check(text.replace('recommendation.', 'recommendation.; so: anyone who can edit')).code, 0);
+});
+
+test('C9: an agreed goal holds no "still open", "open point" or "TBD" text anywhere, the request aside', () => {
+  const agreed = cleanGoal().replace('# Goal: restore a history entry\n', '# Goal: restore a history entry\n\n- Status: agreed\n');
+  const hidden = agreed.replace('People can undo a change.', 'People can undo a change. Still open: may a restore be undone? The rest is TBD.').concat('\n## Request\n\n> keep the open points TBD\n');
+  const at = hidden.split('\n').findIndex((l) => l.startsWith('People can undo')) + 1;
+  assert.deepEqual(errors(check(hidden)), [`C9 line ${at}: the goal is agreed, but "Still open" is left here: settle it (a decision, or a fact), or set Status: draft and tag the field [open]`]);
+  assert.equal(check(hidden.replace('Status: agreed', 'Status: draft')).code, 0);
+  // the template's heading is not an open point
+  assert.equal(check(agreed.replace('People can undo a change.', 'People can undo a change.\n\n## Open points settled during discussion\n\n- None.')).code, 0);
+});
+
+test('[proposed: <who>, <why>] is accepted on Change type, Size and One PR only, the values the agent estimates for the human to review', () => {
+  const P = '[proposed: Claude, one service file]';
+  const ok = cleanGoal().replace(`- Change type: feature ${D}`, `- Change type: feature ${P}`).replace(`- Size: S ${D}`, `- Size: S ${P}`).replace(`- One PR: yes ${D}`, `- One PR: yes ${P}`);
+  assert.equal(check(ok).code, 0, check(ok).out);
+  const bad = ok.replace(`- Class: additive ${D}`, `- Class: additive ${P}`).replace(`- Size: S ${P}`, '- Size: S [proposed: Claude]');
+  const at = (s) => bad.split('\n').findIndex((l) => l.startsWith(s)) + 1;
+  assert.deepEqual(errors(check(bad)), [
+    `C1 line ${at('- Size:')}: [proposed: Claude] needs who proposes it and why: [proposed: <who>, <why>]`,
+    `C1 line ${at('- Class:')}: [proposed] is only for Change type, Size and One PR; this field needs [verified], [decided] or [open]`,
   ]);
 });
 
