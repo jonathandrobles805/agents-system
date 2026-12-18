@@ -99,10 +99,12 @@ test('plan: routing from triage and cards: owner, skills, done-check with the AC
   const root = setup();
   const m = plan(root, goal(root));
   const b = task(m, 'backend/backend');
-  assert.deepEqual([b.owner_agent, b.skills, b.done_check], ['backend-agent', ['backend-skill'], { commands: ['npm test -- backend'], tests: [], acceptance: ['AC1'] }]);
-  assert.deepEqual(task(m, 'consumers/ui').done_check.acceptance, ['AC1', 'AC2']);
-  assert.deepEqual(task(m, 'tests/quality').done_check.acceptance, ['AC1', 'AC3'], 'an AC no file covers goes to the test task');
+  assert.deepEqual([b.owner_agent, b.skills, b.done_check], ['backend-agent', ['backend-skill'], { commands: ['npm test -- backend'], tests: ['src/lib/a.test.ts'], acceptance: ['AC1'], also: [] }]);
+  assert.deepEqual([task(m, 'api/api').done_check.also, task(m, 'consumers/ui').done_check.also], [['AC1'], ['AC1']], 'the target\'s task is primary; the other users of alpha list it as also');
+  assert.deepEqual(task(m, 'consumers/ui').done_check.acceptance, ['AC2']);
+  assert.deepEqual(task(m, 'tests/quality').done_check.acceptance, ['AC3'], 'an AC no file covers goes to the test task');
   assert.deepEqual(task(m, 'regenerate/backend').done_check.acceptance, [], 'never on a task with no owner');
+  for (const a of m.acceptance) assert.equal(m.tasks.filter((x) => x.done_check.acceptance.includes(a.id)).length, 1, `${a.id} has one primary task`);
   assert.deepEqual([m.lane, m.risk_tags, m.reviewers.forced_by_risk, m.max_review_rounds], [2, ['auth'], [{ tag: 'auth', reviewer: 'security' }], 2]);
   assert.deepEqual(m.constraints, [{ from: 'goal', text: 'auth: the session check changes' }, { from: 'card backend', text: 'no side effects' }]);
   assert.deepEqual(m.acceptance.map((a) => a.id), ['AC1', 'AC2', 'AC3']);
@@ -128,14 +130,29 @@ test('plan: an AC on a new name goes to the task holding the file its Data sourc
   }, /^AC4 is only on the tests task tests\/quality: backend\/backend covers it/);
 });
 
-test('plan: done-checks name each AC\'s test, and the repo\'s end-to-end runner on UI and API tasks', () => {
-  const root = setup({}, { 'playwright.config.ts': 'export default {};\n', 'tools/shots/playwright.config.ts': 'export default {};\n' });
-  const m = plan(root, goal(root, { acs: ['AC4. When alpha is called twice it returns twice. Test: `src/lib/a.test.ts`. Covers: `alpha`.'] }));
+test('plan: an AC goes to the task serving its surface when its Covers reach only a schema; UI wording to consumers', () => {
+  const root = setup();
+  const g = goal(root, { acs: ['AC4. When delta is read, the api.handle route shall return 3. Covers: `delta`.', 'AC6. When a body is made, delta shall be 0. Covers: `delta`.', 'AC5. When the view opens, the settings page shall show "Hi". Covers: `alpha`.'] });
+  writeFileSync(g, readFileSync(g, 'utf8').replace('## Consumers', '## Data source\n\n- delta: stored in the schema [verified: src/api/schema.ts:1] `export type Body`\n\n## Consumers'));
+  const m = plan(root, g);
+  const on = (id) => [m.tasks.filter((t) => t.done_check.acceptance.includes(id)).map((t) => t.id), m.tasks.filter((t) => t.done_check.also.includes(id)).map((t) => t.id)];
+  assert.deepEqual(on('AC4'), [['api/api'], ['contract/api']], 'a schema declares the name; the route implements the AC');
+  assert.deepEqual(on('AC5'), [['consumers/ui'], ['backend/backend', 'api/api']]);
+  assert.deepEqual([on('AC6')[0], task(m, 'contract/api').done_check.tests], [['contract/api'], []], 'no unit test is proposed next to a schema');
+});
+
+test('plan: done-checks run each AC\'s named test, or a new one proposed where the repo keeps tests for that surface; the tests task runs them and the e2e runner', () => {
+  const root = setup({}, { 'playwright.config.ts': 'export default {};\n', 'e2e/home.spec.ts': "test('home', () => {});\n", 'tools/shots/playwright.config.ts': 'export default {};\n' });
+  const m = plan(root, goal(root, { acs: ['AC4. When alpha is called twice it returns twice. Test: `src/lib/beta.test.ts`. Covers: `alpha`.', 'AC5. When the view opens, the settings page shall show "Hi". Covers: `section:ui`.'] }));
   const e2e = 'npx playwright test --config playwright.config.ts';
-  assert.deepEqual(task(m, 'backend/backend').done_check, { commands: ['npm test -- backend'], tests: ['src/lib/a.test.ts'], acceptance: ['AC1', 'AC4'] });
-  assert.ok(task(m, 'consumers/ui').done_check.commands.includes(e2e) && task(m, 'api/api').done_check.commands.includes(e2e));
+  assert.deepEqual(task(m, 'backend/backend').done_check.tests, ['src/lib/a.test.ts', 'src/lib/beta.test.ts'], 'a named test, and the existing unit test next to the code');
+  const q = task(m, 'tests/quality');
+  assert.deepEqual(q.files.filter((f) => f.new), [{ file: 'e2e/goal-ac5.spec.ts', class: 'Must change', lines: [], new: true }, { file: 'src/ui/view.test.ts', class: 'Must change', lines: [], new: true }]);
+  assert.deepEqual(task(m, 'consumers/ui').done_check.tests, ['e2e/goal-ac5.spec.ts', 'src/ui/view.test.ts']);
+  assert.deepEqual(q.done_check.tests, ['e2e/goal-ac5.spec.ts', 'src/lib/a.test.ts', 'src/lib/beta.test.ts', 'src/ui/view.test.ts']);
+  assert.ok(q.done_check.commands.includes(e2e) && task(m, 'consumers/ui').done_check.commands.includes(e2e) && task(m, 'api/api').done_check.commands.includes(e2e));
   assert.ok(!m.tasks.some((t) => t.done_check.commands.some((c) => c.includes('tools/shots'))), 'a runner in another package runs only for that package');
-  assert.deepEqual(task(plan(setup(), goal(root)), 'consumers/ui').done_check.tests, []);
+  assert.deepEqual(m.problems, []);
 });
 
 test('plan: locate\'s new files become tasks in their folder\'s section; an unlocated entry keeps its reason', () => {
@@ -154,6 +171,7 @@ test('plan: lanes 0 and 1 get one specialist task', () => {
   const m = plan(root, goal(root, { change: 'change', impl: [], security: 'auth: none' }));
   assert.ok(m.lane <= 1);
   assert.equal(m.tasks.filter((t) => t.owner_agent).length, 1);
+  assert.ok(m.tasks.find((t) => t.owner_agent).done_check.tests.includes('src/lib/a.test.ts'), 'the one specialist runs the ACs\' tests');
   assert.deepEqual(checkPlan(root, m, join(root, 'goal.md')).errors, []);
   const e = clone(m);
   const main = e.tasks.find((t) => t.owner_agent);
@@ -180,7 +198,7 @@ test('plan --check: refuses each of the 8 planted faults with a clear message', 
   fault((e) => { task(e, 'api/api').done_check.commands = []; }, /^api\/api has no done-check/);
   // An empty done-check is reported as that, not as the ACs it held.
   const empty = clone(m);
-  task(empty, 'consumers/ui').done_check = { commands: [], acceptance: [] };
+  task(empty, 'consumers/ui').done_check = { commands: [], tests: [], acceptance: [], also: [] };
   const emptyErrs = checkPlan(root, empty, g).errors;
   assert.ok(emptyErrs.includes('consumers/ui has no done-check (the section card\'s "verify")') && !emptyErrs.some((x) => /^AC\d/.test(x)), emptyErrs.join(' | '));
   // A cycle across layers is named as a cycle, and its later-layer edge too.
