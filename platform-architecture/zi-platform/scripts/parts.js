@@ -108,7 +108,10 @@ export function propose(map) {
     about: 'One part per Reader. Every file the map marks as code, schema or build config is in exactly one part. Edit names, merge or split parts if the split does not follow how the system works; then run runner.js check.',
     max_parts: MAX_PARTS,
     parts: groups.map((g) => {
-      let id = `AREA-${slug(g.packed ? `${g.dir}-${g.packed[0].split('/').pop()}` : g.dir)}${g.rest ? '-rest' : ''}`;
+      // A packed part is named by the folders in it (up to three), so its id says what a Reader will find there.
+      const short = g.packed ? g.packed.map((d) => (d === g.dir ? 'base' : d.split('/').pop())) : [];
+      const label = g.packed ? `${g.dir}-${short.slice(0, 3).join('-')}${short.length > 3 ? '-more' : ''}` : g.dir;
+      let id = `AREA-${slug(label)}${g.rest ? '-rest' : ''}`;
       for (let n = 2; used.has(id); n += 1) id = `AREA-${slug(g.dir)}-${n}`;
       used.add(id);
       const name = g.packed ? `${g.packed.map((d) => d.split('/').pop() || 'root').join(', ')} (in ${g.dir || 'the root'})` : g.dir ? `${g.dir}${g.rest ? ' (files not in a sub-part)' : ''}` : 'Project root';
