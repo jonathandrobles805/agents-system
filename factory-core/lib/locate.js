@@ -21,10 +21,12 @@ import { readGoal, triage } from './triage.js';
 export const CLASSES = ['Must change', 'Regenerate', 'Should change', 'Verify only', 'No impact'];
 const BREAKS = new Set(['remove', 'rename', 'type']);
 const PROBE_MS = 10 * 60 * 1000;
-// Should change is a budget, not a rule (the plan's focus: at most 3x the real change). Bonuses on impact's score:
-// a barrel or registry, and each changed symbol a file uses.
-const BUDGET_MIN = 5;
-const BUDGET_PER_FILE = 2;
+// Should change is a budget, not a rule (the plan's focus: at most 3x the real change), sized by the lane: a small change
+// by its targets, a wide one by its targets and acceptance criteria. Bonuses on impact's score: a barrel or registry,
+// and each changed symbol a file uses.
+const shouldBudget = (lane, targets, acs) => (lane <= 1
+  ? { budget: Math.max(5, 2 * targets), formula: `lane ${lane}: max(5, 2 x ${targets} target(s))` }
+  : { budget: Math.max(10, 3 * (targets + acs)), formula: `lane ${lane}: max(10, 3 x (${targets} target(s) + ${acs} acceptance criteria))` });
 const BARREL_BONUS = 1;
 const SYMBOL_BONUS = 0.5;
 // A slice wider than this is a section, not a slice: a builder would read it whole.
@@ -47,6 +49,9 @@ const PATH = /[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+\.\w+/g;
 // A header that says a tool wrote the file; the map's own tag covers "Code generated ... DO NOT EDIT".
 const GENERATED_HEAD = /@generated\b|\bDO NOT EDIT\b|\b[Aa]uto-?generated\b/;
 const HEAD_LINES = 10;
+// A URL path the goal names (`/unsubscribe/<token>`, after a host or on its own), and its parameter segments.
+const URL_PATH = /(?:^|[\s`(]|https?:\/\/[\w.-]+)(\/[\w<>[\]:{}.-]+(?:\/[\w<>[\]:{}.-]+)*)/g;
+const PARAM = /^(?:<(.*)>|:(.*?)\*?|\[(.*)\]|\{(.*)\})$/;
 // Words that say the goal changes the database's shape, unless a "no" stands before them.
 const SCHEMA_CHANGE = /(?<!\bno\s)\b(?:columns?|db schema|database schema|migrations?)\b/i;
 // Agent instructions and docs: nothing a test runs.
@@ -168,12 +173,32 @@ function generatorOutputs(root, all) {
   return out;
 }
 
+// How many leading characters a folder shares with the nearest target.
+const near = (d, targets) => Math.max(0, ...targets.map((t) => ((i) => (i < 0 ? d.length : i))([...d].findIndex((c, i) => c !== t[i]))));
+
 // The migrations folder nearest the targets: an existing one, else beside a prisma schema.
 function migrationsDir(all, targets) {
   const dirs = [...new Set(all.flatMap((f) => /^(.*?(?:^|\/)migrations)\//.exec(f)?.[1] ?? []))];
   if (!dirs.length) dirs.push(...all.filter((f) => /(?:^|\/)schema\.prisma$/.test(f)).map((f) => posix.join(posix.dirname(f), 'migrations')));
-  const near = (d) => Math.max(0, ...targets.map((t) => [...d].findIndex((c, i) => c !== t[i]) >>> 0));
-  return dirs.sort((a, b) => near(b) - near(a) || (a < b ? -1 : 1))[0] ?? null;
+  return dirs.sort((a, b) => near(b, targets) - near(a, targets) || (a < b ? -1 : 1))[0] ?? null;
+}
+
+// A URL no page or route serves yet, as a file beside the map's own Next.js `page.*` (or `/api/` `route.*`) files: the folder above each
+// page's first fixed segment, the one nearest the targets and then the most used, and that page's file name.
+function newRouteFile(map, url, targets) {
+  const segs = (r) => r.split('/').filter(Boolean);
+  const bare = (r) => segs(r).map((x) => (PARAM.test(x) ? ':' : x)).join('/').replace(/^(?::\/?)+/, '');
+  const kind = segs(url)[0] === 'api' ? 'route' : 'page';
+  if (Object.keys(map.nodes).some((k) => /^(?:page|route):\//.test(k) && bare(k.slice(k.indexOf(':') + 1)) === bare(url))) return null;
+  const bases = new Map(); // folder -> [count, file name]
+  for (const e of map.edges.filter((x) => x.type === 'defines' && x.to.startsWith(`${kind}:/`) && posix.basename(x.from).startsWith(`${kind}.`))) {
+    const fixed = segs(e.to.slice(kind.length + 1)).find((x) => !PARAM.test(x));
+    const parts = e.from.split('/');
+    const i = parts.indexOf(fixed);
+    if (i > 0) bases.set(parts.slice(0, i).join('/'), [(bases.get(parts.slice(0, i).join('/'))?.[0] ?? 0) + 1, parts.at(-1)]);
+  }
+  const [base, [, name]] = [...bases].sort(([a, [n]], [b, [m]]) => near(b, targets) - near(a, targets) || m - n || (a < b ? -1 : 1))[0] ?? [null, []];
+  return base && [base, ...segs(url).map((x) => (PARAM.test(x) ? `[${PARAM.exec(x).slice(1).find(Boolean) ?? 'param'}]` : x)), name].join('/');
 }
 
 /** The located scope of the goal file at `goalPath`. Throws on anything it cannot read. */
@@ -185,10 +210,10 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const symbols = changedSymbols(goal);
   const targets = goal.targets.filter((t) => map.nodes[t]?.kind === 'file');
   const p = probe ? probeTsc(root, targets, symbols) : { ran: false, reason: 'not asked (--probe): lines are syntactic' };
-  // planned: Should, outside the budget; sized: the Implementation and Contract paths the budget counts; evidence: ranked candidates.
+  // planned: Should, outside the budget; evidence: ranked candidates.
   // fresh: paths the Implementation, Contract or acceptance criteria name that do not exist yet; out: the Not in this goal lines;
   // cited: the lines a [verified: file:line] tag points at.
-  const named = { planned: new Set(), sized: new Set(), evidence: new Set(), fresh: new Set(), out: [], cited: new Map() };
+  const named = { planned: new Set(), evidence: new Set(), fresh: new Set(), urls: new Set(), out: [], cited: new Map() };
   let sec = '';
   for (const l of goal.lines) {
     if (/^##\s/.test(l)) sec = l;
@@ -196,6 +221,8 @@ export function locate(root, goalPath, { probe = false } = {}) {
     if (/^##\s/.test(l) || /^##\s+Not in this goal\b/.test(sec) || /^\s*-\s*Impact is \w+:/.test(l)) continue;
     for (const [, f, n] of l.matchAll(/\[verified:\s*([^\s\]:]+):(\d+)\]/g)) named.cited.set(f, [...(named.cited.get(f) ?? []), +n]);
     const impl = /^\s*[-*]\s+Implementation:/i.test(l) || /^##\s+Contract\b/.test(sec);
+    // The `>` that closes a header's `<url>` is no part of the URL.
+    if (impl || /^##\s+Acceptance criteria\b/.test(sec)) for (const m of l.matchAll(URL_PATH)) named.urls.add(m[1].replace(/\.+$/, '').replace(/(<[^<>]*>)>+$/, '$1'));
     for (const f of l.match(PATH) ?? []) {
       // A new file goes in a folder the repo has: a URL's host is no folder.
       if (!existsSync(join(root, f))) {
@@ -203,7 +230,6 @@ export function locate(root, goalPath, { probe = false } = {}) {
         continue;
       }
       named[impl || PLANNED.test(sec) ? 'planned' : 'evidence'].add(f);
-      if (impl) named.sized.add(f);
     }
   }
   const outPaths = new Set(named.out.flatMap((l) => l.match(PATH) ?? []));
@@ -315,7 +341,9 @@ export function locate(root, goalPath, { probe = false } = {}) {
     return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted } : {}) };
   });
   // The pool past the budget stays listed, as Verify only: never No impact.
-  const budget = Math.max(BUDGET_MIN, BUDGET_PER_FILE * new Set([...targets, ...[...named.sized].filter((f) => !isTest(f) && CODE_EXT.test(f))]).size);
+  const { lane } = triage(root, goalPath, null, r);
+  const acs = (goal.sections.get('Acceptance criteria')?.fields ?? []).filter((f) => /^AC\d+\b/.test(f.text)).length;
+  const { budget, formula } = shouldBudget(lane, targets.length, acs);
   const pool = entries.filter((e) => e.score !== undefined).sort((a, b) => b.promoted - a.promoted || b.score - a.score || (a.file < b.file ? -1 : 1));
   pool.forEach((e, i) => {
     if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });
@@ -329,7 +357,9 @@ export function locate(root, goalPath, { probe = false } = {}) {
     if (e.class === 'Verify only' && notCode(e.file)) Object.assign(e, { class: 'No impact', why: `not code, nothing to run: ${e.why}` });
   }
   const fresh = (file, why) => ({ file, class: 'Must change', new: true, folder: posix.dirname(file), symbols: [], lines: [], evidence: 'named-by-goal', why });
-  entries.push(...[...named.fresh].sort().map((f) => fresh(f, 'a new file the goal names')));
+  const routes = [...named.urls].map((u) => [u, newRouteFile(map, u, targets)]).filter(([, f]) => f && !named.fresh.has(f));
+  entries.push(...[...named.fresh].sort().map((f) => fresh(f, 'a new file the goal names')), ...routes.sort(([, a], [, b]) => (a < b ? -1 : 1))
+    .map(([u, f]) => fresh(f, `the goal names ${u}, which no page or route serves: a new file beside the app's own`)));
   const schemaText = [...(goal.sections.get('Contract')?.fields ?? []), ...goal.fields.filter((f) => /^(?:Change type|Implementation):/i.test(f.text))].some((f) => SCHEMA_CHANGE.test(f.text));
   if (schemaText || targets.some((t) => t.endsWith('.prisma'))) {
     const dir = migrationsDir(all, targets);
@@ -341,9 +371,9 @@ export function locate(root, goalPath, { probe = false } = {}) {
     scope_version: 1,
     goal: relative(root, goalPath),
     goal_sha256: createHash('sha256').update(readFileSync(goalPath)).digest('hex'),
-    lane: triage(root, goalPath, null, r).lane,
+    lane,
     impact_status: r.status,
-    should_budget: { budget, pool: pool.length, over: Math.max(0, pool.length - budget) },
+    should_budget: { budget, formula, pool: pool.length, over: Math.max(0, pool.length - budget) },
     probe: { ran: p.ran, reason: p.reason },
     symbols: Object.fromEntries(symbols),
     counts: Object.fromEntries(CLASSES.map((c) => [c, entries.filter((e) => e.class === c).length])),
@@ -369,7 +399,7 @@ export function checkLocate(script, edited) {
 export function formatLocate(l) {
   return [
     `Locate: ${l.goal} (lane ${l.lane}, impact ${l.impact_status}; probe ${l.probe.ran ? 'ran' : 'not run'}: ${l.probe.reason})`,
-    `${Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · ')} (Should budget ${l.should_budget.budget}: ${l.should_budget.pool} ranked, ${l.should_budget.over} over it, now Verify only)`,
+    `${Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · ')} (Should budget ${l.should_budget.budget} (${l.should_budget.formula}): ${l.should_budget.pool} ranked, ${l.should_budget.over} over it, now Verify only)`,
     `Listed ${l.listed.any} of ${l.listed.repo_files} repo files, ${l.listed.verify_only} of them Verify only`,
     ...CLASSES.slice(0, -1).flatMap((k) => {
       const list = l.entries.filter((e) => e.class === k);

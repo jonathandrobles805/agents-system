@@ -104,16 +104,19 @@ test('factory locate: files outside the links that name a changed symbol are ran
   assert.equal(of('goal.md'), undefined, 'never the goal itself');
 });
 
-test('factory locate: Should change is one ranked pool cut at max(5, 2 x (targets + Implementation and Contract code paths)), the rest Verify only; named paths always Should', () => {
+test('factory locate: Should change is one ranked pool cut at the lane\'s budget, the rest Verify only; named paths always Should', () => {
   const root = setup();
-  const { j, of } = locate(root, [goal(root)]);
-  assert.deepEqual([j.should_budget.budget, j.counts['Should change']], [5, 5]);
+  const { j, of, out } = locate(root, [goal(root)]);
+  assert.deepEqual([j.lane, j.should_budget.budget, j.should_budget.formula, j.counts['Should change']], [1, 5, 'lane 1: max(5, 2 x 1 target(s))', 5]);
   const over = j.entries.filter((e) => /^over the Should budget, rank \d+/.test(e.why));
   assert.deepEqual([over.length, over.every((e) => e.class === 'Verify only')], [j.should_budget.pool - 5, true]);
   assert.equal(of('src/services/uses-alpha.ts').class, 'Should change', 'a user of a changed symbol ranks first');
+  assert.match(runCli(root, ['locate', 'goal.md']).out, /Should budget 5 \(lane 1: max\(5, 2 x 1 target\(s\)\)\)/, out);
   const n = locate(root, [goal(root, { impl: ['edit `delta` in src/lib/b.ts and src/lib/db.js'] })]);
-  assert.deepEqual([n.j.should_budget.budget, n.of('src/lib/db.js').class], [6, 'Should change']);
+  assert.equal(n.of('src/lib/db.js').class, 'Should change');
   assert.ok(n.of('src/lib/a.ts').lines.some(([a, b]) => a <= 8 && b >= 10), 'a symbol Implementation names: its declaration in the target');
+  const wide = locate(root, [goal(root, { cls: 'breaking', ac: ['AC1. a', 'AC2. b', 'AC3. c', 'AC4. d'] })]).j;
+  assert.deepEqual([wide.lane, wide.should_budget.budget, wide.should_budget.formula], [2, 15, 'lane 2: max(10, 3 x (1 target(s) + 4 acceptance criteria))']);
 });
 
 test('locate ranking: the ranker enters the pool with a calibrated p >= 0.3, or its top 3 when uncalibrated', () => {
@@ -209,4 +212,20 @@ test('factory locate: empty Must lines fall back to the declarations the goal na
   const r = locate(root, [goal(root, { change: 'remove' })]).of('src/services/big.ts');
   assert.deepEqual([r.class, r.lines, r.located], ['Must change', [], false]);
   assert.match(r.why, /1-164 .*wider than 150 lines/);
+});
+
+test('factory locate: a new page URL the goal names is a new file beside the pages of the app nearest the targets', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'package.json': '{ "name": "t", "private": true, "dependencies": { "next": "14.0.0" } }\n',
+    'src/app/[locale]/invite/[id]/page.tsx': 'export default function P() { return null; }\n',
+    'src/app/[locale]/settings/page.tsx': 'export default function P() { return null; }\n',
+    'src/app/api/hooks/route.ts': 'export function GET() {}\n',
+    'other/app/blog/page.tsx': 'export default function P() { return null; }\n',
+  } });
+  runCli(root, ['map', 'build']);
+  const { j, of } = locate(root, [goal(root, { ac: ['AC1. When a user opens `https://x.co/unsubscribe/<token>`, the page shall ask. A link to /settings stays.', 'AC2. POST /api/unsubscribe/:token shall mute, header `<https://x.co/unsubscribe/<token>>`.'] })]);
+  assert.deepEqual(['class', 'new', 'folder'].map((k) => of('src/app/[locale]/unsubscribe/[token]/page.tsx')?.[k]), ['Must change', true, 'src/app/[locale]/unsubscribe/[token]']);
+  assert.equal(of('src/app/api/unsubscribe/[token]/route.ts')?.new, true);
+  assert.equal(j.entries.filter((e) => e.new && /unsubscribe/.test(e.file)).length, 2, 'a header\'s closing `>` is no part of the URL');
+  assert.equal(j.entries.some((e) => e.new && /settings/.test(e.file)), false, 'an existing page is no new file');
 });
