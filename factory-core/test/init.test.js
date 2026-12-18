@@ -116,9 +116,9 @@ test('15: monorepo packages from package.json workspaces get whole-folder sectio
   assert.equal(r.owner('packages/docs/intro.md'), 'knowledge');
   // Unknown name, but its contents are frontend files.
   assert.equal(r.owner('packages/widgets-x/src/Thing.tsx'), 'ui');
-  // Unknown name and contents: left for a person, and reported.
-  assert.equal(r.owner('packages/odd/index.ts'), null);
-  assert.ok(r.log.some((l) => l.includes('needs a section: packages/odd/')));
+  // Unknown name and contents: platform by default, proposed for a person to check.
+  assert.equal(r.owner('packages/odd/index.ts'), 'platform');
+  assert.ok(r.log.some((l) => l.includes('proposed: packages/odd/ (2 files) -> platform')), r.log.join('\n'));
   assert.ok(r.log.some((l) => /Found \d+ workspace package/.test(l)));
 });
 

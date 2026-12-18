@@ -13,7 +13,7 @@ import { spec as makeSpec, review as makeReview } from './testdata.js';
 
 const KIT = path.dirname(SCRIPTS);
 const SKILLS = path.join(KIT, 'skills');
-const NAMES = ['bootstrap', 'dashboard', 'implement', 'plan', 'research', 'retro', 'review', 'run', 'start', 'status', 'sync',
+const NAMES = ['bootstrap', 'map', 'dashboard', 'implement', 'plan', 'research', 'retro', 'review', 'run', 'start', 'status', 'sync',
   // step 7: one skill per kind of work plus the router (KIT-SPEC 10.12)
   'work', 'new-feature', 'fix', 'ui', 'refactor', 'docs', 'investigate', 'security', 'architecture', 'migrate', 'incident', 'new-skill'];
 // decision 0017: each old command is the skill zi-<name>, one SKILL.md in its own folder
@@ -22,7 +22,7 @@ const EXPECTED = new Set(NAMES.map((n) => `zi-${n}/SKILL.md`));
 const read = (p) => fs.readFileSync(p, 'utf8');
 const rel = (p) => path.relative(SKILLS, p).split(path.sep).join('/');
 
-test('all 23 skills exist, each a SKILL.md named after its folder, with a description and its tools', () => {
+test('all 24 skills exist, each a SKILL.md named after its folder, with a description and its tools', () => {
   assert.deepEqual(new Set(COMMANDS.map(rel)), EXPECTED);
   for (const p of COMMANDS) {
     const m = /^---\n([\s\S]*?)\n---\n/.exec(read(p));
@@ -103,9 +103,9 @@ test('every description says what the skill does and when to use it, in the thir
 });
 
 test('only the human starts the skills no other kit skill hands work to', () => {
-  // decision 0017 item 3: these four have side effects and are never a hand-off target; probe F4: the flag still lets
+  // decision 0017 item 3: these have side effects and are never a hand-off target; probe F4: the flag still lets
   // `claude -p "/name"` start them. Every other skill stays invocable, because one skill hands work to the next.
-  const MANUAL = ['zi-bootstrap', 'zi-dashboard', 'zi-implement', 'zi-sync'];
+  const MANUAL = ['zi-bootstrap', 'zi-map', 'zi-dashboard', 'zi-implement', 'zi-sync'];
   for (const p of COMMANDS) {
     const name = path.basename(path.dirname(p));
     const flagged = /^disable-model-invocation: true$/m.test(/^---\n([\s\S]*?)\n---\n/.exec(read(p))[1]);

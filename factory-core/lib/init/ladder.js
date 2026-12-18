@@ -384,10 +384,11 @@ export function propose(files, opts = {}) {
         if (deeper(child, depth)) visit(child, depth + 1, ancestors);
         continue;
       }
-      // Nothing decided yet. A unit with no evidence is one decision for a
-      // person: it is reported whole, not split by the names inside it.
+      // Nothing decided yet. A unit with no evidence (often only a manifest and
+      // config) is platform by default, proposed whole for a person to check:
+      // a package never ends up unowned.
       if (unitAt.has(child.path)) {
-        addUnplaced(`${child.path}/`, child.stats.code, 'a unit with no evidence for a section');
+        entryAt.set(child.path, addEntry('platform', `${child.path}/**`, 5, [{ file: unitAt.get(child.path).manifests[0], note: 'a package with no evidence for another section' }]));
         continue;
       }
       if (deeper(child, depth) && anyAssigned(child, depth + 1)) {

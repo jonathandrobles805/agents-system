@@ -206,15 +206,17 @@ export function buildCoverage(map, ignored, settings) {
 
 // Problems `factory map check` fails on: unread code without a reason, a rise
 // past the baseline, bad allow entries, packs that failed.
+// Code below syntactic with no evidence or written reason behind it.
+export function unexplainedCode(map, rules) {
+  return Object.entries(map.nodes)
+    .filter(([id, n]) => n.kind === 'file' && belowSyntactic(n.read) && isCode(id) && !EXPLAINED_REASONS.has(n.reason) && !allowedBy(rules, id))
+    .map(([id, n]) => ({ file: id, section: n.section || '(no section)', why: reasonText(n) }));
+}
+
 export function coverageProblems(map, coverage, baseline, settings) {
   const { rules, errors } = allowRules(settings);
   const problems = [...errors];
-  // Code below syntactic with no evidence or written reason behind it, by section.
-  const unexplained = {};
-  for (const [id, n] of Object.entries(map.nodes)) {
-    if (n.kind !== 'file' || !belowSyntactic(n.read) || !isCode(id) || EXPLAINED_REASONS.has(n.reason) || allowedBy(rules, id)) continue;
-    (unexplained[n.section || '(no section)'] ||= []).push({ file: id, why: reasonText(n) });
-  }
+  const unexplained = Object.groupBy(unexplainedCode(map, rules), (u) => u.section);
   for (const [sec, list] of Object.entries(sortKeys(unexplained))) {
     const counts = {};
     for (const u of list) counts[u.why] = (counts[u.why] || 0) + 1;

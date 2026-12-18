@@ -11,6 +11,7 @@ It runs on Node 22 or newer and has no npm dependencies. Reading Go, Python and 
 Run these inside the repository you want the factory to work on:
 
 ```
+factory setup                      # once, at install: init, sections, cards, map build, rank train, check, then one review list
 factory init                       # create factory/ with a first sections.json and one card per section
 factory sections                   # check: every file belongs to exactly one section
 factory cards                      # check: every card is complete and valid
@@ -25,6 +26,8 @@ factory triage goal.md             # Step 2: which lane (0-3), which steps run, 
 ```
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
+
+`factory setup [--json]` runs the first six in order, times each step, stops at the first hard error naming the step, and ends with one review list: init's, plus each folder no section owns and each group of unread code (by language and folder, with a `coverage.allow` entry to paste whose empty `reason` a person fills in). Exit 0 when the check passes, 3 when only review items block it, 1 on an error. The kit's `/zi-map` skill walks a person through the list.
 
 ### Command-line rules
 
@@ -72,7 +75,7 @@ factory/
 - **A higher tier wins**, and every disagreement goes on the review list (e.g. a Backstage `website` in a folder named `server` goes to ui, and the conflict is listed).
 - **A unit takes in everything inside it**, so a renamed package keeps its section and folders inside it are never left loose. Inside a section, only clear switches happen: `migrations` becomes data and `auth` security inside server code, `routes` becomes api inside a backend, `tests`/`e2e` quality anywhere; `api/` or `auth/` inside a UI stays UI.
 - **Documentation goes to knowledge at any depth** (`*.md`, `*.mdx`, `*.rst`, `README`, `LICENSE`, `CHANGELOG`, ... and `.gitattributes` `linguist-documentation`), and every code section excludes it. The listed exceptions: prompts under `.claude/`, `.cursor/`, `.codex/`, `.agents/` and `factory/` stay platform, and a UI unit whose routes are `.mdx` pages keeps its `.mdx` files.
-- **No evidence, no guess.** A folder with no evidence is left unplaced and listed as "needs a section". Files a reader cannot parse are listed as unread with the reason, never guessed: a Gradle settings file that builds its project list with code, a JavaScript dependency-cruiser config, a `!` or `[ ]` line in CODEOWNERS, YAML or TOML outside the small subset the readers support (no anchors, aliases or tags, for example).
+- **No evidence, no guess.** A folder with no evidence is left unplaced and listed as "needs a section"; a workspace package with no evidence (often only a manifest and config) is proposed as platform, so no package is unowned. Files a reader cannot parse are listed as unread with the reason, never guessed: a Gradle settings file that builds its project list with code, a JavaScript dependency-cruiser config, a `!` or `[ ]` line in CODEOWNERS, YAML or TOML outside the small subset the readers support (no anchors, aliases or tags, for example).
 - **Why each pattern was written** is in `factory/init-provenance.json`: `{pattern, section, status: confirmed|proposed|unplaced, tier, evidence: [{file, line, note}], files}`, plus conflicts, exceptions, unread files and patterns a person removed. `sections.json` keeps its format.
 - **The review list** at the end of the output shows every item, in this order: sections that own no files (and a missing test script), what needs a section, unread files, proposed placements and conflicts, proposed risk tags, migration tags last; largest first in each group. Proposed placements made by the same rule for the same section are one line, under the folder they share; each pattern is in the provenance file. `factory sections` warns while `proposed` entries remain. Accept one by setting its `status` to `"confirmed"` in the provenance file, or move the pattern.
 - **Re-running keeps your edits.** `factory init --force` keeps every pattern a person added or moved, every proposal they accepted, and does not re-add one they removed; it never replaces a card or a map input. `factory init --check` writes nothing, prints what would change (including cards and map inputs that are missing) and exits 1 if anything would (use it in CI).

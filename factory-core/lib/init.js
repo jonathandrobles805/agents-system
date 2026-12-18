@@ -519,7 +519,9 @@ export function init(root, { force = false, check = false } = {}) {
     ...(verify === NO_VERIFY ? ['verify: no test script in package.json; write each card\'s "verify" command'] : []),
     ...result.sectionIds.filter((s) => !result.entries.some((e) => e.section === s && e.files)).map((s) => `empty: ${s} owns no files yet`),
   ];
-  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, empty, risks: SECTION_ORDER.flatMap((section) => cards[section].risk.filter((r) => r.status === 'proposed').map((rule) => ({ section, rule }))) });
+  // A card on disk is a person's: its risk rules, once confirmed or dropped there, are not listed again.
+  const keptRisk = (s) => [readJsonFile(join(root, `factory/cards/${s}.json`)).value?.risk ?? cards[s].risk].flat();
+  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, empty, risks: SECTION_ORDER.flatMap((section) => keptRisk(section).filter((r) => r?.status === 'proposed' && Array.isArray(r.paths)).map((rule) => ({ section, rule }))) });
   if (review.length) {
     log.push('');
     log.push(`To review (${review.length} item(s); "needs a section" must be added to factory/sections.json by a person):`);
@@ -533,5 +535,5 @@ export function init(root, { force = false, check = false } = {}) {
   log.push('  factory sections     check every file belongs to exactly one section');
   log.push('  factory cards        check the cards');
   log.push('  factory map build    build the system map');
-  return { log, ok: true };
+  return { log, ok: true, review };
 }

@@ -60,7 +60,7 @@ agents-system/
   install.sh                   copies/symlinks kit/ into ~/.claude/, idempotent
   kit/
     agents/                    researcher, planner, spec-critic, implementer, reviewer, retro
-    skills/                    one folder per skill, zi-<old command name> (23, decision 0017); domains/ and workflows/ reserved
+    skills/                    one folder per skill, zi-<old command name> (23, decision 0017), plus zi-map; domains/ and workflows/ reserved
     templates/                 research, spec, review, lesson, progress, roadmap, decision, index, claude-md, architecture, design
     scripts/                   validate-docs, citation-check, read-log, guard-edit, post-edit-check, scope-diff, test-count, dep-diff, claude-md-cap, guards-present, kit-status, event-log
     hooks/                     settings fragments per event, assembled by /bootstrap
@@ -207,13 +207,14 @@ Exit code 2 with the list of violations on stderr. Runs as a `SubagentStop` hook
 
 ## 6. Skills
 
-Amended by decision 0017. Each kit command is a skill: a folder `kit/skills/zi-<old name>/` with a `SKILL.md`, linked by `install.sh` into `~/.claude/skills/`. `zi` is the kit's prefix; it keeps every kit skill clear of Claude Code's own names (`/plan`, `/review`, `/status` are built in, `/run` is bundled). The skills only a human starts (`/zi-bootstrap`, `/zi-implement`, `/zi-sync`, `/zi-dashboard`) set `disable-model-invocation: true`; the others stay invocable so one skill can hand work to the next. In this document a short name (`/bootstrap`, `/status`, `/plan`) refers to the `zi-` skill of that name.
+Amended by decision 0017. Each kit command is a skill: a folder `kit/skills/zi-<old name>/` with a `SKILL.md`, linked by `install.sh` into `~/.claude/skills/`. `zi` is the kit's prefix; it keeps every kit skill clear of Claude Code's own names (`/plan`, `/review`, `/status` are built in, `/run` is bundled). The skills only a human starts (`/zi-bootstrap`, `/zi-map`, `/zi-implement`, `/zi-sync`, `/zi-dashboard`) set `disable-model-invocation: true`; the others stay invocable so one skill can hand work to the next. In this document a short name (`/bootstrap`, `/status`, `/plan`) refers to the `zi-` skill of that name.
 
 Preconditions are checked by a script the skill calls first; if a precondition fails, the skill stops and prints why.
 
 | Skill | Preconditions | Steps | Output |
 |---|---|---|---|
 | `/zi-bootstrap [--upgrade]` | git repo; not bootstrapped unless `--upgrade` | detect stack → generate project layer from templates → draft ROADMAP, ARCHITECTURE, DESIGN from what it finds → ask you the questions in 7.3 → write `.claude/kit.json` → set branch protection via `gh` → run CI once | project layer, kit version stamp |
+| `/zi-map` | git repo; factory-core installed | `factory setup` (init → sections → cards → map build → rank train → check, timed; stops at the first hard error) → walk you through its one review list, a group at a time: placements, risk tags, a reason for each unread group → write the answers into `factory/` → run again until it exits 0. Runs once at install; /zi-start and /zi-run only read its outputs and it never starts them | `factory/` sections, cards, map, ranker |
 | `/zi-start <what you want>` | none; runs in the main session (subagents have no AskUserQuestion) | read the request and the map (`factory intake facts`) → size first (split anything over one PR) → fill the facts, tagged `[verified]` → draft the rest 3 times, differences become `[open]` → look up what the code settles → ask only decisions, at most 3 per round, each with options, a recommended answer and why → `factory intake check` until it passes → you approve ("Is this the end goal, exactly?"), the goal is locked. Without factory-core: the intent questions only, no intake sections, and it says the facts were not checked | `docs/goals/<slug>.md`, ROADMAP row, `goal/<slug>` PR merged with `kit lane merge` |
 | `/zi-research <topic or feature>` | bootstrapped | read INDEX → for each question: reuse (same commit), re-verify (cited files changed), or spawn researcher → parallel spawn → update INDEX | research files |
 | `/zi-plan <feature>` | research exists; WIP limit not hit | run planner → resolve unknowns → run spec-critic → write spec with one-screen summary | spec, status `waiting-approval` in ROADMAP |

@@ -24,6 +24,7 @@
     "skill:zi-status": { "purpose": "Prints where every feature is and what needs the human, derived from files and git." },
     "skill:zi-sync": { "purpose": "Brings a worktree up to date with the default branch and runs the tests." },
     "skill:zi-bootstrap": { "purpose": "Detects a repository's stack and installs the kit's project layer, hooks and CI." },
+    "skill:zi-map": { "purpose": "Runs factory setup once at install and walks the human through its review list until the check passes." },
     "skill:zi-dashboard": { "purpose": "Starts the live dashboard for this project or all registered projects." },
 
     "agent:researcher": { "purpose": "Answers one research question and writes one tagged research file.", "writes": "docs/research/<slug>.md and its index row" },

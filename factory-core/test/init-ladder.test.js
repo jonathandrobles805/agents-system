@@ -509,3 +509,17 @@ test('*.e2e-spec.* files are tests (quality), wherever they are', () => {
   assert.equal(r.owner('apps/api/src/app.e2e-spec.ts'), 'quality');
   assert.equal(r.owner('apps/api/test/me.spec.ts'), 'quality');
 });
+
+test('a workspace package with only a package.json and config gets a section: platform when nothing else says, proposed', () => {
+  const r = run({
+    'package.json': { workspaces: ['packages/*'] },
+    'packages/dayjs/package.json': { name: 'dayjs', private: true },
+    'packages/dayjs/biome.json': {},
+    'packages/web/package.json': { name: 'web', dependencies: { react: '1' } },
+    'packages/web/src/App.tsx': 'import React from "react";\n',
+  });
+  assert.equal(r.owner('packages/dayjs/package.json'), 'platform');
+  assert.equal(r.owner('packages/dayjs/biome.json'), 'platform');
+  assert.equal(r.entry('packages/dayjs/**').status, 'proposed');
+  assert.deepEqual(r.check.errors.filter((e) => /no section/.test(e)), []);
+});

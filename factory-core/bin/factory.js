@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The factory's command line. Run inside the target repository.
 //
+//   factory setup                    once, at install: init, sections, cards, map build, rank train, check,
+//                                    then one review list  [--json]   exit 0 check passes, 3 a person must settle items, 1 error
 //   factory init                     create factory/ with a first sections.json and cards  [--force] [--check]
 //   factory sections                 Part 1 check: every file in exactly one section
 //   factory cards                    Part 2 check: every card valid
@@ -47,6 +49,7 @@ import { train } from '../lib/rank/model.js';
 // ---- arguments: every command lists the flags it accepts ----
 // A flag that takes a value names it (shown in help); false: a switch.
 const FLAGS = {
+  setup: { '--json': false },
   init: { '--force': false, '--check': false },
   sections: {},
   cards: {},
@@ -168,6 +171,13 @@ function writeJson(path, text) {
 }
 
 const commands = {
+  async setup() {
+    const { formatSetup, setup } = await import('../lib/setup.js');
+    const r = await setup(root);
+    console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatSetup(r));
+    return r.exit;
+  },
+
   async init() {
     const { init } = await import('../lib/init.js');
     if (flag('--force') && flag('--check')) usageError('init: use --force or --check, not both');

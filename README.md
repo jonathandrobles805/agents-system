@@ -35,6 +35,8 @@ npm test
 
 In the project, inside Claude Code: `/zi-bootstrap`. It detects the stack, asks the questions it must not guess (roadmap, WIP limit, layers, high-risk paths, commands), and generates `CLAUDE.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `DESIGN.md`, `LESSONS.md`, `docs/`, `.claude/settings.json` (hooks), `.claude/kit.json`, `scripts/sync.sh`, and the CI workflow. Without Claude: `node ~/.claude/kit/scripts/bootstrap.js --repo . --detect-only`.
 
+Then, once: `/zi-map`. It runs `factory setup` (sections, cards, the system map and the impact ranker, each step timed), walks you through one review list (placements, risk tags, a reason for code the map cannot read), writes your answers into `factory/` and runs again until the check passes. `/zi-start` and `/zi-run` only use what it wrote. Without Claude: `factory setup`.
+
 ## The pipeline
 
 `/zi-start` (we agree the goal) → `/zi-run <slug>`. From there the system researches, plans, asks you to approve, writes tests (tester), builds (implementer), reviews (reviewer), waits for your merge, runs the retro, and picks the next feature. The next stage is always decided by `lane.js next-step` from files and git. The stage commands (`/zi-research`, `/zi-plan`, `/zi-implement`, `/zi-review`, `/zi-retro`) still exist for running one stage by hand. `/zi-status` and `/zi-dashboard` show where everything is.
