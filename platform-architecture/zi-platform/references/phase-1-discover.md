@@ -141,7 +141,7 @@ Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and e
 
 ## Step 1.10: One-page summary
 
-Write a summary in plain words into the `summary` field: 40 to 450 words. Cover what exists (or that it is an idea), what the owner wants, the open questions that stayed unknown, and the most serious problems. Run `RUNNER check`, then show the summary to the owner in the chat and ask whether they approve Phase 1.
+Write a summary in plain words into the `summary` field: 40 to 450 words. Cover what exists (or that it is an idea), what the owner wants, the open questions that stayed unknown, and the most serious problems. The summary is a claim too: run `verify_claims.js prepare` and have a fresh Verifier check it exactly as in step 1.9, record the answer, then run `RUNNER check`. Only then show the summary to the owner in the chat and ask whether they approve Phase 1.
 
 ## Step 1.11: Do you approve?
 

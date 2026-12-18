@@ -448,6 +448,20 @@ add('VER-6', 'Two connections between the same parts each get their own claim an
   return { ok: ids.length === 2 && new Set(ids).size === 2, detail: ids.join(', ') };
 });
 
+add('VER-7', 'An unverified summary blocks step 1.10', async () => {
+  const project = copyProject('shop-api');
+  const data = baseData();
+  data.summary = Array.from({ length: 60 }, () => 'word').join(' ');
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  const answer = path.join(project, 'answer.json');
+  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 loads better-sqlite3.' }]);
+  script('verify_claims.js', project, 'record', answer);
+  const runnerModule = await load('runner.js');
+  const problems = await runnerModule.CHECKS.summary_ready({ p: runnerModule.paths(project) });
+  const summary = problems.filter((x) => x.startsWith('SUMMARY'));
+  return { ok: summary.length === 1 && summary[0].includes('not verified') && !problems.some((x) => x.startsWith('FACT-001')), detail: summary.join(' | ') };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };

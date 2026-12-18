@@ -437,14 +437,18 @@ export const CHECKS = {
     return verify.verificationProblems(ctx.p.project);
   },
 
-  summary_ready(ctx) {
+  async summary_ready(ctx) {
     const problems = [];
     const data = loadData(ctx.p, problems);
     if (!data) return problems;
     const words = (data.summary ?? '').trim().split(/\s+/).filter(Boolean).length;
     if (words < SUMMARY_MIN_WORDS) problems.push(`The summary has ${words} words. Write at least ${SUMMARY_MIN_WORDS}.`);
     if (words > SUMMARY_MAX_WORDS) problems.push(`The summary has ${words} words. One page is at most ${SUMMARY_MAX_WORDS}.`);
-    return problems;
+    if (words < SUMMARY_MIN_WORDS || words > SUMMARY_MAX_WORDS) return problems;
+    // The summary is written after step 1.9, so it is a claim the Verifier has not yet seen. It must be checked here,
+    // or the owner would be asked to approve a summary nobody verified.
+    const verify = await sibling('verify_claims.js');
+    return [...problems, ...verify.verificationProblems(ctx.p.project)];
   },
 
   approved(ctx) {
