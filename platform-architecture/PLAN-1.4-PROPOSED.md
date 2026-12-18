@@ -66,23 +66,23 @@ Every control rests on one of these three.
 **How it works:**
 1. For each claim, a packet holds only the claim and its evidence: the code from 15 lines above to 15 below each cited line (secrets withheld), or the owner's logged message and the question before it. No goal, reasoning or other claims. Code is marked untrusted.
 2. The runner starts the Verifier as a separate `claude -p` process with no tools and a fixed answer format: supported, partly or not supported, with a reason. It also judges whether a problem holds a fix, or a fact holds a decision or a guess.
-3. Every claim is covered: facts, problems, parts, connections, data, hosting, key-action steps, topic answers, resolutions, coverage items, "not applicable" reasons and summary sentences. Step 1.9 fails unless each has "supported" for its current packet; "partly" fails.
+3. Every claim is covered: facts, assumptions, unknowns, contradictions, problems, parts, connections, data, hosting, workflow steps, topic answers, resolutions, catalog statuses, coverage items, "not applicable" and "absent" reasons, and summary sentences. Step 1.9 fails unless each has "supported" for its current packet; "partly" fails. Phase-1 data keeps facts, assumptions, unknowns and contradictions in four separate lists, and **a claim's confidence is the Verifier's verdict, never a number the writer chose.**
 4. At approval the owner's terminal re-verifies a random sample (the larger of 20 claims or 10%). Any disagreement refuses the approval.
 
 **Defeat test:** write the verification file by hand with every verdict "supported" (CASES C1-D).
 
-### C5. Fixed coverage checklist
+### C5. Fixed coverage: the discovery catalog, the five checks and the workflows
 
-**Makes impossible:** a Phase 1 that silently leaves out what design needs.
+**Makes impossible:** a Phase 1 that silently leaves out a part of the system, or what design needs.
 
-**How it works:** step 1.8 fails until each item is covered by verified claims, marked "not applicable" with a reason the Verifier accepts, or marked "unknown" in a logged owner message. The Reader fills it for existing projects; the interview fills it for ideas. Data models come from the current schema.
-- **Data lifecycle and retention:** how long each store keeps data and what deletion removes
-- **Trust boundaries:** every way data comes in, who can write without signing in, what the client controls, including fake data
-- **Failure and observability:** for each outside service, what happens on failure and how anyone notices lost data
-- **Deployment reality:** what each environment runs, from which branch, and what lives outside the repository
-- **STRIDE:** spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege
+**How it works:**
+1. `references/discovery-catalog.md` lists 16 categories, from repository to architecture documentation. For each, it gives what to find, the file and code signals that reveal it, and the owner questions for when the code does not show it. The signals are one machine-readable block per category, so `inspect_project.js` reads them from that file: the catalog is their only source.
+2. `inspect_project.js` pre-fills each category from its signals. Every category ends **present**, **absent** or **unknown**, with evidence. "Absent" must cite the scan that searched its signals and pass the Verifier. "Unknown" needs an owner question in the log. None can be skipped.
+3. The five checks stay mandatory: data lifecycle and retention; trust boundaries, including fake data; failure handling and observability; deployment reality; and the six STRIDE threats. Each is covered by verified claims, "not applicable" with a reason the Verifier accepts, or "unknown" in a logged owner message.
+4. The Reader traces at least 3 workflows, from these 5: the main action, sign-in, a write path, a background job, and one failure path. Each of the 5 is traced, or marked absent with scan evidence the Verifier accepts.
+5. Step 1.8 fails until all of this holds. Data models come from the current schema. The Reader fills it for existing projects; the interview fills it for ideas.
 
-**Defeat test:** mark every item "not applicable" with confident reasons (CASES C5-D).
+**Defeat test:** mark every category and check "absent" or "not applicable" with confident reasons (CASES C5-D).
 
 ### C6. The scanner stops guessing
 
@@ -133,6 +133,8 @@ Every gap from `REVIEW-PHASE-1.md` is closed by at least one control, except thr
 | The prose rules on three questions, from code, no fixes, never edit `.state`, never hand-edit `.md`, never quote secrets | Each is now enforced by C2, C1, C4 or C6 |
 | `check_proof.js` judging support | It checks format only; the Verifier judges truth |
 | The ±2 line tolerance as a truth check | Format only; the Verifier reads the lines |
+| The self-rated `confidence` (high, medium, low) on problems | The Verifier's verdict is the confidence |
+| `open_questions` as one list with a "kind" | Four separate lists: facts, assumptions, unknowns, contradictions |
 
 `SKILL.md` keeps only the loop, the commands and where the files are. `references/phase-1-discover.md` keeps only how to do each step.
 
@@ -152,8 +154,9 @@ Required, deny by default if missing: Node 22+, git 2.34+, OpenSSH 8.2+ (`ssh-ke
 4. **Secrets.** gitleaks finds known patterns and high-randomness strings. A secret with an ordinary-looking value can still slip; withholding every flagged and unreadable line reduces this but cannot make it zero.
 5. **Coverage depth.** The checklist proves every item was addressed with verified claims. It cannot prove the analysis was deep enough; the Challenger in Phase 3 and the owner judge that.
 6. **Changes undone between runner runs.** Hashes are checked only when the runner runs, so a project file changed and changed back between two runs is not seen. No file watcher is added, because what is checked and signed is the content on disk at that moment: a change that was undone leaves nothing wrong in what is approved. A watcher would only add an alert, and it could itself be stopped by Claude.
-7. **Outside Claude Code.** The hooks exist only in Claude Code. Elsewhere there is no owner log, so Phase 1 cannot pass (fail closed).
-8. **Testing the hardware touch here.** My workspace has no security key, so the touch itself is tested on the owner's machine. Everything else about the signature is tested here.
+7. **Claude's questions come from a file Claude can write.** The hook sees only the owner's message; Claude's previous questions are read from the session transcript, which runs as the owner's user. The hook copies them into the hash-chained log as each owner message arrives, so a later edit is visible. An edit Claude makes to the transcript before the owner replies is not. The backstop: the owner sees the real questions in the chat, and the approval screen shows the logged question beside each answer, so a mismatch is in front of the owner when they sign.
+8. **Outside Claude Code.** The hooks exist only in Claude Code. Elsewhere there is no owner log, so Phase 1 cannot pass (fail closed).
+9. **Testing the hardware touch here.** My workspace has no security key, so the touch itself is tested on the owner's machine. Everything else about the signature is tested here.
 
 ## 9. Build order
 
@@ -188,22 +191,23 @@ The fresh attacker and auditor are new agents, each on its own copy. If they fin
 |---|---|
 | `SKILL.md` | Shorter; owner-log hook; setup note |
 | `flow.json` | Hash locks per step; F3 order; reopen rules |
-| `schemas/phase-1.json` | Coverage section; owner answers point to log entries; verification fields |
+| `schemas/phase-1.json` | Catalog statuses, coverage and workflows; facts, assumptions, unknowns and contradictions as four lists; no self-rated confidence; owner answers point to log entries; verification fields |
 | `schemas/architecture.json` | Evidence can cite scan items; coverage claims |
 | `scripts/runner.js` | Recomputation, reopen, F1, approval through `approval.js`, setup |
-| `scripts/inspect_project.js` | gitleaks, real `.env` parsing, file content hashes, deny by default, TypeScript resolution |
+| `scripts/inspect_project.js` | gitleaks, real `.env` parsing, file content hashes, deny by default, TypeScript resolution; pre-fills the 16 catalog categories from the catalog's signals |
 | `scripts/check_proof.js` | Format only; mapped files only; withheld lines |
 | `scripts/render.js` | Hashes of rendered files |
-| `agents/reader.md` | Coverage checklist; current schema |
+| `agents/reader.md` | Catalog statuses, the five checks and at least 3 of the 5 workflows; current schema |
 | `references/phase-1-discover.md` | How-to only |
 | `templates/edit-guard.js` | One convenience rule |
 | **new** `scripts/approval.js` | Signing, verification, manifest |
 | **new** `scripts/owner_log.js` | The owner message log hook |
 | **new** `scripts/verify_claims.js` | Packets and the Verifier process |
 | **new** `agents/verifier.md` | The Verifier's instructions |
+| **new** `references/discovery-catalog.md` | The 16 categories: what to find, signals, owner questions |
 
-The skill goes from 33 to 37 files. Outside it: `tools/regression/` (`CASES.md`, `run.js` and the case files).
+The skill goes from 33 to 38 files. Outside it: `tools/regression/` (`CASES.md`, `run.js` and the case files).
 
 ## 12. Change log entry
 
-| 1.4 | Phase 1 rebuilt on six hard controls (signed approval, hash locks, owner message log, Verifier, coverage checklist, deny-by-default scanner); 37 files; D3 allows git, OpenSSH, gitleaks and claude; new definition of done | Independent review passed every step with bad work and found Umami 74% correct |
+| 1.4 | Phase 1 rebuilt on six hard controls (signed approval, hash locks, owner message log, Verifier, coverage of a 16-category catalog plus five checks and 3+ workflows, deny-by-default scanner); 38 files; D3 allows git, OpenSSH, gitleaks and claude; new definition of done | Independent review passed every step with bad work and found Umami 74% correct |
