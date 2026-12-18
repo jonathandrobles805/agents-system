@@ -38,18 +38,20 @@ The output has a `scope_version`, the goal path and its hash, the triage lane, a
 
 It also includes per-class counts and the impact status. Entries are sorted, and the output is byte-identical across runs.
 
-## Done when (measured by an independent tester, using the real merged PR of each goal as ground truth)
+## Done when (the owner's split gate, see Status; measured by an independent tester against each goal's real merged PR)
 
-1. **Files:** the files the PR changed (code and config, not tests or docs) are in Must change, Should change or Regenerate: recall ≥ 0.9. They are in any class except No impact: recall = 1, so a builder never needs a file outside the list.
-2. **Lines:** the PR's changed hunks in Must-change files overlap a listed range: ≥ 0.8 syntactic, ≥ 0.95 where a probe ran.
-3. **Focus:** Must change plus Should change is at most 3× the PR's changed-file count (median), so builders aren't flooded.
+**The script** (`factory locate`, before any agent edits the list):
+
+1. **Any-class recall:** the existing files the PR changed (code and config, not tests or docs) are in any class except No impact: recall ≥ 0.95. Verify only is never capped; `verify_top` (4× the Should budget) is the reading order shown first. No impact holds only files with no link, use or mention, plus docs, infra and tooling.
+2. **Strict recall:** those files are in Must change, Should change or Regenerate: about 0.6, with Must change plus Should change at most 3× the PR's changed-file count (median).
+3. **Lines:** where a Must change entry is located, the PR's changed hunks in it overlap a listed range: ≥ 0.8, reported separately for `syntactic` lines and for lines where the probe ran.
 4. **Invariants:**
    - a target is always Must change;
    - an `unread` file is never No impact;
    - the output is byte-identical across runs;
    - an agent-added entry can't remove a script entry, which `factory locate --check` verifies.
 
-The measurement uses the 30 goals already labelled for triage, so no new runners are needed.
+**After the agent** adds files (new files and coding-time choices the goal cannot name; `locate --check` keeps every script entry): strict recall ≥ 0.9. The gate's scope check on the real diff catches the rest.
 
 ## Not in this step
 

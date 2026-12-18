@@ -35,8 +35,8 @@ function setup() {
 }
 
 // A goal on src/lib/a.ts with one Contract row and its Compatibility class.
-function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], consumers = [], file = 'goal.md', target = 'src/lib/a.ts' } = {}) {
-  writeFileSync(join(root, file), ['# Goal: x', '', '## Change type and size', '', `- Change type: fix ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
+function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], consumers = [], want = [], file = 'goal.md', target = 'src/lib/a.ts' } = {}) {
+  writeFileSync(join(root, file), ['# Goal: x', '', '## What we want', '', ...want, '', '## Change type and size', '', `- Change type: fix ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
     '## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', `| ${name} | fn | no | x | ${change} | [verified: src/lib/a.ts:1] |`, '',
     '## Consumers', '', `- none [verified: factory impact ${target}]`, ...consumers.map((x) => `- ${x} [verified: factory impact ${target}]`), ...partial.map((x) => `- Impact is partial: ${x} (text-only) [verified: factory impact ${target}]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, '',
     '## Acceptance criteria', '', ...ac.map((x) => `- ${x} ${D}`), '', '## Not in this goal', '', ...out.map((x) => `- ${x}`), '',
@@ -274,11 +274,37 @@ test('factory locate: Verify only never holds lockfiles, Docker, CI or editor fi
   assert.match(runCli(root, ['locate', 'goal.md']).out, /Verify-only top 20 \(4 x the Should budget \(5\)\): ranks 6-20/);
 });
 
-test('factory locate: new UI text in the acceptance criteria puts the source locale file of the touched package in Should, evidence i18n', () => {
+test('factory locate: quoted prose in the acceptance criteria, Implementation or what the goal wants puts the source locale file of the touched package in Should, inside the budget', () => {
   const root = makeFixture({ files: { ...FILES, 'src/public/locales/en/app.json': '{ "a": "A" }\n', 'src/public/locales/de/app.json': '{ "a": "A" }\n', 'other/locales/en/x.json': '{}\n' } });
   runCli(root, ['map', 'build']);
-  const { of } = locate(root, [goal(root, { ac: ['AC1. When the link is bad, the page shall show "Link no longer valid".'] })]);
+  const { j, of } = locate(root, [goal(root, { ac: ['AC1. When the link is bad, the page shall show "Link no longer valid".'] })]);
   assert.deepEqual([of('src/public/locales/en/app.json').class, of('src/public/locales/en/app.json').evidence], ['Should change', 'i18n']);
+  assert.equal(j.counts['Should change'], j.should_budget.budget, 'the locale file takes a budget slot');
   assert.deepEqual([of('src/public/locales/de/app.json')?.evidence, of('other/locales/en/x.json')?.evidence], [undefined, undefined], 'only the source locale, only in a package the goal touches');
-  assert.equal(locate(root, [goal(root)]).of('src/public/locales/en/app.json')?.evidence, undefined, 'no new text, no locale file');
+  assert.equal(locate(root, [goal(root, { want: ['A "Team mode" switch in the settings.'] })]).of('src/public/locales/en/app.json')?.evidence, 'i18n');
+  for (const g of [goal(root), goal(root, { ac: ['AC1. It shall reject with "FORBIDDEN".'] })]) assert.equal(locate(root, [g]).of('src/public/locales/en/app.json')?.evidence, undefined, 'no prose, no locale file');
+});
+
+test('factory locate: a Must file no changed name reaches gets the top-level block of each goal-named word: a prisma model, a template\'s component, an object', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'src/emails/notice.tsx': "import x from 'y';\nexport function Notice({ url }) {\n  return (\n    <a href={url}>Off</a>\n  );\n}\n",
+    'src/services/conf.ts': "const x = 1;\nexport const settings = {\n  mode: 'a',\n  disableUrl: '/x',\n};\n",
+  } });
+  runCli(root, ['map', 'build']);
+  const lines = (target, opts) => locate(root, [goal(root, { name: '`offUrl`', change: 'add', target, ...opts })]).of(target).lines;
+  assert.deepEqual(lines('prisma/schema.prisma', { ac: ['AC1. When a history row is added, x.'] }), [[5, 8]], 'the model the goal names');
+  assert.deepEqual(lines('src/emails/notice.tsx'), [[2, 6]], 'a template: its component');
+  assert.deepEqual(lines('src/services/conf.ts', { glossary: ['link: `disableUrl: absoluteUrl("/x")`'] }), [[2, 5]], 'the block around a word the goal quotes');
+});
+
+test('factory locate: a page or area the goal names in words makes the files of route folders with those words Should candidates, evidence named-surface', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'package.json': '{ "name": "t", "private": true, "dependencies": { "next": "14.0.0" } }\n',
+    'src/app/[locale]/poll/[id]/layout.tsx': 'export default function L({ children }) { return children; }\n',
+    'src/app/[locale]/poll/[id]/invite/page.tsx': 'export default function P() { return null; }\n',
+  } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root, { ac: ['AC1. The poll admin pages shall show the badge.'] })]);
+  assert.deepEqual([of('src/app/[locale]/poll/[id]/layout.tsx')?.evidence, /named-surface|poll admin page/.test(of('src/app/[locale]/poll/[id]/layout.tsx')?.why)], ['named-surface', true]);
+  assert.notEqual(of('src/app/[locale]/poll/[id]/invite/page.tsx')?.evidence, 'named-surface', 'invite is no word the goal names');
 });

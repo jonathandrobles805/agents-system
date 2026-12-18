@@ -67,6 +67,34 @@ const LOCALE = /^(?:(.*?)\/)?(?:public\/)?locales?\/en(?:[-_][A-Za-z]+)?(?:\/[^/
 const singular = (w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w).toLowerCase();
 const idWords = (n) => n.split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map(singular);
 const nameWords = (f) => idWords(stem(f));
+// User-facing prose in quotes ("Link no longer valid"), not an error code ("FORBIDDEN").
+const PROSE = /"[^"]*[a-z][^"]*"/;
+// A page or area named in words: "the poll admin pages", "the general space settings".
+const SURFACE = /\b((?:[a-z][\w-]*\s+){1,3})(pages?|screens?|views?|dashboard|settings)\b/gi;
+const STOP = new Set(['the', 'a', 'an', 'on', 'in', 'of', 'and', 'or', 'to', 'for', 'with', 'its', 'their', 'all', 'every', 'both', 'each', 'this', 'that', 'shall', 'show', 'open', 'opens', 'when', 'if', 'then']);
+// A file directly in a Next.js app-router folder, and that folder's URL segments (no `(group)`, `[param]`, `@slot`, `_private`).
+const ROUTE_DIR = /(?:^|\/)app\/((?:[^/]+\/)+)[^/]+\.[cm]?[jt]sx?$/;
+const routeWords = (f) => (ROUTE_DIR.exec(f)?.[1].split('/').filter((x) => x && !/^[([@_]/.test(x)) ?? []).map(singular);
+// A name a top-level block declares: `model Space {`, `export function Notice(`, `const settings = {`.
+const BLOCK_NAME = /\b(?:model|enum|type|view|function|class|const|let|var|interface)\s+([A-Za-z_$][\w$]*)/;
+
+// Every top-level brace block of `code`: [head offset, close offset]; brackets and strings are skipped, comments ignored.
+function topBlocks(code) {
+  const clean = stripComments(code);
+  const out = [];
+  for (let i = 0, depth = 0, stop = 0, open = -1; i < clean.length; i++) {
+    const c = clean[i];
+    if ('\'"`'.includes(c)) i = skipString(clean, i) - 1;
+    else if ('([{'.includes(c)) {
+      if (c === '{' && depth === 0) open = i;
+      depth++;
+    } else if (')]}'.includes(c) && depth > 0) {
+      depth--;
+      if (c === '}' && depth === 0 && open >= 0) { out.push([stop + clean.slice(stop).search(/\S/), i]); [stop, open] = [i + 1, -1]; }
+    } else if (c === ';' && depth === 0) stop = i + 1;
+  }
+  return out;
+}
 const unquote = (s) => s.trim().replace(/^`|`$/g, '');
 const word = (n) => n.split('.').pop();
 // A dotted name (`comments.add`) is matched whole: its last part alone is any `add`.
@@ -233,7 +261,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
   // planned: Should, outside the budget; evidence (Glossary, Facts looked up): ranked candidates.
   // fresh: paths the Implementation, Contract or acceptance criteria name that do not exist yet; out: the Not in this goal lines;
   // cited: the lines a [verified: file:line] tag points at.
-  const named = { planned: new Set(), evidence: new Set(), fresh: new Set(), urls: new Set(), out: [], cited: new Map() };
+  const named = { planned: new Set(), evidence: new Set(), fresh: new Set(), urls: new Set(), out: [], cited: new Map(), prose: false, surfaces: [], words: new Set() };
   let sec = '';
   for (const l of goal.lines) {
     if (/^##\s/.test(l)) sec = l;
@@ -241,6 +269,10 @@ export function locate(root, goalPath, { probe = false } = {}) {
     if (/^##\s/.test(l) || /^##\s+Not in this goal\b/.test(sec) || /^\s*-\s*Impact is \w+:/.test(l)) continue;
     for (const [, f, n] of l.matchAll(/\[verified:\s*([^\s\]:]+):(\d+)\]/g)) named.cited.set(f, [...(named.cited.get(f) ?? []), +n]);
     const impl = /^\s*[-*]\s+Implementation:/i.test(l) || /^##\s+Contract\b/.test(sec);
+    const text = untagged(l);
+    for (const w of idWords(text)) named.words.add(w);
+    if ((/^\s*[-*]\s+Implementation:/i.test(l) || /^##\s+(?:What we want|Done looks like|Acceptance criteria)\b/.test(sec)) && PROSE.test(text)) named.prose = true;
+    for (const m of text.matchAll(SURFACE)) named.surfaces.push({ phrase: m[0].trim(), words: new Set(idWords(m[0]).filter((w) => !STOP.has(w))) });
     // The `>` that closes a header's `<url>` is no part of the URL.
     if (impl || /^##\s+Acceptance criteria\b/.test(sec)) for (const m of l.matchAll(URL_PATH)) named.urls.add(m[1].replace(/\.+$/, '').replace(/(<[^<>]*>)>+$/, '$1'));
     for (const f of l.match(PATH) ?? []) {
@@ -285,6 +317,21 @@ export function locate(root, goalPath, { probe = false } = {}) {
     });
     return [...(goalNames.size ? uses(code, goalNames).filter((u) => u.decl).map((u) => u.lines) : []), ...at];
   };
+  // Identifiers in the goal's backticks (`disableNotificationsUrl: absoluteUrl(...)`), outside Not in this goal.
+  const quotedWords = [...new Set(goal.fields.filter((f) => !outFields.has(f)).flatMap((f) => [...f.text.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].match(new RegExp(ID, 'g')) ?? [])).filter((w) => w.length >= 4))];
+  // No use and no decl: the top-level block around each cited line and each quoted word, else the blocks that declare a
+  // word the goal says (`model History` for "a history row"), else a template's exported component.
+  const blockLines = (f) => {
+    const code = readText(join(root, f));
+    if (code === null) return [];
+    const lineOf = lineIndex(code);
+    const blocks = topBlocks(code).map(([a, b]) => [lineOf(a), lineOf(b), code.slice(a, b)]);
+    const around = (n) => blocks.filter(([a, b]) => a <= n && n <= b).map(([a, b]) => (b - a + 1 > MAX_SLICE ? [n, Math.min(b, n + CLAMP - 1)] : [a, b]));
+    const lines = code.split('\n');
+    const at = [...(named.cited.get(f) ?? []), ...lines.flatMap((l, i) => (quotedWords.some((w) => new RegExp(`(?<![\\w$])${escape(w)}(?![\\w$])`).test(l)) ? [i + 1] : []))].flatMap(around);
+    const head = (pick) => blocks.filter(([, , t]) => pick(t.split('{')[0])).map(([a, b]) => [a, Math.min(b, a + CLAMP - 1)]);
+    return at.length ? at : ((h) => (h.length ? h : head((t) => /\bexport\s+(?:default\s+)?(?:function|const)\s+[A-Z]/.test(t) && /\.[jt]sx$/.test(f))))(head((t) => named.words.has(singular(BLOCK_NAME.exec(t)?.[1] ?? ''))));
+  };
   const outputs = generatorOutputs(root, all);
   const generated = (f) => map.nodes[f]?.tags?.includes('generated') || outputs.some((o) => f === o || f.startsWith(`${o}/`))
     || GENERATED_HEAD.test((readText(join(root, f)) ?? '').split('\n', HEAD_LINES).join('\n'));
@@ -297,7 +344,14 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const addsTo = (f) => [...symbols.values()].some((s) => s.op === 'add') && g.outOf(f, 'imports').some((e) => targets.includes(e.to)
     && /^\s*export\s+(?:type\s+)?\{/.test((readText(join(root, f)) ?? '').split('\n')[+e.at.split(':').pop() - 1] ?? ''));
   // Every connected file, and every one the map cannot see into: never left out.
-  const files = new Set([...targets, ...named.planned, ...named.evidence, ...mentioned, ...ranked, ...r.candidates.map((c) => c.file), ...r.unknown.files.map((f) => f.file), ...r.unknown.mentions.map((m) => m.file),
+  // Route folders a page or area the goal names in words: every segment one of the phrase's words.
+  const surfaceOf = (f) => ((w) => w.length && named.surfaces.find((x) => w.every((y) => x.words.has(y))))(routeWords(f));
+  const surfaces = all.filter((f) => !isTest(f) && surfaceOf(f));
+  // New UI text is written in the source locale of each package the goal touches (targets and new files).
+  const routes = [...named.urls].map((u) => [u, newRouteFile(map, u, targets)]).filter(([, f]) => f && !named.fresh.has(f));
+  const touched = [...targets, ...named.fresh, ...routes.map(([, f]) => f)];
+  const locales = new Set(named.prose ? all.filter((x) => LOCALE.test(x) && ((d) => !d || touched.some((t) => t.startsWith(`${d}/`)))(LOCALE.exec(x)[1])) : []);
+  const files = new Set([...targets, ...surfaces, ...locales, ...named.planned, ...named.evidence, ...mentioned, ...ranked, ...r.candidates.map((c) => c.file), ...r.unknown.files.map((f) => f.file), ...r.unknown.mentions.map((m) => m.file),
     ...(p.lines?.keys() ?? []), ...(reshapes ? Object.keys(map.nodes).filter(barrel) : [])]);
   const found = new Map(); // file -> { symbols, lines }
   const hit = (file, symbol, lines) => {
@@ -350,22 +404,25 @@ export function locate(root, goalPath, { probe = false } = {}) {
               : named.planned.has(file) ? ['Should change', 'named by the goal']
               : excluded(file) ? ['Verify only', 'the goal\'s Not in this goal names it: not a file to change']
               : reExportsOnly(file) && !addsTo(file) ? ['Verify only', 're-exports only, and the goal adds no name it lists']
+              : locales.has(file) ? ['Should change', 'the goal adds UI text: the source locale file of a package it touches', true]
               : u ? ['Should change', `uses ${syms.join(', ')}: callers are where a feature is wired in`, true]
                 : reshapes && barrel(file) && !reExportsOnly(file) ? ['Should change', 're-exports or registers the target\'s module, and a symbol is added, renamed or removed', true]
+                  : surfaceOf(file) ? ['Should change', `in a route folder the goal names ("${surfaceOf(file).phrase}")`, true]
                   : ranked.has(file) ? ['Should change', 'the ranker predicts it changes with the targets', true]
                     : named.evidence.has(file) ? ['Should change', 'named in the goal as evidence (Glossary or Facts looked up)', true]
                     : linked(file) ? ['Verify only', 'linked to a target, uses none of its symbols']
                       : mentioned.has(file) ? ['Should change', 'names a changed symbol or a target\'s module, with no link the map can see', true]
                         : !node || belowSyntactic(node.read) ? ['Verify only', `coverage ${node?.read ?? 'unread'}${node?.reason ? ` (${node.reason})` : ''}: the map cannot say it is safe`]
                           : ['No impact', 'in the blast radius, uses none of the changed symbols'];
-    const evidence = precise ? 'precise' : u ? 'syntactic' : named.planned.has(file) || named.evidence.has(file) ? 'named-by-goal' : ranked.has(file) && cls === 'Should change' ? 'ranked' : 'syntactic';
+    const evidence = precise ? 'precise' : locales.has(file) ? 'i18n' : u ? 'syntactic' : surfaceOf(file) && cls === 'Should change' ? 'named-surface' : named.planned.has(file) || named.evidence.has(file) ? 'named-by-goal' : ranked.has(file) && cls === 'Should change' ? 'ranked' : 'syntactic';
     // Tests run whatever they use: they never take a Should slot.
     if (pool && isTest(file)) [cls, why, pool] = ['Verify only', `a test: ${why}`, false];
     // Users of a changed symbol, route or procedure rank ahead of every plain link.
-    const promoted = syms.some((x) => symbols.has(x) || changed.has(x));
-    const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length + (named.evidence.has(file) ? EVIDENCE_BONUS : 0);
+    const promoted = locales.has(file) || syms.some((x) => symbols.has(x) || changed.has(x));
+    const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length + (named.evidence.has(file) || surfaceOf(file) ? EVIDENCE_BONUS : 0);
     let lines = merge([...(precise ?? []), ...(u?.lines ?? [])]);
     if (!lines.length && cls === 'Must change') lines = merge(fallback(file));
+    if (!lines.length && cls === 'Must change') lines = merge(blockLines(file));
     const slice = !lines.length && cls === 'Must change' ? { lines, located: false, why: `${why}; not located: no use of a changed name and no line the goal cites` } : { lines };
     return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted } : {}) };
   });
@@ -388,16 +445,8 @@ export function locate(root, goalPath, { probe = false } = {}) {
     if (e.class === 'Verify only' && notRun(e.file)) Object.assign(e, { class: 'No impact', why: `docs, infra or tooling, nothing to run: ${e.why}` });
   }
   const fresh = (file, why) => ({ file, class: 'Must change', new: true, folder: posix.dirname(file), symbols: [], lines: [], evidence: 'named-by-goal', why });
-  const routes = [...named.urls].map((u) => [u, newRouteFile(map, u, targets)]).filter(([, f]) => f && !named.fresh.has(f));
   entries.push(...[...named.fresh].sort().map((f) => fresh(f, 'a new file the goal names')), ...routes.sort(([, a], [, b]) => (a < b ? -1 : 1))
     .map(([u, f]) => fresh(f, `the goal names ${u}, which no page or route serves: a new file beside the app's own`)));
-  // New UI text (a quoted string an acceptance criterion shows, or a new page) is written in the source locale of each package it touches.
-  const touched = [...targets, ...entries.filter((e) => e.new).map((e) => e.file)];
-  const uiText = entries.some((e) => e.new && /(?:^|\/)page\.\w+$/.test(e.file)) || (goal.sections.get('Acceptance criteria')?.fields ?? []).some((f) => /"[^"]*[A-Za-z][^"]*"/.test(untagged(f.text)));
-  for (const f of uiText ? all.filter((x) => LOCALE.test(x) && ((d) => !d || touched.some((t) => t.startsWith(`${d}/`)))(LOCALE.exec(x)[1])) : []) {
-    const e = entries.find((x) => x.file === f) ?? entries[entries.push({ file: f, symbols: [], lines: [] }) - 1];
-    if (e.class !== 'Must change') Object.assign(e, { class: 'Should change', evidence: 'i18n', why: 'the goal adds UI text: the source locale file of a package it touches' });
-  }
   const schemaText = [...(goal.sections.get('Contract')?.fields ?? []), ...goal.fields.filter((f) => /^(?:Change type|Implementation):/i.test(f.text))].some((f) => SCHEMA_CHANGE.test(f.text));
   if (schemaText || targets.some((t) => t.endsWith('.prisma'))) {
     const dir = migrationsDir(all, targets);
