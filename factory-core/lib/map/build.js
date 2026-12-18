@@ -16,7 +16,7 @@
 // The output has no timestamp and is sorted, so the same code always gives
 // byte-for-byte the same map. Limits are in bytes, never in time.
 
-import { closeSync, lstatSync, openSync, readFileSync, readSync, readlinkSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { configPath, listFiles, readJson } from '../repo.js';
 import { matchesAny } from '../glob.js';
@@ -62,6 +62,17 @@ const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json'
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
 // How surely a named import's link was resolved, surest first.
 const RES_ORDER = ['exact', 'namespace', 'ambiguous', 'syntactic-fallback'];
+// What a URL in code can reach: an HTTP route, or a UI page (kept apart: a page
+// and an API route may share a path).
+const ROUTE_ID = /^(?:route|page):/;
+
+const isDir = (abs) => {
+  try {
+    return statSync(abs).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 function readHead(abs) {
   const fd = openSync(abs, 'r');
@@ -162,7 +173,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
         symlinks.set(f, to);
         continue;
       }
-      physical('not-a-regular-file');
+      physical(st.isSymbolicLink() && isDir(abs) ? 'symlink-dir' : 'not-a-regular-file');
       if (inside) n.link = to;
       continue;
     }
@@ -186,14 +197,14 @@ export function buildAll(root, { packs = PACKS } = {}) {
       physical('invalid-utf8');
       continue;
     }
-    const cls = classifier(f, { head: text.slice(0, 4096), text: extractor ? text : null });
+    const cls = classifier(f, { head: text.slice(0, 4096), text: extractor === 'core' ? text : null });
     if (cls.tags.length) n.tags = cls.tags;
     if (cls.evidence.length) n.evidence = cls.evidence;
     if (cls.decision === 'skip') {
       unread(f, cls.reason);
     } else if (extractor) {
       n.read = 'syntactic';
-      n.extractor = 'core';
+      n.extractor = extractor;
       texts.set(f, text);
     } else {
       n.read = 'text-only';
@@ -436,10 +447,27 @@ export function buildAll(root, { packs = PACKS } = {}) {
     return out;
   };
 
-  const routeIndex = new Map(); // pattern -> { segs, id, files:Set }
-  const indexRoute = (pattern, file) => {
-    if (!routeIndex.has(pattern)) routeIndex.set(pattern, { id: `route:${pattern}`, segs: pattern.split('/').filter(Boolean), files: new Set() });
-    routeIndex.get(pattern).files.add(file);
+  // A router in a Next.js catch-all handler (app/api/x/[...r]/route.ts) answers
+  // under that folder's URL, unless its own path is already there or a
+  // next.config rewrite (/v1/:path* -> /api/v1/:path*) brings it there.
+  const rewrites = new Map(); // app folder -> [[source prefix, destination prefix]]
+  const within = (x, base) => base === '' || x === base || x.startsWith(`${base}/`);
+  const underFolder = (file, path) => {
+    const m = /^(?:(.*)\/)?(?:src\/)?app\/((?:[^/]+\/)*?)\[\[?\.\.\.[^\]/]+\]\]?\/route\.[cm]?[jt]sx?$/.exec(file);
+    if (!m) return path;
+    const folder = m[2].split('/').filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => (/^\[.*\]$/.test(s) ? '/:param' : `/${s}`)).join('');
+    if (!rewrites.has(m[1])) {
+      const text = texts.get(['js', 'mjs', 'cjs', 'ts', 'mts'].map((x) => posix.join(m[1] || '', `next.config.${x}`)).find((f) => texts.has(f))) || '';
+      const found = text.matchAll(/\bsource\s*:\s*(['"`])(\/[^'"`:*]*)[^'"`]*\1[\s\S]{0,400}?\bdestination\s*:\s*(['"`])(\/[^'"`:*]*)/g);
+      rewrites.set(m[1], [...found].map((r) => [r[2].replace(/\/$/, ''), r[4].replace(/\/$/, '')]));
+    }
+    const moved = rewrites.get(m[1]).some(([from, to]) => within(path, from) && within(to + path.slice(from.length), folder));
+    return within(path, folder) || moved ? path : normalizeRoute(joinPath(folder, path));
+  };
+  const routeIndex = new Map(); // id -> { segs, id, files:Set }
+  const indexRoute = (id, file) => {
+    if (!routeIndex.has(id)) routeIndex.set(id, { id, segs: id.slice(id.indexOf(':') + 1).split('/').filter(Boolean), files: new Set() });
+    routeIndex.get(id).files.add(file);
   };
   for (const p of live()) {
     if (TEST_PATH.test(p.file)) continue; // mock servers in tests are not the app's routes
@@ -447,11 +475,11 @@ export function buildAll(root, { packs = PACKS } = {}) {
       for (const d of p.routing.defs) {
         for (const fp of filePrefixes(p.file)) {
           for (const lp of localPrefixes(p.routing.uses, d.recv)) {
-            const pattern = d.path === '*' ? normalizeRoute(joinPath(joinPath(fp, lp), '*')) : normalizeRoute(joinPath(joinPath(fp, lp), d.path));
+            const pattern = underFolder(p.file, d.path === '*' ? normalizeRoute(joinPath(joinPath(fp, lp), '*')) : normalizeRoute(joinPath(joinPath(fp, lp), d.path)));
             const id = `route:${pattern}`;
             nodes[id] ||= { kind: 'route', methods: [] };
             if (!nodes[id].methods.includes(d.method)) nodes[id].methods.push(d.method);
-            indexRoute(pattern, p.file);
+            indexRoute(id, p.file);
             add(p.file, id, 'defines', `${p.file}:${d.line}`, { method: d.method });
           }
         }
@@ -502,12 +530,14 @@ export function buildAll(root, { packs = PACKS } = {}) {
     });
   }
 
-  // Database tables.
+  // Database tables. A Prisma client call names a model: it uses the model's table.
+  const modelTables = new Map();
   for (const [f, text] of texts) {
     if (f.endsWith('.prisma')) {
       guard(f, () => {
         const lineOf = lineIndex(text);
         for (const t of findPrismaModels(text, lineOf)) {
+          modelTables.set(t.model, t.table);
           const id = `table:${t.table}`;
           nodes[id] ||= { kind: 'table' };
           add(f, id, 'declares', `${f}:${t.line}`);
@@ -534,7 +564,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
         const key = `${t.table}:${t.line}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const id = `table:${t.table}`;
+        const id = `table:${(t.prisma && modelTables.get(t.table)) || t.table}`;
         nodes[id] ||= { kind: 'table' };
         add(p.file, id, 'uses-table', `${p.file}:${t.line}`);
       }
@@ -606,7 +636,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     }
     for (const e of out.edges) {
       edges.push(e);
-      if (e.type === 'defines' && e.to.startsWith('route:')) indexRoute(e.to.slice(6), e.from);
+      if (e.type === 'defines' && ROUTE_ID.test(e.to)) indexRoute(e.to, e.from);
     }
     for (const [f, c] of Object.entries(out.coverage)) {
       // A language pack that could not parse a file knows more than "no extractor".
@@ -640,7 +670,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
     // reach any app.
     const appsOf = new Map(); // route id -> its definers' Next.js apps; null when one is no app
     for (const e of edges) {
-      if (e.type !== 'defines' || !e.to.startsWith('route:')) continue;
+      if (e.type !== 'defines' || !ROUTE_ID.test(e.to)) continue;
       const s = appsOf.get(e.to);
       appsOf.set(e.to, s === null || !e.app ? null : new Set([...(s || []), e.app]));
     }

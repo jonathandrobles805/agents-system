@@ -4,10 +4,10 @@ A pack teaches the map one framework, protocol or language: file-based routes,
 an RPC client, extension messaging, a Go or Python scanner. Its output goes into
 the ONE map (`factory/map/map.json`), next to what the core scanners found.
 
-factory-core ships eight packs. Four route packs share one engine
+factory-core ships nine packs. Four route packs share one engine
 (`routes-engine.js`: package detection, folder -> route pattern, exported verbs,
 and linking a call behind the ambiguity gate): `nextjs`, `medusa`, `rpc-dotted`
-and `openapi`. `xproc/` links separately running parts (extension entries,
+and `openapi`. `analytics` turns product-analytics calls into events. `xproc/` links separately running parts (extension entries,
 messages, ports, storage keys, proxied methods). `go/`, `python/` and
 `solidity/` parse with tree-sitter through `tree-sitter.js` (the optional
 add-on: without web-tree-sitter they never detect). Their rules are in the main

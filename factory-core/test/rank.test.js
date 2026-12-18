@@ -56,13 +56,30 @@ const trained = () => {
 
 test('rank train: two runs give the same bytes, with the held-out recall curve', () => {
   const { root, out, bytes } = trained();
-  assert.match(out, /on \d+ held-out commits the top 20 contained \d+% of the files that changed \(95% CI \d+%-\d+%\)/);
+  assert.match(out, /on \d+ held-out commits \(\d+ days\) the top 20 contained \d+% of the files that changed \(95% CI \d+%-\d+%\)/);
   const m = JSON.parse(bytes);
   assert.equal(m.model, 'lr');
   assert.ok(m.holdout.commits >= 40);
   assert.ok(m.recall_at['10'] > m.baseline_same_folder.pooled / 2);
   assert.equal(runCli(root, ['rank', 'train']).code, 0);
   assert.equal(readFileSync(join(root, 'factory/map/ranker.json'), 'utf8'), bytes);
+});
+
+test('rank train: a feature always 0 in this repo is dropped, and the output says so', () => {
+  const { out, bytes } = trained();
+  const m = JSON.parse(bytes);
+  assert.ok(m.dropped_features.includes('pack'), JSON.stringify(m.dropped_features));
+  assert.ok(m.features.filter((f) => m.dropped_features.includes(f.name)).every((f) => f.weight === 0));
+  assert.match(out, /Always 0 in this repo, so dropped: [^.]*pack/);
+});
+
+test('rank: must_review takes every file whose calibrated p reaches the bar, at most 50', () => {
+  const { root, bytes } = trained();
+  const { budget } = JSON.parse(bytes);
+  const r = impact(root, ['a/x.ts']);
+  const ranked = r.must_review.filter((x) => !x.pinned);
+  assert.ok(ranked.length >= 1 && ranked.every((x) => x.p >= budget.min_p), JSON.stringify(ranked));
+  assert.equal(ranked.length, Math.min(budget.max_k, r.candidates.filter((c) => c.p >= budget.min_p && !r.must_review.some((x) => x.pinned && x.file === c.file)).length));
 });
 
 test('rank: a planted cross-folder coupling surfaces in must_review, explained by co-change', () => {
@@ -255,7 +272,7 @@ function rankingWith(edit, reseal) {
 }
 
 test('rank: a ranker.json that parses but lacks a field is uncalibrated, never a crash', () => {
-  for (const [field, edit] of [['platt', (m) => delete m.platt], ['features', (m) => m.features.pop()], ['budget', (m) => (m.budget.k = 'x')]]) {
+  for (const [field, edit] of [['platt', (m) => delete m.platt], ['features', (m) => m.features.pop()], ['budget', (m) => (m.budget.min_p = 'x')]]) {
     const r = rankingWith(edit, true);
     assert.equal(r.status, 'uncalibrated', field);
     assert.match(r.reason, new RegExp(`malformed.*${field}`));

@@ -22,8 +22,14 @@ import { bootstrap, hashOrder, round, sha256, sortKeys } from '../eval/stats.js'
 import { graphCandidates, indexMap, isTest } from '../impact.js';
 import { MAX_FILES, WINDOW, commitsSince, headCommit, historyWindow, isAncestor, isShallow, readHistory } from './history.js';
 
-const EXAMPLES = 1000; // the newest commits to learn from
-const HOLDOUT = 0.2; // the newest share of them is only scored: the recall claim
+const TRAIN = 800; // usable commits to learn from, the newest before the holdout
+// The holdout, only scored (the recall claim): the newest HOLDOUT_COMMITS
+// usable commits or HOLDOUT_DAYS days of them, whichever is more, at most
+// MAX_HOLDOUT, and never leaving fewer than MIN_TRAIN to learn from.
+const HOLDOUT_COMMITS = 200;
+const HOLDOUT_DAYS = 90;
+const MAX_HOLDOUT = 1500;
+const MIN_TRAIN = 120;
 const MIN_COMMITS = 150;
 const SEEDS = 5; // per commit, as `eval replay`
 const NEGATIVES = 100; // per seed, picked by path hash; every positive is kept
@@ -32,7 +38,7 @@ const ITERS = 300;
 const PLATT_ITERS = 25;
 const RATE = 1;
 const L2 = 1e-3;
-const TARGET_RECALL = 0.5; // must_review's k: the smallest list reaching it...
+const MIN_P = 0.1; // must_review: every file with at least this calibrated chance to change...
 const MAX_K = 50; // ...but never more than this
 const UNCALIBRATED_K = 20;
 const DEPTH = 2;
@@ -215,7 +221,15 @@ export function collect(g, commits, start, end, onQuery) {
   }
 }
 
-// L2-regularised logistic regression on standardised features.
+// Index into `times` (usable commits, oldest first) of the first held-out one.
+export function holdoutStart(times) {
+  let s = Math.max(0, times.length - HOLDOUT_COMMITS);
+  while (s > 0 && times.at(-1) - times[s - 1] < HOLDOUT_DAYS * 86400) s--;
+  return Math.max(s, times.length - MAX_HOLDOUT, Math.min(MIN_TRAIN, times.length));
+}
+
+// L2-regularised logistic regression on standardised features. A feature
+// that is 0 on every row is dropped: its weight stays 0.
 export function fit(rows) {
   const d = FEATURES.length;
   const n = rows.length;
@@ -243,7 +257,8 @@ export function fit(rows) {
     b -= (RATE * gb) / n;
     for (let j = 0; j < d; j++) w[j] -= RATE * (gw[j] / n + L2 * w[j]);
   }
-  return { bias: round(b, 6), features: FEATURES.map(([name], j) => ({ name, mean: mean[j], std: std[j], weight: round(w[j], 6) })) };
+  const dropped = FEATURES.filter((_, j) => rows.every((r) => r.x[j] === 0)).map(([name]) => name);
+  return { bias: round(b, 6), features: FEATURES.map(([name], j) => ({ name, mean: mean[j], std: std[j], weight: round(w[j], 6) })), dropped_features: dropped };
 }
 
 // Held-out recall of the model's order at k = 1..MAX_K, pooled over every
@@ -276,11 +291,11 @@ export function calibrate(model, g, commits, start, end) {
     folderHits += q.folder.hits;
   });
   return {
-    holdout: { commits: perCommit.size, queries, truth },
+    holdout: { commits: perCommit.size, days: Math.round((commits[end - 1].t - commits[start].t) / 86400), queries, truth },
     recall_at: Object.fromEntries(KS.map((k) => [k, round(hits[k - 1] / truth)])),
     recall_ci: Object.fromEntries([10, 20].map((k, d) => [k, bootstrap([...perCommit.values()], (v) => v[d] / v[2], `ranker:${k}`).ci])),
     baseline_same_folder: { pooled: round(folderHits / truth), avg_size: round(folderSize / queries, 1) },
-    budget: { k: hits.findIndex((v) => v / truth >= TARGET_RECALL) + 1 || MAX_K, target_recall: TARGET_RECALL },
+    budget: { min_p: MIN_P, max_k: MAX_K },
     platt: plattFit(pairs),
   };
 }
@@ -299,11 +314,14 @@ export async function train(root) {
     return { ok: false, text: `Wrote factory/map/ranker.json, uncalibrated: ${reason}. "factory impact" keeps today's order and makes no recall claim.` };
   };
   if (isShallow(root)) return refuse('shallow clone: the history features need the full history (git fetch --unshallow)');
-  const commits = readHistory(root, WINDOW + EXAMPLES);
+  const examples = TRAIN + MAX_HOLDOUT;
+  const commits = readHistory(root, WINDOW + examples);
   const usable = [];
-  for (let i = Math.max(0, commits.length - EXAMPLES); i < commits.length; i++) if (commits[i].files.length >= 2 && commits[i].files.length <= MAX_FILES) usable.push(i);
-  if (usable.length < MIN_COMMITS) return refuse(`only ${usable.length} usable commit(s) (2 to ${MAX_FILES} files) among the last ${EXAMPLES}, need ${MIN_COMMITS}`);
-  const split = usable[Math.floor(usable.length * (1 - HOLDOUT))];
+  for (let i = Math.max(0, commits.length - examples); i < commits.length; i++) if (commits[i].files.length >= 2 && commits[i].files.length <= MAX_FILES) usable.push(i);
+  if (usable.length < MIN_COMMITS) return refuse(`only ${usable.length} usable commit(s) (2 to ${MAX_FILES} files) among the last ${examples}, need ${MIN_COMMITS}`);
+  const h = holdoutStart(usable.map((i) => commits[i].t));
+  const split = usable[h];
+  const first = usable[Math.max(0, h - TRAIN)];
   // The map just before the first held-out commit: none of their links in it.
   const at = `${commits[split].h}^`;
   const wt = await addWorktree(root, at);
@@ -316,7 +334,7 @@ export async function train(root) {
   }
   const g = indexMap(map);
   const rows = [];
-  collect(g, commits, usable[0], split, (q) => {
+  collect(g, commits, first, split, (q) => {
     rows.push(...q.rows.filter((r) => r.y), ...hashOrder(q.rows.filter((r) => !r.y), q.seed, (r) => r.file).slice(0, NEGATIVES));
   });
   const model = fit(rows);
@@ -327,15 +345,16 @@ export async function train(root) {
     map_version: map.version,
     trained_at_commit: headCommit(root),
     map_built_at: at,
-    train: { commits: usable.filter((i) => i < split).length, rows: rows.length, positives: rows.filter((r) => r.y).length },
+    train: { commits: usable.filter((i) => i >= first && i < split).length, rows: rows.length, positives: rows.filter((r) => r.y).length },
     ...model,
     ...cal,
   });
   const pct = (x) => `${Math.round(x * 100)}%`;
   return {
     ok: true,
-    text: `Wrote factory/map/ranker.json. In this repo, on ${cal.holdout.commits} held-out commits the top 20 contained ${pct(cal.recall_at[20])} of the files that changed (95% CI ${cal.recall_ci[20].map(pct).join('-')}) ` +
-      `(top 10: ${pct(cal.recall_at[10])}; same folder: ${pct(cal.baseline_same_folder.pooled)} with ${cal.baseline_same_folder.avg_size} files). must_review takes the top ${cal.budget.k}.`,
+    text: `Wrote factory/map/ranker.json. In this repo, on ${cal.holdout.commits} held-out commits (${cal.holdout.days} days) the top 20 contained ${pct(cal.recall_at[20])} of the files that changed (95% CI ${cal.recall_ci[20].map(pct).join('-')}) ` +
+      `(top 10: ${pct(cal.recall_at[10])}; same folder: ${pct(cal.baseline_same_folder.pooled)} with ${cal.baseline_same_folder.avg_size} files). ` +
+      `must_review takes every file with p >= ${MIN_P}, at most ${MAX_K}.${model.dropped_features.length ? ` Always 0 in this repo, so dropped: ${model.dropped_features.join(', ')}.` : ''}`,
   };
 }
 
@@ -350,7 +369,7 @@ function malformed(m) {
     features: Array.isArray(m.features) && m.features.length === FEATURES.length &&
       m.features.every((f, j) => f?.name === FEATURES[j][0] && num(f.mean) && num(f.std) && f.std > 0 && num(f.weight)),
     platt: num(m.platt?.a) && m.platt.a > 0 && num(m.platt.b),
-    budget: Number.isInteger(m.budget?.k) && m.budget.k >= 1 && m.budget.k <= MAX_K,
+    budget: num(m.budget?.min_p) && Number.isInteger(m.budget.max_k) && m.budget.max_k >= 1 && m.budget.max_k <= MAX_K,
     holdout: Number.isInteger(m.holdout?.commits),
     recall_at: KS.every((k) => num(m.recall_at?.[k])),
     recall_ci: [10, 20].every((k) => Array.isArray(m.recall_ci?.[k]) && m.recall_ci[k].length === 2 && m.recall_ci[k].every(num)),
@@ -418,5 +437,6 @@ export function rank(root, g, targets, candidates, offer) {
     Object.assign(c, { p: round(probability(model, best.f.x), 6), explain: lead(c, why.length ? why : c.why.slice(0, 3)) });
   }
   const { holdout, recall_at, recall_ci, baseline_same_folder } = model;
-  return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder, k: model.budget.k };
+  const k = Math.min(model.budget.max_k, [...candidates.values()].filter((c) => !c.pin && c.p >= model.budget.min_p).length);
+  return { status: 'calibrated', model: model.model, trained_at_commit: model.trained_at_commit, holdout, recall_at, recall_ci, baseline_same_folder, k };
 }
