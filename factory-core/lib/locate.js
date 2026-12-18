@@ -16,7 +16,7 @@ import { ID, importTable, matchParen, skipString } from './map/extract.js';
 import { CODE_EXT, lineIndex, stringSpans, stripComments } from './map/source.js';
 import { escape, findMentions, mentionTerms } from './mentions.js';
 import { listFiles, readJson } from './repo.js';
-import { readGoal, triage } from './triage.js';
+import { readGoal, triage, untagged } from './triage.js';
 
 export const CLASSES = ['Must change', 'Regenerate', 'Should change', 'Verify only', 'No impact'];
 const BREAKS = new Set(['remove', 'rename', 'type']);
@@ -29,14 +29,18 @@ const shouldBudget = (lane, targets, acs) => (lane <= 1
   : { budget: Math.max(10, 3 * (targets + acs)), formula: `lane ${lane}: max(10, 3 x (${targets} target(s) + ${acs} acceptance criteria))` });
 const BARREL_BONUS = 1;
 const SYMBOL_BONUS = 0.5;
-// A slice wider than this is a section, not a slice: a builder would read it whole.
+// A slice wider than this is a section, not a slice: a use inside one reads CLAMP lines from its own line instead.
 const MAX_SLICE = 150;
+const CLAMP = 60;
+// Verify only keeps the ranks up to this many Should budgets, and past them only users of a changed name.
+const VERIFY_BUDGETS = 4;
 const EVIDENCE_BONUS = 0.25;
 // The ranker's p is calibrated, so 0.3 means about one in three changes with the targets; uncalibrated scores mean nothing alone: top 3 only.
 const RANKED_P = 0.3;
 const RANKED_TOP = 3;
-// Sections whose paths are planned edits; any other section's paths (Consumers, Facts looked up, Glossary, Decisions) are evidence.
+// Sections whose paths are planned edits, and those whose paths are evidence; Consumers is impact's own output, no evidence.
 const PLANNED = /^##\s+(?:Contract|Acceptance criteria|Goal|Scope|What we want|Done looks like)\b/;
+const EVIDENCE = /^##\s+(?:Glossary|Facts looked up)\b/;
 // What stands before a name that declares it: its whole body is then the range.
 const DECL = /(?:\b(?:function\*?|class|const|let|var|interface|type|enum|namespace|async|static|get|set|public|private|protected|readonly)\s+|^\s*)$/;
 // A block a statement opens, not a declaration: a use inside it spans the declaration around it.
@@ -54,10 +58,15 @@ const URL_PATH = /(?:^|[\s`(]|https?:\/\/[\w.-]+)(\/[\w<>[\]:{}.-]+(?:\/[\w<>[\]
 const PARAM = /^(?:<(.*)>|:(.*?)\*?|\[(.*)\]|\{(.*)\})$/;
 // Words that say the goal changes the database's shape, unless a "no" stands before them.
 const SCHEMA_CHANGE = /(?<!\bno\s)\b(?:columns?|db schema|database schema|migrations?)\b/i;
-// Agent instructions and docs: nothing a test runs.
-const AGENT_DIR = /(?:^|\/)\.(?:agents|claude)\//;
-const notCode = (f) => AGENT_DIR.test(f) || (!languageOf(f).code && languageOf(f).extractor !== 'data');
-const nameWords = (f) => stem(f).split(/[-_.]|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map((w) => w.toLowerCase());
+// Docs, lockfiles, Docker, CI and editor or agent folders: nothing a test of the change runs.
+const INFRA = /(?:^|\/)(?:[\w.-]+\.lockb?|pnpm-lock\.yaml|package-lock\.json|Dockerfile[\w.-]*|[\w.-]+\.dockerfile|(?:docker-)?compose[\w.-]*\.ya?ml)$|(?:^|\/)\.(?:github|gitlab|circleci|vscode|idea|cursor|devcontainer|agents|claude)\//;
+const notRun = (f) => INFRA.test(f) || (!languageOf(f).code && languageOf(f).extractor !== 'data');
+// The source locale's files and the package folder above them (`apps/web/public/locales/en/app.json`: `apps/web`).
+const LOCALE = /^(?:(.*?)\/)?(?:public\/)?locales?\/en(?:[-_][A-Za-z]+)?(?:\/[^/]+)?\.json$/;
+// Words compared without case or a plural `s`: "Emails" names an email.
+const singular = (w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w).toLowerCase();
+const idWords = (n) => n.split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean).map(singular);
+const nameWords = (f) => idWords(stem(f));
 const unquote = (s) => s.trim().replace(/^`|`$/g, '');
 const word = (n) => n.split('.').pop();
 // A dotted name (`comments.add`) is matched whole: its last part alone is any `add`.
@@ -110,10 +119,21 @@ function uses(code, locals) {
         if (clean[j] === '(' || clean[j] === '[') j = matchParen(clean, j);
         else if (clean[j] === '{') { range = [m.index, matchParen(clean, j)]; break; }
       }
+      // An object entry (`add: publicProcedure.input(x).mutation(...)`): up to the comma or bracket that ends it.
+      if (!range && /^\s*:/.test(clean.slice(m.index + m[0].length))) {
+        let j = m.index + m[0].length;
+        for (; j < clean.length && !',;)]}'.includes(clean[j]); j++) {
+          if ('\'"`'.includes(clean[j])) j = skipString(clean, j) - 1;
+          else if ('([{'.includes(clean[j])) j = matchParen(clean, j);
+        }
+        range = [m.index, j - 1];
+      }
     }
     const b = range ? null : blocks.find(([o, c]) => o < m.index && m.index < c && !CONTROL.test(clean.slice(head(o), o)));
     range ||= b ? [head(b[0]) + clean.slice(head(b[0])).search(/\S/), b[1]] : [m.index, m.index];
-    out.push({ offset: m.index, symbol: locals.get(m[0]), lines: range.map(lineOf), decl });
+    const [a, b2] = range.map(lineOf);
+    const at = lineOf(m.index);
+    out.push({ offset: m.index, symbol: locals.get(m[0]), at, lines: b2 - a + 1 > MAX_SLICE ? [at, Math.min(b2, at + CLAMP - 1)] : [a, b2], decl });
   }
   return out;
 }
@@ -210,7 +230,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const symbols = changedSymbols(goal);
   const targets = goal.targets.filter((t) => map.nodes[t]?.kind === 'file');
   const p = probe ? probeTsc(root, targets, symbols) : { ran: false, reason: 'not asked (--probe): lines are syntactic' };
-  // planned: Should, outside the budget; evidence: ranked candidates.
+  // planned: Should, outside the budget; evidence (Glossary, Facts looked up): ranked candidates.
   // fresh: paths the Implementation, Contract or acceptance criteria name that do not exist yet; out: the Not in this goal lines;
   // cited: the lines a [verified: file:line] tag points at.
   const named = { planned: new Set(), evidence: new Set(), fresh: new Set(), urls: new Set(), out: [], cited: new Map() };
@@ -229,12 +249,19 @@ export function locate(root, goalPath, { probe = false } = {}) {
         if ((impl || /^##\s+Acceptance criteria\b/.test(sec)) && existsSync(join(root, f.split('/')[0]))) named.fresh.add(f);
         continue;
       }
-      named[impl || PLANNED.test(sec) ? 'planned' : 'evidence'].add(f);
+      if (impl || PLANNED.test(sec)) named.planned.add(f);
+      else if (EVIDENCE.test(sec)) named.evidence.add(f);
     }
   }
   const outPaths = new Set(named.out.flatMap((l) => l.match(PATH) ?? []));
-  // Not in this goal names a file by its path, or by every word of a name of two words or more.
-  const excluded = (f) => outPaths.has(f.toLowerCase()) || (nameWords(f).length > 1 && named.out.some((l) => nameWords(f).every((w) => new RegExp(`\\b${escape(w)}\\b`).test(l))));
+  const outWords = named.out.map((l) => new Set(idWords(l)));
+  // "<Kind>s other than ...": every file with that kind as a folder or name word.
+  const kinds = named.out.flatMap((l) => /^\s*[-*]\s*([a-z]+)\s+other than\b/.exec(l)?.[1] ?? []).map(singular);
+  const allIn = (ws) => ws.length > 1 && outWords.some((o) => ws.every((w) => o.has(w)));
+  // Not in this goal names a file by its path, or, unless the goal names it as evidence, by every word of its name or of
+  // a name it exports (two words or more), or by its kind.
+  const excluded = (f) => outPaths.has(f.toLowerCase()) || (!named.evidence.has(f) && (allIn(nameWords(f)) || f.split('/').some((x) => idWords(x).some((w) => kinds.includes(w)))
+    || [...(CODE_EXT.test(f) ? readText(join(root, f)) ?? '' : '').matchAll(/\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|interface|type)\s+([\w$]+)/g)].some((m) => allIn(idWords(m[1])))));
   const names = [...symbols.keys()].filter((n) => !MAP_ID.test(n));
   // Files no link reaches that name a changed symbol or a target's module: configs, JSON, generated code outside the map.
   const all = listFiles(root);
@@ -299,7 +326,11 @@ export function locate(root, goalPath, { probe = false } = {}) {
   for (const id of changed) {
     for (const e of [...g.into(id), ...g.outOf(id)]) {
       const [file, line] = [e.from === id ? e.to : e.from, +e.at.split(':').pop()];
-      hit(file, id, [line, line]);
+      // Where it is defined, the definition's body: `add: publicProcedure...` is more than its first line.
+      const code = e.type === 'defines' && CODE_EXT.test(file) ? readText(join(root, file)) : null;
+      const key = id.split(/[.:]/).pop();
+      const body = code && new RegExp(`^${ID}$`).test(key) ? uses(code, new Map([[key, id]])).find((x) => x.decl && x.at === line)?.lines : null;
+      hit(file, id, body ?? [line, line]);
       files.add(file);
     }
   }
@@ -322,7 +353,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
               : u ? ['Should change', `uses ${syms.join(', ')}: callers are where a feature is wired in`, true]
                 : reshapes && barrel(file) && !reExportsOnly(file) ? ['Should change', 're-exports or registers the target\'s module, and a symbol is added, renamed or removed', true]
                   : ranked.has(file) ? ['Should change', 'the ranker predicts it changes with the targets', true]
-                    : named.evidence.has(file) ? ['Should change', 'named in the goal as evidence (Glossary, Consumers, Facts or Decisions)', true]
+                    : named.evidence.has(file) ? ['Should change', 'named in the goal as evidence (Glossary or Facts looked up)', true]
                     : linked(file) ? ['Verify only', 'linked to a target, uses none of its symbols']
                       : mentioned.has(file) ? ['Should change', 'names a changed symbol or a target\'s module, with no link the map can see', true]
                         : !node || belowSyntactic(node.read) ? ['Verify only', `coverage ${node?.read ?? 'unread'}${node?.reason ? ` (${node.reason})` : ''}: the map cannot say it is safe`]
@@ -335,31 +366,39 @@ export function locate(root, goalPath, { probe = false } = {}) {
     const score = (impactScore.get(file) ?? 0) + (reshapes && barrel(file) ? BARREL_BONUS : 0) + SYMBOL_BONUS * syms.filter((x) => symbols.has(x)).length + (named.evidence.has(file) ? EVIDENCE_BONUS : 0);
     let lines = merge([...(precise ?? []), ...(u?.lines ?? [])]);
     if (!lines.length && cls === 'Must change') lines = merge(fallback(file));
-    const wide = lines.filter(([a, b]) => b - a + 1 > MAX_SLICE);
-    const slice = wide.length ? { lines: [], located: false, why: `${why}; not located: ${wide.map(([a, b]) => `${a}-${b}`).join(', ')} is wider than ${MAX_SLICE} lines, read the file` }
-      : !lines.length && cls === 'Must change' ? { lines, located: false, why: `${why}; not located: no use of a changed name and no line the goal cites` } : { lines };
-    return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted } : {}) };
+    const slice = !lines.length && cls === 'Must change' ? { lines, located: false, why: `${why}; not located: no use of a changed name and no line the goal cites` } : { lines };
+    return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted, keep: promoted || !node || belowSyntactic(node.read) } : {}) };
   });
   // The pool past the budget stays listed, as Verify only: never No impact.
   const { lane } = triage(root, goalPath, null, r);
   const acs = (goal.sections.get('Acceptance criteria')?.fields ?? []).filter((f) => /^AC\d+\b/.test(f.text)).length;
   const { budget, formula } = shouldBudget(lane, targets.length, acs);
   const pool = entries.filter((e) => e.score !== undefined).sort((a, b) => b.promoted - a.promoted || b.score - a.score || (a.file < b.file ? -1 : 1));
+  const cap = VERIFY_BUDGETS * budget;
   pool.forEach((e, i) => {
-    if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });
+    if (i >= cap && !e.keep) Object.assign(e, { class: 'No impact', why: `over the Verify-only cap, rank ${i + 1}: ${e.why}` });
+    else if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });
     delete e.score;
     delete e.promoted;
+    delete e.keep;
   });
   // The tests of Must change files run, whatever they use; docs and agent instructions run nothing.
   const must = new Set(entries.filter((e) => e.class === 'Must change').map((e) => e.file));
   for (const e of entries) {
     if (e.class === 'No impact' && isTest(e.file) && g.outOf(e.file, 'imports').some((x) => must.has(x.to))) Object.assign(e, { class: 'Verify only', why: 'a test of a Must change file' });
-    if (e.class === 'Verify only' && notCode(e.file)) Object.assign(e, { class: 'No impact', why: `not code, nothing to run: ${e.why}` });
+    if (e.class === 'Verify only' && notRun(e.file)) Object.assign(e, { class: 'No impact', why: `docs, infra or tooling, nothing to run: ${e.why}` });
   }
   const fresh = (file, why) => ({ file, class: 'Must change', new: true, folder: posix.dirname(file), symbols: [], lines: [], evidence: 'named-by-goal', why });
   const routes = [...named.urls].map((u) => [u, newRouteFile(map, u, targets)]).filter(([, f]) => f && !named.fresh.has(f));
   entries.push(...[...named.fresh].sort().map((f) => fresh(f, 'a new file the goal names')), ...routes.sort(([, a], [, b]) => (a < b ? -1 : 1))
     .map(([u, f]) => fresh(f, `the goal names ${u}, which no page or route serves: a new file beside the app's own`)));
+  // New UI text (a quoted string an acceptance criterion shows, or a new page) is written in the source locale of each package it touches.
+  const touched = [...targets, ...entries.filter((e) => e.new).map((e) => e.file)];
+  const uiText = entries.some((e) => e.new && /(?:^|\/)page\.\w+$/.test(e.file)) || (goal.sections.get('Acceptance criteria')?.fields ?? []).some((f) => /"[^"]*[A-Za-z][^"]*"/.test(untagged(f.text)));
+  for (const f of uiText ? all.filter((x) => LOCALE.test(x) && ((d) => !d || touched.some((t) => t.startsWith(`${d}/`)))(LOCALE.exec(x)[1])) : []) {
+    const e = entries.find((x) => x.file === f) ?? entries[entries.push({ file: f, symbols: [], lines: [] }) - 1];
+    if (e.class !== 'Must change') Object.assign(e, { class: 'Should change', evidence: 'i18n', why: 'the goal adds UI text: the source locale file of a package it touches' });
+  }
   const schemaText = [...(goal.sections.get('Contract')?.fields ?? []), ...goal.fields.filter((f) => /^(?:Change type|Implementation):/i.test(f.text))].some((f) => SCHEMA_CHANGE.test(f.text));
   if (schemaText || targets.some((t) => t.endsWith('.prisma'))) {
     const dir = migrationsDir(all, targets);
@@ -374,6 +413,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     lane,
     impact_status: r.status,
     should_budget: { budget, formula, pool: pool.length, over: Math.max(0, pool.length - budget) },
+    verify_cap: { cap, formula: `ranks up to ${VERIFY_BUDGETS} x the Should budget (${budget}), plus every user of a changed name` },
     probe: { ran: p.ran, reason: p.reason },
     symbols: Object.fromEntries(symbols),
     counts: Object.fromEntries(CLASSES.map((c) => [c, entries.filter((e) => e.class === c).length])),
@@ -400,7 +440,7 @@ export function formatLocate(l) {
   return [
     `Locate: ${l.goal} (lane ${l.lane}, impact ${l.impact_status}; probe ${l.probe.ran ? 'ran' : 'not run'}: ${l.probe.reason})`,
     `${Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · ')} (Should budget ${l.should_budget.budget} (${l.should_budget.formula}): ${l.should_budget.pool} ranked, ${l.should_budget.over} over it, now Verify only)`,
-    `Listed ${l.listed.any} of ${l.listed.repo_files} repo files, ${l.listed.verify_only} of them Verify only`,
+    `Listed ${l.listed.any} of ${l.listed.repo_files} repo files, ${l.listed.verify_only} of them Verify only (Verify-only cap ${l.verify_cap.cap} (${l.verify_cap.formula}))`,
     ...CLASSES.slice(0, -1).flatMap((k) => {
       const list = l.entries.filter((e) => e.class === k);
       return list.length ? ['', `${k}:`, ...list.map((e) => `  ${e.file}${e.lines.length ? `  ${e.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(',')}` : ''}  (${e.evidence}; ${e.why})`)] : [];

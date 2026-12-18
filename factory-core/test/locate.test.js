@@ -35,10 +35,10 @@ function setup() {
 }
 
 // A goal on src/lib/a.ts with one Contract row and its Compatibility class.
-function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], file = 'goal.md', target = 'src/lib/a.ts' } = {}) {
+function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], consumers = [], file = 'goal.md', target = 'src/lib/a.ts' } = {}) {
   writeFileSync(join(root, file), ['# Goal: x', '', '## Change type and size', '', `- Change type: fix ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
     '## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', `| ${name} | fn | no | x | ${change} | [verified: src/lib/a.ts:1] |`, '',
-    '## Consumers', '', `- none [verified: factory impact ${target}]`, ...partial.map((x) => `- Impact is partial: ${x} (text-only) [verified: factory impact ${target}]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, '',
+    '## Consumers', '', `- none [verified: factory impact ${target}]`, ...consumers.map((x) => `- ${x} [verified: factory impact ${target}]`), ...partial.map((x) => `- Impact is partial: ${x} (text-only) [verified: factory impact ${target}]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, '',
     '## Acceptance criteria', '', ...ac.map((x) => `- ${x} ${D}`), '', '## Not in this goal', '', ...out.map((x) => `- ${x}`), '',
     '## Glossary', '', ...glossary.map((x) => `- ${x} ${D}`), ''].join('\n'));
   return file;
@@ -89,7 +89,7 @@ test('factory locate: a path Implementation, Contract or acceptance criteria nam
   const { of } = locate(root, [goal(root, { impl: ['also edit `src/lib/b.ts` and `src/services/uses-alpha.test.ts`'], ac: ['AC1. When x, the `alpha` shall return `1`, see src/services/uses-gamma.ts.'], glossary: ['db: `src/lib/db.js`'], out: ['src/ui/widget.js'], partial: ['src/ui/old.js'] })]);
   assert.deepEqual([of('src/lib/b.ts').class, of('src/lib/b.ts').evidence], ['Should change', 'named-by-goal']);
   assert.equal(of('src/services/uses-gamma.ts').class, 'Should change');
-  assert.deepEqual([of('src/lib/db.js').why, of('src/lib/db.js').evidence], ['named in the goal as evidence (Glossary, Consumers, Facts or Decisions)', 'named-by-goal'], 'a ranked candidate, not straight Should');
+  assert.deepEqual([of('src/lib/db.js').why, of('src/lib/db.js').evidence], ['named in the goal as evidence (Glossary or Facts looked up)', 'named-by-goal'], 'a ranked candidate, not straight Should');
   assert.equal(of('src/services/uses-alpha.test.ts').class, 'Verify only', 'a named test is never Should');
   assert.deepEqual([of('src/ui/widget.js'), of('src/ui/old.js')], [undefined, undefined], 'not Not in this goal, nor what impact could not read');
   assert.equal(of('src/services/skip.ts').class, 'Verify only');
@@ -204,14 +204,24 @@ test('factory locate: a goal that changes a DB schema gets a new migration in th
   assert.equal(locate(root, [goal(root)]).j.entries.some((e) => e.new), false, 'no schema change, no migration');
 });
 
-test('factory locate: empty Must lines fall back to the declarations the goal names and the code its tags cite; a range over 150 lines is not a slice', () => {
+test('factory locate: empty Must lines fall back to the declarations the goal names and the code its tags cite; a use in a block over 150 lines reads 60 lines from it', () => {
   const root = makeFixture({ files: { ...FILES, 'src/services/big.ts': `import { alpha } from '../lib/a';\nexport function big() {\n${'  const x = 1;\n'.repeat(160)}  return alpha(1);\n}\n` } });
   runCli(root, ['map', 'build']);
   const { of } = locate(root, [goal(root, { name: '`zeta`', change: 'remove', ac: ['AC1. When x, `beta` shall be 2.'], glossary: ['delta: here [verified: src/lib/a.ts:9]'] })]);
   assert.deepEqual([of('src/lib/a.ts').lines, of('src/lib/a.ts').located], [[[1, 4], [8, 10]], undefined], 'the cited lines 1 and 9 and `beta`\'s declaration on 4');
   const r = locate(root, [goal(root, { change: 'remove' })]).of('src/services/big.ts');
-  assert.deepEqual([r.class, r.lines, r.located], ['Must change', [], false]);
-  assert.match(r.why, /1-164 .*wider than 150 lines/);
+  assert.deepEqual([r.class, r.lines, r.located], ['Must change', [[1, 1], [163, 164]], undefined]);
+});
+
+test('factory locate: an object entry that declares a changed name spans its whole body, never one line', () => {
+  const pad = Array.from({ length: 160 }, (_, i) => `  p${i}: publicProcedure.query(() => ${i}),\n`).join('');
+  const root = makeFixture({ files: {
+    'package.json': '{ "name": "t", "private": true, "dependencies": { "@trpc/server": "10.0.0" } }\n',
+    'src/api/router.ts': `import { router, publicProcedure } from './trpc';\nexport const appRouter = router({\n${pad}  alphaGet: publicProcedure\n    .input(1)\n    .mutation(() => {\n      return 1;\n    }),\n});\n`,
+    'src/api/trpc.ts': 'export const router = (x) => x;\nexport const publicProcedure = {};\n',
+  } });
+  runCli(root, ['map', 'build']);
+  assert.deepEqual(locate(root, [goal(root, { name: '`alphaGet`', target: 'src/api/router.ts' })]).of('src/api/router.ts').lines, [[163, 167]]);
 });
 
 test('factory locate: a new page URL the goal names is a new file beside the pages of the app nearest the targets', () => {
@@ -228,4 +238,46 @@ test('factory locate: a new page URL the goal names is a new file beside the pag
   assert.equal(of('src/app/api/unsubscribe/[token]/route.ts')?.new, true);
   assert.equal(j.entries.filter((e) => e.new && /unsubscribe/.test(e.file)).length, 2, 'a header\'s closing `>` is no part of the URL');
   assert.equal(j.entries.some((e) => e.new && /settings/.test(e.file)), false, 'an existing page is no new file');
+});
+
+test('factory locate: a path only the Consumers list (impact\'s own output) names is no evidence', () => {
+  const root = setup();
+  const e = locate(root, [goal(root, { consumers: ['src/services/side.ts'] })]).of('src/services/side.ts');
+  assert.doesNotMatch(e.why, /named in the goal as evidence/);
+  assert.notEqual(e.evidence, 'named-by-goal');
+});
+
+test('factory locate: a Not in this goal row "<Kind>s other than ..." drops that kind\'s files from Should, and one naming an export by all its words drops its file', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'src/emails/welcome.tsx': "import { alpha } from '../lib/a';\nexport const Welcome = alpha;\n",
+    'src/emails/send.ts': "import { alpha } from '../lib/a';\nexport const send = alpha;\n",
+    'src/services/notices.ts': "import { alpha } from '../lib/a';\nexport const NewPollNotice = alpha;\n",
+  } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root, { out: ['Emails other than the alpha email.', 'The new poll notices.'], glossary: ['sender: src/emails/send.ts'] })]);
+  for (const f of ['src/emails/welcome.tsx', 'src/services/notices.ts']) assert.deepEqual([of(f).class, /Not in this goal/.test(of(f).why)], ['Verify only', true], f);
+  assert.equal(of('src/emails/send.ts').class, 'Should change', 'a file the goal names as evidence stays');
+});
+
+test('factory locate: Verify only never holds lockfiles, Docker, CI or editor files, and past its stated cap keeps only users of a changed name', () => {
+  const users = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/use/u${i}.ts`, `import { alpha } from '../lib/a';\nexport const u${i} = alpha;\n`]));
+  const texts = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/txt/t${i}.ts`, `export const t${i} = 'alpha';\n`]));
+  const infra = { 'pnpm-lock.yaml': 'alpha: 1\n', Dockerfile: 'RUN alpha\n', 'docker-compose.yml': 'alpha: 1\n', '.github/workflows/ci.yml': 'alpha: 1\n', '.vscode/settings.json': '{ "alpha": 1 }\n' };
+  const root = makeFixture({ files: { ...FILES, ...users, ...texts, ...infra } });
+  runCli(root, ['map', 'build']);
+  const { j, of } = locate(root, [goal(root)]);
+  for (const f of Object.keys(infra)) assert.notEqual(of(f)?.class, 'Verify only', f);
+  assert.deepEqual(j.verify_cap, { cap: 20, formula: 'ranks up to 4 x the Should budget (5), plus every user of a changed name' });
+  assert.ok(Object.keys(users).every((f) => of(f).class !== 'No impact'), 'a user of a changed name is never cut');
+  assert.ok(Object.keys(texts).some((f) => /^over the Verify-only cap/.test(of(f).why) && of(f).class === 'No impact'));
+  assert.match(runCli(root, ['locate', 'goal.md']).out, /Verify-only cap 20 \(ranks up to 4 x the Should budget/);
+});
+
+test('factory locate: new UI text in the acceptance criteria puts the source locale file of the touched package in Should, evidence i18n', () => {
+  const root = makeFixture({ files: { ...FILES, 'src/public/locales/en/app.json': '{ "a": "A" }\n', 'src/public/locales/de/app.json': '{ "a": "A" }\n', 'other/locales/en/x.json': '{}\n' } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root, { ac: ['AC1. When the link is bad, the page shall show "Link no longer valid".'] })]);
+  assert.deepEqual([of('src/public/locales/en/app.json').class, of('src/public/locales/en/app.json').evidence], ['Should change', 'i18n']);
+  assert.deepEqual([of('src/public/locales/de/app.json')?.evidence, of('other/locales/en/x.json')?.evidence], [undefined, undefined], 'only the source locale, only in a package the goal touches');
+  assert.equal(locate(root, [goal(root)]).of('src/public/locales/en/app.json')?.evidence, undefined, 'no new text, no locale file');
 });
