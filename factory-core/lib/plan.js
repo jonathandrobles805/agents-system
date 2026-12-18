@@ -3,7 +3,8 @@
 // manifest, one task per section and layer, so the same goal always gives the
 // same plan. `--check` holds an agent's edit to everything the script required.
 import { createHash } from 'node:crypto';
-import { posix, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, posix, relative } from 'node:path';
 import { LAYERS, resolveCard } from './cards.js';
 import { matchesAny } from './glob.js';
 import { locate } from './locate.js';
@@ -18,10 +19,17 @@ const SCHEMA = /(?:^|[/._-])(?:schema|contract)s?(?:[/._-]|$)/i;
 const outside = (f) => posix.isAbsolute(f) || /^\.\.(?:\/|$)/.test(posix.normalize(f));
 const rank = (layer) => LAYERS.indexOf(layer);
 const TEST = /(?:^|\/)(?:tests?|e2e|__tests__)\/|\.(?:test|spec)\.\w+$/;
+// A file that declares names (a schema, a contract, a migration) and implements no behaviour.
+const DECLARES = /(?:^|[/._-])(?:schema|contract)s?(?:[/._-]|$)|\.(?:prisma|sql|graphql|proto)$/i;
+// The surface an EARS AC is observed on, from "the <subject> shall <verb>": UI wording, else an API answer.
+const SURFACE = [
+  ['ui', /\b(?:page|screen|view|dialog|button|form|banner|menu|email|link|text|label)\b|^(?:show|display|render|apply|hide|open)/i],
+  ['api', /\b(?:mutation|query|route|endpoint|api|action|procedure|handler|webhook|response|data|list|event|check)\b|^(?:return|refuse|reject|respond|answer|report|succeed|carry|omit|set)/i],
+];
 // The repo's end-to-end runners, from their config files: run by every task that touches UI or API in the config's package.
 const E2E = [
-  [/(?:^|\/)playwright\.config\.[cm]?[jt]s$/, (f) => `npx playwright test --config ${f}`],
-  [/(?:^|\/)cypress\.config\.[cm]?[jt]s$/, (f) => `npx cypress run --config-file ${f}`],
+  [/(?:^|\/)playwright\.config\.[cm]?[jt]s$/, (f) => `npx playwright test --config ${f}`, /\.spec\.[cm]?[jt]sx?$/, 'spec'],
+  [/(?:^|\/)cypress\.config\.[cm]?[jt]s$/, (f) => `npx cypress run --config-file ${f}`, /\.cy\.[cm]?[jt]sx?$/, 'cy'],
 ];
 
 // The goal's Contract section as written: any edit to it is a new version.
@@ -35,7 +43,7 @@ function contractVersion(lines) {
 export function plan(root, goalPath, l = locate(root, goalPath)) {
   const tree = loadSections(root);
   const goal = readGoal(root, goalPath);
-  const t = triage(root, goalPath);
+  const t = triage(root, goalPath, null, null, l.entries.filter((e) => e.class === 'Should change').map((e) => e.file));
   const cards = new Map();
   const card = (s) => cards.get(s) ?? cards.set(s, resolveCard(root, tree, s) ?? {}).get(s);
   const contracts = [...tree.nodes.keys()].flatMap((s) => (card(s).contracts ?? []).map((c) => [c.id, c.files]));
@@ -65,7 +73,6 @@ export function plan(root, goalPath, l = locate(root, goalPath)) {
   tasks.sort((a, b) => rank(a.layer) - rank(b.layer) || (a.section < b.section ? -1 : 1));
   const home = tasks.find((x) => x.id === 'tests/quality') ?? tasks.find((x) => x.layer !== 'regenerate');
   const verify = l.entries.filter((e) => e.class === 'Verify only').map((e) => e.file);
-  const filesOf = (x) => [...x.files.map((f) => f.file), ...(x === home ? verify : [])];
   const entry = new Map(l.entries.map((e) => [e.file, e]));
   const acceptance = (goal.sections.get('Acceptance criteria')?.fields ?? []).map((f) => [f, /^(AC\d+)\.?\s*(.*)$/.exec(untagged(f.text))]).filter(([, x]) => x)
     .map(([f, [, id, text]]) => ({ id, text, verified: f.tags.filter((g) => g.kind === 'verified').map((g) => g.value.split(':')[0]) }));
@@ -73,23 +80,61 @@ export function plan(root, goalPath, l = locate(root, goalPath)) {
   const rowsOf = (n) => ['Contract', 'Data source'].flatMap((s) => goal.sections.get(s)?.fields ?? [])
     .filter((f) => (f.cells?.name ?? untagged(f.text).split(':')[0]).replace(/`/g, '').trim() === n)
     .flatMap((f) => f.tags.filter((g) => g.kind === 'verified').map((g) => g.value.split(':')[0]));
-  // An AC goes to the agent task whose files its Covers names or its verified tags point at; never to a script task.
-  const covers = (x, a) => x.layer !== 'regenerate' && (x.files.some((f) => a.verified.includes(f.file)) || [...(a.text.split(/Covers:/i)[1] ?? '').matchAll(/`([^`]+)`/g)].some(([, n]) => (n.startsWith('section:') ? isWithin(x.section, n.slice(8))
-    : x.files.some((f) => entry.get(f.file)?.symbols.includes(n) || a.text.includes(f.file) || rowsOf(n).includes(f.file)))));
-  const e2e = listFiles(root).flatMap((f) => E2E.filter(([re]) => re.test(f)).map(([, cmd]) => [posix.dirname(f), cmd(f)]));
+  const names = (text) => [...text.matchAll(/`([^`]+)`/g)].map(([, n]) => n);
+  // Step 1: the AC's own verified tags and Covers (a section, a symbol a file uses, a file it names, the file its name's row verifies).
+  const covers = (x, a) => x.files.some((f) => a.verified.includes(f.file)) || names(a.text.split(/Covers:/i)[1] ?? '').some((n) => (n.startsWith('section:') ? isWithin(x.section, n.slice(8))
+    : x.files.some((f) => entry.get(f.file)?.symbols.includes(n) || a.text.includes(f.file) || rowsOf(n).includes(f.file))));
+  // Step 2: any name the AC mentions, matched against the files' symbols.
+  const mentions = (x, a) => names(a.text).some((n) => x.files.some((f) => entry.get(f.file)?.symbols.includes(n)));
+  const workers = tasks.filter((x) => x.layer !== 'regenerate' && x.layer !== 'tests');
+  const declares = (x) => x.files.every((f) => DECLARES.test(f.file));
+  const top = (x) => x.section.split('.')[0];
+  const serves = (x, surface) => (surface === 'ui' ? x.layer === 'consumers' || top(x) === 'ui' : x.layer === 'api' || top(x) === 'api');
+  // One primary task per AC, the task whose files implement it: in the AC's surface, else holding a target (Must change); a schema only declares.
+  const pick = (xs) => xs.find((x) => x.files.some((f) => f.class === 'Must change')) ?? xs[0];
+  const all = listFiles(root);
+  const e2e = all.flatMap((f) => E2E.filter(([re]) => re.test(f)).map(([, cmd, spec, kind]) => ({ dir: posix.dirname(f), cmd: cmd(f), spec, kind })));
+  const inPkg = (r, files) => r.dir === '.' || files.some((f) => f.startsWith(`${r.dir}/`));
+  const slug = posix.basename(goalPath).replace(/\.md$/, '');
+  const placed = acceptance.map((a) => {
+    const said = / the ((?:[^,.]|\.(?=\S))*?) shall (\w+)/i.exec(a.text); // a dot inside a name (`comments.add`) is not a sentence end
+    const surface = said ? SURFACE.find(([, re]) => re.test(said[1]) || re.test(said[2]))?.[0] : null;
+    const step1 = workers.filter((x) => covers(x, a));
+    const found = step1.length ? step1 : workers.filter((x) => mentions(x, a));
+    const impl = found.filter((x) => !declares(x));
+    const face = surface ? workers.filter((x) => serves(x, surface) && !declares(x)) : [];
+    const primary = pick(impl.filter((x) => face.includes(x))) ?? pick(impl) ?? pick(face) ?? pick(found) ?? home;
+    // The AC's named test, else a new one where the repo keeps tests for its surface: the e2e folder for UI and API, a unit test next to the code.
+    const src = primary.layer === 'tests' ? [] : primary.files.filter((f) => !TEST.test(f.file) && !DECLARES.test(f.file));
+    const code = (src.find((f) => f.class === 'Must change') ?? src[0])?.file;
+    const runner = surface && code && e2e.find((r) => inPkg(r, [code]));
+    let test = (a.text.match(PATH) ?? []).filter((p) => TEST.test(p));
+    if (!test.length && runner) {
+      const dirs = all.filter((f) => runner.spec.test(f) && inPkg(runner, [f])).map((f) => posix.dirname(f));
+      const dir = dirs.sort((p, q) => dirs.filter((d) => d === q).length - dirs.filter((d) => d === p).length || (p < q ? -1 : 1))[0] ?? runner.dir;
+      test = [posix.join(dir, `${slug}-${a.id.toLowerCase()}.${runner.kind}.ts`)];
+    } else if (!test.length && code) test = [code.replace(/(\.\w+)$/, '.test$1')];
+    return { id: a.id, primary, also: found.filter((x) => x !== primary), test };
+  });
+  // A proposed test that does not exist yet is a new file of the tests task, which runs every AC's test.
+  const holds = new Set(tasks.flatMap((x) => x.files.map((f) => f.file)));
+  for (const p of [...new Set(placed.flatMap((x) => x.test))].sort()) if (!existsSync(join(root, p)) && !holds.has(p)) home.files.push({ file: p, class: 'Must change', lines: [], new: true });
+  const planned = tasks.flatMap((x) => x.files.map((f) => f.file));
   const out = tasks.map((x) => {
     const c = card(x.section);
     const agent = x.layer !== 'regenerate';
-    const acs = acceptance.filter((a) => covers(x, a) || (x === home && !tasks.some((y) => covers(y, a))));
-    const ui = ['api', 'consumers'].includes(x.layer) || ['ui', 'api'].includes(x.section.split('.')[0]);
+    const mine = placed.filter((p) => p.primary === x);
+    const ui = ['api', 'consumers'].includes(x.layer) || ['ui', 'api'].includes(top(x));
+    const runs = x === home ? e2e.filter((r) => inPkg(r, planned)) : agent && ui ? e2e.filter((r) => inPkg(r, x.files.map((f) => f.file))) : [];
     return {
       ...x,
       owner_agent: agent ? c.owner_agent ?? null : null,
       skills: agent ? c.skills ?? [] : [],
       done_check: {
-        commands: [...(c.verify ?? []), ...(agent && ui ? e2e.filter(([d]) => d === '.' || x.files.some((f) => f.file.startsWith(`${d}/`))).map(([, cmd]) => cmd) : [])],
-        tests: [...new Set(acs.flatMap((a) => (a.text.match(PATH) ?? []).filter((p) => TEST.test(p))))].sort(),
-        acceptance: acs.map((a) => a.id),
+        commands: [...new Set([...(c.verify ?? []), ...runs.map((r) => r.cmd)])],
+        tests: [...new Set((x === home ? placed : mine).flatMap((p) => p.test))].sort(),
+        acceptance: mine.map((p) => p.id),
+        also: placed.filter((p) => p.also.includes(x)).map((p) => p.id),
       },
       // Every task in an earlier layer, not only the linked ones: a link the map lacks (a new field, a schema read by name) must not let a task start early.
       depends_on: tasks.filter((y) => rank(y.layer) < rank(x.layer)).map((y) => y.id).sort(),

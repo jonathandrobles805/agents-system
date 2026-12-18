@@ -20,10 +20,11 @@ const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'se
 // Tests and docs go with the code they cover: never a section of their own in the count.
 const UNCOUNTED = ['quality', 'knowledge'];
 // A repo path a field names: `src/a.ts`, src/a.ts:12 (the line is dropped).
-// A Security and privacy row about who may do what or personal data (auth), or about what a customer pays for (payments).
+// A Security and privacy row about who may do what or personal data (auth), what a customer pays for (payments), or a change to stored data (migrations).
 const ROW_TAGS = {
   auth: /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i,
   payments: /\b(?:payments?|billing|plans?|entitlements?|subscriptions?|paywall|pricing|stripe)\b/i,
+  migrations: /\b(?:migrations?|backfill(?:ed|s)?)\b/i,
 };
 // The row's verdict, not its keywords: a value that says the behaviour is not touched adds no tag.
 const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b|\b(?:not (?:touched|changed|affected)|untouched|unchanged|touches no|no risk tag|leaves (?:\w+ ){0,3}alone)\b/i;
@@ -78,6 +79,7 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = 2;
     reasons.push('a file no section owns: lane 2 or higher');
   }
+  for (const tag of goal.untouchedTags ?? []) reasons.push(`card risk tag ${tag} only on files the change does not touch: not counted`);
   if (r.status === 'unknown' && lane < 2) {
     lane = 2;
     reasons.push('impact is unknown: lane 2 or higher');
@@ -108,8 +110,8 @@ export function readGoal(root, goalPath) {
   return { sections, lines, fields, targets, named, breaking, contractChanged };
 }
 
-/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
-export function triage(root, goalPath, prevPath = null, r = null) {
+/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run; `also`: locate's Should change files. Throws on anything it cannot read. */
+export function triage(root, goalPath, prevPath = null, r = null, also = []) {
   const { sections, fields, targets, named, breaking, contractChanged } = readGoal(root, goalPath);
   const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   let prev = null;
@@ -125,15 +127,23 @@ export function triage(root, goalPath, prevPath = null, r = null) {
   const files = [...new Set([...targets, ...named])].sort();
   // A file no section owns is reported as "(no section)", never dropped from the count.
   const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
-  const rows = (sections.get('Security and privacy')?.fields ?? []).map((f) => {
+  const all = (sections.get('Security and privacy')?.fields ?? []).map((f) => {
     const t = untagged(f.text);
     const v = t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t;
-    return { key: t.split(':')[0].trim(), v, kept: NO_CHANGE.test(v) || (f.tags[0]?.kind === 'verified' && KEPT.test(v)) };
-  }).filter((x) => !x.kept);
+    const verified = f.tags[0]?.kind === 'verified';
+    return { key: t.split(':')[0].trim(), v, verified, kept: NO_CHANGE.test(v) || (verified && KEPT.test(v)) };
+  });
+  const names = (x, re) => re.test(`${x.key} ${x.v}`);
+  const rows = all.filter((x) => !x.kept);
   // The first row that names each tag, in ROW_TAGS order.
-  const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => ({ tag, row: rows.find((x) => re.test(`${x.key} ${x.v}`))?.key })).filter((x) => x.row);
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags };
-  return decide(goal, r ?? impact(root, targets),{ ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
+  const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => ({ tag, row: rows.find((x) => names(x, re))?.key })).filter((x) => x.row);
+  // A card tag counts on what the change touches: a target or a file the goal names always, a Should change file unless a verified row says the tag's behaviour is not touched.
+  const cleared = (tag) => all.some((x) => x.kept && x.verified && (x.key.toLowerCase() === tag || (ROW_TAGS[tag] && names(x, ROW_TAGS[tag]))));
+  const impacted = r ?? impact(root, targets);
+  const kept = Object.entries(impacted.risk_tags).filter(([tag, fs]) => fs.some((f) => files.includes(f) || (also.includes(f) && !cleared(tag))));
+  const untouchedTags = Object.keys(impacted.risk_tags).filter((tag) => !kept.some(([k]) => k === tag));
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags, untouchedTags };
+  return decide(goal, { ...impacted, risk_tags: Object.fromEntries(kept) }, { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 
 export function formatTriage(t) {

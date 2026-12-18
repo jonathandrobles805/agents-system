@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decide, readGoal } from '../lib/triage.js';
+import { decide, readGoal, triage } from '../lib/triage.js';
 import { baseSections, makeFixture, runCli } from './helpers.js';
 
 // An impact answer with only the fields triage reads.
@@ -181,6 +181,19 @@ test('factory triage: a Security and privacy row that names a payment, billing, 
   assert.deepEqual([d.lane, d.reviewers.forced_by_risk], [2, [{ tag: 'payments', reviewer: 'security' }]]);
   assert.ok(d.reasons.includes('Security and privacy names a payments change: payments'), d.reasons.join('; '));
   assert.deepEqual(t(['Entitlements: only Pro spaces may turn sharing on']).reviewers.forced_by_risk.map((f) => f.tag), ['payments']);
+  assert.deepEqual(t(['migrations: shared spaces are backfilled as shared']).reviewers.forced_by_risk, [{ tag: 'migrations', reviewer: 'data' }]);
+});
+
+test('factory triage: a card risk tag counts only on files the change touches; a verified "not touched" row overrides it on reached files', () => {
+  const root = fixture();
+  const reached = r({ risk_tags: { auth: ['src/security/permissions.js'], payments: ['src/events/listeners.js'] } });
+  const t = (security = [], also = []) => triage(root, join(root, goalFile(root, ['src/events/listeners.js'], { security })), null, reached, also);
+  const only = t();
+  assert.deepEqual(only.reviewers.forced_by_risk.map((f) => f.tag), ['payments'], 'a tag on the target counts');
+  assert.ok(only.reasons.includes('card risk tag auth only on files the change does not touch: not counted'), only.reasons.join('; '));
+  assert.deepEqual(t([], ['src/security/permissions.js']).reviewers.forced_by_risk.map((f) => f.tag), ['auth', 'payments'], 'a Should change file is touched');
+  const verified = ['auth: the session code is not touched [verified: src/security/permissions.js:1]', 'payments: the billing code is not touched [verified: src/events/listeners.js:1]'];
+  assert.deepEqual(t(verified, ['src/security/permissions.js']).reviewers.forced_by_risk.map((f) => f.tag), ['payments'], 'the row overrides reached files, not the targets');
 });
 
 test('factory triage: sections.json risk_reviewers overrides the default reviewer', () => {
