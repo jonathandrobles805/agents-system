@@ -20,19 +20,28 @@ const DEFAULT_REVIEWERS = { auth: 'security', payments: 'security', secrets: 'se
 // Tests and docs go with the code they cover: never a section of their own in the count.
 const UNCOUNTED = ['quality', 'knowledge'];
 // A repo path a field names: `src/a.ts`, src/a.ts:12 (the line is dropped).
-// A Security and privacy row about who may do what, or about personal data, and the values that say it does not change.
-const AUTH = /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i;
-const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b/i;
+// A Security and privacy row about who may do what or personal data (auth), or about what a customer pays for (payments).
+const ROW_TAGS = {
+  auth: /\b(?:auth|authentication|authori[sz]ation|permissions?|sessions?|roles?|rbac|login|logout|passwords?|pii|personal data)\b/i,
+  payments: /\b(?:payments?|billing|plans?|entitlements?|subscriptions?|paywall|pricing|stripe)\b/i,
+};
+// The row's verdict, not its keywords: a value that says the behaviour is not touched adds no tag.
+const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b|\b(?:not (?:touched|changed|affected)|untouched|unchanged|touches no|no risk tag|leaves (?:\w+ ){0,3}alone)\b/i;
+// A [verified] row is a fact read in the code (zi-start: "the code shows the change does not touch it"), so "still" or "stays" is a verdict there too; in a decided row it may describe the change.
+const KEPT = /\b(?:still|stays?|remains?)\b/i;
 export const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 // A field's text without its [verified: …] or [decided: …] tag and what follows it.
 export const untagged = (t) => t.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0];
 
-/** The lane for a goal ({ changeType, compatibility, files, sections: what it touches, authRow })  and its impact answer. `prev`: an earlier lane, never lowered. */
+/** The lane for a goal ({ changeType, compatibility, contractChanged, files, sections: what it touches, rowTags: [{ tag, row }] from Security and privacy }) and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
-  const crossed = new Set(r.contracts.filter((c) => c.consumed_by_sections.length).map((c) => c.contract));
+  // A contract is crossed only when the goal changes it: a target that merely lives in a contract file keeps its promise.
+  const changes = goal.contractChanged || goal.compatibility === 'breaking';
+  const crossed = new Set(changes ? r.contracts.filter((c) => c.consumed_by_sections.length).map((c) => c.contract) : []);
   const n = goal.sections.length;
-  // Intake already asked whether the change touches auth: its answer is risk evidence too.
-  const tags = [...new Set([...Object.keys(r.risk_tags), ...(goal.authRow ? ['auth'] : [])])].sort();
+  // Intake already asked whether the change touches auth or payments: its answer is risk evidence too.
+  const rowTags = goal.rowTags ?? [];
+  const tags = [...new Set([...Object.keys(r.risk_tags), ...rowTags.map((x) => x.tag)])].sort();
   // The table: the first row with a condition that holds; each condition that holds is a reason.
   const rows = [
     [3, [
@@ -50,7 +59,7 @@ export function decide(goal, r, reviewers, prev = null) {
     [0, [[goal.files.length === 1 && n <= 1 && !r.contracts.length, 'one file, one section, no contract, no risk tag']]],
   ];
   let lane = 1;
-  let reasons = [`${goal.files.length} file(s) in ${goal.sections.join(', ') || 'no counted section'}${r.contracts.length ? ', a contract no other section consumes' : ''}`];
+  let reasons = [`${goal.files.length} file(s) in ${goal.sections.join(', ') || 'no counted section'}${r.contracts.length ? `, a contract ${changes ? 'no other section consumes' : 'it does not change'}` : ''}`];
   for (const [l, conds] of rows) {
     const fired = conds.filter(([holds]) => holds).map(([, why]) => why);
     if (fired.length) {
@@ -73,7 +82,7 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = 2;
     reasons.push('impact is unknown: lane 2 or higher');
   }
-  if (goal.authRow) reasons.push(`Security and privacy names an auth change: ${goal.authRow}`);
+  for (const x of rowTags) reasons.push(`Security and privacy names a${x.tag === 'auth' ? 'n' : ''} ${x.tag} change: ${x.row}`);
   const forced = tags.map((tag) => ({ tag, reviewer: reviewers[tag] ?? null }));
   for (const f of forced) reasons.push(`risk tag ${f.tag}: lane 2 or higher${f.reviewer ? `, reviewer ${f.reviewer}` : ' (no reviewer in risk_reviewers)'}`);
   if (prev !== null && prev > lane) {
@@ -94,12 +103,14 @@ export function readGoal(root, goalPath) {
   const named = [...new Set([...(sections.get('Contract')?.fields ?? []), ...fields.filter((f) => /^Implementation:/i.test(f.text))].flatMap((f) => f.text.match(PATH) ?? []).filter((p) => existsSync(join(root, p))))].sort();
   // Only the Compatibility field's own value says breaking; "not breaking" or "Breaking: no" does not.
   const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
-  return { sections, lines, fields, targets, named, breaking };
+  // A Contract row that adds, removes or renames changes the contract's surface; `change` keeps the shape (a retype only when breaking, as locate reads it).
+  const contractChanged = (sections.get('Contract')?.fields ?? []).some((f) => /^(?:add|remove)|→/i.test(f.cells?.change ?? ''));
+  return { sections, lines, fields, targets, named, breaking, contractChanged };
 }
 
 /** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
 export function triage(root, goalPath, prevPath = null, r = null) {
-  const { sections, fields, targets, named, breaking } = readGoal(root, goalPath);
+  const { sections, fields, targets, named, breaking, contractChanged } = readGoal(root, goalPath);
   const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   let prev = null;
   if (prevPath) {
@@ -114,10 +125,14 @@ export function triage(root, goalPath, prevPath = null, r = null) {
   const files = [...new Set([...targets, ...named])].sort();
   // A file no section owns is reported as "(no section)", never dropped from the count.
   const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
-  const authRow = (sections.get('Security and privacy')?.fields ?? []).map((f) => untagged(f.text))
-    .map((t) => [t.split(':')[0].trim(), t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t])
-    .find(([key, v]) => AUTH.test(`${key} ${v}`) && !NO_CHANGE.test(v))?.[0] ?? null;
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', files, sections: touched, authRow };
+  const rows = (sections.get('Security and privacy')?.fields ?? []).map((f) => {
+    const t = untagged(f.text);
+    const v = t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t;
+    return { key: t.split(':')[0].trim(), v, kept: NO_CHANGE.test(v) || (f.tags[0]?.kind === 'verified' && KEPT.test(v)) };
+  }).filter((x) => !x.kept);
+  // The first row that names each tag, in ROW_TAGS order.
+  const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => ({ tag, row: rows.find((x) => re.test(`${x.key} ${x.v}`))?.key })).filter((x) => x.row);
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags };
   return decide(goal, r ?? impact(root, targets),{ ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 

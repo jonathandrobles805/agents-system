@@ -30,8 +30,11 @@ Three rules are applied after the table:
 - **Partial impact:** lane 0 goes to 1, so an incomplete answer always gets a reviewer; it raises nothing else, because partial is normal on a real repo (revised 2026-12-17 after evals 1–3: one lane up put 26 of 30 in lane 3, then lifted five local changes to lane 2). A breaking change is lane 2, not 3: the design's lane 3 is new modules, migrations and several contracts or services.
 - **A file no section owns:** lane 2 or higher; it has no card and no risk rules, so nothing says it is safe.
 - **Unknown impact:** the lane is at least 2.
+- **Crossed means changed:** a contract counts as crossed only when the goal changes it: a Contract row that adds, removes or renames (`change` keeps the shape, as locate reads it), or a breaking Compatibility. A target that merely lives in a contract file, or is used by a contract's consumers, crosses nothing (revised 2026-12-17 after the Rallly review: a one-file comments fix was lane 2 for "contract routes crossed").
 - **Risk tags:** they always add their reviewers and force lane 2 or higher.
 - **Escalate, never downgrade:** `--prev <triage.json>` keeps the higher of the two lanes.
+
+A Security and privacy row adds `auth` (who may do what, sessions, personal data) or `payments` (payment, billing, plan, entitlement) when its verdict says that behaviour changes: a row that says not touched, unchanged, no change, touches no, no risk tag or leaves it alone adds nothing, and so does a `[verified]` row that says it is still or stays so (revised 2026-12-17 after the Rallly review, where verified "not touched" rows tagged auth).
 
 Risk-tag reviewers default to:
 

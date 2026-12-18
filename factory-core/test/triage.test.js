@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decide } from '../lib/triage.js';
+import { decide, readGoal } from '../lib/triage.js';
 import { baseSections, makeFixture, runCli } from './helpers.js';
 
 // An impact answer with only the fields triage reads.
 const r = (o = {}) => ({ status: 'complete', risk_tags: {}, contracts: [], outside_consumers: [], ...o });
 // The goal as triage reads it: `files` and `sections` are what the change touches.
-const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', files: ['src/a.js'], sections: ['backend'], ...o });
+const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', contractChanged: true, files: ['src/a.js'], sections: ['backend'], ...o });
 const contract = (id, by = ['ui']) => ({ contract: id, section: 'api', file: 'src/api/x.js', consumed_by_sections: by });
 const REVIEWERS = { auth: 'security', migrations: 'data' };
 const laneOf = (g, i, prev) => decide(goal(g), r(i), REVIEWERS, prev).lane;
@@ -34,6 +34,12 @@ test('triage: lane 2 for one contract crossed, 2 sections or a risk tag', () => 
 
 test('triage: a contract no other section consumes is not crossed, but is not trivial', () => {
   assert.equal(laneOf({}, { contracts: [contract('a', [])] }), 1);
+});
+
+test('triage: a contract is crossed only when the goal changes one; a target that merely lives in a contract file is not', () => {
+  assert.equal(laneOf({ contractChanged: false }, { contracts: [contract('a')] }), 1);
+  assert.equal(laneOf({ contractChanged: false }, { contracts: [contract('a'), contract('b')] }), 1);
+  assert.equal(laneOf({ contractChanged: false, compatibility: 'breaking' }, { contracts: [contract('a'), contract('b')] }), 3);
 });
 
 test('triage: lane 1 for one section and several files, lane 0 for one file', () => {
@@ -96,10 +102,11 @@ const fixture = (() => {
   };
 })();
 
-function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [], security = [] } = {}) {
+function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [], security = [], contract = [] } = {}) {
   const D = '[decided: Ana, 2026-12-16, D1]';
-  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '', '## Consumers', '',
-    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), '', '## Security and privacy', '', ...security.map((x) => `- ${x} ${D}`), ''].join('\n');
+  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
+    ...(contract.length ? ['## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', ...contract.map((c) => `| \`h\` | fn | no | 1 | ${c} | ${D} |`), ''] : []), '## Consumers', '',
+    ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), '', '## Security and privacy', '', ...security.map((x) => `- ${x}${x.includes(' [') ? '' : ` ${D}`}`), ''].join('\n');
   writeFileSync(join(root, 'goal.md'), text);
   return 'goal.md';
 }
@@ -138,6 +145,14 @@ test('factory triage: tests and docs are not sections touched; paths an Implemen
   assert.deepEqual([named.lane, named.reasons], [1, ['3 file(s) in backend']]);
 });
 
+test('factory triage: a Contract row that adds, removes or renames changes the contract; a `change` row keeps its shape', () => {
+  const root = fixture();
+  const changed = (contract) => readGoal(root, join(root, goalFile(root, ['src/api/history.js'], { contract }))).contractChanged;
+  assert.equal(changed([]), false);
+  assert.equal(changed(['change']), false, 'a behaviour change inside the same shape');
+  for (const c of ['add', 'remove', 'a → b']) assert.equal(changed([c]), true, c);
+});
+
 test('factory triage: compatibility is breaking only when its value says so', () => {
   const root = fixture();
   const lane = (o) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], o)]).j.lane;
@@ -154,7 +169,18 @@ test('factory triage: a Security and privacy row that names an auth, permission 
   assert.ok(d.reasons.includes('Security and privacy names an auth change: Idle timeout'), d.reasons.join('; '));
   assert.equal(t(['pii: the export now holds personal data']).lane, 2);
   assert.equal(t(['Roles and permissions: only admins may restore']).lane, 2);
-  for (const none of ['Permissions: none', 'auth: no change', 'Session handling: unchanged; the cookie stays', 'Risk tags: none on the reached sections', 'Signing: what is signed stays the same']) assert.equal(t([none]).lane, 0, none);
+  for (const none of ['Permissions: none', 'auth: no change', 'Session handling: unchanged; the cookie stays', 'Risk tags: none on the reached sections', 'Signing: what is signed stays the same',
+    'auth: no risk tag on the reached section', 'auth: edits one event; the login endpoints and their checks are not touched', 'auth: adds a rejection and touches no login or session code',
+    'auth: admin access is still required [verified: src/security/permissions.js:1]', 'payments: the billing webhook is not changed', 'payments: the Stripe call is in a branch this goal leaves alone']) assert.equal(t([none]).lane, 0, none);
+});
+
+test('factory triage: a Security and privacy row that names a payment, billing, plan or entitlement change is a payments risk', () => {
+  const root = fixture();
+  const t = (security) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], { security })]).j;
+  const d = t(['payments: the plan check moves to the poll space [verified: src/security/permissions.js:1]']);
+  assert.deepEqual([d.lane, d.reviewers.forced_by_risk], [2, [{ tag: 'payments', reviewer: 'security' }]]);
+  assert.ok(d.reasons.includes('Security and privacy names a payments change: payments'), d.reasons.join('; '));
+  assert.deepEqual(t(['Entitlements: only Pro spaces may turn sharing on']).reviewers.forced_by_risk.map((f) => f.tag), ['payments']);
 });
 
 test('factory triage: sections.json risk_reviewers overrides the default reviewer', () => {
