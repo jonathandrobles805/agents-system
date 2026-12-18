@@ -124,7 +124,7 @@ Follow each from where it starts to where its data ends up, one step per part, i
 
 Write a one- or two-sentence `summary` for each. A category the scan found signals for cannot be `absent`. Facts and problems you write for the catalog and coverage go in `phase-1.json` too (`FACT-...` and `PROB-...`), each with evidence.
 
-**The coverage**, in `architecture/data/phase-1.json`: ten checks every Phase 1 must answer. The parts' four answers are your main source: read them all. Write a fact or problem for what you find, then link it.
+**The coverage**, in `architecture/data/phase-1.json`: sixteen checks every Phase 1 must answer. The parts' four answers are your main source: read them all. Write a fact or problem for what you find, then link it.
 
 | Check | Find |
 |---|---|
@@ -133,6 +133,14 @@ Write a one- or two-sentence `summary` for each. A category the scan found signa
 | `failure_observability` | For each outside service and store: what happens when it fails, whether errors are swallowed, and how anyone would notice |
 | `deployment_reality` | What each environment runs and from which branch or tag (CI files), and what lives outside the repository |
 | `stride_spoofing`, `stride_tampering`, `stride_repudiation`, `stride_information_disclosure`, `stride_denial_of_service`, `stride_elevation_of_privilege` | One entry per threat: where this system is open to it, or why it is not |
+| `coupling` | Parts so tied together that one cannot change, be tested or be deployed without the other |
+| `duplicated_responsibilities` | The same job done in more than one place, so the copies can drift apart |
+| `data_ownership` | Which part owns each piece of data, and where more than one part writes it |
+| `scalability` | What stops working first as users or data grow, and why |
+| `performance` | Heavy work on a path a user waits for, missing indexes, unbounded queries |
+| `maintenance` | What is hard to change, test or upgrade, and why |
+
+A concern names a harm this project has or risks. "Uses X, and Y exists" is not a concern.
 
 Each entry: `status` (`covered`, `not_applicable` or `unknown`), a short `summary`, `refs` (the FACT, PROB or Q IDs that cover it, required for `covered`) and `evidence`. Use `not_applicable` only with evidence that it cannot happen here.
 

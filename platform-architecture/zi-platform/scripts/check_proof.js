@@ -98,6 +98,31 @@ function checkOwner({ label, evidence }, answers) {
 }
 
 // Scan evidence says "the scan searched this category". It must name a category the scan really searched.
+// Registry proof must be exactly what dependency_health.js read, so no one can type a version or date by hand.
+let healthCache = null;
+function checkRegistry(project, { label, evidence }) {
+  if (!healthCache || healthCache.project !== project) {
+    const file = path.join(project, 'architecture', 'data', 'dependency-health.json');
+    healthCache = { project, data: fs.existsSync(file) ? readJson(file) : null };
+  }
+  const found = (healthCache.data?.packages ?? []).some((p) => (p.evidence ?? []).some((e) => e.package === evidence.package && e.field === evidence.field && e.value === evidence.value));
+  return found ? null : `${label}: registry proof for ${evidence.package} (${evidence.field} = ${evidence.value}) is not what dependency_health.js read. Run it again; never write registry proof by hand.`;
+}
+
+// Web proof cannot be opened here (no network from scripts): the Verifier opens each page. Here the address must be
+// one the Researcher listed as a source it read, so every web claim points at a recorded source.
+let sourcesCache = null;
+function checkWeb(project, { label, evidence }) {
+  if (!sourcesCache || sourcesCache.project !== project) {
+    const dir = path.join(project, 'architecture', 'data', 'research');
+    const urls = new Set();
+    if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) for (const s of readJson(path.join(dir, f)).sources ?? []) urls.add(s.url);
+    sourcesCache = { project, urls };
+  }
+  const url = String(evidence.url ?? '').split('#')[0];
+  return sourcesCache.urls.has(url) ? null : `${label}: ${evidence.url} is not one of the sources a Researcher file lists. Add it to that file's sources, with its kind and title.`;
+}
+
 function checkScanEvidence(project, { label, evidence }) {
   const file = path.join(project, 'architecture', 'scan.json');
   if (!fs.existsSync(file)) return `${label}: cites the scan, but architecture/scan.json does not exist.`;
@@ -196,6 +221,7 @@ export function checkProof(project, { only } = {}) {
     { name: 'phase-1.json', file: path.join(arch, 'data', 'phase-1.json') },
     ...listed(path.join(arch, 'data', 'areas'), 'areas'),
     ...listed(path.join(arch, 'data', 'gaps'), 'gaps'),
+    ...listed(path.join(arch, 'data', 'research'), 'research'),
   ].filter((s) => (!only || only.includes(s.name) || only.some((o) => s.name.startsWith(`${o}/`))) && fs.existsSync(s.file));
   const problems = [];
   let checked = 0;
@@ -223,7 +249,9 @@ export function checkProof(project, { only } = {}) {
       const label = `${source.name} ${item.label.replace(/^root /, '')}`;
       const problem = item.evidence.type === 'code' ? checkCode(project, { ...item, label }, cache, guard)
         : item.evidence.type === 'scan' ? checkScanEvidence(project, { ...item, label })
-          : checkOwner({ ...item, label }, answers);
+          : item.evidence.type === 'registry' ? checkRegistry(project, { ...item, label })
+            : item.evidence.type === 'web' ? checkWeb(project, { ...item, label })
+              : checkOwner({ ...item, label }, answers);
       if (problem) problems.push(problem);
     }
   }

@@ -256,7 +256,84 @@ export const COVERAGE_CHECKS = {
   stride_information_disclosure: 'STRIDE information disclosure: data reaching someone who should not see it',
   stride_denial_of_service: 'STRIDE denial of service: making the platform unavailable',
   stride_elevation_of_privilege: 'STRIDE elevation of privilege: gaining rights one should not have',
+  coupling: 'Which parts depend on each other so tightly that one cannot change without the other',
+  duplicated_responsibilities: 'The same job done in more than one place, so the copies can drift apart',
+  data_ownership: 'Which part owns each piece of data, and where more than one part writes it',
+  scalability: 'What stops working first as users or data grow, and why',
+  performance: 'Where the platform is slow or does heavy work on a path a user waits for',
+  maintenance: 'What is hard to change, test or upgrade, and why',
 };
+
+// ---------- reference platforms (step 1.6b) ----------
+
+export const researchSlug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export function researchProblems(p, data) {
+  const problems = [];
+  const answers = new Set((data.owner_answers ?? []).map((a) => a.id));
+  const dir = path.join(p.arch, 'data', 'research');
+  for (const ref of data.reference_platforms ?? []) {
+    const slug = researchSlug(ref.name);
+    const file = path.join(dir, `${slug}.json`);
+    const label = `research/${slug}.json`;
+    if (!exists(file)) {
+      problems.push(`${label} is missing: start a fresh Researcher (agents/researcher.md) for ${ref.name}.`);
+      continue;
+    }
+    let r;
+    try {
+      r = readJson(file);
+    } catch (error) {
+      problems.push(`${label} is not valid JSON: ${error.message}`);
+      continue;
+    }
+    const errors = validate('research.json', r, label);
+    if (errors.length) {
+      problems.push(...errors);
+      continue;
+    }
+    if (r.platform !== ref.name) problems.push(`${label}: platform is "${r.platform}", not "${ref.name}".`);
+    const kinds = new Set(r.sources.map((s) => s.kind));
+    if (!kinds.has('official')) problems.push(`${label}: no official page among the sources. Read the product's own site or help pages first.`);
+    if (!kinds.has('api_docs') && !r.no_api_docs) problems.push(`${label}: no API docs among the sources. Read them, or say in no_api_docs why there are none and where you searched.`);
+    for (const w of r.workflows) if (!w.liked_because.some((e) => e.type === 'owner' && answers.has(e.answer))) problems.push(`${label} ${w.id}: liked_because must cite what the owner said (an owner answer).`);
+    for (const d of r.differences) if (!d.owner_need.some((e) => e.type === 'owner' && answers.has(e.answer))) problems.push(`${label} ${d.id}: owner_need must cite the owner's own words about what they need.`);
+    const items = [...r.workflows.flatMap((w) => w.steps.map((s) => ({ id: w.id, evidence: s.evidence }))), ...r.differences, ...r.seen, ...r.guesses];
+    for (const item of items) if (!item.evidence.some((e) => e.type === 'web')) problems.push(`${label} ${item.id}: needs a web page as proof.`);
+    for (const g of r.guesses) if (!/\b(probably|likely|may|might|appears|seems|suggests)\b/i.test(g.statement)) problems.push(`${label} ${g.id}: a guess must read as one ("probably", "likely"...), so no one takes it for something seen.`);
+  }
+  return problems;
+}
+
+// An unknown is not finished until someone owns it and there is a plan to answer it.
+export function unknownProblems(label, item) {
+  const problems = [];
+  if (!String(item.who_resolves ?? '').trim()) problems.push(`${label}: unknown, but who_resolves does not say who will answer it.`);
+  if (String(item.plan ?? '').trim().length < 10) problems.push(`${label}: unknown, but plan does not say how it will be answered.`);
+  return problems;
+}
+
+// Every owner answer is judged clear or not. One that is unclear or contradictory needs a follow-up question,
+// unless the owner then said they do not know (and that unknown has an owner and a plan).
+export function clarityProblems(data) {
+  const problems = [];
+  const answers = data.owner_answers ?? [];
+  const ids = new Set(answers.map((a) => a.id));
+  const followed = new Set(answers.map((a) => a.follow_up_of).filter(Boolean));
+  const unknownCites = new Set([
+    ...Object.values(data.topics ?? {}).filter((t) => t.status === 'unknown').flatMap((t) => ownerEvidenceIds(t.evidence)),
+    ...(data.open_questions ?? []).filter((q) => q.status === 'unknown').flatMap((q) => ownerEvidenceIds([q.resolution, ...(q.evidence ?? [])])),
+  ]);
+  for (const a of answers) {
+    if (!a.clarity) problems.push(`${a.id}: say whether the answer is clear, unclear or contradictory (clarity).`);
+    else if (a.clarity !== 'clear') {
+      if (!String(a.clarity_reason ?? '').trim()) problems.push(`${a.id}: ${a.clarity}, but clarity_reason does not say why.`);
+      if (!followed.has(a.id) && !unknownCites.has(a.id)) problems.push(`${a.id} is ${a.clarity}: ask a follow-up question (record it with follow_up_of: "${a.id}"), or let the owner mark it unknown.`);
+    }
+    if (a.follow_up_of && !ids.has(a.follow_up_of)) problems.push(`${a.id}: follows up ${a.follow_up_of}, which is not an answer.`);
+  }
+  return problems;
+}
 
 export function coverageProblems(data) {
   const problems = [];
@@ -326,7 +403,8 @@ export const CHECKS = {
   async scans_complete(ctx) {
     if (!exists(ctx.p.scan)) return ['architecture/scan.json does not exist. Run: inspect_project.js scan'];
     const inspect = await sibling('inspect_project.js');
-    return inspect.checkScan(ctx.p.project);
+    const health = await sibling('dependency_health.js');
+    return [...inspect.checkScan(ctx.p.project), ...health.healthProblems(ctx.p.project)];
   },
 
   async areas_planned(ctx) {
@@ -429,6 +507,13 @@ export const CHECKS = {
         problems.push(`topic ${name}: marked ${topic.status} but cites no owner answer. Only the owner can answer it or mark it unknown.`);
       }
     }
+    problems.push(...clarityProblems(data));
+    for (const [name, topic] of Object.entries(data.topics)) {
+      if (topic.status === 'unknown') problems.push(...unknownProblems(`topic ${name}`, topic));
+      if (name === 'decisions_that_must_stay' && topic.status !== 'unknown' && !(topic.items ?? []).length) {
+        problems.push('topic decisions_that_must_stay: list each decision in items, with why it must stay.');
+      }
+    }
     const perRound = new Map();
     for (const a of data.owner_answers) perRound.set(a.round, (perRound.get(a.round) ?? 0) + 1);
     for (const [round, count] of perRound) {
@@ -450,6 +535,10 @@ export const CHECKS = {
       if (q.kind === 'conflict' && (q.sides ?? []).length < 2) problems.push(`${q.id}: a conflict needs both sides written down.`);
       if (q.status === 'resolved' && q.resolution?.type !== 'owner') problems.push(`${q.id}: resolved, but not by an owner answer.`);
       if (q.status === 'unknown' && !ownerEvidenceIds([q.resolution]).length) problems.push(`${q.id}: only the owner can mark it unknown; cite that answer in resolution.`);
+      if (q.status === 'unknown') {
+        if (typeof q.critical !== 'boolean') problems.push(`${q.id}: an unknown must say whether it is critical (critical: true or false).`);
+        problems.push(...unknownProblems(q.id, q));
+      }
     }
     return problems;
   },
@@ -478,6 +567,13 @@ export const CHECKS = {
     // Format first, then truth: every claim must be judged "supported" by a Verifier that did not write it.
     const verify = await sibling('verify_claims.js');
     return verify.verificationProblems(ctx.p.project);
+  },
+
+  async research_done(ctx) {
+    const problems = [];
+    const data = loadData(ctx.p, problems);
+    if (!data) return problems;
+    return researchProblems(ctx.p, data);
   },
 
   async gaps_hunted(ctx) {

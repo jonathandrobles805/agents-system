@@ -136,7 +136,7 @@
   },
   "$defs": {
     "evidence": {
-      "description": "Proof for a claim. Code proof quotes text that is really at that line. Owner proof quotes the owner's recorded answer. Scan proof cites a catalog category the scan searched, for claims of absence. check_proof.js checks all three.",
+      "description": "Proof for a claim. Code proof quotes text that is really at that line. Owner proof quotes the owner's recorded answer. Scan proof cites a catalog category the scan searched, for claims of absence. Web proof quotes a page the Researcher read; registry proof is a package record dependency_health.js fetched. check_proof.js checks each kind; the Verifier opens web pages.",
       "oneOf": [
         {
           "type": "object",
@@ -202,6 +202,58 @@
             "category": {
               "type": "string",
               "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "url",
+            "quote"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "web"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 6
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "package",
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "registry"
+            },
+            "package": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "enum": [
+                "latest",
+                "modified",
+                "deprecated",
+                "not_found"
+              ]
+            },
+            "value": {
+              "type": "string"
             }
           }
         }
@@ -356,6 +408,38 @@
         },
         "evidence": {
           "$ref": "#/$defs/evidence_list"
+        },
+        "health": {
+          "description": "From dependency_health.js: current, outdated (a newer major version exists), unmaintained (deprecated, or no release for two years), or unknown (not on a registry the script reads).",
+          "type": "object",
+          "required": [
+            "status",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "current",
+                "outdated",
+                "unmaintained",
+                "unknown"
+              ]
+            },
+            "latest": {
+              "type": "string"
+            },
+            "last_publish": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 3
+            },
+            "evidence": {
+              "$ref": "#/$defs/evidence_list"
+            }
+          }
         }
       }
     },

@@ -21,6 +21,11 @@ const TOPIC_TITLES = {
   private_data: 'What data is private',
   changes_most_often: 'What changes most often',
   budget_laws_and_what_must_stay: 'Budget, laws and what must stay',
+  problem_it_solves: 'The problem it solves',
+  users_and_organizations: 'Users and organizations',
+  business_capabilities: 'What the business must be able to do',
+  what_it_should_become: 'What it should become',
+  decisions_that_must_stay: 'Decisions that must stay, and why',
 };
 const SOURCE_WORDS = { answered: 'Owner', from_code: 'Code', unknown: 'Unknown (owner)' };
 
@@ -29,7 +34,7 @@ let verdicts = {};
 const verified = (id) => VERDICT_WORDS[verdicts[id]?.verdict] ?? 'not yet';
 
 const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
-const proof = (list) => (list ?? []).map((e) => (e.type === 'code' ? `\`${e.file}:${e.line}\`` : e.type === 'scan' ? `scan of ${e.category}` : `owner ${e.answer}`)).join(', ') || 'none';
+const proof = (list) => (list ?? []).map((e) => (e.type === 'code' ? `\`${e.file}:${e.line}\`` : e.type === 'scan' ? `scan of ${e.category}` : e.type === 'web' ? `<${e.url}>` : e.type === 'registry' ? `npm ${e.field}` : `owner ${e.answer}`)).join(', ') || 'none';
 
 function table(headers, rows) {
   if (!rows.length) return '_None._\n';
@@ -50,7 +55,8 @@ function inventory(today, map) {
   out += `## Parts\n\n${table(['ID', 'Name', 'Kind', 'Job', 'Proof'], today.parts.map((p) => [p.id, p.name, p.kind, p.job, proof(p.evidence)]))}`;
   out += `\n## Connections\n\n${table(['From', 'To', 'How', 'What', 'Proof'], today.connections.map((c) => [name(c.from), name(c.to), c.kind, c.what ?? '', proof(c.evidence)]))}`;
   out += `\n## Data\n\n${table(['Name', 'Kind', 'Kept in', 'Fields', 'Private', 'Proof'], today.data.map((d) => [d.name, d.kind, name(d.store), (d.fields ?? []).join(', '), d.private ? 'yes' : '', proof(d.evidence)]))}`;
-  out += `\n## Dependencies\n\n${table(['Package', 'Version', 'Imported', 'Proof'], today.dependencies.map((d) => [d.name, d.version ?? '', d.imported === true ? 'yes' : d.imported === false ? 'not found in imports' : 'unknown', proof(d.evidence)]))}`;
+  const health = (d) => (d.health ? `${d.health.status}${d.health.status === 'current' ? '' : `: ${d.health.reason}`}` : 'not checked');
+  out += `\n## Dependencies\n\n${table(['Package', 'Version', 'Imported', 'Up to date', 'Proof'], today.dependencies.map((d) => [d.name, d.version ?? '', d.imported === true ? 'yes' : d.imported === false ? 'not found in imports' : 'unknown', health(d), proof(d.evidence)]))}`;
   out += `\n## Hosting\n\n${table(['What', 'Proof'], today.hosting.map((h) => [h.what, proof(h.evidence)]))}`;
   for (const action of today.key_actions) {
     out += `\n## Workflow (${String(action.type ?? 'workflow').replaceAll('_', ' ')}): ${action.name}\n\n`;
@@ -74,20 +80,33 @@ function overview(data) {
   let out = `# Project overview\n\n${data.project}. What the owner wants, in the owner's words. Unknown means the owner said it is not known yet.\n\n`;
   out += table(['Topic', 'Answer', 'Source', 'Proof'], Object.keys(TOPIC_TITLES).filter((t) => data.topics?.[t]).map((t) => {
     const topic = data.topics[t];
-    return [TOPIC_TITLES[t], topic.answer, SOURCE_WORDS[topic.status], proof(topic.evidence)];
+    const extra = topic.status === 'unknown' ? ` Who will answer: ${topic.who_resolves ?? '?'}. Plan: ${topic.plan ?? '?'}` : (topic.items ?? []).map((x) => ` ${x.decision}: because ${x.why}.`).join('');
+    return [TOPIC_TITLES[t], topic.answer + extra, SOURCE_WORDS[topic.status], proof(topic.evidence)];
   }));
   if (data.wishes?.length) {
     out += `\n## Wishes, not decisions\n\nThe owner asked for these. They are design choices, so they are weighed in Phase 3, not decided here.\n\n`;
     out += table(['ID', 'Wish', 'Proof'], data.wishes.map((w) => [w.id, w.statement, proof(w.evidence)]));
   }
-  out += `\n## Owner answers\n\n${table(['ID', 'Asked', 'Answer'], data.owner_answers.map((a) => [a.id, a.question, a.answer]))}`;
+  out += `\n## Owner answers\n\n${table(['ID', 'Asked', 'Answer', 'Clear?'], data.owner_answers.map((a) => [a.id, a.question, a.answer, `${a.clarity ?? ''}${a.clarity_reason ? `: ${a.clarity_reason}` : ''}${a.follow_up_of ? ` (follows up ${a.follow_up_of})` : ''}`]))}`;
   return out;
 }
 
-function references(data) {
+function references(data, research) {
   let out = `# Products the owner likes\n\nUp to three, with what the owner likes about each.\n\n`;
   out += table(['Product', 'Link', 'What the owner likes', 'Proof'], data.reference_platforms.map((r) => [r.name, r.url, r.liked, proof(r.evidence)]));
+  for (const r of research) {
+    out += `\n## ${r.platform}: what its own pages show\n\nRead from ${r.sources.length} pages (${r.sources.filter((s) => s.kind !== 'other').length} official or API docs).${r.no_api_docs ? ` No API docs: ${r.no_api_docs.why}` : ''}\n`;
+    for (const w of r.workflows) out += `\n**${w.name}** (liked: ${proof(w.liked_because)})\n\n${w.steps.map((s, i) => `${i + 1}. ${s.what} (${proof(s.evidence)}; verified: ${verified(`${w.id}.${i + 1}`)})`).join('\n')}\n`;
+    if (r.differences.length) out += `\n### How it differs from what this owner needs\n\n${table(['ID', 'Difference', 'Owner need', 'Proof', 'Verified'], r.differences.map((d) => [d.id, d.difference, proof(d.owner_need), proof(d.evidence), verified(d.id)]))}`;
+    if (r.seen.length) out += `\n### Seen on its pages\n\n${table(['ID', 'Fact', 'Proof', 'Verified'], r.seen.map((x) => [x.id, x.statement, proof(x.evidence), verified(x.id)]))}`;
+    if (r.guesses.length) out += `\n### Guesses about how it is built (not seen)\n\n${table(['ID', 'Guess', 'Why', 'Proof', 'Verified'], r.guesses.map((g) => [g.id, g.statement, g.why, proof(g.evidence), verified(g.id)]))}`;
+  }
   return out;
+}
+
+function researchFiles(project) {
+  const dir = path.join(project, 'architecture', 'data', 'research');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => readJson(path.join(dir, f))) : [];
 }
 
 function findings(data) {
@@ -102,7 +121,7 @@ function findings(data) {
 }
 
 function openQuestions(data) {
-  return `# Guesses and conflicts\n\nAn open question is asked again. Only the owner can resolve one or mark it unknown.\n\n${table(['ID', 'Kind', 'Question', 'Sides', 'Status', 'Settled by'], data.open_questions.map((q) => [q.id, q.kind, q.statement, (q.sides ?? []).join(' / '), q.status, q.resolution ? proof([q.resolution]) : '']))}`;
+  return `# Guesses and conflicts\n\nAn open question is asked again. Only the owner can resolve one or mark it unknown.\n\n${table(['ID', 'Kind', 'Question', 'Sides', 'Status', 'Settled by', 'Who will answer, and how'], data.open_questions.map((q) => [q.id, q.kind, q.statement, (q.sides ?? []).join(' / '), `${q.status}${q.critical ? ' (critical)' : ''}`, q.resolution ? proof([q.resolution]) : '', q.status === 'unknown' ? `${q.who_resolves ?? '?'}: ${q.plan ?? '?'}` : '']))}`;
 }
 
 function assessment(data, gaps) {
@@ -138,7 +157,7 @@ function phase1Files(project) {
   if (today) files['current-system-inventory.md'] = NOTICE(['today.json', 'map.json']) + inventory(today, map);
   if (data) {
     if (Object.keys(data.topics ?? {}).length) files['project-overview.md'] = NOTICE(['data/phase-1.json']) + overview(data);
-    if (data.reference_platforms?.length || Object.keys(data.topics ?? {}).length) files['reference-platforms.md'] = NOTICE(['data/phase-1.json']) + references(data);
+    if (data.reference_platforms?.length || Object.keys(data.topics ?? {}).length) files['reference-platforms.md'] = NOTICE(['data/phase-1.json', 'data/research/']) + references(data, researchFiles(project));
     if (data.facts?.length || data.open_questions?.length || Object.keys(data.catalog ?? {}).length || Object.keys(data.coverage ?? {}).length) {
       files['findings.md'] = NOTICE(['data/phase-1.json']) + findings(data);
       files['open-questions.md'] = NOTICE(['data/phase-1.json']) + openQuestions(data);

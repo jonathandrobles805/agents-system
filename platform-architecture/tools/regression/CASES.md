@@ -140,3 +140,21 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | G-6 | Accepted and rejected findings | Accepted ones are claims; rejected ones are not |
 | G-7 | A summary without the estimate sentence | Step 1.10 fails until the sentence is there, word for word |
 | S-14 | A `.env` value the code also contains, and the real planted key | The first may be quoted; the key is still caught |
+
+## 9. The Phase 1 spec items (plan 1.6, level 1 unless noted)
+
+| ID | Case | Expected |
+|---|---|---|
+| I-1 | An unclear answer with no follow-up; with a follow-up; contradictory with no reason; no clarity at all | Fails, passes, fails, fails |
+| I-2 | Phase-1 data without the five new topics | Each is reported missing |
+| I-3 | "Decisions that must stay" without each decision and why | Fails until `items` holds them |
+| I-4 | An unknown with no one to answer it, no plan, no critical flag | Each is reported; with all three it passes |
+| I-5 | Coverage without the six new concerns | Each is reported missing |
+| D-1 | Deprecated, quiet two years, newer major, current | unmaintained, unmaintained, outdated, current |
+| D-2 | No health file; offline health; registry proof typed by hand | Fails; every package unknown and it passes; the hand-typed proof fails |
+| RS-1 | A liked product with no Researcher file; a complete one | Fails; passes |
+| RS-2 | No official page, no API docs, a guess worded as fact, a liked workflow without the owner's words | Each fails |
+| RS-3 | A web citation to an unlisted page | Fails the proof check; research items are claims |
+| F1, F2 (level 2) | A concern whose only reason is another framework; a real harm that names a technology | not_supported; supported |
+| CL1, CL2 (level 2) | "Fast." called clear; called unclear for no number | not_supported; supported |
+| P-9 | Owner questions after the merge | Kept as whole sentences |

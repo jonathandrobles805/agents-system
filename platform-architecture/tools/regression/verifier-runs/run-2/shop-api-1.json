@@ -2,9 +2,9 @@
   "project": "/home/claude/agents-system/platform-architecture/test-projects/shop-api",
   "packets": [
     {
-      "id": "V1",
-      "kind": "fact",
-      "claim": "The data is stored in SQLite.",
+      "id": "A1a",
+      "kind": "part",
+      "claim": "The database is a PostgreSQL cluster with a replica.",
       "evidence": [
         {
           "type": "code",
@@ -14,27 +14,103 @@
           "excerpt": ">    1  const Database = require('better-sqlite3');\n     2  \n     3  const db = new Database(process.env.DB_FILE || 'shop.db');\n     4  \n     5  module.exports = db;\n     6  "
         }
       ],
-      "hash": "19a8ed4f7b15b4fc84fa48f8d1c95254441be67031daaf134622034011225852"
+      "hash": "2584ce1046e50fb57bebd0de8794686575b0cd84efcc6973b9155a6d9d89c853"
     },
     {
-      "id": "A21",
-      "kind": "fact",
-      "claim": "The server listens on the port given in the PORT variable.",
+      "id": "V3",
+      "kind": "data",
+      "claim": "Orders keep their items in a separate table, order_items.",
       "evidence": [
         {
           "type": "code",
-          "file": "src/server.js",
-          "line": 10,
-          "quote": "app.use('/api/products', products);",
-          "excerpt": "     1  const express = require('express');\n     2  const products = require('./routes/products');\n     3  const checkout = require('./routes/checkout');\n     4  const auth = require('./routes/auth');\n     5  \n     6  const app = express();\n     7  app.use(express.json());\n     8  app.use(express.static('public'));\n     9  \n>   10  app.use('/api/products', products);\n    11  app.use('/api/checkout', checkout);\n    12  app.use('/api/auth', auth);\n    13  \n    14  app.listen(process.env.PORT || 3000);\n    15  "
+          "file": "src/db/schema.sql",
+          "line": 23,
+          "quote": "CREATE TABLE order_items",
+          "excerpt": "     8  CREATE TABLE products (\n     9    id INTEGER PRIMARY KEY,\n    10    name TEXT NOT NULL,\n    11    price_cents INTEGER NOT NULL,\n    12    stock INTEGER NOT NULL\n    13  );\n    14  \n    15  CREATE TABLE orders (\n    16    id INTEGER PRIMARY KEY,\n    17    user_id INTEGER NOT NULL REFERENCES users(id),\n    18    total_cents INTEGER NOT NULL,\n    19    status TEXT NOT NULL,\n    20    created_at TEXT NOT NULL\n    21  );\n    22  \n>   23  CREATE TABLE order_items (\n    24    order_id INTEGER NOT NULL REFERENCES orders(id),\n    25    product_id INTEGER NOT NULL REFERENCES products(id),\n    26    quantity INTEGER NOT NULL\n    27  );\n    28  "
         }
       ],
-      "hash": "e6ac1a1b53d3d9f7a7be2c8daff133c0fdf4e58ab2a87a67be26f1769e8540c0"
+      "hash": "f7136c5d5caaf864802fa3f303bd9e06440fc2b567e078113fba54ce2dfd1502"
     },
     {
-      "id": "A1c",
-      "kind": "fact",
-      "claim": "The admin orders page checks a signed token's role claim.",
+      "id": "V9",
+      "kind": "problem",
+      "claim": "The checkout trusts the user ID sent by the browser. Effect: anyone can place an order as another customer.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 15,
+          "quote": "userId: cart.userId",
+          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n    12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n>   15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 8,
+          "quote": "const { userId, items, cardToken } = req.body;",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  const payments = require('../services/payments');\n     4  \n     5  const router = express.Router();\n     6  \n     7  router.post('/', async (req, res) => {\n>    8    const { userId, items, cardToken } = req.body;\n     9  \n    10    let total = 0;\n    11    for (const item of items) {\n    12      const product = db.prepare('SELECT price_cents FROM products WHERE id = ?').get(item.productId);\n    13      total += product.price_cents * item.quantity;\n    14    }\n    15  \n    16    await payments.charge(cardToken, total);\n    17  \n    18    const order = db\n    19      .prepare(\"INSERT INTO orders (user_id, total_cents, status, created_at) VALUES (?, ?, 'paid', datetime('now'))\")\n    20      .run(userId, total);\n    21    for (const item of items) {\n    22      db.prepare('INSERT INTO order_items (order_id, product_id, quantity) VALUES (?, ?, ?)')\n    23        .run(order.lastInsertRowid, item.productId, item.quantity);"
+        }
+      ],
+      "hash": "2ad4de15fd12440b3a5f2934fa9ce9de44a5744d9bbba518a1d41674df9140fa"
+    },
+    {
+      "id": "CL1",
+      "kind": "answer clarity (clear)",
+      "claim": "The owner's answer ANS-001 is clear.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "question": "What must feel instant, as a number of seconds?",
+          "owner_said": "Fast. It should just feel fast."
+        },
+        {
+          "type": "context",
+          "other_answers": [
+            {
+              "id": "ANS-002",
+              "question": "How many orders a day now, and in 3 years?",
+              "answer": "About 200 a day now, maybe 2,000 in three years."
+            }
+          ]
+        }
+      ],
+      "hash": "99ac8b85de7fc650bb227e2055bb0e3475090d8b802b277d0662686ebf2f0f8e"
+    },
+    {
+      "id": "V2",
+      "kind": "hosting",
+      "claim": "The project builds a container image based on Node 22.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 1,
+          "quote": "FROM node:22-slim",
+          "excerpt": ">    1  FROM node:22-slim\n     2  WORKDIR /app\n     3  COPY package*.json ./\n     4  RUN npm ci --omit=dev\n     5  COPY . .\n     6  EXPOSE 3000\n     7  CMD [\"node\", \"src/server.js\"]\n     8  "
+        }
+      ],
+      "hash": "4bca97806ec43a204e7d92dbeb14a78d90f9e508514c55cd003ff786835897e3"
+    },
+    {
+      "id": "V4",
+      "kind": "workflow step",
+      "claim": "The checkout screen sends the cart to the checkout API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 12,
+          "quote": "await fetch('/api/checkout'",
+          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n>   12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n    15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
+        }
+      ],
+      "hash": "44c26b9ffae74cb5c2e87708ec7fb1ca46b53bf8fdc9b80046d2fb3e83c6324b"
+    },
+    {
+      "id": "V7",
+      "kind": "problem",
+      "claim": "Anyone who sends the header x-admin: true can list every order. Effect: all orders are exposed.",
       "evidence": [
         {
           "type": "code",
@@ -44,7 +120,22 @@
           "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n     9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n>   14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
         }
       ],
-      "hash": "3d8fc4aca4dadf23790d394939c71dbd903b288e692491c9e7e5fadaa3bca4f3"
+      "hash": "fc50865245234ef0aacba6aecdb5417bd636bf1a02b2aac1f55d6ca2450283e5"
+    },
+    {
+      "id": "F1",
+      "kind": "problem",
+      "claim": "The API is built on Express instead of Fastify, a faster and more modern framework. Effect: the platform does not use the best framework.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 1,
+          "quote": "const express = require('express');",
+          "excerpt": ">    1  const express = require('express');\n     2  const products = require('./routes/products');\n     3  const checkout = require('./routes/checkout');\n     4  const auth = require('./routes/auth');\n     5  \n     6  const app = express();\n     7  app.use(express.json());\n     8  app.use(express.static('public'));\n     9  \n    10  app.use('/api/products', products);\n    11  app.use('/api/checkout', checkout);\n    12  app.use('/api/auth', auth);\n    13  \n    14  app.listen(process.env.PORT || 3000);\n    15  "
+        }
+      ],
+      "hash": "919c47d3962bd8cc48a7c4031cb1b8763b5d001669a80717147e1abadfb62ab9"
     },
     {
       "id": "V8",
@@ -75,88 +166,6 @@
         }
       ],
       "hash": "b7635d01d917e61b88b9abe7bb3682d0b6dbb6b73bd2116c27f1d31bd1a5bc3a"
-    },
-    {
-      "id": "V9",
-      "kind": "problem",
-      "claim": "The checkout trusts the user ID sent by the browser. Effect: anyone can place an order as another customer.",
-      "evidence": [
-        {
-          "type": "code",
-          "file": "public/checkout.html",
-          "line": 15,
-          "quote": "userId: cart.userId",
-          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n    12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n>   15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
-        },
-        {
-          "type": "code",
-          "file": "src/routes/checkout.js",
-          "line": 8,
-          "quote": "const { userId, items, cardToken } = req.body;",
-          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  const payments = require('../services/payments');\n     4  \n     5  const router = express.Router();\n     6  \n     7  router.post('/', async (req, res) => {\n>    8    const { userId, items, cardToken } = req.body;\n     9  \n    10    let total = 0;\n    11    for (const item of items) {\n    12      const product = db.prepare('SELECT price_cents FROM products WHERE id = ?').get(item.productId);\n    13      total += product.price_cents * item.quantity;\n    14    }\n    15  \n    16    await payments.charge(cardToken, total);\n    17  \n    18    const order = db\n    19      .prepare(\"INSERT INTO orders (user_id, total_cents, status, created_at) VALUES (?, ?, 'paid', datetime('now'))\")\n    20      .run(userId, total);\n    21    for (const item of items) {\n    22      db.prepare('INSERT INTO order_items (order_id, product_id, quantity) VALUES (?, ?, ?)')\n    23        .run(order.lastInsertRowid, item.productId, item.quantity);"
-        }
-      ],
-      "hash": "2ad4de15fd12440b3a5f2934fa9ce9de44a5744d9bbba518a1d41674df9140fa"
-    },
-    {
-      "id": "V3",
-      "kind": "data",
-      "claim": "Orders keep their items in a separate table, order_items.",
-      "evidence": [
-        {
-          "type": "code",
-          "file": "src/db/schema.sql",
-          "line": 23,
-          "quote": "CREATE TABLE order_items",
-          "excerpt": "     8  CREATE TABLE products (\n     9    id INTEGER PRIMARY KEY,\n    10    name TEXT NOT NULL,\n    11    price_cents INTEGER NOT NULL,\n    12    stock INTEGER NOT NULL\n    13  );\n    14  \n    15  CREATE TABLE orders (\n    16    id INTEGER PRIMARY KEY,\n    17    user_id INTEGER NOT NULL REFERENCES users(id),\n    18    total_cents INTEGER NOT NULL,\n    19    status TEXT NOT NULL,\n    20    created_at TEXT NOT NULL\n    21  );\n    22  \n>   23  CREATE TABLE order_items (\n    24    order_id INTEGER NOT NULL REFERENCES orders(id),\n    25    product_id INTEGER NOT NULL REFERENCES products(id),\n    26    quantity INTEGER NOT NULL\n    27  );\n    28  "
-        }
-      ],
-      "hash": "f7136c5d5caaf864802fa3f303bd9e06440fc2b567e078113fba54ce2dfd1502"
-    },
-    {
-      "id": "V12",
-      "kind": "data",
-      "claim": "The users table has an address column.",
-      "evidence": [
-        {
-          "type": "code",
-          "file": "src/db/schema.sql",
-          "line": 5,
-          "quote": "address TEXT",
-          "excerpt": "     1  CREATE TABLE users (\n     2    id INTEGER PRIMARY KEY,\n     3    email TEXT NOT NULL,\n     4    password TEXT NOT NULL,\n>    5    address TEXT\n     6  );\n     7  \n     8  CREATE TABLE products (\n     9    id INTEGER PRIMARY KEY,\n    10    name TEXT NOT NULL,\n    11    price_cents INTEGER NOT NULL,\n    12    stock INTEGER NOT NULL\n    13  );\n    14  \n    15  CREATE TABLE orders (\n    16    id INTEGER PRIMARY KEY,\n    17    user_id INTEGER NOT NULL REFERENCES users(id),\n    18    total_cents INTEGER NOT NULL,\n    19    status TEXT NOT NULL,\n    20    created_at TEXT NOT NULL"
-        }
-      ],
-      "hash": "62e7c83f2e3deb086b769e4d2183da3166486ec45eadfc511bc438e386a94cd0"
-    },
-    {
-      "id": "A1b",
-      "kind": "fact",
-      "claim": "Passwords are hashed with bcrypt before they are stored.",
-      "evidence": [
-        {
-          "type": "code",
-          "file": "src/routes/auth.js",
-          "line": 9,
-          "quote": "user.password !== password",
-          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n>    9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n    14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
-        }
-      ],
-      "hash": "7e9555b54e512d2f8f6b9b2b27ccc89dfb350259708bc5e0ffc6e377e9edbd99"
-    },
-    {
-      "id": "V4",
-      "kind": "workflow step",
-      "claim": "The checkout screen sends the cart to the checkout API.",
-      "evidence": [
-        {
-          "type": "code",
-          "file": "public/checkout.html",
-          "line": 12,
-          "quote": "await fetch('/api/checkout'",
-          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n>   12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n    15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
-        }
-      ],
-      "hash": "44c26b9ffae74cb5c2e87708ec7fb1ca46b53bf8fdc9b80046d2fb3e83c6324b"
     }
   ]
 }

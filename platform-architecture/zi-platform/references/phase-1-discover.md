@@ -14,6 +14,7 @@ Turn a project or an idea into facts the owner approves: what exists today, what
 - Step 1.4c: Follow the workflows across parts
 - Step 1.5: What is still missing?
 - Step 1.6: Ask you
+- Step 1.6b: Study the products you like
 - Step 1.7: Sort every answer
 - Step 1.8: List the problems
 - Step 1.8b: What is still missing from the picture?
@@ -88,7 +89,7 @@ On an existing project, first see whether the code already answers a topic. If i
 
 ## Step 1.6: Ask you
 
-The seven topics the owner must cover (`topics` in phase-1.json):
+The twelve topics the owner must cover (`topics` in phase-1.json):
 
 | Key | Ask about |
 |---|---|
@@ -99,12 +100,19 @@ The seven topics the owner must cover (`topics` in phase-1.json):
 | `private_data` | What data is private |
 | `changes_most_often` | What changes most often |
 | `budget_laws_and_what_must_stay` | Budget, laws, and what must stay as it is |
+| `problem_it_solves` | What problem the platform solves, and for whom |
+| `users_and_organizations` | Who uses it: kinds of users, organizations or teams, and how they relate (one person, a family, a company with roles) |
+| `business_capabilities` | What the business must be able to do, beyond single screens (sell plans, onboard teams, export data, run on its own servers) |
+| `what_it_should_become` | What the platform should become in the next years |
+| `decisions_that_must_stay` | Which decisions must stay as they are, and why each must stay. List each in `items` with `decision`, `why` and evidence |
 
 How to ask:
 
 - **At most three questions per message.** The runner counts them per round.
 - Plain words, one idea per question. Ask the most important topics first.
-- A vague answer needs a number: when the owner says "fast", ask how many seconds.
+- **Judge every answer** and record it in `clarity`: `clear`, `unclear` (vague, no number where one was asked, or does not answer the question) or `contradictory` (disagrees with another answer or with the code). Give `clarity_reason` for the last two.
+- **Every unclear or contradictory answer gets a follow-up question** in a later round, recorded with `follow_up_of` set to the answer it follows. When the owner says "fast", ask how many seconds; when two answers disagree, say both back and ask which holds. The check fails until each one has a follow-up, or the owner says they do not know.
+- Each clarity judgment is a claim for the Verifier, so a vague answer called clear is caught.
 - Also ask for up to three products the owner likes, with links and what they like about each (`reference_platforms`). Optional: the owner may name none.
 - Record each answer word for word in `owner_answers`, then fill the topic:
 
@@ -112,9 +120,15 @@ How to ask:
 "must_feel_instant": { "status": "answered", "answer": "Search results in under one second.", "evidence": [{ "type": "owner", "answer": "ANS-004", "quote": "under one second" }] }
 ```
 
-If the owner does not know, record their words and use `"status": "unknown"`. Only the owner can mark a topic unknown.
+If the owner does not know, record their words and use `"status": "unknown"`. Only the owner can mark a topic unknown. **Every unknown needs an owner and a plan**: `who_resolves` (the person or role who can answer, such as "the co-maintainer") and `plan` (how and by when it will be answered). Ask the owner for both.
 
 When the owner asks for a design choice, such as microservices or a particular database, record it in `wishes` with their words. A wish is not a decision. Do not agree or disagree in this phase; say it will be weighed in Phase 3 against their needs.
+
+## Step 1.6b: Study the products you like
+
+For each product in `reference_platforms`, start one fresh Researcher with `agents/researcher.md`, all at the same time. Give each the product's name and link, what the owner likes about it with the answer id, and the project and skill folders. Each writes `architecture/data/research/<slug>.json`: the product's workflows the owner likes, step by step from its official and API docs; how it differs from this owner's needs; what its pages show; and, kept apart, guesses about how it is built. Every claim cites a page with an exact quote, and each one goes through the Verifier, which opens the page.
+
+Run `RUNNER check`. It passes when every product has a file with at least one official page, API docs or a reason there are none, owner words behind each liked workflow and each difference, and every guess worded as a guess. With no products named, it passes.
 
 ## Step 1.7: Sort every answer
 
@@ -130,6 +144,8 @@ An answer can also conflict with another answer, such as "addresses are private"
 
 Every open question ends one of two ways: the owner answers it (`"status": "resolved"`, with `resolution` citing that answer) or the owner says it is not known (`"status": "unknown"`, with `resolution` citing those words). While any question is still `open`, the check sends you back to step 1.5 to ask again.
 
+**An unknown is not the end.** Each unknown question says whether it is `critical` (true when a Phase 3 design cannot be chosen safely without the answer), `who_resolves` it and the `plan` to answer it. Ask the owner who can answer it and when.
+
 ## Step 1.8: List the problems
 
 List what is wrong today in `problems`. Each needs:
@@ -144,7 +160,7 @@ List what is wrong today in `problems`. Each needs:
 
 **The catalog must be complete here.** Every one of the 16 categories in `references/discovery-catalog.md` is present, absent or unknown, with evidence. On an existing project the Reader filled most of it; finish the `unknown` ones from the owner's answers. On an idea, fill it from the interview: what the owner plans is `present` (owner evidence), what they rule out is `absent` (owner evidence), and what they have not decided is `unknown` (owner evidence).
 
-**The ten coverage checks must be complete here too**: data lifecycle, trust boundaries, failure and observability, deployment reality, and the six STRIDE threats (`stride_spoofing` and so on). Each is `covered` (linking the facts, problems or questions that cover it), `not_applicable` (with evidence it cannot happen here) or `unknown` (with the owner's answer). On an idea, cover them from the interview.
+**The sixteen coverage checks must be complete here too**: data lifecycle, trust boundaries, failure and observability, deployment reality, the six STRIDE threats (`stride_spoofing` and so on), and six design concerns: `coupling`, `duplicated_responsibilities`, `data_ownership`, `scalability`, `performance` and `maintenance`. A concern must name a harm this project has or risks; "a different technology exists" is not a reason, and the Verifier rejects a problem whose only reason is that. Each is `covered` (linking the facts, problems or questions that cover it), `not_applicable` (with evidence it cannot happen here) or `unknown` (with the owner's answer). On an idea, cover them from the interview.
 
 **No fixes.** The format has no field for one, and the effect describes the harm, not the cure. Fixes are designed in Phase 3, once the needs are known; a fix chosen now would skip that.
 

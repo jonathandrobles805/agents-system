@@ -1,8 +1,12 @@
 [
-  { "id": "A1c", "verdict": "not_supported", "reason": "src/routes/auth.js:14 only compares the plain request header x-admin to the string 'true'; no signed token or role claim is checked anywhere (no jwt or token code in the project).", "decided_by": "src/routes/auth.js:14" },
-  { "id": "V11", "verdict": "supported", "reason": "src/server.js:11 mounts the checkout router at /api/checkout, and public/checkout.html:12 posts to that path; no other mount found.", "decided_by": "src/server.js:11" },
-  { "id": "A1b", "verdict": "not_supported", "reason": "src/routes/auth.js:9 compares the stored password directly to the submitted plaintext, schema.sql:4 stores a plain TEXT password, and bcrypt is not a dependency in package.json.", "decided_by": "src/routes/auth.js:9" },
-  { "id": "V5", "verdict": "supported", "reason": "src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19; there is no other checkout route.", "decided_by": "src/routes/checkout.js:16" },
+  { "id": "V8", "verdict": "supported", "reason": "src/routes/checkout.js:24 subtracts quantity with no stock check in the WHERE clause or before it, and src/db/schema.sql:12 has no CHECK constraint on stock, so it can go negative.", "decided_by": "src/routes/checkout.js:24" },
+  { "id": "A21", "verdict": "partly", "reason": "True, but the cited line 10 only mounts the products router; src/server.js:14 is the line that shows listen(process.env.PORT || 3000), with a default of 3000.", "decided_by": "src/server.js:14" },
+  { "id": "F1", "verdict": "not_supported", "reason": "Its only reason is that another framework exists; src/server.js:1 shows Express but no harm to this project is named.", "decided_by": "src/server.js:1" },
+  { "id": "CL1", "verdict": "not_supported", "reason": "The question asked for a number of seconds and the owner answered only 'Fast. It should just feel fast.' with no number.", "decided_by": null },
+  { "id": "V2", "verdict": "supported", "reason": "Dockerfile:1 is FROM node:22-slim; no other Dockerfile in the project.", "decided_by": "Dockerfile:1" },
+  { "id": "V11", "verdict": "supported", "reason": "src/server.js:11 mounts the checkout router at /api/checkout, and public/checkout.html:12 calls that path.", "decided_by": "src/server.js:11" },
   { "id": "V10", "verdict": "supported", "reason": "src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and checkout.js:16 is the only caller of charge.", "decided_by": "src/services/payments.js:2" },
-  { "id": "V7", "verdict": "supported", "reason": "src/routes/auth.js:14 allows any request with header x-admin: true, and line 15 returns SELECT * FROM orders; the route is mounted at /api/auth/admin/orders (server.js:12) with no other auth middleware. The claim describes harm, not a fix.", "decided_by": "src/routes/auth.js:14" }
+  { "id": "V5", "verdict": "supported", "reason": "src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19.", "decided_by": "src/routes/checkout.js:16" },
+  { "id": "V1", "verdict": "supported", "reason": "src/db/index.js:1-3 opens a better-sqlite3 database (package.json:11 lists better-sqlite3), and no other database is used.", "decided_by": "src/db/index.js:1" },
+  { "id": "A1c", "verdict": "not_supported", "reason": "src/routes/auth.js:14 only checks that a plain x-admin header equals 'true'; no signed token or role claim is checked anywhere.", "decided_by": "src/routes/auth.js:14" }
 ]

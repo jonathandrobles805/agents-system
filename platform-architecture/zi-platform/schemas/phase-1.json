@@ -48,6 +48,22 @@
           "answer": {
             "type": "string",
             "minLength": 1
+          },
+          "clarity": {
+            "description": "Is the answer clear enough to build on? unclear: vague, missing a number, or does not answer the question; contradictory: disagrees with another answer or the code. Each one that is not clear needs a follow-up answer.",
+            "enum": [
+              "clear",
+              "unclear",
+              "contradictory"
+            ]
+          },
+          "clarity_reason": {
+            "type": "string",
+            "minLength": 3
+          },
+          "follow_up_of": {
+            "type": "string",
+            "pattern": "^ANS-[0-9]{3,}$"
           }
         }
       }
@@ -62,7 +78,12 @@
         "if_it_is_down",
         "private_data",
         "changes_most_often",
-        "budget_laws_and_what_must_stay"
+        "budget_laws_and_what_must_stay",
+        "problem_it_solves",
+        "users_and_organizations",
+        "business_capabilities",
+        "what_it_should_become",
+        "decisions_that_must_stay"
       ],
       "additionalProperties": false,
       "properties": {
@@ -85,6 +106,21 @@
           "$ref": "#/$defs/topic"
         },
         "budget_laws_and_what_must_stay": {
+          "$ref": "#/$defs/topic"
+        },
+        "problem_it_solves": {
+          "$ref": "#/$defs/topic"
+        },
+        "users_and_organizations": {
+          "$ref": "#/$defs/topic"
+        },
+        "business_capabilities": {
+          "$ref": "#/$defs/topic"
+        },
+        "what_it_should_become": {
+          "$ref": "#/$defs/topic"
+        },
+        "decisions_that_must_stay": {
           "$ref": "#/$defs/topic"
         }
       }
@@ -218,6 +254,20 @@
           },
           "resolution": {
             "$ref": "architecture.json#/$defs/evidence"
+          },
+          "who_resolves": {
+            "description": "For an unknown: the person or role who can answer it.",
+            "type": "string",
+            "minLength": 2
+          },
+          "plan": {
+            "description": "For an unknown: how and by when it will be answered.",
+            "type": "string",
+            "minLength": 10
+          },
+          "critical": {
+            "description": "True when a Phase 3 design cannot be chosen safely without the answer.",
+            "type": "boolean"
           }
         }
       }
@@ -330,6 +380,42 @@
         },
         "evidence": {
           "$ref": "#/$defs/evidence_required"
+        },
+        "items": {
+          "description": "For decisions_that_must_stay: each decision and why it must stay.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "decision",
+              "why",
+              "evidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "decision": {
+                "type": "string",
+                "minLength": 3
+              },
+              "why": {
+                "type": "string",
+                "minLength": 3
+              },
+              "evidence": {
+                "$ref": "#/$defs/evidence_required"
+              }
+            }
+          }
+        },
+        "who_resolves": {
+          "description": "For an unknown: the person or role who can answer it.",
+          "type": "string",
+          "minLength": 2
+        },
+        "plan": {
+          "description": "For an unknown: how and by when it will be answered.",
+          "type": "string",
+          "minLength": 10
         }
       }
     },

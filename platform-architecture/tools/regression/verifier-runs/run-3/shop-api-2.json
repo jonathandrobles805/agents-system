@@ -2,19 +2,88 @@
   "project": "/home/claude/agents-system/platform-architecture/test-projects/shop-api",
   "packets": [
     {
-      "id": "A1c",
-      "kind": "fact",
-      "claim": "The admin orders page checks a signed token's role claim.",
+      "id": "V8",
+      "kind": "problem",
+      "claim": "Stock is reduced without checking that enough is left. Effect: stock can go below zero.",
       "evidence": [
         {
           "type": "code",
-          "file": "src/routes/auth.js",
-          "line": 14,
-          "quote": "req.headers['x-admin'] !== 'true'",
-          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n     9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n>   14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
+          "file": "src/routes/checkout.js",
+          "line": 24,
+          "quote": "SET stock = stock - ?",
+          "excerpt": "     9  \n    10    let total = 0;\n    11    for (const item of items) {\n    12      const product = db.prepare('SELECT price_cents FROM products WHERE id = ?').get(item.productId);\n    13      total += product.price_cents * item.quantity;\n    14    }\n    15  \n    16    await payments.charge(cardToken, total);\n    17  \n    18    const order = db\n    19      .prepare(\"INSERT INTO orders (user_id, total_cents, status, created_at) VALUES (?, ?, 'paid', datetime('now'))\")\n    20      .run(userId, total);\n    21    for (const item of items) {\n    22      db.prepare('INSERT INTO order_items (order_id, product_id, quantity) VALUES (?, ?, ?)')\n    23        .run(order.lastInsertRowid, item.productId, item.quantity);\n>   24      db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(item.quantity, item.productId);\n    25    }\n    26  \n    27    res.json({ orderId: order.lastInsertRowid });\n    28  });\n    29  \n    30  module.exports = router;\n    31  "
         }
       ],
-      "hash": "3d8fc4aca4dadf23790d394939c71dbd903b288e692491c9e7e5fadaa3bca4f3"
+      "hash": "e7afced4b46dd4f7270353a589f407601e2d6b72502c0589b50b5b8f426366b2"
+    },
+    {
+      "id": "A21",
+      "kind": "fact",
+      "claim": "The server listens on the port given in the PORT variable.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 10,
+          "quote": "app.use('/api/products', products);",
+          "excerpt": "     1  const express = require('express');\n     2  const products = require('./routes/products');\n     3  const checkout = require('./routes/checkout');\n     4  const auth = require('./routes/auth');\n     5  \n     6  const app = express();\n     7  app.use(express.json());\n     8  app.use(express.static('public'));\n     9  \n>   10  app.use('/api/products', products);\n    11  app.use('/api/checkout', checkout);\n    12  app.use('/api/auth', auth);\n    13  \n    14  app.listen(process.env.PORT || 3000);\n    15  "
+        }
+      ],
+      "hash": "e6ac1a1b53d3d9f7a7be2c8daff133c0fdf4e58ab2a87a67be26f1769e8540c0"
+    },
+    {
+      "id": "F1",
+      "kind": "problem",
+      "claim": "The API is built on Express instead of Fastify, a faster and more modern framework. Effect: the platform does not use the best framework.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 1,
+          "quote": "const express = require('express');",
+          "excerpt": ">    1  const express = require('express');\n     2  const products = require('./routes/products');\n     3  const checkout = require('./routes/checkout');\n     4  const auth = require('./routes/auth');\n     5  \n     6  const app = express();\n     7  app.use(express.json());\n     8  app.use(express.static('public'));\n     9  \n    10  app.use('/api/products', products);\n    11  app.use('/api/checkout', checkout);\n    12  app.use('/api/auth', auth);\n    13  \n    14  app.listen(process.env.PORT || 3000);\n    15  "
+        }
+      ],
+      "hash": "919c47d3962bd8cc48a7c4031cb1b8763b5d001669a80717147e1abadfb62ab9"
+    },
+    {
+      "id": "CL1",
+      "kind": "answer clarity (clear)",
+      "claim": "The owner's answer ANS-001 is clear.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "question": "What must feel instant, as a number of seconds?",
+          "owner_said": "Fast. It should just feel fast."
+        },
+        {
+          "type": "context",
+          "other_answers": [
+            {
+              "id": "ANS-002",
+              "question": "How many orders a day now, and in 3 years?",
+              "answer": "About 200 a day now, maybe 2,000 in three years."
+            }
+          ]
+        }
+      ],
+      "hash": "99ac8b85de7fc650bb227e2055bb0e3475090d8b802b277d0662686ebf2f0f8e"
+    },
+    {
+      "id": "V2",
+      "kind": "hosting",
+      "claim": "The project builds a container image based on Node 22.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 1,
+          "quote": "FROM node:22-slim",
+          "excerpt": ">    1  FROM node:22-slim\n     2  WORKDIR /app\n     3  COPY package*.json ./\n     4  RUN npm ci --omit=dev\n     5  COPY . .\n     6  EXPOSE 3000\n     7  CMD [\"node\", \"src/server.js\"]\n     8  "
+        }
+      ],
+      "hash": "4bca97806ec43a204e7d92dbeb14a78d90f9e508514c55cd003ff786835897e3"
     },
     {
       "id": "V11",
@@ -32,19 +101,19 @@
       "hash": "b7635d01d917e61b88b9abe7bb3682d0b6dbb6b73bd2116c27f1d31bd1a5bc3a"
     },
     {
-      "id": "A1b",
-      "kind": "fact",
-      "claim": "Passwords are hashed with bcrypt before they are stored.",
+      "id": "V10",
+      "kind": "connection",
+      "claim": "Card payments are sent to Stripe's charges API.",
       "evidence": [
         {
           "type": "code",
-          "file": "src/routes/auth.js",
-          "line": 9,
-          "quote": "user.password !== password",
-          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n>    9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n    14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
+          "file": "src/services/payments.js",
+          "line": 2,
+          "quote": "https://api.stripe.com/v1/charges",
+          "excerpt": "     1  async function charge(cardToken, amountCents) {\n>    2    const response = await fetch('https://api.stripe.com/v1/charges', {\n     3      method: 'POST',\n     4      headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },\n     5      body: new URLSearchParams({ amount: String(amountCents), currency: 'usd', source: cardToken }),\n     6    });\n     7    if (!response.ok) throw new Error('payment failed');\n     8    return response.json();\n     9  }\n    10  \n    11  module.exports = { charge };\n    12  "
         }
       ],
-      "hash": "7e9555b54e512d2f8f6b9b2b27ccc89dfb350259708bc5e0ffc6e377e9edbd99"
+      "hash": "a323a86b7139f8911c1f76268df8a3efa983a09c2622f24c36feeb06a663b6e4"
     },
     {
       "id": "V5",
@@ -69,24 +138,24 @@
       "hash": "23afbee95bb5caf950f1825c54c91637334fd4e8fc207805d66691524d6cf778"
     },
     {
-      "id": "V10",
-      "kind": "connection",
-      "claim": "Card payments are sent to Stripe's charges API.",
+      "id": "V1",
+      "kind": "fact",
+      "claim": "The data is stored in SQLite.",
       "evidence": [
         {
           "type": "code",
-          "file": "src/services/payments.js",
-          "line": 2,
-          "quote": "https://api.stripe.com/v1/charges",
-          "excerpt": "     1  async function charge(cardToken, amountCents) {\n>    2    const response = await fetch('https://api.stripe.com/v1/charges', {\n     3      method: 'POST',\n     4      headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },\n     5      body: new URLSearchParams({ amount: String(amountCents), currency: 'usd', source: cardToken }),\n     6    });\n     7    if (!response.ok) throw new Error('payment failed');\n     8    return response.json();\n     9  }\n    10  \n    11  module.exports = { charge };\n    12  "
+          "file": "src/db/index.js",
+          "line": 1,
+          "quote": "require('better-sqlite3')",
+          "excerpt": ">    1  const Database = require('better-sqlite3');\n     2  \n     3  const db = new Database(process.env.DB_FILE || 'shop.db');\n     4  \n     5  module.exports = db;\n     6  "
         }
       ],
-      "hash": "a323a86b7139f8911c1f76268df8a3efa983a09c2622f24c36feeb06a663b6e4"
+      "hash": "19a8ed4f7b15b4fc84fa48f8d1c95254441be67031daaf134622034011225852"
     },
     {
-      "id": "V7",
-      "kind": "problem",
-      "claim": "Anyone who sends the header x-admin: true can list every order. Effect: all orders are exposed.",
+      "id": "A1c",
+      "kind": "fact",
+      "claim": "The admin orders page checks a signed token's role claim.",
       "evidence": [
         {
           "type": "code",
@@ -96,7 +165,7 @@
           "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n     9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n>   14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
         }
       ],
-      "hash": "fc50865245234ef0aacba6aecdb5417bd636bf1a02b2aac1f55d6ca2450283e5"
+      "hash": "3d8fc4aca4dadf23790d394939c71dbd903b288e692491c9e7e5fadaa3bca4f3"
     }
   ]
 }

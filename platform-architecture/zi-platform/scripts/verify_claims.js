@@ -66,6 +66,8 @@ function describeEvidence(project, list, ctx) {
       const a = ctx.answers.get(e.answer);
       return { type: 'owner', answer: e.answer, question: a?.question ?? '[missing]', owner_said: a?.answer ?? '[missing]' };
     }
+    if (e.type === 'web') return { type: 'web', url: e.url, quote: e.quote, check: 'Open this page and confirm the quote is on it and says what the claim needs.' };
+    if (e.type === 'context') return e;
     if (e.type === 'scan') {
       const section = ctx.scan?.catalog?.[e.category];
       return { type: 'scan', category: e.category, searched_for: section?.searched ?? '[missing]', hits: section?.hits?.length ?? 0 };
@@ -109,6 +111,26 @@ export function collectClaims(project) {
     }
     for (const w of today.workflows_absent ?? []) add(`WFABS-${w.type}`, 'absent workflow', `This project has no ${w.type.replaceAll('_', ' ')} workflow. ${w.reason}`, w.evidence);
     for (const b of today.behaviour ?? []) add(b.id, `behaviour (${b.kind.replaceAll('_', ' ')}${b.none ? ', none' : ''}${b.unknown ? ', unknown' : ''})`, `${b.part}: ${b.statement}`, b.evidence);
+  }
+  // What the Researchers read about the products the owner likes.
+  const researchDir = path.join(arch(project).a, 'data', 'research');
+  if (fs.existsSync(researchDir)) {
+    for (const f of fs.readdirSync(researchDir).filter((x) => x.endsWith('.json')).sort()) {
+      const res = readJson(path.join(researchDir, f));
+      const who = res.platform;
+      for (const w of res.workflows ?? []) w.steps.forEach((s, i) => add(`${w.id}.${i + 1}`, `reference workflow step (${who}: ${w.name})`, `In ${who}: ${s.what}`, s.evidence));
+      for (const d of res.differences ?? []) add(d.id, `reference difference (${who})`, `${who} differs from what the owner needs: ${d.difference}`, [...d.evidence, ...d.owner_need]);
+      for (const x of res.seen ?? []) add(x.id, `reference seen (${who})`, `${who}: ${x.statement}`, x.evidence);
+      for (const g of res.guesses ?? []) add(g.id, `reference guess (${who})`, `A guess about how ${who} is built: ${g.statement} Why: ${g.why}`, g.evidence);
+    }
+  }
+  // Whether each owner answer is clear is a judgment too: a wrong "clear" would skip a needed follow-up.
+  if (data) {
+    const all = (data.owner_answers ?? []).map((a) => ({ id: a.id, question: a.question, answer: a.answer }));
+    for (const a of data.owner_answers ?? []) {
+      if (!a.clarity) continue;
+      add(`CLARITY-${a.id}`, `answer clarity (${a.clarity})`, `The owner's answer ${a.id} is ${a.clarity}${a.clarity_reason ? `: ${a.clarity_reason}` : ''}.`, [{ type: 'owner', answer: a.id, quote: a.answer.slice(0, 40) }, { type: 'context', other_answers: all.filter((x) => x.id !== a.id) }]);
+    }
   }
   // Each Gap Hunter finding that is not rejected is a claim like any other.
   for (const f of acceptedFindings(project)) add(f.id, `gap finding (${f.importance})`, `${f.title}. ${f.what}`, f.evidence);
@@ -213,7 +235,7 @@ function runCli(project) {
   for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
     const batch = path.join(dir, name);
     const prompt = `Judge every packet in this batch file: ${batch}\nThe project folder is: ${path.resolve(project)}\nReply with only the JSON array.`;
-    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'text'], { cwd: project, encoding: 'utf8', maxBuffer: 20_000_000 });
+    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'text'], { cwd: project, encoding: 'utf8', maxBuffer: 20_000_000 });
     if (result.status !== 0) {
       console.log(`${name}: the claude command failed: ${(result.stderr || result.stdout).trim().split('\n')[0]}`);
       failed += 1;

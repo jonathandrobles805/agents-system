@@ -1,6 +1,6 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 1.5
+Version: 1.6
 Status: Approved
 Approved by: Robles ("New direction. Precision is good (96%). The remaining problem is completeness. ... Do not ask me to approve each fix.")
 Approved on: 2026-12-17
@@ -537,6 +537,12 @@ Test levels: `node tools/regression/run.js scripts` after every change, `run.js 
 - [ ] `run.js scripts` and `run.js verifier` pass
 - [ ] On a real project the skill has never seen, a fresh auditor finds no high-importance miss, and at least 95% of sampled claims are correct (partly correct counts as wrong)
 
+**Plan 1.6: the full Phase 1 spec.** Built so far: the interview's five new topics (problem it solves, users and organizations, business capabilities, what it should become, decisions that must stay and why); a clarity judgment on every answer, with a required follow-up for each unclear or contradictory one; the Researcher (step 1.6b) reading each liked product's official and API docs, with seen and guessed kept apart and every claim citing a page the Verifier opens; six more required concerns (coupling, duplicated responsibilities, data ownership, scalability, performance, maintenance), and a Verifier rule that rejects a concern whose only reason is that another technology exists; dependency health from the npm registry; and an owner and a plan for every unknown. Still to build: `spec-trace.json`, one row per spec line, which needs the spec text from the owner.
+
+**Done when (adds to 1.5):**
+- [ ] Every spec line has a row in `spec-trace.json` with the check that enforces it and a planted mistake that is caught; `check_skill.js` fails otherwise
+- [ ] A fresh Karakeep audit also checks the new topics
+
 ### Stage 3: Phase 2 (4 files)
 
 - [ ] `schemas/phase-2.json`
@@ -634,3 +640,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.3 | 2026-12-17 | The owner can give a standing yes for a stage. Added `package.json` (33 files). The edit guard runs from `SKILL.md` in Phases 1 to 3. Planted mistakes listed in one file. The baseline runs alongside Stage 2 | The owner asked to keep building Phase 1 without stopping. Node needs to know the scripts use `import`. Phase 1 must not change project files. Eight rules need formats from later stages | Robles |
 | 1.4 | 2026-12-17 | Approval security dropped; a typed "yes" approves. Phase 1 gains the Verifier, the discovery catalog and workflows, the five coverage checks, always-regenerated readable files and a scanner that does not guess (36 files) | The owner chose to focus Phase 1 on understanding projects correctly | Robles |
 | 1.5 | 2026-12-17 | One Reader per part with four required questions; the Gap Hunter step between 1.8 and 1.9; the two-Hunter overlap estimate in the summary; done means no high-importance miss and ≥95% correct on an unseen project. Dropped the one-file-at-a-time rule, the build record and the fixed file list | Precision is good (96%); the remaining problem is completeness | Robles |
+| 1.6 | 2026-12-17 | The full Phase 1 spec: five new interview topics with follow-ups on unclear or contradictory answers, the Researcher, six more concerns and the technology-only rule, dependency health, owners and plans for unknowns; spec-trace.json to come | Phase 1 must match the full spec, not only the diagram | Robles |

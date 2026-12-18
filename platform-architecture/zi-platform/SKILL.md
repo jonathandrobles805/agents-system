@@ -54,10 +54,12 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 |---|---|
 | [references/phase-1-discover.md](references/phase-1-discover.md) | What to do at each step of Phase 1. Read the section the runner names |
 | [agents/reader.md](agents/reader.md) | Instructions for the Readers: one fresh agent per part at step 1.4b (part mode), then one at step 1.4c (workflow mode) |
+| [agents/researcher.md](agents/researcher.md) | Instructions for the Researchers at step 1.6b: one fresh agent per product the owner likes, reading its official and API docs |
 | [agents/gap-hunter.md](agents/gap-hunter.md) | Instructions for the Gap Hunters at step 1.8b: two independent ones in round 1, then one new one per round while high gaps are found, three rounds at most |
 | [references/discovery-catalog.md](references/discovery-catalog.md) | The 16 categories every Phase 1 marks present, absent or unknown, with the code signals and owner questions for each |
 | [agents/verifier.md](agents/verifier.md) | Instructions for the Verifier at step 1.9. One fresh agent per batch from `verify_claims.js prepare`; it never sees how the claims were made |
 | `scripts/parts.js` | Splits the code into parts for the Readers and merges their files into `today.json` (`propose`, `status`, `merge`) |
+| `scripts/dependency_health.js` | Asks the npm registry whether each package is current, outdated or unmaintained (step 1.3) |
 | `scripts/gaps.js` | The Gap Hunter rounds and the overlap estimate (`list`, `status`, `estimate`) |
 | `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |

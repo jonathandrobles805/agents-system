@@ -603,6 +603,18 @@ add('P-5', 'The merge keeps one copy of a shared part, adds package proof from t
   return { ok: merge.code === 0 && sqlite.length === 1 && express?.evidence?.length === 2 && today.behaviour.length >= 4 && problems.length === 0, detail: `${merge.out.trim()} | ${problems.slice(0, 3).join(' | ')}` };
 });
 
+add('P-9', 'Questions for the owner stay whole sentences after the merge', async () => {
+  const { project, plan } = await mergedShop();
+  const dir = path.join(project, 'architecture', 'data', 'areas');
+  const area = fullArea(plan, plan.parts[0].id);
+  area.notes.ask_owner = ['Which branch does production deploy from?'];
+  writeJson(path.join(dir, `${plan.parts[0].id}.json`), area);
+  script('parts.js', project, 'merge');
+  const notes = readJson(path.join(project, 'architecture', 'data', 'reader-notes.json'));
+  const q = notes.ask_owner.find((n) => n.from === plan.parts[0].id);
+  return { ok: q?.text === 'Which branch does production deploy from?', detail: JSON.stringify(q) };
+});
+
 add('P-6', 'A today.json written by hand, not merged from the parts, fails step 1.4c', async () => {
   const { project } = await mergedShop();
   const file = path.join(project, 'architecture', 'today.json');
@@ -710,6 +722,135 @@ add('S-14', 'A .env value the code also contains may be quoted; one only in .env
   const { problems } = (await load('check_proof.js')).checkProof(project);
   const leaks = problems.filter((p) => p.startsWith('SECRET'));
   return { ok: leaks.some((x) => x.includes('STRIPE_SECRET_KEY')) && !leaks.some((x) => x.includes('DB_FILE')), detail: leaks.map((x) => x.replace(/value of (\w+).*/, 'value of $1')).join(' | ') };
+});
+
+// ---------- The Phase 1 spec items (plan 1.6) ----------
+
+const answer = (id, round, question, ans, extra = {}) => ({ id, round, question, answer: ans, clarity: 'clear', ...extra });
+
+add('I-1', 'An unclear answer with no follow-up fails; a follow-up or an owner "unknown" passes', async () => {
+  const runner = await R();
+  const vague = { owner_answers: [answer('ANS-001', 1, 'What must feel instant, in seconds?', 'Fast.', { clarity: 'unclear', clarity_reason: 'no number of seconds' })], topics: {}, open_questions: [] };
+  const followed = { ...vague, owner_answers: [...vague.owner_answers, answer('ANS-002', 2, 'How many seconds is fast?', 'Under one second.', { follow_up_of: 'ANS-001' })] };
+  const noReason = { ...vague, owner_answers: [answer('ANS-001', 1, 'q', 'Fast.', { clarity: 'contradictory' })] };
+  const missing = { owner_answers: [{ id: 'ANS-001', round: 1, question: 'q', answer: 'a' }], topics: {}, open_questions: [] };
+  const a = runner.clarityProblems(vague);
+  const b = runner.clarityProblems(followed);
+  const c = runner.clarityProblems(noReason);
+  const d = runner.clarityProblems(missing);
+  return { ok: a.some((x) => x.includes('follow-up')) && b.length === 0 && c.some((x) => x.includes('clarity_reason')) && d.some((x) => x.includes('clarity')), detail: [a, b, c, d].map((x) => x.join(' / ')).join(' || ') };
+});
+
+add('I-2', 'The five new interview topics are required', async () => {
+  const runner = await R();
+  const errors = runner.validate('phase-1.json', { ...baseData(), topics: {} }, 'phase-1.json');
+  const need = ['problem_it_solves', 'users_and_organizations', 'business_capabilities', 'what_it_should_become', 'decisions_that_must_stay'];
+  return { ok: need.every((n) => errors.some((e) => e.includes(n))), detail: errors.filter((e) => need.some((n) => e.includes(n))).join(' | ') };
+});
+
+add('I-3', '"Decisions that must stay" without each decision and its reason fails', async () => {
+  const project = copyProject('shop-api');
+  const runner = await R();
+  const data = baseData();
+  data.owner_answers = [answer('ANS-001', 1, 'Which decisions must stay?', 'Stay on SQLite; it runs on one cheap server.')];
+  const ev = [{ type: 'owner', answer: 'ANS-001', quote: 'Stay on SQLite' }];
+  data.topics = { decisions_that_must_stay: { status: 'answered', answer: 'Stay on SQLite.', evidence: ev } };
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  atStep(project, '1.6');
+  const without = await runner.CHECKS.topics_covered({ p: runner.paths(project), progress: { path: 'existing' } });
+  data.topics.decisions_that_must_stay.items = [{ decision: 'SQLite', why: 'it runs on one cheap server', evidence: ev }];
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  const withIt = await runner.CHECKS.topics_covered({ p: runner.paths(project), progress: { path: 'existing' } });
+  return { ok: without.some((x) => x.includes('items')) && !withIt.some((x) => x.includes('decisions_that_must_stay')), detail: [without.join(' | '), withIt.join(' | ')].join(' || ') };
+});
+
+add('I-4', 'An unknown with no one to answer it, no plan or no "critical" flag fails', async () => {
+  const runner = await R();
+  const res = { type: 'owner', answer: 'ANS-001', quote: 'not sure' };
+  const q = (extra) => ({ owner_answers: [answer('ANS-001', 1, 'q', 'I am not sure.')], open_questions: [{ id: 'Q-001', kind: 'guess', statement: 'Which branch deploys?', status: 'unknown', resolution: res, ...extra }], facts: [], wishes: [] });
+  const project = copyProject('shop-api');
+  const check = async (data) => {
+    writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), { ...baseData(), ...data });
+    return (await runner.CHECKS.sorted({ p: runner.paths(project) })).filter((x) => x.startsWith('Q-001'));
+  };
+  const bare = await check(q({}));
+  const full = await check(q({ critical: true, who_resolves: 'the co-maintainer', plan: 'Ask the co-maintainer before Phase 3 starts.' }));
+  return { ok: bare.some((x) => x.includes('critical')) && bare.some((x) => x.includes('who_resolves')) && bare.some((x) => x.includes('plan')) && full.length === 0, detail: [bare.join(' | '), full.join(' | ')].join(' || ') };
+});
+
+add('I-5', 'The six new concerns are required coverage', async () => {
+  const runner = await R();
+  const problems = runner.coverageProblems({ coverage: {}, facts: [], problems: [], open_questions: [], owner_answers: [] });
+  const need = ['coupling', 'duplicated_responsibilities', 'data_ownership', 'scalability', 'performance', 'maintenance'];
+  return { ok: need.every((n) => problems.some((x) => x.includes(`"${n}"`))), detail: problems.filter((x) => need.some((n) => x.includes(n))).join(' | ') };
+});
+
+add('D-1', 'Dependency health: deprecated or two years quiet is unmaintained; a newer major is outdated', async () => {
+  const dh = await load('dependency_health.js');
+  const now = new Date('2026-12-17T00:00:00Z');
+  const a = dh.judge({ declared: '^4.21.0', latest: '5.3.0', modified: '2026-11-07T00:00:00Z', now });
+  const b = dh.judge({ declared: '^2.88.0', latest: '2.88.2', modified: '2026-01-01T00:00:00Z', deprecated: 'request has been deprecated', now });
+  const c = dh.judge({ declared: '^1.0.0', latest: '1.0.4', modified: '2022-08-02T00:00:00Z', now });
+  const d = dh.judge({ declared: '^5.0.0', latest: '5.3.0', modified: '2026-11-07T00:00:00Z', now });
+  return { ok: a.status === 'outdated' && b.status === 'unmaintained' && c.status === 'unmaintained' && d.status === 'current', detail: [a, b, c, d].map((x) => x.status).join(', ') };
+});
+
+add('D-2', 'Every package needs a health status, and registry proof typed by hand fails', async () => {
+  const project = await scannedShop();
+  const dh = await load('dependency_health.js');
+  const before = dh.healthProblems(project);
+  await dh.build(project, { offline: true });
+  const after = dh.healthProblems(project);
+  factsCiting(project, [{ type: 'registry', package: 'express', field: 'latest', value: '9.9.9' }]);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const health = readJson(path.join(project, 'architecture', 'data', 'dependency-health.json'));
+  return { ok: before.some((x) => x.includes('missing')) && after.length === 0 && health.packages.every((p) => p.status === 'unknown') && problems.some((x) => x.includes('never write registry proof by hand')), detail: [before, after, problems].map((x) => x.join(' / ')).join(' || ') };
+});
+
+function researchedShop(r) {
+  const project = copyProject('shop-api');
+  const data = baseData();
+  data.owner_answers = [answer('ANS-001', 1, 'Products you like?', 'Shopify, because checkout is one page.')];
+  data.reference_platforms = [{ name: 'Shopify', url: 'https://www.shopify.com', liked: 'one-page checkout', evidence: [{ type: 'owner', answer: 'ANS-001', quote: 'checkout is one page' }] }];
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  if (r) writeJson(path.join(project, 'architecture', 'data', 'research', 'shopify.json'), r);
+  return project;
+}
+const webEv = (url = 'https://help.shopify.com/en/manual/checkout-settings') => [{ type: 'web', url, quote: 'Checkout is a single page' }];
+const goodResearch = () => ({
+  platform: 'Shopify',
+  sources: [{ url: 'https://help.shopify.com/en/manual/checkout-settings', kind: 'official', title: 'Checkout settings' }, { url: 'https://shopify.dev/docs/api/checkout', kind: 'api_docs', title: 'Checkout API' }],
+  workflows: [{ id: 'REF-shopify-W1', name: 'Checkout', liked_because: [{ type: 'owner', answer: 'ANS-001', quote: 'checkout is one page' }], steps: [{ what: 'The buyer pays on one page', evidence: webEv() }] }],
+  differences: [{ id: 'REF-shopify-D1', difference: 'Shopify keeps payment on its own servers', owner_need: [{ type: 'owner', answer: 'ANS-001', quote: 'checkout is one page' }], evidence: webEv() }],
+  seen: [{ id: 'REF-shopify-S1', statement: 'Checkout is one page by default', evidence: webEv() }],
+  guesses: [{ id: 'REF-shopify-G1', statement: 'It probably keeps carts in a fast cache', why: 'carts load instantly', evidence: webEv() }],
+});
+
+add('RS-1', 'A liked product with no Researcher file fails; a complete one passes', async () => {
+  const runner = await R();
+  const none = await runner.CHECKS.research_done({ p: runner.paths(researchedShop(null)) });
+  const done = await runner.CHECKS.research_done({ p: runner.paths(researchedShop(goodResearch())) });
+  return { ok: none.some((x) => x.includes('missing')) && done.length === 0, detail: [none.join(' | '), done.join(' | ')].join(' || ') };
+});
+
+add('RS-2', 'No official page, no API docs, a guess worded as fact, or a workflow without the owner\'s words fails', async () => {
+  const runner = await R();
+  const r = goodResearch();
+  r.sources = [{ url: 'https://help.shopify.com/en/manual/checkout-settings', kind: 'other', title: 'A blog' }];
+  r.guesses[0].statement = 'It keeps carts in Redis';
+  r.workflows[0].liked_because = [{ type: 'web', url: 'https://help.shopify.com/en/manual/checkout-settings', quote: 'Checkout is a single page' }];
+  const problems = await runner.CHECKS.research_done({ p: runner.paths(researchedShop(r)) });
+  const has = (s) => problems.some((x) => x.includes(s));
+  return { ok: has('no official page') && has('no API docs') && has('must read as one') && has('liked_because must cite'), detail: problems.join(' | ') };
+});
+
+add('RS-3', 'A web citation to a page the Researcher did not list fails the proof check; research items are claims', async () => {
+  const r = goodResearch();
+  r.seen[0].evidence = webEv('https://example.com/not-listed');
+  const project = researchedShop(r);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const kinds = (await load('verify_claims.js')).collectClaims(project).map((c) => c.kind);
+  return { ok: problems.some((x) => x.includes('not one of the sources')) && kinds.some((k) => k.startsWith('reference guess')) && kinds.some((k) => k.startsWith('reference difference')), detail: problems.join(' | ') };
 });
 
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {

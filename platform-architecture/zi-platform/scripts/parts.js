@@ -186,6 +186,7 @@ function dependencies(project, map) {
       return '';
     }
   };
+  const health = new Map((readJson(path.join(project, 'architecture', 'data', 'dependency-health.json'))?.packages ?? []).map((h) => [h.key, h]));
   const firstImport = new Map();
   for (const f of map.files) {
     for (const i of f.imports ?? []) if (i.package && !firstImport.has(i.package)) firstImport.set(i.package, { file: f.path, line: i.line });
@@ -199,9 +200,15 @@ function dependencies(project, map) {
       const text = lineOf(use.file, use.line);
       if (text.length >= 6) evidence.push({ type: 'code', file: use.file, line: use.line, quote: text });
     }
-    return { name: p.name, ...(p.version ? { version: String(p.version) } : {}), imported: p.imported ?? null, ...(evidence.length ? { evidence } : {}) };
+    const h = health.get(`${p.file}#${p.name}`);
+    const healthField = h ? { health: { status: h.status, reason: h.reason, ...(h.latest ? { latest: String(h.latest) } : {}), ...(h.last_publish ? { last_publish: String(h.last_publish) } : {}), ...(h.evidence ? { evidence: h.evidence } : {}) } } : {};
+    return { name: p.name, ...(p.version ? { version: String(p.version) } : {}), imported: p.imported ?? null, ...(evidence.length ? { evidence } : {}), ...healthField };
   });
 }
+
+// A note is a sentence (ask_owner) or an object (guesses, conflicts, problems seen). Spreading a string would turn
+// it into one key per letter, so a sentence is kept whole under "text".
+const note = (n, from) => (typeof n === 'string' ? { text: n, from } : { ...n, from });
 
 export function merge(project) {
   const f = files(project);
@@ -229,9 +236,9 @@ export function merge(project) {
     for (const d of area.data) if (!data.has(`${d.store}/${d.name}`)) data.set(`${d.store}/${d.name}`, d);
     hosting.push(...area.hosting);
     behaviour.push(...area.behaviour);
-    for (const key of Object.keys(notes)) notes[key].push(...(area.notes?.[key] ?? []).map((n) => ({ ...n, from: part.id })));
+    for (const key of Object.keys(notes)) notes[key].push(...(area.notes?.[key] ?? []).map((n) => note(n, part.id)));
   }
-  for (const key of Object.keys(notes)) notes[key].push(...(workflows.notes?.[key] ?? []).map((n) => ({ ...n, from: 'workflows' })));
+  for (const key of Object.keys(notes)) notes[key].push(...(workflows.notes?.[key] ?? []).map((n) => note(n, 'workflows')));
   const today = {
     kind: 'today',
     project: path.basename(path.resolve(project)),

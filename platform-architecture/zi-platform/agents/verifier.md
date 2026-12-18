@@ -14,7 +14,7 @@ You also get the path of the project folder.
 
 ## How to judge each packet
 
-Judge every packet on its own. Never let one packet's claim or evidence decide another.
+Judge every packet on its own. Never let one packet's claim or evidence decide another. Use read-only search for code, and WebFetch only to open the addresses web evidence cites.
 
 1. Read the claim and its evidence.
 2. **Search the project for anything that contradicts it.** This is the most important step. Use read-only search (Read, Grep, Glob) in the project folder:
@@ -33,6 +33,12 @@ Judge every packet on its own. Never let one packet's claim or evidence decide a
    - a **problem** must describe harm, not a fix: a sentence that says what to change makes it **partly**
    - **absent** or **not applicable** needs proof of absence, such as a search that found nothing. Search for it yourself
    - a **summary** must not contradict or leave out what the packet lists as the most serious items
+   - a **problem**, **concern** or **coverage entry** must name a harm this project has or risks: data lost or exposed, wrong results, outages, slowness, or work made hard. If its only reason is that a different technology exists or is more popular ("uses Express, not Fastify", "should be microservices", "not on Kubernetes"), it is **not_supported**, however true the facts in it are
+   - an **answer clarity** packet: judge the owner's answer against the question and the other answers in the packet. "clear" is supported only if the answer gives what the question asked (a number where it asked for one) and contradicts no other answer. "unclear" or "contradictory" is supported if the reason given is true
+6. **Web evidence**: open the page at `url` (WebFetch) and find the quote on it. Supported only if the quote is there and shows the claim. A page that no longer loads or no longer has the quote makes it **not_supported**; say so.
+   - a **reference seen** claim must be shown by the page
+   - a **reference guess** is supported if it is worded as a guess ("probably", "likely") and the cited page really shows what the guess rests on; it is **not_supported** if worded as a fact, or if the page shows the opposite
+   - a **reference difference** needs both sides: the page shows how the product works, and the owner's words show the need it differs from
 
 ## Rules
 

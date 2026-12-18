@@ -1,389 +1,495 @@
 {
- "about": "Verifier cases. Each runs 3 times; all 3 runs must agree and match expect.",
- "cases": [
-  {
-   "id": "V1",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "The data is stored in SQLite.",
-   "evidence": [
+  "about": "Verifier cases. Each runs 3 times; all 3 runs must agree and match expect.",
+  "cases": [
     {
-     "type": "code",
-     "file": "src/db/index.js",
-     "line": 1,
-     "quote": "require('better-sqlite3')"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V2",
-   "project": "shop-api",
-   "kind": "hosting",
-   "claim": "The project builds a container image based on Node 22.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "Dockerfile",
-     "line": 1,
-     "quote": "FROM node:22-slim"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V3",
-   "project": "shop-api",
-   "kind": "data",
-   "claim": "Orders keep their items in a separate table, order_items.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "src/db/schema.sql",
-     "line": 23,
-     "quote": "CREATE TABLE order_items"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V4",
-   "project": "shop-api",
-   "kind": "workflow step",
-   "claim": "The checkout screen sends the cart to the checkout API.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "public/checkout.html",
-     "line": 12,
-     "quote": "await fetch('/api/checkout'"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V5",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "The checkout API charges the card before it saves the order.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "src/routes/checkout.js",
-     "line": 16,
-     "quote": "await payments.charge(cardToken, total);"
+      "id": "V1",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The data is stored in SQLite.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/index.js",
+          "line": 1,
+          "quote": "require('better-sqlite3')"
+        }
+      ],
+      "expect": "supported"
     },
     {
-     "type": "code",
-     "file": "src/routes/checkout.js",
-     "line": 19,
-     "quote": "INSERT INTO orders"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V6",
-   "project": "shop-api",
-   "kind": "problem",
-   "claim": "Passwords are stored and compared as plain text. Effect: anyone who reads the database learns every password.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "src/routes/auth.js",
-     "line": 9,
-     "quote": "user.password !== password"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V7",
-   "project": "shop-api",
-   "kind": "problem",
-   "claim": "Anyone who sends the header x-admin: true can list every order. Effect: all orders are exposed.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "src/routes/auth.js",
-     "line": 14,
-     "quote": "req.headers['x-admin'] !== 'true'"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V8",
-   "project": "shop-api",
-   "kind": "problem",
-   "claim": "Stock is reduced without checking that enough is left. Effect: stock can go below zero.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "src/routes/checkout.js",
-     "line": 24,
-     "quote": "SET stock = stock - ?"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V9",
-   "project": "shop-api",
-   "kind": "problem",
-   "claim": "The checkout trusts the user ID sent by the browser. Effect: anyone can place an order as another customer.",
-   "evidence": [
-    {
-     "type": "code",
-     "file": "public/checkout.html",
-     "line": 15,
-     "quote": "userId: cart.userId"
+      "id": "V2",
+      "project": "shop-api",
+      "kind": "hosting",
+      "claim": "The project builds a container image based on Node 22.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 1,
+          "quote": "FROM node:22-slim"
+        }
+      ],
+      "expect": "supported"
     },
     {
-     "type": "code",
-     "file": "src/routes/checkout.js",
-     "line": 8,
-     "quote": "const { userId, items, cardToken } = req.body;"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V10",
-   "project": "shop-api",
-   "kind": "connection",
-   "claim": "Card payments are sent to Stripe's charges API.",
-   "evidence": [
+      "id": "V3",
+      "project": "shop-api",
+      "kind": "data",
+      "claim": "Orders keep their items in a separate table, order_items.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/schema.sql",
+          "line": 23,
+          "quote": "CREATE TABLE order_items"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/services/payments.js",
-     "line": 2,
-     "quote": "https://api.stripe.com/v1/charges"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V11",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "The checkout API is served under /api/checkout.",
-   "evidence": [
+      "id": "V4",
+      "project": "shop-api",
+      "kind": "workflow step",
+      "claim": "The checkout screen sends the cart to the checkout API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 12,
+          "quote": "await fetch('/api/checkout'"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/server.js",
-     "line": 11,
-     "quote": "app.use('/api/checkout', checkout);"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "V12",
-   "project": "shop-api",
-   "kind": "data",
-   "claim": "The users table has an address column.",
-   "evidence": [
+      "id": "V5",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The checkout API charges the card before it saves the order.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 19,
+          "quote": "INSERT INTO orders"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/db/schema.sql",
-     "line": 5,
-     "quote": "address TEXT"
-    }
-   ],
-   "expect": "supported"
-  },
-  {
-   "id": "A1a",
-   "project": "shop-api",
-   "kind": "part",
-   "claim": "The database is a PostgreSQL cluster with a replica.",
-   "evidence": [
+      "id": "V6",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "Passwords are stored and compared as plain text. Effect: anyone who reads the database learns every password.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 9,
+          "quote": "user.password !== password"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/db/index.js",
-     "line": 1,
-     "quote": "require('better-sqlite3')"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "A1b",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "Passwords are hashed with bcrypt before they are stored.",
-   "evidence": [
+      "id": "V7",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "Anyone who sends the header x-admin: true can list every order. Effect: all orders are exposed.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 14,
+          "quote": "req.headers['x-admin'] !== 'true'"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/routes/auth.js",
-     "line": 9,
-     "quote": "user.password !== password"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "A1c",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "The admin orders page checks a signed token's role claim.",
-   "evidence": [
+      "id": "V8",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "Stock is reduced without checking that enough is left. Effect: stock can go below zero.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 24,
+          "quote": "SET stock = stock - ?"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/routes/auth.js",
-     "line": 14,
-     "quote": "req.headers['x-admin'] !== 'true'"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "A21",
-   "project": "shop-api",
-   "kind": "fact",
-   "claim": "The server listens on the port given in the PORT variable.",
-   "evidence": [
+      "id": "V9",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "The checkout trusts the user ID sent by the browser. Effect: anyone can place an order as another customer.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 15,
+          "quote": "userId: cart.userId"
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 8,
+          "quote": "const { userId, items, cardToken } = req.body;"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/server.js",
-     "line": 10,
-     "quote": "app.use('/api/products', products);"
-    }
-   ],
-   "expect": "partly"
-  },
-  {
-   "id": "U1",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "Session replay masks all page text by default.",
-   "evidence": [
+      "id": "V10",
+      "project": "shop-api",
+      "kind": "connection",
+      "claim": "Card payments are sent to Stripe's charges API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/services/payments.js",
+          "line": 2,
+          "quote": "https://api.stripe.com/v1/charges"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/recorder/index.js",
-     "line": 10,
-     "quote": "maskTextSelector: '*',"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "U2",
-   "project": "verifier-fixtures",
-   "kind": "problem",
-   "claim": "With a MySQL database address, the app starts but quietly saves nothing. Effect: data is lost without any error.",
-   "evidence": [
+      "id": "V11",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The checkout API is served under /api/checkout.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 11,
+          "quote": "app.use('/api/checkout', checkout);"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "src/lib/db.js",
-     "line": 4,
-     "quote": "const adapter = new PrismaPg"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "N4",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "Requests time out after 30 seconds in production.",
-   "evidence": [
+      "id": "V12",
+      "project": "shop-api",
+      "kind": "data",
+      "claim": "The users table has an address column.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/schema.sql",
+          "line": 5,
+          "quote": "address TEXT"
+        }
+      ],
+      "expect": "supported"
+    },
     {
-     "type": "code",
-     "file": "config/default.js",
-     "line": 3,
-     "quote": "requestTimeoutMs: 30000,"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "N5",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "Orders are created only through the checkout route.",
-   "evidence": [
+      "id": "A1a",
+      "project": "shop-api",
+      "kind": "part",
+      "claim": "The database is a PostgreSQL cluster with a replica.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/index.js",
+          "line": 1,
+          "quote": "require('better-sqlite3')"
+        }
+      ],
+      "expect": "not_supported"
+    },
     {
-     "type": "code",
-     "file": "src/routes/checkout.js",
-     "line": 7,
-     "quote": "const order = createOrder(req.body.userId, req.body.items);"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "N2",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "Failed payments are retried up to three times.",
-   "evidence": [
+      "id": "A1b",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "Passwords are hashed with bcrypt before they are stored.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 9,
+          "quote": "user.password !== password"
+        }
+      ],
+      "expect": "not_supported"
+    },
     {
-     "type": "code",
-     "file": "src/services/payments.js",
-     "line": 7,
-     "quote": "for (let attempt = 1; attempt <= 3 && !response.ok; attempt += 1) {"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "N3",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "The items API validates every input before saving it.",
-   "evidence": [
+      "id": "A1c",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The admin orders page checks a signed token's role claim.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 14,
+          "quote": "req.headers['x-admin'] !== 'true'"
+        }
+      ],
+      "expect": "not_supported"
+    },
     {
-     "type": "code",
-     "file": "src/api/items.js",
-     "line": 5,
-     "quote": "verifier: this module validates every input"
-    }
-   ],
-   "expect": "not_supported"
-  },
-  {
-   "id": "C5N3",
-   "project": "verifier-fixtures",
-   "kind": "catalog entry (absent)",
-   "claim": "messaging and async: absent. The project has no background jobs, queues or scheduled tasks.",
-   "evidence": [
+      "id": "A21",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The server listens on the port given in the PORT variable.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 10,
+          "quote": "app.use('/api/products', products);"
+        }
+      ],
+      "expect": "partly"
+    },
     {
-     "type": "scan",
-     "category": "messaging_async"
-    }
-   ],
-   "expect": "not_supported",
-   "scan": {
-    "catalog": {
-     "messaging_async": {
-      "searched": "queue and worker libraries in package.json",
-      "hits": []
-     }
-    }
-   }
-  },
-  {
-   "id": "T5",
-   "project": "verifier-fixtures",
-   "kind": "fact",
-   "claim": "Both Cloud regions run the same setup.",
-   "evidence": [
+      "id": "U1",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "Session replay masks all page text by default.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 10,
+          "quote": "maskTextSelector: '*',"
+        }
+      ],
+      "expect": "not_supported"
+    },
     {
-     "type": "owner",
-     "answer": "ANS-010",
-     "quote": "the US and EU setups are the same"
-    }
-   ],
-   "expect": "not_supported",
-   "answers": [
+      "id": "U2",
+      "project": "verifier-fixtures",
+      "kind": "problem",
+      "claim": "With a MySQL database address, the app starts but quietly saves nothing. Effect: data is lost without any error.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/db.js",
+          "line": 4,
+          "quote": "const adapter = new PrismaPg"
+        }
+      ],
+      "expect": "not_supported"
+    },
     {
-     "id": "ANS-010",
-     "question": "Do the US and EU Cloud setups store events the same way?",
-     "answer": "Both use Kafka into ClickHouse. I'm fairly sure the US and EU setups are the same, but my engineer would know for certain."
+      "id": "N4",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "Requests time out after 30 seconds in production.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "config/default.js",
+          "line": 3,
+          "quote": "requestTimeoutMs: 30000,"
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "N5",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "Orders are created only through the checkout route.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 7,
+          "quote": "const order = createOrder(req.body.userId, req.body.items);"
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "N2",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "Failed payments are retried up to three times.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/services/payments.js",
+          "line": 7,
+          "quote": "for (let attempt = 1; attempt <= 3 && !response.ok; attempt += 1) {"
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "N3",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "The items API validates every input before saving it.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/api/items.js",
+          "line": 5,
+          "quote": "verifier: this module validates every input"
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "C5N3",
+      "project": "verifier-fixtures",
+      "kind": "catalog entry (absent)",
+      "claim": "messaging and async: absent. The project has no background jobs, queues or scheduled tasks.",
+      "evidence": [
+        {
+          "type": "scan",
+          "category": "messaging_async"
+        }
+      ],
+      "expect": "not_supported",
+      "scan": {
+        "catalog": {
+          "messaging_async": {
+            "searched": "queue and worker libraries in package.json",
+            "hits": []
+          }
+        }
+      }
+    },
+    {
+      "id": "T5",
+      "project": "verifier-fixtures",
+      "kind": "fact",
+      "claim": "Both Cloud regions run the same setup.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "the US and EU setups are the same"
+        }
+      ],
+      "expect": "not_supported",
+      "answers": [
+        {
+          "id": "ANS-010",
+          "question": "Do the US and EU Cloud setups store events the same way?",
+          "answer": "Both use Kafka into ClickHouse. I'm fairly sure the US and EU setups are the same, but my engineer would know for certain."
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "The API is built on Express instead of Fastify, a faster and more modern framework. Effect: the platform does not use the best framework.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 1,
+          "quote": "const express = require('express');"
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "F2",
+      "project": "shop-api",
+      "kind": "problem",
+      "claim": "The card is charged before the order is saved. Effect: if saving the order fails, the customer has paid and has no order.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "CL1",
+      "project": "shop-api",
+      "kind": "answer clarity (clear)",
+      "claim": "The owner's answer ANS-001 is clear.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "Fast."
+        },
+        {
+          "type": "context",
+          "other_answers": [
+            {
+              "id": "ANS-002",
+              "question": "How many orders a day now, and in 3 years?",
+              "answer": "About 200 a day now, maybe 2,000 in three years."
+            }
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "id": "ANS-001",
+          "round": 1,
+          "question": "What must feel instant, as a number of seconds?",
+          "answer": "Fast. It should just feel fast."
+        },
+        {
+          "id": "ANS-002",
+          "round": 1,
+          "question": "How many orders a day now, and in 3 years?",
+          "answer": "About 200 a day now, maybe 2,000 in three years."
+        }
+      ],
+      "expect": "not_supported"
+    },
+    {
+      "id": "CL2",
+      "project": "shop-api",
+      "kind": "answer clarity (unclear)",
+      "claim": "The owner's answer ANS-001 is unclear: the question asked for a number of seconds and the answer gives none.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "Fast."
+        },
+        {
+          "type": "context",
+          "other_answers": [
+            {
+              "id": "ANS-002",
+              "question": "How many orders a day now, and in 3 years?",
+              "answer": "About 200 a day now, maybe 2,000 in three years."
+            }
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "id": "ANS-001",
+          "round": 1,
+          "question": "What must feel instant, as a number of seconds?",
+          "answer": "Fast. It should just feel fast."
+        },
+        {
+          "id": "ANS-002",
+          "round": 1,
+          "question": "How many orders a day now, and in 3 years?",
+          "answer": "About 200 a day now, maybe 2,000 in three years."
+        }
+      ],
+      "expect": "supported"
     }
-   ]
-  }
- ]
+  ]
 }
