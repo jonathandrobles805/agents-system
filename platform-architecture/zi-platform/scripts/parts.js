@@ -4,6 +4,7 @@
 //
 //   node parts.js propose     write architecture/data/reading-plan.json from map.json (edit it if a split is wrong)
 //   node parts.js status      list the parts, and which have a Reader's file
+//   node parts.js check ID    check one part's Reader file, without using one of the step's tries
 //   node parts.js merge       build architecture/today.json from the parts and the workflow file
 //
 // Every command takes --project DIR (default: the current folder).
@@ -249,9 +250,33 @@ export function merge(project) {
   return today;
 }
 
+// ---------- one part's check ----------
+
+async function checkOne(project, id) {
+  const f = files(project);
+  const plan = readJson(f.plan);
+  const part = plan?.parts.find((x) => x.id === id);
+  if (!part) return console.log(`No part "${id}" in reading-plan.json.`), 1;
+  const file = path.join(f.dir, `${id}.json`);
+  if (!fs.existsSync(file)) return console.log(`areas/${id}.json does not exist yet.`), 1;
+  let area;
+  try {
+    area = readJson(file);
+  } catch (error) {
+    return console.log(`areas/${id}.json is not valid JSON: ${error.message}`), 1;
+  }
+  const { validate } = await import('./runner.js');
+  const { checkProof } = await import('./check_proof.js');
+  const errors = validate('area.json', area, `areas/${id}.json`);
+  const problems = errors.length ? errors : [...areaProblems(project, part, area), ...checkProof(project, { only: [`areas/${id}.json`] }).problems];
+  problems.forEach((x) => console.log(`FAIL  ${x}`));
+  console.log(problems.length ? `${problems.length} problems in areas/${id}.json.` : `PASS  areas/${id}.json`);
+  return problems.length ? 1 : 0;
+}
+
 // ---------- command line ----------
 
-function main(argv) {
+async function main(argv) {
   const [command] = argv;
   const i = argv.indexOf('--project');
   const project = path.resolve(i >= 0 ? argv[i + 1] : '.');
@@ -273,6 +298,10 @@ function main(argv) {
     console.log(`${fs.existsSync(path.join(f.dir, WORKFLOWS_FILE)) ? 'READ   ' : 'WAITING'} workflows (${WORKFLOWS_FILE})`);
     return 0;
   }
+  if (command === 'check') {
+    // Readers run side by side; each checks its own file here, so their fixes do not use up runner.js tries.
+    return checkOne(project, argv[1]);
+  }
   if (command === 'merge') {
     try {
       const today = merge(project);
@@ -287,5 +316,5 @@ function main(argv) {
   return 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(await main(process.argv.slice(2)));
 export { SKILL_DIR };

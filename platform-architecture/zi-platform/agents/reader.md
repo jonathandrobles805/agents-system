@@ -150,12 +150,9 @@ When you have written both, run `node SKILL_FOLDER/scripts/parts.js merge`. It b
 
 ## Before you finish
 
-Run the check for your mode from the project folder. Fix every problem it reports, then run it again:
+Run the check for your mode from the project folder. Fix every problem it reports, then run it again.
 
-```bash
-node SKILL_FOLDER/scripts/runner.js check
-```
-
-In part mode, the check lists problems for every part; fix only those in your own file, and ignore parts other Readers have not finished. In workflow mode, also run `node SKILL_FOLDER/scripts/check_proof.js --only today.json`.
+- **Part mode:** `node SKILL_FOLDER/scripts/parts.js check <PART-ID>`. It checks only your file, including every quote. Do not run `runner.js check`: other Readers are still working, and the main skill runs it once all have finished.
+- **Workflow mode:** `node SKILL_FOLDER/scripts/runner.js check` and `node SKILL_FOLDER/scripts/check_proof.js --only today.json`.
 
 Then reply to the main skill with at most three lines: that your file is written, and in part mode how many answers you gave to each of the four questions; in workflow mode which workflows you traced.

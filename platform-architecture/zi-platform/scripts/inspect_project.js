@@ -315,7 +315,12 @@ export function buildMap(project) {
   const files = new Set(fileList);
   const aliases = loadAliases(project, files);
   // Every line gitleaks flags is withheld: never quoted, shown to the Verifier or citable as evidence.
-  const withheld = runGitleaks(project).flatMap((f) => Array.from({ length: f.end - f.line + 1 }, (_, i) => ({ file: f.file, line: f.line + i, rule: f.rule })));
+  // gitleaks reports in a different order on each run (it scans in parallel), so the lines are sorted: the same
+  // project must always give the same map, or step 1.2 could never confirm it.
+  const withheld = runGitleaks(project)
+    .flatMap((f) => Array.from({ length: f.end - f.line + 1 }, (_, i) => ({ file: f.file, line: f.line + i, rule: f.rule })))
+    .sort((x, y) => x.file.localeCompare(y.file) || x.line - y.line || x.rule.localeCompare(y.rule))
+    .filter((w, i, all) => i === 0 || w.file !== all[i - 1].file || w.line !== all[i - 1].line || w.rule !== all[i - 1].rule);
   const entries = [];
   for (const file of fileList) {
     const ext = path.posix.extname(file);

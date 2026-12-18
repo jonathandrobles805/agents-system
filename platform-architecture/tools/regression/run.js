@@ -571,6 +571,27 @@ async function mergedShop() {
   return { project, plan, merge: script('parts.js', project, 'merge') };
 }
 
+add('P-8', 'One part can be checked alone, quotes included, without using a try', async () => {
+  const { project, plan } = await plannedShop();
+  const id = plan.parts[0].id;
+  const dir = path.join(project, 'architecture', 'data', 'areas');
+  writeJson(path.join(dir, `${id}.json`), fullArea(plan, id));
+  const good = script('parts.js', project, 'check', id);
+  const bad = JSON.parse(JSON.stringify(fullArea(plan, id)));
+  bad.behaviour[0].evidence[0].quote = 'this line is not in the file';
+  writeJson(path.join(dir, `${id}.json`), bad);
+  const wrong = script('parts.js', project, 'check', id);
+  const progress = path.join(project, 'architecture', '.state', 'progress.json');
+  return { ok: good.code === 0 && wrong.code !== 0 && wrong.out.includes('FAIL') && !fs.existsSync(progress), detail: `${good.out.trim()} | ${wrong.out.trim().split('\n')[0]}` };
+});
+
+add('S-15', 'The map lists withheld lines in a fixed order, so a rebuilt map matches', async () => {
+  const project = makeProject(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/k${i}.js`, `const k = "${['AKIA', 'QYLPMN5HHHFPZA', String(10 + i)].join('')}";\n`])));
+  const runs = [1, 2, 3].map(() => { script('inspect_project.js', project, 'map'); return JSON.stringify(readJson(path.join(project, 'architecture', 'map.json')).withheld); });
+  const sorted = JSON.parse(runs[0]).every((w, i, all) => i === 0 || all[i - 1].file.localeCompare(w.file) <= 0);
+  return { ok: runs.every((r) => r === runs[0]) && sorted && JSON.parse(runs[0]).length === 12, detail: `${JSON.parse(runs[0]).length} lines` };
+});
+
 add('P-5', 'The merge keeps one copy of a shared part, adds package proof from the map, and passes step 1.4c', async () => {
   const { project, merge } = await mergedShop();
   const today = readJson(path.join(project, 'architecture', 'today.json'));
