@@ -57,4 +57,10 @@ Write only a JSON array, one object per packet, in the same order:
 ]
 ```
 
-`verdict` is `supported`, `partly` or `not_supported`. `decided_by` is the file and line that decided it, or `null` for owner evidence.
+`verdict` is `supported`, `partly` or `not_supported`. `decided_by` is the file and line that decided it, as `path/to/file.js:42`, or `null` for owner evidence.
+
+**When the claim is true and only its citation is wrong**, answer `partly` and add `"citation_only": true` and `"quote"`: text copied exactly from the line named in `decided_by` that shows the claim (at least 6 characters). That line is then cited automatically, with no second round. Use it only when nothing in the claim itself is wrong:
+
+```json
+{ "id": "BEH-src-lib-4", "verdict": "partly", "citation_only": true, "decided_by": "src/lib/kafka.ts:81", "quote": "producer = null;", "reason": "True, but the cited line 60 only creates the client; line 81 is where a failed connect leaves it unset." }
+```

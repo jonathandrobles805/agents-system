@@ -71,6 +71,8 @@ Run `node SKILL_FOLDER/scripts/parts.js propose`. It writes `architecture/data/r
 
 Start one fresh Reader per part. Give each the instructions in `agents/reader.md`, the words **part mode**, its part id, the full path of the project folder and the full path of the skill folder. Readers of different parts do not depend on each other, so start them together. Each writes `architecture/data/areas/<PART-ID>.json`. `node SKILL_FOLDER/scripts/parts.js status` shows which are done.
 
+**Verify each part as soon as its Reader finishes**, while the others still read: `node SKILL_FOLDER/scripts/verify_claims.js prepare --area <PART-ID>`, then the Verifier as in step 1.9. By step 1.9 most claims are already judged.
+
 Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). If a part fails, send its Reader the problems.
 
 ## Step 1.4c: Follow the workflows across parts

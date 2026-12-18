@@ -36,11 +36,15 @@ node ${CLAUDE_SKILL_DIR}/scripts/runner.js check    # pass: move on. fail: fix w
 At step 1.9 every claim must be judged "supported" by a Verifier that did not write it:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare      # batches of claims that need a verdict
-# where the claude command is signed in:  verify_claims.js run-cli
-# otherwise, per batch: start one fresh agent with agents/verifier.md, the batch file and the project folder,
-# save its JSON answer, then: verify_claims.js record ANSWER-FILE
+node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare                  # first pass, on a faster model
+# where the claude command is signed in:  verify_claims.js run-cli --model fast
+# otherwise, per batch: start one fresh agent on a faster model with agents/verifier.md, the batch file and the
+# project folder, save its JSON answer, then: verify_claims.js record ANSWER-FILE --model fast
+node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare --model strong   # only what the fast pass disputed
+# ... the same, on the strongest model, recorded with --model strong
 ```
+
+Structural claims (parts, data fields, imports) are checked by script and never sent. A "partly" that is only a wrong citation, with the right line and quote, is fixed and accepted when recorded. Each part can be verified as soon as its Reader finishes: `verify_claims.js prepare --area AREA-ID`.
 
 A claim judged "partly" or "not supported" must be corrected or removed, then verified again. Never write a verdict yourself.
 

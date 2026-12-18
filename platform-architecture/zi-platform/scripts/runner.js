@@ -516,8 +516,9 @@ export const CHECKS = {
     }
     const perRound = new Map();
     for (const a of data.owner_answers) perRound.set(a.round, (perRound.get(a.round) ?? 0) + 1);
+    // A test run with a simulated owner asks everything in one round: the limit is for a real person's attention.
     for (const [round, count] of perRound) {
-      if (count > MAX_QUESTIONS_PER_ROUND) problems.push(`Round ${round} asked ${count} questions. The limit is ${MAX_QUESTIONS_PER_ROUND} per message.`);
+      if (!ctx.progress?.test_run && count > MAX_QUESTIONS_PER_ROUND) problems.push(`Round ${round} asked ${count} questions. The limit is ${MAX_QUESTIONS_PER_ROUND} per message.`);
     }
     return problems;
   },
@@ -650,7 +651,7 @@ function init(p, args) {
   const codeFiles = countCodeFiles(p.project);
   if (choice === 'idea' && codeFiles > 0) console.log(`Note: this folder has ${codeFiles} code files. Make sure the owner said nothing is built.`);
   if (choice === 'existing' && codeFiles === 0) return fail('This folder has no code files, so use --path idea, or run from the project folder (or pass --project DIR).');
-  const fresh = { format: 1, path: choice, step: '1.1', tries: {}, blocked: null, history: [] };
+  const fresh = { format: 1, path: choice, step: '1.1', tries: {}, blocked: null, history: [], ...(args['test-run'] ? { test_run: true } : {}) };
   if (!exists(p.data)) {
     writeJson(p.data, { project: path.basename(path.resolve(p.project)), owner_answers: [], topics: {}, reference_platforms: [], wishes: [], facts: [], open_questions: [], problems: [] });
   }

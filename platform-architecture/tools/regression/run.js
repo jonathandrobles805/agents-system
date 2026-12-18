@@ -853,6 +853,89 @@ add('RS-3', 'A web citation to a page the Researcher did not list fails the proo
   return { ok: problems.some((x) => x.includes('not one of the sources')) && kinds.some((k) => k.startsWith('reference guess')) && kinds.some((k) => k.startsWith('reference difference')), detail: problems.join(' | ') };
 });
 
+// ---------- Speed (plan 1.7) ----------
+
+async function verifiedShop() {
+  const { project } = await mergedShop();
+  const data = baseData();
+  data.problems = [{ id: 'PROB-001', title: 'Card charged before the order is saved', where: { file: 'src/routes/checkout.js', line: 16 }, effect: 'A failed save leaves a paid customer with no order.', confidence: 'high', evidence: [EV.payFail] }];
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  return project;
+}
+const answerFile = (project, list) => {
+  const f = path.join(project, `answer-${Math.random().toString(36).slice(2)}.json`);
+  writeJson(f, list);
+  return f;
+};
+
+add('SP-1', 'A "partly" for a wrong citation is fixed and accepted when its quote is on the named line; a wrong quote or a line in architecture/ is not', async () => {
+  const project = await verifiedShop();
+  const verify = await load('verify_claims.js');
+  const good = { id: 'PROB-001', verdict: 'partly', citation_only: true, decided_by: 'src/routes/checkout.js:16', quote: 'await payments.charge(cardToken, total);', reason: 'True; the charge is at line 16.' };
+  script('verify_claims.js', project, 'record', answerFile(project, [good]));
+  const after = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
+  const open = verify.verificationProblems(project).filter((x) => x.startsWith('PROB-001'));
+  const bad = { ...good, quote: 'this text is not on that line' };
+  script('verify_claims.js', project, 'record', answerFile(project, [bad]));
+  const wrong = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
+  const arch = verify.citationFix(project, { ...good, decided_by: 'architecture/today.json:1' }, null);
+  return { ok: after.verdict === 'supported' && after.citation_fixed && open.length === 0 && wrong.verdict === 'partly' && arch === null, detail: `${after.verdict} / ${wrong.verdict} / ${JSON.stringify(arch)}` };
+});
+
+add('SP-2', 'Parts, data fields and imports are checked by script and never sent to the Verifier; a missing field fails', async () => {
+  const project = await verifiedShop();
+  const verify = await load('verify_claims.js');
+  const claims = verify.collectClaims(project);
+  script('verify_claims.js', project, 'prepare');
+  const dir = path.join(project, 'architecture', 'verify');
+  const sent = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets.map((x) => x.kind));
+  const data = { id: 'DATA-orders', kind: 'data', raw: [code('src/db/schema.sql', 1, fs.readFileSync(path.join(project, 'src/db/schema.sql'), 'utf8').split('\n')[0].trim())], fields: ['total_cents', 'no_such_column'] };
+  const v = verify.scriptVerdict(project, data);
+  return { ok: claims.some((c) => c.kind === 'part') && !sent.includes('part') && !sent.includes('data') && v.verdict === 'not_supported' && v.reason.includes('no_such_column'), detail: `${[...new Set(sent)].join(', ')} | ${v.reason}` };
+});
+
+add('SP-3', 'A part is verified as soon as its Reader finishes, and its verdicts still count after the merge', async () => {
+  const { project, plan } = await plannedShop();
+  const id = plan.parts[0].id;
+  writeJson(path.join(project, 'architecture', 'data', 'areas', `${id}.json`), fullArea(plan, id));
+  script('verify_claims.js', project, 'prepare', '--area', id);
+  const dir = path.join(project, 'architecture', 'verify');
+  const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
+  script('verify_claims.js', project, 'record', answerFile(project, packets.map((x) => ({ id: x.id, verdict: 'supported', reason: 'shown' }))));
+  const verify = await load('verify_claims.js');
+  const before = verify.verificationProblems(project).filter((x) => x.startsWith('BEH-'));
+  const step = (part, what, ev) => ({ part, what, evidence: [ev] });
+  writeJson(path.join(project, 'architecture', 'data', 'areas', 'WORKFLOWS.json'), { key_actions: [{ id: 'ACT-001', type: 'main_action', name: 'Checkout', steps: [step('PART-checkout-api', 'Reads the cart', EV.body), step('PART-checkout-api', 'Charges', EV.charge)] }], workflows_absent: [], notes: {} });
+  script('parts.js', project, 'merge');
+  const after = verify.verificationProblems(project).filter((x) => x.startsWith('BEH-'));
+  return { ok: packets.length === 4 && packets.every((x) => x.id.startsWith('BEH-')) && before.length === 0 && after.length === 0, detail: `${packets.length} packets; open before ${before.length}, after merge ${after.length}` };
+});
+
+add('SP-4', 'The fast pass\'s "supported" is final; what it disputes goes to the strongest model only', async () => {
+  const project = await verifiedShop();
+  script('verify_claims.js', project, 'prepare');
+  const dir = path.join(project, 'architecture', 'verify');
+  const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
+  const answers = packets.map((x, i) => ({ id: x.id, verdict: i === 0 ? 'not_supported' : 'supported', reason: 'judged' }));
+  script('verify_claims.js', project, 'record', answerFile(project, answers), '--model', 'fast');
+  const verify = await load('verify_claims.js');
+  const open = verify.verificationProblems(project);
+  script('verify_claims.js', project, 'prepare', '--model', 'strong');
+  const strong = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)));
+  return { ok: open.length === 1 && open[0].includes('--model strong') && strong.length === 1 && strong[0].model === 'strong' && strong[0].packets.length === 1 && strong[0].packets[0].id === packets[0].id, detail: `${open.join(' | ')} | strong batch: ${strong.map((b) => b.packets.length).join(',')}` };
+});
+
+add('SP-5', 'A test run with a simulated owner may ask every question in one round; a real run may not', async () => {
+  const runner = await R();
+  const project = copyProject('shop-api');
+  const data = baseData();
+  data.owner_answers = Array.from({ length: 8 }, (_, i) => answer(`ANS-00${i + 1}`, 1, `q${i}`, `a${i}`));
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  const real = await runner.CHECKS.topics_covered({ p: runner.paths(project), progress: { path: 'existing' } });
+  const test = await runner.CHECKS.topics_covered({ p: runner.paths(project), progress: { path: 'existing', test_run: true } });
+  return { ok: real.some((x) => x.includes('per message')) && !test.some((x) => x.includes('per message')), detail: real.filter((x) => x.includes('per message')).join(' | ') };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };

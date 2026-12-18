@@ -31,6 +31,9 @@ const SOURCE_WORDS = { answered: 'Owner', from_code: 'Code', unknown: 'Unknown (
 
 const VERDICT_WORDS = { supported: 'yes', partly: 'PARTLY', not_supported: 'NO' };
 let verdicts = {};
+// Citations the Verifier corrected (data/citation-fixes.json), shown with the claim they prove.
+let fixes = {};
+const withFixes = (id, list) => [...(list ?? []), ...(fixes[id] ?? [])];
 const verified = (id) => VERDICT_WORDS[verdicts[id]?.verdict] ?? 'not yet';
 
 const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
@@ -52,7 +55,7 @@ function inventory(today, map) {
   const name = (id) => parts.get(id) ?? id;
   let out = `# What exists today\n\n${today.project}. Everything here is proven by the code; each row names the file and line.\n\n`;
   if (map) out += `The map covers ${map.file_count} files and ${map.packages.length} packages.\n\n`;
-  out += `## Parts\n\n${table(['ID', 'Name', 'Kind', 'Job', 'Proof'], today.parts.map((p) => [p.id, p.name, p.kind, p.job, proof(p.evidence)]))}`;
+  out += `## Parts\n\n${table(['ID', 'Name', 'Kind', 'Job', 'Proof'], today.parts.map((p) => [p.id, p.name, p.kind, p.job, proof(withFixes(p.id, p.evidence))]))}`;
   out += `\n## Connections\n\n${table(['From', 'To', 'How', 'What', 'Proof'], today.connections.map((c) => [name(c.from), name(c.to), c.kind, c.what ?? '', proof(c.evidence)]))}`;
   out += `\n## Data\n\n${table(['Name', 'Kind', 'Kept in', 'Fields', 'Private', 'Proof'], today.data.map((d) => [d.name, d.kind, name(d.store), (d.fields ?? []).join(', '), d.private ? 'yes' : '', proof(d.evidence)]))}`;
   const health = (d) => (d.health ? `${d.health.status}${d.health.status === 'current' ? '' : `: ${d.health.reason}`}` : 'not checked');
@@ -67,7 +70,7 @@ function inventory(today, map) {
     const titles = { outside_call_failure: 'When an outside call fails', fakeable_input: 'What a caller can fake', surviving_state: 'State that outlives a request', never_deleted: 'What is never deleted' };
     for (const [kind, title] of Object.entries(titles)) {
       const rows = today.behaviour.filter((b) => b.kind === kind && !b.none);
-      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}`, proof(b.evidence), verified(b.id)]))}`;
+      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}`, proof(withFixes(b.id, b.evidence)), verified(b.id)]))}`;
     }
   }
   if (today.workflows_absent?.length) {
@@ -110,7 +113,7 @@ function researchFiles(project) {
 }
 
 function findings(data) {
-  let out = `# Findings\n\nFacts with proof. "Verified" is the Verifier's verdict. Guesses and conflicts are in open-questions.md.\n\n${table(['ID', 'Fact', 'Proof', 'Verified'], data.facts.map((f) => [f.id, f.statement, proof(f.evidence), verified(f.id)]))}`;
+  let out = `# Findings\n\nFacts with proof. "Verified" is the Verifier's verdict. Guesses and conflicts are in open-questions.md.\n\n${table(['ID', 'Fact', 'Proof', 'Verified'], data.facts.map((f) => [f.id, f.statement, proof(withFixes(f.id, f.evidence)), verified(f.id)]))}`;
   if (Object.keys(data.catalog ?? {}).length) {
     out += `\n## Discovery catalog\n\n${table(['Category', 'Status', 'Summary', 'Proof', 'Verified'], Object.entries(data.catalog).map(([id, c]) => [id.replaceAll('_', ' '), c.status, c.summary, proof(c.evidence), verified(`CAT-${id}`)]))}`;
   }
@@ -128,14 +131,14 @@ function assessment(data, gaps) {
   const where = (w) => (w.file ? `\`${w.file}${w.line ? `:${w.line}` : ''}\`` : w.area);
   let extra = '';
   if (gaps?.findings.length) {
-    extra += `\n## Found by the Gap Hunters\n\nFresh agents looked only for what the rest of this file missed. Rejected findings are not shown.\n\n${table(['ID', 'Importance', 'Gap', 'What', 'Proof', 'Verified'], gaps.findings.map((f) => [f.id, f.importance, f.title, f.what, proof(f.evidence), verified(f.id)]))}`;
+    extra += `\n## Found by the Gap Hunters\n\nFresh agents looked only for what the rest of this file missed. Rejected findings are not shown.\n\n${table(['ID', 'Importance', 'Gap', 'What', 'Proof', 'Verified'], gaps.findings.map((f) => [f.id, f.importance, f.title, f.what, proof(withFixes(f.id, f.evidence)), verified(f.id)]))}`;
   }
   if (gaps?.sentence) extra += `\n## How much is still hidden\n\n${gaps.sentence}\n`;
   return assessmentTable(data, where) + extra;
 }
 
 function assessmentTable(data, where) {
-  return `# Initial assessment\n\nProblems found in Phase 1. No fixes yet: those are designed in Phase 3. "Verified" is the Verifier's verdict.\n\n${table(['ID', 'Problem', 'Where', 'What it causes', 'How sure', 'Proof', 'Verified'], data.problems.map((p) => [p.id, p.title, where(p.where), p.effect, p.confidence, proof(p.evidence), verified(p.id)]))}`;
+  return `# Initial assessment\n\nProblems found in Phase 1. No fixes yet: those are designed in Phase 3. "Verified" is the Verifier's verdict.\n\n${table(['ID', 'Problem', 'Where', 'What it causes', 'How sure', 'Proof', 'Verified'], data.problems.map((p) => [p.id, p.title, where(p.where), p.effect, p.confidence, proof(withFixes(p.id, p.evidence)), verified(p.id)]))}`;
 }
 
 // ---------- rendering ----------
@@ -153,6 +156,7 @@ function phase1Files(project) {
   const map = readJson(path.join(arch, 'map.json'));
   const data = readJson(path.join(arch, 'data', 'phase-1.json'));
   verdicts = readJson(path.join(arch, 'data', 'verification.json'))?.verdicts ?? {};
+  fixes = readJson(path.join(arch, 'data', 'citation-fixes.json')) ?? {};
   const files = {};
   if (today) files['current-system-inventory.md'] = NOTICE(['today.json', 'map.json']) + inventory(today, map);
   if (data) {

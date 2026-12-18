@@ -6,6 +6,13 @@
 //   node verify_claims.js status         list claims with no verdict, or with a verdict other than "supported"
 //   node verify_claims.js run-cli        on the owner's machine: run each batch through `claude -p` and record it
 //
+// Options: --area AREA-ID (prepare only that part's claims, as soon as its Reader finishes), --model fast|strong
+// (prepare and record: the first pass runs on a faster model; only claims it disputes go to the strongest model).
+//
+// Structural claims (that a part, a data field or an import exists) are checked by script against the code, not by
+// the Verifier: a script reads the cited file faster and never disagrees with itself. Only claims about behaviour,
+// facts, problems and the owner go to the Verifier.
+//
 // Every command takes --project DIR (default: the current folder).
 // A verdict belongs to the exact packet it judged. If the claim or its evidence changes, the verdict no longer counts.
 
@@ -33,8 +40,14 @@ function writeJson(file, value) {
 
 function arch(project) {
   const a = path.join(project, 'architecture');
-  return { a, today: path.join(a, 'today.json'), data: path.join(a, 'data', 'phase-1.json'), map: path.join(a, 'map.json'), scan: path.join(a, 'scan.json'), verdicts: path.join(a, 'data', 'verification.json'), dir: path.join(a, 'verify') };
+  return { a, today: path.join(a, 'today.json'), data: path.join(a, 'data', 'phase-1.json'), map: path.join(a, 'map.json'), scan: path.join(a, 'scan.json'), verdicts: path.join(a, 'data', 'verification.json'), fixes: path.join(a, 'data', 'citation-fixes.json'), areas: path.join(a, 'data', 'areas'), dir: path.join(a, 'verify') };
 }
+
+// Claims a script checks against the code. A part or a data store exists if its cited lines are there; a data item's
+// fields must each appear in a cited file; an import is in the cited line.
+export const SCRIPT_KINDS = new Set(['part', 'data', 'connection (imports)']);
+export const isScriptClaim = (c) => SCRIPT_KINDS.has(c.kind);
+export const MODELS = ['fast', 'strong'];
 
 // ---------- building packets ----------
 
@@ -95,22 +108,36 @@ export function collectClaims(project) {
   // Two claims can share a natural id, such as two connections between the same parts (one reads, one writes).
   // Each gets its own id, so every claim has its own verdict and none is skipped.
   const used = new Map();
-  const add = (id, kind, claim, evidence) => {
+  // Citations the Verifier corrected: its decided_by line, applied when the quote matched (record, below).
+  const fixes = readJson(p.fixes) ?? {};
+  const add = (id, kind, claim, evidence, extra = {}) => {
     const n = (used.get(id) ?? 0) + 1;
     used.set(id, n);
-    claims.push({ id: n === 1 ? id : `${id}#${n}`, kind, claim, evidence: describeEvidence(project, evidence, ctx) });
+    const fullId = n === 1 ? id : `${id}#${n}`;
+    const raw = [...(evidence ?? []), ...(fixes[fullId] ?? [])];
+    claims.push({ id: fullId, kind, claim, evidence: describeEvidence(project, raw, ctx), raw, ...extra });
   };
 
   if (today) {
     for (const x of today.parts) add(x.id, 'part', `${x.name} (${x.kind}) exists. Its job: ${x.job}`, x.evidence);
-    for (const x of today.connections) add(`CONN-${x.from}-${x.to}`, 'connection', `${x.from} ${x.kind} ${x.to}${x.what ? `: ${x.what}` : ''}`, x.evidence);
-    for (const x of today.data) add(`DATA-${x.name}`, 'data', `${x.kind} "${x.name}"${x.fields?.length ? ` has fields: ${x.fields.join(', ')}` : ''}${x.private ? '. It holds private data' : ''}`, x.evidence);
+    for (const x of today.connections) add(`CONN-${x.from}-${x.to}`, x.kind === 'imports' ? 'connection (imports)' : 'connection', `${x.from} ${x.kind} ${x.to}${x.what ? `: ${x.what}` : ''}`, x.evidence);
+    for (const x of today.data) add(`DATA-${x.name}`, 'data', `${x.kind} "${x.name}"${x.fields?.length ? ` has fields: ${x.fields.join(', ')}` : ''}${x.private ? '. It holds private data' : ''}`, x.evidence, { fields: x.fields ?? [] });
     today.hosting.forEach((x, i) => add(`HOST-${i + 1}`, 'hosting', x.what, x.evidence));
     for (const action of today.key_actions) {
       action.steps.forEach((s, i) => add(`${action.id}.${i + 1}`, `workflow step (${action.type ?? 'workflow'}: ${action.name})`, `${s.part}: ${s.what}`, s.evidence));
     }
     for (const w of today.workflows_absent ?? []) add(`WFABS-${w.type}`, 'absent workflow', `This project has no ${w.type.replaceAll('_', ' ')} workflow. ${w.reason}`, w.evidence);
-    for (const b of today.behaviour ?? []) add(b.id, `behaviour (${b.kind.replaceAll('_', ' ')}${b.none ? ', none' : ''}${b.unknown ? ', unknown' : ''})`, `${b.part}: ${b.statement}`, b.evidence);
+  }
+  // Behaviour answers come from each part's own file, so a part can be verified as soon as its Reader finishes. The
+  // merge copies them into today.json unchanged, so their ids and verdicts carry over.
+  const behaviour = (b, area) => add(b.id, `behaviour (${b.kind.replaceAll('_', ' ')}${b.none ? ', none' : ''}${b.unknown ? ', unknown' : ''})`, `${b.part}: ${b.statement}`, b.evidence, { area });
+  if (fs.existsSync(p.areas)) {
+    for (const f of fs.readdirSync(p.areas).filter((x) => x.startsWith('AREA-') && x.endsWith('.json')).sort()) {
+      const area = readJson(path.join(p.areas, f));
+      for (const b of area.behaviour ?? []) behaviour(b, area.area);
+    }
+  } else if (today) {
+    for (const b of today.behaviour ?? []) behaviour(b, null);
   }
   // What the Researchers read about the products the owner likes.
   const researchDir = path.join(arch(project).a, 'data', 'research');
@@ -151,6 +178,41 @@ export function collectClaims(project) {
   return claims;
 }
 
+// ---------- claims a script checks ----------
+
+const fileCache = new Map();
+function lines(project, file) {
+  const key = path.join(project, file);
+  if (!fileCache.has(key)) {
+    try {
+      fileCache.set(key, fs.readFileSync(key, 'utf8').split('\n'));
+    } catch {
+      fileCache.set(key, null);
+    }
+  }
+  return fileCache.get(key);
+}
+
+// The same rules check_proof.js applies to a quote, plus, for data, that every field is in a cited file.
+export function scriptVerdict(project, claim, map = null) {
+  const code = claim.raw.filter((e) => e.type === 'code');
+  if (!code.length) return { verdict: 'not_supported', reason: 'No file and line to check.' };
+  const withheld = withheldLines(map);
+  for (const e of code) {
+    const text = lines(project, e.file);
+    if (!text) return { verdict: 'not_supported', reason: `${e.file} cannot be read.` };
+    if (withheld.has(`${e.file}:${e.line}`)) return { verdict: 'not_supported', reason: `${e.file}:${e.line} is withheld as a secret.` };
+    const near = text.slice(Math.max(0, e.line - 3), e.line + 2).join('\n');
+    if (!near.includes(e.quote)) return { verdict: 'not_supported', reason: `${e.file}:${e.line} does not contain "${e.quote}".` };
+  }
+  if (claim.kind === 'data') {
+    const files = [...new Set(code.map((e) => e.file))].map((f) => (lines(project, f) ?? []).join('\n'));
+    const missing = (claim.fields ?? []).filter((field) => !files.some((t) => t.includes(field)));
+    if (missing.length) return { verdict: 'not_supported', reason: `Fields not in any cited file: ${missing.join(', ')}.` };
+  }
+  return { verdict: 'supported', reason: 'Checked by script: every cited line has its quote' + (claim.kind === 'data' ? ', and every field is in a cited file.' : '.') };
+}
+
 // ---------- verdicts ----------
 
 function loadVerdicts(project) {
@@ -159,28 +221,44 @@ function loadVerdicts(project) {
 
 export function verificationProblems(project) {
   const store = loadVerdicts(project).verdicts;
+  const map = readJson(arch(project).map);
   const problems = [];
   for (const c of collectClaims(project)) {
+    if (isScriptClaim(c)) {
+      const v = scriptVerdict(project, c, map);
+      if (v.verdict !== 'supported') problems.push(`${c.id}: the script check failed: ${v.reason}`);
+      continue;
+    }
     const v = store[c.id];
     if (!v || v.hash !== c.hash) problems.push(`${c.id}: not verified for its current wording and evidence. Run: verify_claims.js prepare`);
+    else if (v.verdict !== 'supported' && v.model === 'fast') problems.push(`${c.id}: the fast Verifier said ${v.verdict.replace('_', ' ')}; a disputed claim goes to the strongest model. Run: verify_claims.js prepare --model strong`);
     else if (v.verdict !== 'supported') problems.push(`${c.id}: the Verifier said ${v.verdict.replace('_', ' ')}: ${v.reason}`);
   }
   return problems;
 }
 
-function prepare(project) {
+function prepare(project, { area = null, model = 'fast' } = {}) {
   const p = arch(project);
   const store = loadVerdicts(project).verdicts;
-  const pending = collectClaims(project).filter((c) => store[c.id]?.hash !== c.hash);
-  fs.rmSync(p.dir, { recursive: true, force: true });
+  const claims = collectClaims(project).filter((c) => !isScriptClaim(c) && (!area || c.area === area));
+  // fast: every claim with no verdict for its current wording. strong: what the fast pass disputed, plus anything
+  // never judged, so a strong pass alone is also complete.
+  const pending = claims.filter((c) => {
+    const v = store[c.id];
+    if (!v || v.hash !== c.hash) return true;
+    return model === 'strong' && v.model === 'fast' && v.verdict !== 'supported';
+  }).map(({ raw, fields, area: _a, ...packet }) => packet);
+  const sub = area ? `${area}-` : '';
+  if (!area) fs.rmSync(p.dir, { recursive: true, force: true });
+  else if (fs.existsSync(p.dir)) for (const f of fs.readdirSync(p.dir).filter((x) => x.startsWith(sub))) fs.rmSync(path.join(p.dir, f));
   const batches = [];
   for (let i = 0; i < pending.length; i += BATCH_SIZE) batches.push(pending.slice(i, i + BATCH_SIZE));
-  batches.forEach((b, i) => writeJson(path.join(p.dir, `batch-${String(i + 1).padStart(2, '0')}.json`), { project: path.resolve(project), packets: b }));
+  batches.forEach((b, i) => writeJson(path.join(p.dir, `${sub}batch-${String(i + 1).padStart(2, '0')}.json`), { project: path.resolve(project), model, packets: b }));
   if (!batches.length) {
     console.log('Every claim already has a verdict for its current wording and evidence.');
     return 0;
   }
-  console.log(`${pending.length} claims need a verdict, in ${batches.length} batches in architecture/verify/.`);
+  console.log(`${pending.length} claims need a verdict (${model} model${area ? `, ${area} only` : ''}), in ${batches.length} batches in architecture/verify/. Structural claims are checked by script and are not in them.`);
   console.log(`For each batch, start one fresh agent with the instructions in ${path.join(SKILL_DIR, 'agents', 'verifier.md')}, the batch file and the project folder.`);
   console.log('Save its JSON answer to a file, then run: verify_claims.js record FILE');
   console.log('Or, where the claude command is signed in, run: verify_claims.js run-cli');
@@ -196,25 +274,58 @@ export function parseAnswer(text) {
   return list;
 }
 
-function record(project, file) {
+// A "partly" whose only fault is the citation, where the Verifier names the line that shows the claim and quotes it:
+// the line is added to the claim's evidence if the quote is really there, and the claim counts as supported, with
+// no second Verifier round. Anything else about the line (a secret, an env file, architecture/) refuses the fix.
+export function citationFix(project, item, map) {
+  if (item.verdict !== 'partly' || item.citation_only !== true) return null;
+  const m = String(item.decided_by ?? '').match(/^([^:\s]+):(\d+)$/);
+  const quote = String(item.quote ?? '');
+  if (!m || quote.length < 6) return null;
+  const [, file, lineText] = m;
+  const line = Number(lineText);
+  if (path.isAbsolute(file) || file.split('/').includes('..') || file.startsWith('architecture/') || /(^|\/)\.env/.test(file)) return null;
+  if (withheldLines(map).has(`${file}:${line}`)) return null;
+  const text = lines(project, file);
+  if (!text || !String(text[line - 1] ?? '').includes(quote)) return null;
+  return { type: 'code', file, line, quote };
+}
+
+function record(project, file, { model = 'strong' } = {}) {
   const answer = parseAnswer(fs.readFileSync(file, 'utf8'));
-  const claims = new Map(collectClaims(project).map((c) => [c.id, c]));
+  const p = arch(project);
+  const map = readJson(p.map);
   const store = loadVerdicts(project);
+  const fixes = readJson(p.fixes) ?? {};
   const problems = [];
   let stored = 0;
+  let fixed = 0;
+  const pendingFixes = [];
+  let claims = new Map(collectClaims(project).map((c) => [c.id, c]));
   for (const item of answer) {
     const c = claims.get(item?.id);
     if (!c) problems.push(`${item?.id}: no such claim now. Run prepare again.`);
     else if (!VERDICTS.includes(item.verdict)) problems.push(`${item.id}: "${item.verdict}" is not one of ${VERDICTS.join(', ')}`);
     else if (!String(item.reason ?? '').trim()) problems.push(`${item.id}: the verdict has no reason`);
     else {
-      store.verdicts[item.id] = { hash: c.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, at: new Date().toISOString() };
+      const fix = citationFix(project, item, map);
+      if (fix) pendingFixes.push({ id: item.id, fix, item });
+      store.verdicts[item.id] = { hash: c.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, model, at: new Date().toISOString() };
       stored += 1;
     }
   }
-  writeJson(arch(project).verdicts, store);
+  if (pendingFixes.length) {
+    for (const { id, fix } of pendingFixes) fixes[id] = [...(fixes[id] ?? []).filter((e) => JSON.stringify(e) !== JSON.stringify(fix)), fix];
+    writeJson(p.fixes, fixes);
+    claims = new Map(collectClaims(project).map((c) => [c.id, c]));
+    for (const { id, fix, item } of pendingFixes) {
+      store.verdicts[id] = { hash: claims.get(id).hash, verdict: 'supported', reason: `Citation corrected automatically to ${fix.file}:${fix.line}, where the quote was found. The Verifier said: ${item.reason}`, decided_by: item.decided_by, model, citation_fixed: true, at: new Date().toISOString() };
+      fixed += 1;
+    }
+  }
+  writeJson(p.verdicts, store);
   problems.forEach((x) => console.log(`SKIPPED  ${x}`));
-  console.log(`Recorded ${stored} verdicts.`);
+  console.log(`Recorded ${stored} verdicts (${model} model)${fixed ? `; ${fixed} citations corrected automatically and accepted` : ''}.`);
   return problems.length ? 1 : 0;
 }
 
@@ -227,7 +338,10 @@ function status(project) {
 
 // The owner's machine, with the claude command signed in. Each batch is a separate process with read-only tools,
 // and reading architecture/ is denied, so the Verifier cannot see where the claims came from.
-function runCli(project) {
+// The models behind "fast" and "strong" for the claude command.
+const CLI_MODELS = { fast: 'sonnet', strong: 'opus' };
+
+function runCli(project, { model = 'fast' } = {}) {
   const dir = arch(project).dir;
   if (!fs.existsSync(dir)) return console.log('Run prepare first.'), 1;
   const instructions = fs.readFileSync(path.join(SKILL_DIR, 'agents', 'verifier.md'), 'utf8');
@@ -235,7 +349,7 @@ function runCli(project) {
   for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
     const batch = path.join(dir, name);
     const prompt = `Judge every packet in this batch file: ${batch}\nThe project folder is: ${path.resolve(project)}\nReply with only the JSON array.`;
-    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'text'], { cwd: project, encoding: 'utf8', maxBuffer: 20_000_000 });
+    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'text', '--model', CLI_MODELS[model]], { cwd: project, encoding: 'utf8', maxBuffer: 20_000_000 });
     if (result.status !== 0) {
       console.log(`${name}: the claude command failed: ${(result.stderr || result.stdout).trim().split('\n')[0]}`);
       failed += 1;
@@ -243,7 +357,7 @@ function runCli(project) {
     }
     const out = path.join(dir, `${name}.answer.txt`);
     fs.writeFileSync(out, result.stdout);
-    failed += record(project, out);
+    failed += record(project, out, { model });
   }
   return failed ? 1 : 0;
 }
@@ -252,12 +366,15 @@ function main() {
   const argv = process.argv.slice(2);
   const at = argv.indexOf('--project');
   const project = path.resolve(at >= 0 ? argv[at + 1] : process.cwd());
-  const args = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--project');
+  const opt = (name) => (argv.indexOf(name) >= 0 ? argv[argv.indexOf(name) + 1] : null);
+  const model = opt('--model') ?? undefined;
+  if (model && !MODELS.includes(model)) return console.log(`--model must be one of ${MODELS.join(', ')}.`), 2;
+  const args = argv.filter((a, i) => !a.startsWith('--') && !['--project', '--area', '--model'].includes(argv[i - 1]));
   switch (args[0]) {
-    case 'prepare': return prepare(project);
-    case 'record': return args[1] ? record(project, args[1]) : (console.log('Give the answer file: record FILE'), 2);
+    case 'prepare': return prepare(project, { area: opt('--area'), model: model ?? 'fast' });
+    case 'record': return args[1] ? record(project, args[1], { model: model ?? 'strong' }) : (console.log('Give the answer file: record FILE'), 2);
     case 'status': return status(project);
-    case 'run-cli': return runCli(project);
+    case 'run-cli': return runCli(project, { model: model ?? 'fast' });
     default:
       console.log('Commands: prepare, record FILE, status, run-cli. Add --project DIR for another folder.');
       return 2;

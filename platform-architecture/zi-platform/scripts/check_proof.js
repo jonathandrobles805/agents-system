@@ -222,6 +222,7 @@ export function checkProof(project, { only } = {}) {
     ...listed(path.join(arch, 'data', 'areas'), 'areas'),
     ...listed(path.join(arch, 'data', 'gaps'), 'gaps'),
     ...listed(path.join(arch, 'data', 'research'), 'research'),
+    { name: 'citation-fixes.json', file: path.join(arch, 'data', 'citation-fixes.json') },
   ].filter((s) => (!only || only.includes(s.name) || only.some((o) => s.name.startsWith(`${o}/`))) && fs.existsSync(s.file));
   const problems = [];
   let checked = 0;
