@@ -15,8 +15,9 @@ Date: 2026-12-17 · Status: approved by the owner ("Close at 3×", then Step 4),
 | `constraints` | the goal's Security and privacy rows and the touched cards' `invariants` |
 | `acceptance` | the goal's acceptance-criteria ids and text |
 | `tasks` | `factory locate` entries in Must change, Should change and Regenerate, grouped by section × layer |
-| task `skills`, `owner_agent`, `done_check` | the section's card (`skills`, `owner_agent`, `verify`), plus the ACs the task's files cover |
-| task `depends_on` | layer order: every task waits for the tasks in earlier layers that share a contract or a link in the map |
+| task `skills`, `owner_agent`, `done_check` | the section's card (`skills`, `owner_agent`, `verify`), the repo's e2e runner (`playwright.config.*`, `cypress.config.*`) on API and UI tasks in its package, each AC's named test, and the ACs the task's files cover (by `Covers:` symbol or section, or the files the name's Contract or Data source row verifies); never on a script task |
+| task `depends_on` | layer order: every task waits for every task in an earlier layer (revised 2026-12-17 after the Rallly review: waiting only on linked tasks let a backend task start before the schema task it reads by name) |
+| new and unlocated files | a locate entry with `new: true` is a file to create, in its folder's section's task; `located: false` passes through with locate's `why` |
 | `verify_only` | locate's Verify-only files, assigned to the quality section's test task |
 | `max_review_rounds` | 2 |
 
@@ -33,7 +34,7 @@ Date: 2026-12-17 · Status: approved by the owner ("Close at 3×", then Step 4),
    - every task has a section, an owner agent, at least one skill and a done-check;
    - every risk tag's reviewer is listed;
    - lanes 0 and 1 have exactly one specialist task, or no ordering beyond one layer.
-4. **Check:** `--check` refuses each of 8 planted faults (a dropped file, a dropped forced reviewer, a reversed dependency, a cycle, a changed contract without a new version, an unknown section, a task with no done-check, a file outside the repo) and accepts a valid agent edit (a split task, an added file).
+4. **Check:** `--check` refuses each of 8 planted faults (a dropped file, a dropped forced reviewer, a reversed dependency, a cycle, a changed contract without a new version, an unknown section, a task with no done-check, a file outside the repo), plus an AC on an owner-less task or only on the tests task when the script gave it to a code task, and accepts a valid agent edit (a split task, an added file).
 5. **Determinism:** byte-identical output across runs.
 6. **Real-PR fit (reported, not gated):** the share of each merged PR's changed code files that some task already lists. Step 3's recall limits it.
 

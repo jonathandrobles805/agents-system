@@ -33,6 +33,8 @@ Three rules are applied after the table:
 - **Risk tags:** they always add their reviewers and force lane 2 or higher.
 - **Escalate, never downgrade:** `--prev <triage.json>` keeps the higher of the two lanes.
 
+A Security and privacy row adds `auth` (who may do what, sessions, personal data) or `payments` (payment, billing, plan, entitlement) when its verdict says that behaviour changes: a row that says not touched, unchanged, no change, touches no, no risk tag or leaves it alone adds nothing, and so does a `[verified]` row that says it is still or stays so (revised 2026-12-17 after the Rallly review, where verified "not touched" rows tagged auth).
+
 Risk-tag reviewers default to:
 
 | Risk tag | Reviewer |

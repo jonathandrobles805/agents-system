@@ -1,7 +1,7 @@
 // `factory plan <goal.md>`: Step 4 of docs/plans/factory-plan-plan.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LAYERS, validateCard } from '../lib/cards.js';
 import { checkPlan, plan } from '../lib/plan.js';
@@ -19,20 +19,20 @@ const FILES = {
 };
 const D = '[decided: Ana, 2026-12-17, D1]';
 
-function setup(cardsExtra = {}) {
+function setup(cardsExtra = {}, files = {}) {
   const cards = Object.fromEntries(Object.entries(baseCards()).map(([id, c]) => [id, { ...c, skills: [`${id}-skill`], ...cardsExtra[id] }]));
   cards.backend.invariants = ['no side effects'];
-  const root = makeFixture({ files: FILES, cards });
+  const root = makeFixture({ files: { ...FILES, ...files }, cards });
   runCli(root, ['map', 'build']);
   return root;
 }
 
-function goal(root, { change = 'remove', example = 'alpha(1)', impl = ['`src/api/schema.ts` gets the new field'], security = 'auth: the session check changes', file = 'goal.md' } = {}) {
+function goal(root, { change = 'remove', example = 'alpha(1)', impl = ['`src/api/schema.ts` gets the new field'], security = 'auth: the session check changes', file = 'goal.md', acs = [] } = {}) {
   writeFileSync(join(root, file), ['# Goal: x', '', '## Change type and size', '', `- Change type: fix ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
     '## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', `| \`alpha\` | fn | no | ${example} | ${change} | [verified: src/lib/a.ts:1] |`, '',
     '## Consumers', '', '- none [verified: factory impact src/lib/a.ts]', '', '## Compatibility', '', `- Class: additive ${D}`, '',
     '## Security and privacy', '', `- ${security} ${D}`, '',
-    '## Acceptance criteria', '', `- AC1. When alpha is called it returns. Covers: \`alpha\`. ${D}`, `- AC2. The view shows it. Covers: \`section:ui\`. ${D}`, `- AC3. Docs say so. Covers: \`nothing\`. ${D}`, ''].join('\n'));
+    '## Acceptance criteria', '', `- AC1. When alpha is called it returns. Covers: \`alpha\`. ${D}`, `- AC2. The view shows it. Covers: \`section:ui\`. ${D}`, `- AC3. Docs say so. Covers: \`nothing\`. ${D}`, ...acs.map((x) => `- ${x} ${D}`), ''].join('\n'));
   return join(root, file);
 }
 
@@ -85,11 +85,12 @@ test('plan: layers from section, card and contract; tasks grouped by section x l
   assert.deepEqual(validateCard({ ...baseCards().ui, layer: 'later' }, 'ui', []), ['card "ui": "layer" must be one of contract, data, backend, api, regenerate, consumers, tests']);
 });
 
-test('plan: dependencies follow links and contracts to earlier layers only, no cycle, Regenerate after its source', () => {
+test('plan: a task waits for every task in an earlier layer, never a later one; Regenerate after its source', () => {
   const root = setup();
   const m = plan(root, goal(root));
   assert.deepEqual(task(m, 'api/api').depends_on, ['backend/backend', 'contract/api']);
-  assert.deepEqual(task(m, 'regenerate/backend').depends_on, ['backend/backend']);
+  assert.deepEqual(task(m, 'regenerate/backend').depends_on, ['api/api', 'backend/backend', 'contract/api']);
+  assert.deepEqual(task(m, 'consumers/ui').depends_on, ['api/api', 'backend/backend', 'contract/api', 'regenerate/backend'], 'the view shares no link with the schema, and still waits for it');
   assert.deepEqual(task(m, 'regenerate/backend').owner_agent, null, 'a script task, no agent');
   for (const t of m.tasks) for (const d of t.depends_on) assert.ok(LAYERS.indexOf(task(m, d).layer) < LAYERS.indexOf(t.layer));
 });
@@ -98,13 +99,54 @@ test('plan: routing from triage and cards: owner, skills, done-check with the AC
   const root = setup();
   const m = plan(root, goal(root));
   const b = task(m, 'backend/backend');
-  assert.deepEqual([b.owner_agent, b.skills, b.done_check], ['backend-agent', ['backend-skill'], { commands: ['npm test -- backend'], acceptance: ['AC1'] }]);
+  assert.deepEqual([b.owner_agent, b.skills, b.done_check], ['backend-agent', ['backend-skill'], { commands: ['npm test -- backend'], tests: [], acceptance: ['AC1'] }]);
   assert.deepEqual(task(m, 'consumers/ui').done_check.acceptance, ['AC1', 'AC2']);
   assert.deepEqual(task(m, 'tests/quality').done_check.acceptance, ['AC1', 'AC3'], 'an AC no file covers goes to the test task');
+  assert.deepEqual(task(m, 'regenerate/backend').done_check.acceptance, [], 'never on a task with no owner');
   assert.deepEqual([m.lane, m.risk_tags, m.reviewers.forced_by_risk, m.max_review_rounds], [2, ['auth'], [{ tag: 'auth', reviewer: 'security' }], 2]);
   assert.deepEqual(m.constraints, [{ from: 'goal', text: 'auth: the session check changes' }, { from: 'card backend', text: 'no side effects' }]);
   assert.deepEqual(m.acceptance.map((a) => a.id), ['AC1', 'AC2', 'AC3']);
   assert.match(m.contract_version, /^[0-9a-f]{64}$/);
+});
+
+test('plan: an AC on a new name goes to the task holding the file its Data source row verifies; --check refuses an AC on an owner-less task or only on the tests task', () => {
+  const root = setup();
+  const g = goal(root, { acs: ['AC4. When gamma is read it is 2. Covers: `gamma`.'] });
+  writeFileSync(g, readFileSync(g, 'utf8').replace('## Consumers', '## Data source\n\n- gamma: computed next to alpha [verified: src/lib/a.ts:1] `export function alpha`\n\n## Consumers'));
+  const m = plan(root, g);
+  assert.deepEqual(m.tasks.filter((t) => t.done_check.acceptance.includes('AC4')).map((t) => t.id), ['backend/backend']);
+  const fault = (edit, re) => {
+    const e = clone(m);
+    edit(e);
+    const { errors } = checkPlan(root, e, g);
+    assert.ok(errors.some((x) => re.test(x)), `${re}: ${errors.join(' | ')}`);
+  };
+  fault((e) => { task(e, 'regenerate/backend').done_check.acceptance.push('AC2'); }, /^regenerate\/backend holds AC2 but has no owner agent/);
+  fault((e) => {
+    for (const t of e.tasks) t.done_check.acceptance = t.done_check.acceptance.filter((a) => a !== 'AC4');
+    task(e, 'tests/quality').done_check.acceptance.push('AC4');
+  }, /^AC4 is only on the tests task tests\/quality: backend\/backend covers it/);
+});
+
+test('plan: done-checks name each AC\'s test, and the repo\'s end-to-end runner on UI and API tasks', () => {
+  const root = setup({}, { 'playwright.config.ts': 'export default {};\n', 'tools/shots/playwright.config.ts': 'export default {};\n' });
+  const m = plan(root, goal(root, { acs: ['AC4. When alpha is called twice it returns twice. Test: `src/lib/a.test.ts`. Covers: `alpha`.'] }));
+  const e2e = 'npx playwright test --config playwright.config.ts';
+  assert.deepEqual(task(m, 'backend/backend').done_check, { commands: ['npm test -- backend'], tests: ['src/lib/a.test.ts'], acceptance: ['AC1', 'AC4'] });
+  assert.ok(task(m, 'consumers/ui').done_check.commands.includes(e2e) && task(m, 'api/api').done_check.commands.includes(e2e));
+  assert.ok(!m.tasks.some((t) => t.done_check.commands.some((c) => c.includes('tools/shots'))), 'a runner in another package runs only for that package');
+  assert.deepEqual(task(plan(setup(), goal(root)), 'consumers/ui').done_check.tests, []);
+});
+
+test('plan: locate\'s new files become tasks in their folder\'s section; an unlocated entry keeps its reason', () => {
+  const root = setup();
+  const g = goal(root);
+  const l = JSON.parse(runCli(root, ['locate', g, '--json']).out);
+  l.entries.push({ file: 'src/lib/new-helper.ts', class: 'Must change', new: true, symbols: [], lines: [], why: 'a new file the goal names' });
+  Object.assign(l.entries.find((e) => e.file === 'src/ui/view.ts'), { located: false, lines: [], why: 'no symbol of the goal found in it' });
+  const m = plan(root, g, l);
+  assert.deepEqual(task(m, 'backend/backend').files.find((f) => f.file === 'src/lib/new-helper.ts'), { file: 'src/lib/new-helper.ts', class: 'Must change', lines: [], new: true });
+  assert.deepEqual(task(m, 'consumers/ui').files.find((f) => f.file === 'src/ui/view.ts'), { file: 'src/ui/view.ts', class: 'Must change', lines: [], located: false, why: 'no symbol of the goal found in it' });
 });
 
 test('plan: lanes 0 and 1 get one specialist task', () => {
@@ -160,6 +202,7 @@ test('plan --check: accepts a valid agent edit, a split task and an added file',
   const e = clone(plan(root, g));
   const ui = task(e, 'consumers/ui');
   e.tasks.push({ ...clone(ui), id: 'consumers/ui-2', files: [ui.files.pop()] });
+  task(e, 'tests/quality').depends_on.push('consumers/ui-2');
   ui.files.push({ file: 'src/ui/new.ts', class: 'Should change', lines: [] });
   assert.deepEqual(checkPlan(root, e, g).errors, []);
 });

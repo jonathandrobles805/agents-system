@@ -6,11 +6,10 @@ import { createHash } from 'node:crypto';
 import { posix, relative } from 'node:path';
 import { LAYERS, resolveCard } from './cards.js';
 import { matchesAny } from './glob.js';
-import { indexMap } from './impact.js';
 import { locate } from './locate.js';
-import { readMap } from './map/build.js';
+import { listFiles } from './repo.js';
 import { classify, isWithin, loadSections } from './sections.js';
-import { readGoal, triage, untagged } from './triage.js';
+import { PATH, readGoal, triage, untagged } from './triage.js';
 
 // The layer of a section whose card sets none, by its top-level id.
 const SECTION_LAYER = { ui: 'consumers', api: 'api', backend: 'backend', data: 'data', quality: 'tests', knowledge: 'tests', platform: 'backend', security: 'backend' };
@@ -18,6 +17,12 @@ const CHANGES = ['Must change', 'Regenerate', 'Should change'];
 const SCHEMA = /(?:^|[/._-])(?:schema|contract)s?(?:[/._-]|$)/i;
 const outside = (f) => posix.isAbsolute(f) || /^\.\.(?:\/|$)/.test(posix.normalize(f));
 const rank = (layer) => LAYERS.indexOf(layer);
+const TEST = /(?:^|\/)(?:tests?|e2e|__tests__)\/|\.(?:test|spec)\.\w+$/;
+// The repo's end-to-end runners, from their config files: run by every task that touches UI or API in the config's package.
+const E2E = [
+  [/(?:^|\/)playwright\.config\.[cm]?[jt]s$/, (f) => `npx playwright test --config ${f}`],
+  [/(?:^|\/)cypress\.config\.[cm]?[jt]s$/, (f) => `npx cypress run --config-file ${f}`],
+];
 
 // The goal's Contract section as written: any edit to it is a new version.
 function contractVersion(lines) {
@@ -26,13 +31,11 @@ function contractVersion(lines) {
   return createHash('sha256').update(i < 0 ? '' : lines.slice(i, j < 0 ? undefined : j).join('\n')).digest('hex');
 }
 
-/** The routing manifest for the goal file at `goalPath`. Throws on anything it cannot read. */
-export function plan(root, goalPath) {
+/** The routing manifest for the goal file at `goalPath`; `l`: its locate answer, when already run. Throws on anything it cannot read. */
+export function plan(root, goalPath, l = locate(root, goalPath)) {
   const tree = loadSections(root);
   const goal = readGoal(root, goalPath);
-  const l = locate(root, goalPath);
   const t = triage(root, goalPath);
-  const g = indexMap(readMap(root));
   const cards = new Map();
   const card = (s) => cards.get(s) ?? cards.set(s, resolveCard(root, tree, s) ?? {}).get(s);
   const contracts = [...tree.nodes.keys()].flatMap((s) => (card(s).contracts ?? []).map((c) => [c.id, c.files]));
@@ -45,7 +48,8 @@ export function plan(root, goalPath) {
   const unowned = [];
   for (const e of l.entries.filter((x) => CHANGES.includes(x.class))) {
     const s = classify(tree, e.file).section;
-    const f = { file: e.file, class: e.class, lines: e.lines };
+    // A new file is created in its folder's section; an entry locate could not place keeps its reason for the agent.
+    const f = { file: e.file, class: e.class, lines: e.lines, ...(e.new ? { new: true } : {}), ...(e.located === false ? { located: false, why: e.why } : {}) };
     if (s) group(s, layerOf(e, s)).files.push(f);
     else unowned.push(f);
   }
@@ -62,23 +66,33 @@ export function plan(root, goalPath) {
   const home = tasks.find((x) => x.id === 'tests/quality') ?? tasks.find((x) => x.layer !== 'regenerate');
   const verify = l.entries.filter((e) => e.class === 'Verify only').map((e) => e.file);
   const filesOf = (x) => [...x.files.map((f) => f.file), ...(x === home ? verify : [])];
-  const linked = (a, b) => a.some((f) => g.outOf(f).some((e) => b.includes(e.to)) || g.into(f).some((e) => b.includes(e.from)));
   const entry = new Map(l.entries.map((e) => [e.file, e]));
-  const acceptance = (goal.sections.get('Acceptance criteria')?.fields ?? []).map((f) => /^(AC\d+)\.?\s*(.*)$/.exec(untagged(f.text))).filter(Boolean).map(([, id, text]) => ({ id, text }));
-  const covers = (x, a) => [...(a.text.split(/Covers:/i)[1] ?? '').matchAll(/`([^`]+)`/g)].some(([, n]) => (n.startsWith('section:') ? isWithin(x.section, n.slice(8))
-    : x.files.some((f) => entry.get(f.file)?.symbols.includes(n) || a.text.includes(f.file))));
+  const acceptance = (goal.sections.get('Acceptance criteria')?.fields ?? []).map((f) => [f, /^(AC\d+)\.?\s*(.*)$/.exec(untagged(f.text))]).filter(([, x]) => x)
+    .map(([f, [, id, text]]) => ({ id, text, verified: f.tags.filter((g) => g.kind === 'verified').map((g) => g.value.split(':')[0]) }));
+  // The files the goal's Contract and Data source rows for a name verify: a new name has no symbol yet, but its row says where it lives.
+  const rowsOf = (n) => ['Contract', 'Data source'].flatMap((s) => goal.sections.get(s)?.fields ?? [])
+    .filter((f) => (f.cells?.name ?? untagged(f.text).split(':')[0]).replace(/`/g, '').trim() === n)
+    .flatMap((f) => f.tags.filter((g) => g.kind === 'verified').map((g) => g.value.split(':')[0]));
+  // An AC goes to the agent task whose files its Covers names or its verified tags point at; never to a script task.
+  const covers = (x, a) => x.layer !== 'regenerate' && (x.files.some((f) => a.verified.includes(f.file)) || [...(a.text.split(/Covers:/i)[1] ?? '').matchAll(/`([^`]+)`/g)].some(([, n]) => (n.startsWith('section:') ? isWithin(x.section, n.slice(8))
+    : x.files.some((f) => entry.get(f.file)?.symbols.includes(n) || a.text.includes(f.file) || rowsOf(n).includes(f.file)))));
+  const e2e = listFiles(root).flatMap((f) => E2E.filter(([re]) => re.test(f)).map(([, cmd]) => [posix.dirname(f), cmd(f)]));
   const out = tasks.map((x) => {
-    const earlier = tasks.filter((y) => rank(y.layer) < rank(x.layer));
-    const share = earlier.filter((y) => linked(filesOf(x), filesOf(y)) || contractsOf(filesOf(x)).some((c) => contractsOf(filesOf(y)).includes(c)));
     const c = card(x.section);
     const agent = x.layer !== 'regenerate';
+    const acs = acceptance.filter((a) => covers(x, a) || (x === home && !tasks.some((y) => covers(y, a))));
+    const ui = ['api', 'consumers'].includes(x.layer) || ['ui', 'api'].includes(x.section.split('.')[0]);
     return {
       ...x,
       owner_agent: agent ? c.owner_agent ?? null : null,
       skills: agent ? c.skills ?? [] : [],
-      done_check: { commands: c.verify ?? [], acceptance: acceptance.filter((a) => covers(x, a) || (x === home && !tasks.some((y) => covers(y, a)))).map((a) => a.id) },
-      // A generated file's source may be linked by text only: with no link it waits for every earlier task.
-      depends_on: (x.layer === 'regenerate' && !share.length ? earlier : share).map((y) => y.id).sort(),
+      done_check: {
+        commands: [...(c.verify ?? []), ...(agent && ui ? e2e.filter(([d]) => d === '.' || x.files.some((f) => f.file.startsWith(`${d}/`))).map(([, cmd]) => cmd) : [])],
+        tests: [...new Set(acs.flatMap((a) => (a.text.match(PATH) ?? []).filter((p) => TEST.test(p))))].sort(),
+        acceptance: acs.map((a) => a.id),
+      },
+      // Every task in an earlier layer, not only the linked ones: a link the map lacks (a new field, a schema read by name) must not let a task start early.
+      depends_on: tasks.filter((y) => rank(y.layer) < rank(x.layer)).map((y) => y.id).sort(),
     };
   });
   const sections = [...new Set(out.map((x) => x.section))].sort();
@@ -136,8 +150,14 @@ function problems(script, m, tree) {
   }
   // An empty done-check is the error: the ACs it dropped follow from it.
   if (m.tasks.every((t) => t.done_check?.commands?.length)) {
-    for (const a of script.acceptance) if (!m.tasks.some((t) => t.done_check?.acceptance?.includes(a.id))) errors.push(`${a.id} is in no task's done-check`);
+    for (const a of script.acceptance) {
+      const on = m.tasks.filter((t) => t.done_check?.acceptance?.includes(a.id));
+      const code = script.tasks.filter((t) => t.layer !== 'tests' && t.done_check.acceptance.includes(a.id)).map((t) => t.id);
+      if (!on.length) errors.push(`${a.id} is in no task's done-check`);
+      else if (code.length && on.every((t) => t.layer === 'tests')) errors.push(`${a.id} is only on the tests task ${on.map((t) => t.id).join(', ')}: ${code.join(', ')} covers it, so the task doing the work proves it`);
+    }
   }
+  for (const t of m.tasks) for (const a of t.done_check?.acceptance ?? []) if (!t.owner_agent) errors.push(`${t.id} holds ${a} but has no owner agent: an AC goes to a task an agent runs`);
   const reach = (from, to, seen = new Set()) => (tasks.get(from)?.depends_on ?? []).some((d) => d === to || (!seen.has(d) && seen.add(d) && reach(d, to, seen)));
   const done = new Set();
   const walk = (id, path) => {
@@ -174,7 +194,7 @@ export function formatPlan(m) {
   const reviewers = [...m.reviewers.routed, ...m.reviewers.forced_by_risk.map((f) => `${f.reviewer ?? 'none'} (${f.tag})`)];
   return [
     `Plan: ${m.goal} (lane ${m.lane}; contract ${m.contract_version.slice(0, 12)}; reviewers ${reviewers.join(', ') || 'none'})`,
-    ...m.tasks.map((t) => `  ${t.id}  ${t.owner_agent ?? (t.layer === 'regenerate' ? 'script' : 'no owner')}  ${t.files.map((f) => f.file).join(', ') || '-'}${t.depends_on.length ? `  after ${t.depends_on.join(', ')}` : ''}  done: ${[...t.done_check.commands, ...t.done_check.acceptance].join(', ')}`),
+    ...m.tasks.map((t) => `  ${t.id}  ${t.owner_agent ?? (t.layer === 'regenerate' ? 'script' : 'no owner')}  ${t.files.map((f) => f.file).join(', ') || '-'}${t.depends_on.length ? `  after ${t.depends_on.join(', ')}` : ''}  done: ${[...t.done_check.commands, ...t.done_check.tests, ...t.done_check.acceptance].join(', ')}`),
     `  Verify only: ${m.verify_only.files.length} file(s), run by ${m.verify_only.task}`,
     ...m.problems.map((p) => `problem: ${p}`),
   ].join('\n');

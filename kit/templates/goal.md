@@ -142,7 +142,7 @@
 
 <!-- One entry per question asked, numbered; the answer word for word. An answer that does not fit its question is not
      an entry: ask once more in other words. "Use your recommendation" (or "My answer was: X Beyond that, use your
-     recommendation.") is an answer: write "→ <their words>; so: <the conservative option>". A bare "not one of my
+     recommendation.") is an answer: write "→ <their words>; so: <the option marked recommended>" (the conservative one only when none was). A bare "not one of my
      decisions" settles nothing and is never cited. Leave a field [open] only when no usable answer came. Never edit a
      logged question. A clear request with nothing asked: leave this section empty, or write "- None asked." -->
 
