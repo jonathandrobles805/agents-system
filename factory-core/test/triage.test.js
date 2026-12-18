@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decide } from '../lib/triage.js';
+import { decide, readGoal } from '../lib/triage.js';
 import { baseSections, makeFixture, runCli } from './helpers.js';
 
 // An impact answer with only the fields triage reads.
 const r = (o = {}) => ({ status: 'complete', risk_tags: {}, contracts: [], outside_consumers: [], ...o });
 // The goal as triage reads it: `files` and `sections` are what the change touches.
-const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', files: ['src/a.js'], sections: ['backend'], ...o });
+const goal = (o = {}) => ({ changeType: 'feature', compatibility: 'additive', contractChanged: true, files: ['src/a.js'], sections: ['backend'], ...o });
 const contract = (id, by = ['ui']) => ({ contract: id, section: 'api', file: 'src/api/x.js', consumed_by_sections: by });
 const REVIEWERS = { auth: 'security', migrations: 'data' };
 const laneOf = (g, i, prev) => decide(goal(g), r(i), REVIEWERS, prev).lane;
@@ -34,6 +34,12 @@ test('triage: lane 2 for one contract crossed, 2 sections or a risk tag', () => 
 
 test('triage: a contract no other section consumes is not crossed, but is not trivial', () => {
   assert.equal(laneOf({}, { contracts: [contract('a', [])] }), 1);
+});
+
+test('triage: a contract is crossed only when the goal changes one; a target that merely lives in a contract file is not', () => {
+  assert.equal(laneOf({ contractChanged: false }, { contracts: [contract('a')] }), 1);
+  assert.equal(laneOf({ contractChanged: false }, { contracts: [contract('a'), contract('b')] }), 1);
+  assert.equal(laneOf({ contractChanged: false, compatibility: 'breaking' }, { contracts: [contract('a'), contract('b')] }), 3);
 });
 
 test('triage: lane 1 for one section and several files, lane 0 for one file', () => {
@@ -96,9 +102,10 @@ const fixture = (() => {
   };
 })();
 
-function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [], security = [] } = {}) {
+function goalFile(root, targets, { changeType = 'fix', cls = 'additive', compat = [], impl = [], security = [], contract = [] } = {}) {
   const D = '[decided: Ana, 2026-12-16, D1]';
-  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '', '## Consumers', '',
+  const text = ['# Goal: x', '', '## Change type and size', '', `- Change type: ${changeType} ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
+    ...(contract.length ? ['## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', ...contract.map((c) => `| \`h\` | fn | no | 1 | ${c} | ${D} |`), ''] : []), '## Consumers', '',
     ...targets.map((t) => `- none [verified: factory impact ${t} --json]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, ...compat.map((x) => `- ${x} ${D}`), '', '## Security and privacy', '', ...security.map((x) => `- ${x}${x.includes(' [') ? '' : ` ${D}`}`), ''].join('\n');
   writeFileSync(join(root, 'goal.md'), text);
   return 'goal.md';
@@ -136,6 +143,14 @@ test('factory triage: tests and docs are not sections touched; paths an Implemen
   assert.deepEqual([unowned.lane, unowned.reviewers.routed], [2, ['(no section)', 'backend']]);
   const named = triageJson(root, [goalFile(root, ['src/events/listeners.js'], { impl: ['also edit `src/events/index.js` and src/lib/format.js:1'] })]).j;
   assert.deepEqual([named.lane, named.reasons], [1, ['3 file(s) in backend']]);
+});
+
+test('factory triage: a Contract row that adds, removes or renames changes the contract; a `change` row keeps its shape', () => {
+  const root = fixture();
+  const changed = (contract) => readGoal(root, join(root, goalFile(root, ['src/api/history.js'], { contract }))).contractChanged;
+  assert.equal(changed([]), false);
+  assert.equal(changed(['change']), false, 'a behaviour change inside the same shape');
+  for (const c of ['add', 'remove', 'a → b']) assert.equal(changed([c]), true, c);
 });
 
 test('factory triage: compatibility is breaking only when its value says so', () => {
