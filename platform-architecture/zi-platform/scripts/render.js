@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as gapsLoaded from './gaps.js';
 
 const NOTICE = (sources) => `<!-- Made by zi-platform render.js from ${sources.join(' and ')}. Do not edit by hand: change the data and render again. -->\n\n`;
 const TOPIC_TITLES = {
@@ -56,6 +57,13 @@ function inventory(today, map) {
     if (action.why_this_one) out += `${action.why_this_one}\n\n`;
     out += action.steps.map((s, i) => `${i + 1}. **${name(s.part)}**: ${s.what} (${proof(s.evidence)}; verified: ${verified(`${action.id}.${i + 1}`)})`).join('\n') + '\n';
   }
+  if (today.behaviour?.length) {
+    const titles = { outside_call_failure: 'When an outside call fails', fakeable_input: 'What a caller can fake', surviving_state: 'State that outlives a request', never_deleted: 'What is never deleted' };
+    for (const [kind, title] of Object.entries(titles)) {
+      const rows = today.behaviour.filter((b) => b.kind === kind && !b.none);
+      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}`, proof(b.evidence), verified(b.id)]))}`;
+    }
+  }
   if (today.workflows_absent?.length) {
     out += `\n## Workflows this project does not have\n\n${table(['Kind', 'Why', 'Proof', 'Verified'], today.workflows_absent.map((w) => [w.type.replaceAll('_', ' '), w.reason, proof(w.evidence), verified(`WFABS-${w.type}`)]))}`;
   }
@@ -97,12 +105,28 @@ function openQuestions(data) {
   return `# Guesses and conflicts\n\nAn open question is asked again. Only the owner can resolve one or mark it unknown.\n\n${table(['ID', 'Kind', 'Question', 'Sides', 'Status', 'Settled by'], data.open_questions.map((q) => [q.id, q.kind, q.statement, (q.sides ?? []).join(' / '), q.status, q.resolution ? proof([q.resolution]) : '']))}`;
 }
 
-function assessment(data) {
+function assessment(data, gaps) {
   const where = (w) => (w.file ? `\`${w.file}${w.line ? `:${w.line}` : ''}\`` : w.area);
+  let extra = '';
+  if (gaps?.findings.length) {
+    extra += `\n## Found by the Gap Hunters\n\nFresh agents looked only for what the rest of this file missed. Rejected findings are not shown.\n\n${table(['ID', 'Importance', 'Gap', 'What', 'Proof', 'Verified'], gaps.findings.map((f) => [f.id, f.importance, f.title, f.what, proof(f.evidence), verified(f.id)]))}`;
+  }
+  if (gaps?.sentence) extra += `\n## How much is still hidden\n\n${gaps.sentence}\n`;
+  return assessmentTable(data, where) + extra;
+}
+
+function assessmentTable(data, where) {
   return `# Initial assessment\n\nProblems found in Phase 1. No fixes yet: those are designed in Phase 3. "Verified" is the Verifier's verdict.\n\n${table(['ID', 'Problem', 'Where', 'What it causes', 'How sure', 'Proof', 'Verified'], data.problems.map((p) => [p.id, p.title, where(p.where), p.effect, p.confidence, proof(p.evidence), verified(p.id)]))}`;
 }
 
 // ---------- rendering ----------
+
+// The accepted Gap Hunter findings and the estimate, read the same way gaps.js reads them.
+const gapsModule = gapsLoaded;
+function gapsFor(project) {
+  if (!gapsModule || !gapsModule.loadRounds(project).length) return null;
+  return { findings: gapsModule.acceptedFindings(project), sentence: gapsModule.estimate(project).sentence };
+}
 
 function phase1Files(project) {
   const arch = path.join(project, 'architecture');
@@ -119,7 +143,7 @@ function phase1Files(project) {
       files['findings.md'] = NOTICE(['data/phase-1.json']) + findings(data);
       files['open-questions.md'] = NOTICE(['data/phase-1.json']) + openQuestions(data);
     }
-    if (data.problems?.length) files['initial-assessment.md'] = NOTICE(['data/phase-1.json']) + assessment(data);
+    if (data.problems?.length) files['initial-assessment.md'] = NOTICE(['data/phase-1.json', 'data/gaps/']) + assessment(data, gapsFor(project));
   }
   return files;
 }

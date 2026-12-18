@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "area.json",
+  "title": "What one Reader found in one part of the code (step 1.4b)",
+  "type": "object",
+  "required": [
+    "area",
+    "files_read",
+    "parts",
+    "connections",
+    "data",
+    "hosting",
+    "behaviour",
+    "notes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "area": {
+      "type": "string",
+      "pattern": "^AREA-[a-z0-9-]+$"
+    },
+    "files_read": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files_skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 5
+          }
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/part"
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/connection"
+      }
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/data"
+      }
+    },
+    "hosting": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/hosting"
+      }
+    },
+    "behaviour": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/behaviour"
+      },
+      "description": "At least one answer to each of the four questions; parts.js checks which are missing."
+    },
+    "notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "guesses": {
+          "type": "array"
+        },
+        "conflicts": {
+          "type": "array"
+        },
+        "problems_seen": {
+          "type": "array"
+        },
+        "ask_owner": {
+          "type": "array"
+        }
+      }
+    }
+  }
+}

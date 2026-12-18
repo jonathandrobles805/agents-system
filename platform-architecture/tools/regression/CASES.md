@@ -115,3 +115,28 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | H6 | An open question left open; a one-sided conflict; a resolution with no owner answer | Fails at 1.7 |
 | H7 | `init --path existing` on a folder with no code | Refused |
 | H9 | A file left out of the map | Fails at 1.2 |
+
+## 7. One Reader per part (plan 1.5, level 1)
+
+| ID | Case | Expected |
+|---|---|---|
+| P-1 | The proposed split of the sample shop | Every code and build file in exactly one part; the plan passes |
+| P-2 | A tree of about 1,000 files | At most 30 parts, every code file once, Markdown left out |
+| P-3 | A file in two parts, or in none | The plan fails, naming the file |
+| P-4 | A part's file missing one of the four questions, or a file neither read nor skipped | Step 1.4b fails, naming the question or the file; a complete one passes |
+| P-5 | The merge of every part and the workflows | One copy of a shared part, package proof from the map, step 1.4c passes |
+| P-6 | A `today.json` written by hand | Step 1.4c fails: not built by the merge |
+| P-7 | Behaviour answers | Each is a claim for the Verifier |
+
+## 8. The Gap Hunters (plan 1.5, level 1)
+
+| ID | Case | Expected |
+|---|---|---|
+| G-1 | Round 1 with one Hunter | Fails: two independent Hunters needed |
+| G-2 | An accepted high finding; a later round with none; a high finding already covered | Another round is asked for; the hunt ends; the covered one does not count |
+| G-3 | Three rounds with a high finding left; a fourth round | Three ends the hunt; a fourth fails |
+| G-4 | A rejection "by verifier" with no such verdict; a match inside one Hunter | Both fail |
+| G-5 | The overlap estimate | Chapman's formula, accepted high and medium only: 4, 3 and 2 matches give about 1 hidden; 2, 2 and none give about 4 |
+| G-6 | Accepted and rejected findings | Accepted ones are claims; rejected ones are not |
+| G-7 | A summary without the estimate sentence | Step 1.10 fails until the sentence is there, word for word |
+| S-14 | A `.env` value the code also contains, and the real planted key | The first may be quoted; the key is still caught |

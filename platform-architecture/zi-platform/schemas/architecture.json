@@ -126,6 +126,12 @@
           }
         }
       }
+    },
+    "behaviour": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/behaviour"
+      }
     }
   },
   "$defs": {
@@ -486,6 +492,51 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "behaviour": {
+      "description": "One answer to one of the four questions a part's Reader must answer. A part with nothing of a kind still gets one item with none: true, saying why, with proof.",
+      "type": "object",
+      "required": [
+        "id",
+        "part",
+        "kind",
+        "statement",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^BEH-[a-z0-9-]+-[0-9]+$"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^PART-[a-z0-9-]+$"
+        },
+        "kind": {
+          "enum": [
+            "outside_call_failure",
+            "fakeable_input",
+            "surviving_state",
+            "never_deleted"
+          ]
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 10
+        },
+        "none": {
+          "type": "boolean"
+        },
+        "unknown": {
+          "description": "True when the code cannot settle it, for example a call into a service outside the repository. Say what is unknown in the statement.",
+          "type": "boolean"
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence_list",
+          "minItems": 1
         }
       }
     }

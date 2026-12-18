@@ -31,13 +31,29 @@
       "next": "1.4", "on_fail": "1.3"
     },
     {
-      "id": "1.4", "phase": 1, "title": "What exists today, and follow one key action", "who": "reader", "path": "existing",
-      "boxes": ["What exists today", "Follow one key action"],
-      "do": "Start the Reader with agents/reader.md. Wait until it has written architecture/today.json, then run the check.",
-      "writes": ["architecture/today.json", "architecture/data/reader-notes.json"],
+      "id": "1.4", "phase": 1, "title": "Split the code into parts", "who": "script", "path": "existing",
+      "boxes": ["What exists today"],
+      "do": "Run: parts.js propose. Read architecture/data/reading-plan.json and, if a part cuts across how the system works, rename, merge or split parts by editing the file. Every code and build file must be in exactly one part.",
+      "writes": ["architecture/data/reading-plan.json"],
+      "check": "areas_planned",
+      "next": "1.4b", "on_fail": "1.4"
+    },
+    {
+      "id": "1.4b", "phase": 1, "title": "Read each part", "who": "reader", "path": "existing",
+      "boxes": ["What exists today"],
+      "do": "Start one fresh Reader per part with agents/reader.md (part mode), giving it the part's id. Each writes architecture/data/areas/AREA-....json. Readers of different parts can run at the same time. Run the check when all have finished.",
+      "writes": ["architecture/data/areas/"],
+      "check": "areas_read",
+      "next": "1.4c", "on_fail": "1.4b"
+    },
+    {
+      "id": "1.4c", "phase": 1, "title": "Follow the workflows across parts", "who": "reader", "path": "existing",
+      "boxes": ["Follow one key action"],
+      "do": "Start one more fresh Reader with agents/reader.md (workflow mode). It writes architecture/data/areas/WORKFLOWS.json and the catalog and coverage in architecture/data/phase-1.json. Then run: parts.js merge, and the check.",
+      "writes": ["architecture/data/areas/WORKFLOWS.json", "architecture/data/phase-1.json", "architecture/today.json", "architecture/data/reader-notes.json"],
       "check": "today_valid",
       "renders": ["current-system-inventory.md"],
-      "next": "1.5", "on_fail": "1.4"
+      "next": "1.5", "on_fail": "1.4c"
     },
     {
       "id": "1.5", "phase": 1, "title": "What is still missing?", "who": "script",
@@ -72,7 +88,16 @@
       "writes": ["architecture/data/phase-1.json"],
       "check": "problems_listed",
       "renders": ["initial-assessment.md"],
-      "next": "1.9", "on_fail": "1.8"
+      "next": { "existing": "1.8b", "idea": "1.9" }, "on_fail": "1.8"
+    },
+    {
+      "id": "1.8b", "phase": 1, "title": "What is still missing from the picture?", "who": "gap-hunter", "path": "existing",
+      "boxes": ["List the problems"],
+      "do": "Run: gaps.js list. Start two fresh Gap Hunters with agents/gap-hunter.md, independently, for round 1. Have the Verifier judge their findings, then record matches and rejections in architecture/data/gaps/decisions.json. While the latest round has an accepted high finding, run another round with one new Gap Hunter, three rounds at most. Then run the check.",
+      "writes": ["architecture/data/gaps/"],
+      "check": "gaps_hunted",
+      "renders": ["initial-assessment.md"],
+      "next": "1.9", "on_fail": "1.8b"
     },
     {
       "id": "1.9", "phase": 1, "title": "Is every claim proven?", "who": "script",
@@ -80,7 +105,7 @@
       "do": "Run the check. It runs check_proof.js on everything written so far.",
       "writes": [],
       "check": "proof",
-      "next": "1.10", "on_fail": { "existing": "1.4", "idea": "1.5" }
+      "next": "1.10", "on_fail": { "existing": "1.4c", "idea": "1.5" }
     },
     {
       "id": "1.10", "phase": 1, "title": "One-page summary", "who": "ai",

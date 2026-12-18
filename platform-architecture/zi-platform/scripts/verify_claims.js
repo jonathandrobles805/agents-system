@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { acceptedFindings } from './gaps.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Fifteen lines either side shows the surrounding function or block, which is usually what decides a claim.
@@ -107,7 +108,10 @@ export function collectClaims(project) {
       action.steps.forEach((s, i) => add(`${action.id}.${i + 1}`, `workflow step (${action.type ?? 'workflow'}: ${action.name})`, `${s.part}: ${s.what}`, s.evidence));
     }
     for (const w of today.workflows_absent ?? []) add(`WFABS-${w.type}`, 'absent workflow', `This project has no ${w.type.replaceAll('_', ' ')} workflow. ${w.reason}`, w.evidence);
+    for (const b of today.behaviour ?? []) add(b.id, `behaviour (${b.kind.replaceAll('_', ' ')}${b.none ? ', none' : ''}${b.unknown ? ', unknown' : ''})`, `${b.part}: ${b.statement}`, b.evidence);
   }
+  // Each Gap Hunter finding that is not rejected is a claim like any other.
+  for (const f of acceptedFindings(project)) add(f.id, `gap finding (${f.importance})`, `${f.title}. ${f.what}`, f.evidence);
   if (data) {
     for (const [name, t] of Object.entries(data.topics ?? {})) add(`TOPIC-${name}`, `owner topic (${t.status})`, `${name.replaceAll('_', ' ')}: ${t.answer}`, t.evidence);
     for (const x of data.facts ?? []) add(x.id, 'fact', x.statement, x.evidence);

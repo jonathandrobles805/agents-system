@@ -44,6 +44,8 @@ node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare      # batches of clai
 
 A claim judged "partly" or "not supported" must be corrected or removed, then verified again. Never write a verdict yourself.
 
+Agents do the reading, so it does not depend on one context: one Reader per part of the code (step 1.4b), and Gap Hunters that look only for what everything else missed (step 1.8b). Start each as a fresh agent with its instructions file; where agents can run side by side, run them together.
+
 Repeat until the runner reaches the approval step. If `next` says Phase 1 has not started, ask the owner whether anything is built yet (unless they said), then run `runner.js init --path existing` or `runner.js init --path idea`.
 
 ## Files
@@ -51,9 +53,12 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 | File | Use |
 |---|---|
 | [references/phase-1-discover.md](references/phase-1-discover.md) | What to do at each step of Phase 1. Read the section the runner names |
-| [agents/reader.md](agents/reader.md) | Instructions for the Reader agent at step 1.4. Pass them to one agent, with the project and skill folders, and wait for it |
+| [agents/reader.md](agents/reader.md) | Instructions for the Readers: one fresh agent per part at step 1.4b (part mode), then one at step 1.4c (workflow mode) |
+| [agents/gap-hunter.md](agents/gap-hunter.md) | Instructions for the Gap Hunters at step 1.8b: two independent ones in round 1, then one new one per round while high gaps are found, three rounds at most |
 | [references/discovery-catalog.md](references/discovery-catalog.md) | The 16 categories every Phase 1 marks present, absent or unknown, with the code signals and owner questions for each |
 | [agents/verifier.md](agents/verifier.md) | Instructions for the Verifier at step 1.9. One fresh agent per batch from `verify_claims.js prepare`; it never sees how the claims were made |
+| `scripts/parts.js` | Splits the code into parts for the Readers and merges their files into `today.json` (`propose`, `status`, `merge`) |
+| `scripts/gaps.js` | The Gap Hunter rounds and the overlap estimate (`list`, `status`, `estimate`) |
 | `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |
 | `scripts/inspect_project.js` | The project map and the five scans (`map`, `scan`) |

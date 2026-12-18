@@ -82,7 +82,11 @@ const typeOf = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : Number
 function check(schema, value, where, fileName, errors) {
   if (schema.$ref) {
     const { node, fileName: next } = resolveRef(schema.$ref, fileName);
-    return check(node, value, where, next, errors);
+    check(node, value, where, next, errors);
+    // Keywords beside a $ref (such as minItems) also apply, as in JSON Schema 2020-12.
+    const { $ref, description, ...rest } = schema;
+    if (Object.keys(rest).length) check(rest, value, where, fileName, errors);
+    return;
   }
   if (schema.oneOf) {
     const results = schema.oneOf.map((option) => {
@@ -325,6 +329,36 @@ export const CHECKS = {
     return inspect.checkScan(ctx.p.project);
   },
 
+  async areas_planned(ctx) {
+    const parts = await sibling('parts.js');
+    return parts.planProblems(ctx.p.project);
+  },
+
+  async areas_read(ctx) {
+    const parts = await sibling('parts.js');
+    const problems = parts.planProblems(ctx.p.project);
+    if (problems.length) return problems;
+    const f = parts.files(ctx.p.project);
+    const plan = readJson(f.plan);
+    for (const part of plan.parts) {
+      const file = path.join(f.dir, `${part.id}.json`);
+      if (!exists(file)) {
+        problems.push(`areas/${part.id}.json is missing: start a fresh Reader for ${part.id} (agents/reader.md, part mode).`);
+        continue;
+      }
+      let area;
+      try {
+        area = readJson(file);
+      } catch (error) {
+        problems.push(`areas/${part.id}.json is not valid JSON: ${error.message}`);
+        continue;
+      }
+      const errors = validate('area.json', area, `areas/${part.id}.json`);
+      problems.push(...(errors.length ? errors : parts.areaProblems(ctx.p.project, part, area)));
+    }
+    return problems;
+  },
+
   async today_valid(ctx) {
     if (!exists(ctx.p.today)) {
       return ['architecture/today.json does not exist. The Reader must write it; its reply alone does not count (rule R25).'];
@@ -354,6 +388,15 @@ export const CHECKS = {
     }
     for (const d of today.data) if (!partIds.has(d.store)) problems.push(`today.json data "${d.name}": store ${d.store} is not a part.`);
     problems.push(...workflowProblems(today));
+    for (const x of today.behaviour ?? []) if (!partIds.has(x.part)) problems.push(`today.json behaviour ${x.id}: ${x.part} is not a part.`);
+    duplicateIds(today.behaviour ?? [], 'today.json behaviour', problems);
+    // On the existing path today.json is built by parts.js merge; a hand-written one would skip the per-part Readers.
+    if (ctx.progress?.path === 'existing' || exists(path.join(ctx.p.arch, 'data', 'reading-plan.json'))) {
+      const parts = await sibling('parts.js');
+      const plan = readJson(parts.files(ctx.p.project).plan);
+      if (!plan) problems.push('today.json: there is no reading plan, so it was not built from per-part Readers. Go back to step 1.4.');
+      else if (!String(today.note ?? '').startsWith('Merged by parts.js')) problems.push('today.json: not built by parts.js merge. Run: parts.js merge');
+    }
     for (const action of today.key_actions) {
       action.steps.forEach((s, i) => {
         if (!partIds.has(s.part)) problems.push(`${action.id} step ${i + 1}: ${s.part} is not a part.`);
@@ -437,6 +480,12 @@ export const CHECKS = {
     return verify.verificationProblems(ctx.p.project);
   },
 
+  async gaps_hunted(ctx) {
+    const gaps = await sibling('gaps.js');
+    const verify = await sibling('verify_claims.js');
+    return gaps.gapProblems(ctx.p.project, { verificationProblems: verify.verificationProblems });
+  },
+
   async summary_ready(ctx) {
     const problems = [];
     const data = loadData(ctx.p, problems);
@@ -445,6 +494,12 @@ export const CHECKS = {
     if (words < SUMMARY_MIN_WORDS) problems.push(`The summary has ${words} words. Write at least ${SUMMARY_MIN_WORDS}.`);
     if (words > SUMMARY_MAX_WORDS) problems.push(`The summary has ${words} words. One page is at most ${SUMMARY_MAX_WORDS}.`);
     if (words < SUMMARY_MIN_WORDS || words > SUMMARY_MAX_WORDS) return problems;
+    // The owner approves knowing how much is likely still hidden, in the script's words, not the AI's.
+    const gaps = await sibling('gaps.js');
+    if (gaps.loadRounds(ctx.p.project).length) {
+      const { sentence } = gaps.estimate(ctx.p.project);
+      if (!data.summary.includes(sentence)) problems.push(`The summary must include, word for word, the estimate from gaps.js estimate: "${sentence}"`);
+    }
     // The summary is written after step 1.9, so it is a claim the Verifier has not yet seen. It must be checked here,
     // or the owner would be asked to approve a summary nobody verified.
     const verify = await sibling('verify_claims.js');

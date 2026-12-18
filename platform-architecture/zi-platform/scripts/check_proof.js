@@ -112,13 +112,38 @@ function forms(value) {
   return [...new Set([value, value.toLowerCase(), value.toUpperCase(), b64, b64.replace(/=+$/, ''), buf.toString('base64url'), buf.toString('hex'), buf.toString('hex').toUpperCase()])];
 }
 
+// A value the project's own code already contains (such as a default file name, "shop.db") is not secret:
+// quoting that line of code is allowed. Values only in .env files are searched for.
+function inCommittedCode(project, value) {
+  for (const file of committedText(project)) if (file.includes(value)) return true;
+  return false;
+}
+const textCache = new Map();
+function committedText(project) {
+  if (!textCache.has(project)) {
+    const texts = [];
+    for (const file of listFiles(project).filter((f) => !isEnvFile(f))) {
+      try {
+        const full = path.join(project, file);
+        if (fs.statSync(full).size > 1_000_000) continue;
+        const buf = fs.readFileSync(full);
+        if (!buf.includes(0)) texts.push(buf.toString('utf8'));
+      } catch {
+        // An unreadable file cannot have been quoted.
+      }
+    }
+    textCache.set(project, texts);
+  }
+  return textCache.get(project);
+}
+
 function secretValues(project) {
   const values = [];
   for (const file of listFiles(project).filter(isEnvFile)) {
     for (const [name, value] of Object.entries(readEnv(project, file))) {
       for (const line of String(value).split(/\r?\n/)) {
         const v = line.trim();
-        if (v.length >= MIN_SECRET_LENGTH) values.push({ name, file, value: v, forms: forms(v) });
+        if (v.length >= MIN_SECRET_LENGTH && !inCommittedCode(project, v)) values.push({ name, file, value: v, forms: forms(v) });
       }
     }
   }
@@ -164,10 +189,14 @@ function gitleaksOnArchitecture(project) {
 
 export function checkProof(project, { only } = {}) {
   const arch = path.join(project, 'architecture');
+  // Each part's Reader file and each Gap Hunter file is checked too, so a wrong quote is caught where it was written.
+  const listed = (dir, prefix) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'decisions.json').sort().map((f) => ({ name: `${prefix}/${f}`, file: path.join(dir, f) })) : []);
   const sources = [
     { name: 'today.json', file: path.join(arch, 'today.json') },
     { name: 'phase-1.json', file: path.join(arch, 'data', 'phase-1.json') },
-  ].filter((s) => (!only || only.includes(s.name)) && fs.existsSync(s.file));
+    ...listed(path.join(arch, 'data', 'areas'), 'areas'),
+    ...listed(path.join(arch, 'data', 'gaps'), 'gaps'),
+  ].filter((s) => (!only || only.includes(s.name) || only.some((o) => s.name.startsWith(`${o}/`))) && fs.existsSync(s.file));
   const problems = [];
   let checked = 0;
   const dataFile = path.join(arch, 'data', 'phase-1.json');

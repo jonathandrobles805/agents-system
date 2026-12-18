@@ -9,11 +9,14 @@ Turn a project or an idea into facts the owner approves: what exists today, what
 - Step 1.1: Is anything built?
 - Step 1.2: Make the map
 - Step 1.3: Inspect the project
-- Step 1.4: What exists today, and follow one key action
+- Step 1.4: Split the code into parts
+- Step 1.4b: Read each part
+- Step 1.4c: Follow the workflows across parts
 - Step 1.5: What is still missing?
 - Step 1.6: Ask you
 - Step 1.7: Sort every answer
 - Step 1.8: List the problems
+- Step 1.8b: What is still missing from the picture?
 - Step 1.9: Is every claim proven?
 - Step 1.10: One-page summary
 - Step 1.11: Do you approve?
@@ -59,11 +62,21 @@ Run `node SKILL_FOLDER/scripts/inspect_project.js map`, then `RUNNER check`. The
 
 Run `node SKILL_FOLDER/scripts/inspect_project.js scan`, then `RUNNER check`. The five scans cover files and packages, the database, screens and APIs, login and roles, and hosting and tests. An empty scan means it searched and found nothing; the Reader looks further.
 
-## Step 1.4: What exists today, and follow one key action
+## Step 1.4: Split the code into parts
 
-Start one Reader agent. Give it the instructions in `agents/reader.md`, the full path of the project folder and the full path of the skill folder. Run it in the foreground and wait for it to finish: the next step needs its files.
+Run `node SKILL_FOLDER/scripts/parts.js propose`. It writes `architecture/data/reading-plan.json`: every code, schema and build file in exactly one part, split by folder so that no part has more than about 120 files, and at most 30 parts. Read the plan. If a part cuts across how the system works (for example, the collect API split from the code it calls), rename, merge or split parts by editing the file, then run `RUNNER check`.
 
-When it replies, do not trust the reply. Run `RUNNER check`: it passes only if `architecture/today.json` exists, matches the schema and every claim in it is proven. If it fails, send the Reader the problems and ask it to fix them.
+## Step 1.4b: Read each part
+
+Start one fresh Reader per part. Give each the instructions in `agents/reader.md`, the words **part mode**, its part id, the full path of the project folder and the full path of the skill folder. Readers of different parts do not depend on each other, so start them together. Each writes `architecture/data/areas/<PART-ID>.json`. `node SKILL_FOLDER/scripts/parts.js status` shows which are done.
+
+Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). If a part fails, send its Reader the problems.
+
+## Step 1.4c: Follow the workflows across parts
+
+Start one more fresh Reader with `agents/reader.md` and the words **workflow mode**. It reads every part's file, traces at least three kinds of workflow across the parts into `architecture/data/areas/WORKFLOWS.json`, fills in the catalog and the coverage in `architecture/data/phase-1.json`, and runs `parts.js merge`, which builds `architecture/today.json` and `architecture/data/reader-notes.json`.
+
+Run `RUNNER check`: it passes only if `today.json` was built by the merge, matches the schema, and every claim in it is proven.
 
 Then read `architecture/data/reader-notes.json`. Its guesses and conflicts become open questions at step 1.7; its problems become candidates for step 1.8; its `ask_owner` questions are asked at step 1.6.
 
@@ -135,13 +148,28 @@ List what is wrong today in `problems`. Each needs:
 
 **No fixes.** The format has no field for one, and the effect describes the harm, not the cure. Fixes are designed in Phase 3, once the needs are known; a fix chosen now would skip that.
 
+## Step 1.8b: What is still missing from the picture?
+
+Existing projects only. Fresh Gap Hunters look for important things that every claim so far has missed.
+
+1. Run `node SKILL_FOLDER/scripts/gaps.js list`. It writes `architecture/data/gaps/claims-list.md`.
+2. **Round 1:** start two fresh Gap Hunters at the same time with `agents/gap-hunter.md`, the project and skill folders, round 1, and letters A and B. They must not see each other's file. Each writes `architecture/data/gaps/round-1-<letter>.json`.
+3. Run `verify_claims.js prepare`: every finding is now a claim. Have fresh Verifiers judge them, as at step 1.9, and record the answers.
+4. Write `architecture/data/gaps/decisions.json`:
+   - `rejected`: each finding the Verifier said is not supported (`"by": "verifier"`), or that an existing claim already says (`"by": "already_covered"`, with `covered_by`). A finding judged "partly" is corrected in its Hunter's file and verified again, not rejected.
+   - `matches`: each pair of findings from Hunters A and B in round 1 that describe the same problem, with why. Only real matches: the same cause, not just the same area.
+5. Add each accepted high or medium finding that is a problem to `problems` (step 1.8 format), so it appears with the others.
+6. Run `RUNNER check`. If the latest round has an accepted high finding, it asks for another round: run `gaps.js list` again, start **one new** Gap Hunter with the next round number and letter A, then repeat from step 3. There are at most three rounds.
+
+When it passes, `gaps.js estimate` gives the overlap estimate of important problems still unfound. It assumes each problem was equally easy to find, so the true number is likely higher; say so to the owner if they ask.
+
 ## Step 1.9: Is every claim proven?
 
-Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and every quoted owner answer, and makes sure no secret value was copied into `architecture/`. If anything fails, the runner sends you back: to step 1.4 for an existing project, to step 1.5 for an idea.
+Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and every quoted owner answer, and makes sure no secret value was copied into `architecture/`. If anything fails, the runner sends you back: to step 1.4c for an existing project, to step 1.5 for an idea.
 
 ## Step 1.10: One-page summary
 
-Write a summary in plain words into the `summary` field: 40 to 450 words. Cover what exists (or that it is an idea), what the owner wants, the open questions that stayed unknown, and the most serious problems. The summary is a claim too: run `verify_claims.js prepare` and have a fresh Verifier check it exactly as in step 1.9, record the answer, then run `RUNNER check`. Only then show the summary to the owner in the chat and ask whether they approve Phase 1.
+Write a summary in plain words into the `summary` field: 40 to 450 words. Cover what exists (or that it is an idea), what the owner wants, the open questions that stayed unknown, and the most serious problems. On an existing project, include the sentence `gaps.js estimate` prints, word for word: the check refuses a summary without it, because the owner approves knowing how much is likely still hidden. The summary is a claim too: run `verify_claims.js prepare` and have a fresh Verifier check it exactly as in step 1.9, record the answer, then run `RUNNER check`. Only then show the summary to the owner in the chat and ask whether they approve Phase 1.
 
 ## Step 1.11: Do you approve?
 

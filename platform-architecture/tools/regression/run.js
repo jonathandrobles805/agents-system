@@ -462,6 +462,235 @@ add('VER-7', 'An unverified summary blocks step 1.10', async () => {
   return { ok: summary.length === 1 && summary[0].includes('not verified') && !problems.some((x) => x.startsWith('FACT-001')), detail: summary.join(' | ') };
 });
 
+// ---------- Plan 1.5: one Reader per part, and the Gap Hunters ----------
+
+const code = (file, line, quote) => ({ type: 'code', file, line, quote });
+const EV = {
+  sqlite: code('src/db/index.js', 1, "const Database = require('better-sqlite3');"),
+  dbFile: code('src/db/index.js', 3, "const db = new Database(process.env.DB_FILE || 'shop.db');"),
+  body: code('src/routes/checkout.js', 8, 'const { userId, items, cardToken } = req.body;'),
+  charge: code('src/routes/checkout.js', 16, 'await payments.charge(cardToken, total);'),
+  stripe: code('src/services/payments.js', 2, "const response = await fetch('https://api.stripe.com/v1/charges', {"),
+  payFail: code('src/services/payments.js', 7, "if (!response.ok) throw new Error('payment failed');"),
+  login: code('src/routes/auth.js', 7, 'const { email, password } = req.body;'),
+  listen: code('src/server.js', 14, 'app.listen(process.env.PORT || 3000);'),
+};
+const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, statement, evidence: [ev], ...extra });
+function fullArea(plan, id, { drop = null, skipFile = null } = {}) {
+  const part = plan.parts.find((p) => p.id === id);
+  const items = [
+    beh(1, 'PART-checkout-api', 'outside_call_failure', 'If Stripe answers with an error the charge throws and the order is not saved.', EV.payFail),
+    beh(2, 'PART-checkout-api', 'fakeable_input', 'The caller sets userId in the body, so it can place an order as any user.', EV.body),
+    beh(3, 'PART-sqlite', 'surviving_state', 'All state is in one SQLite file named by DB_FILE.', EV.dbFile),
+    beh(4, 'PART-sqlite', 'never_deleted', 'Nothing in the code deletes orders; the file only grows.', EV.dbFile, { none: false }),
+  ].filter((b) => b.kind !== drop).map((b) => ({ ...b, id: b.id.replace('x', id.replace('AREA-', '')) }));
+  return {
+    area: id,
+    files_read: part.files.filter((f) => f !== skipFile),
+    parts: [
+      { id: 'PART-checkout-api', name: 'Checkout API', kind: 'api', job: 'Charges the card and saves the order', evidence: [EV.charge] },
+      { id: 'PART-sqlite', name: 'SQLite file', kind: 'database', job: 'Keeps every table', evidence: [EV.sqlite] },
+    ],
+    connections: [{ from: 'PART-checkout-api', to: 'PART-sqlite', kind: 'writes', what: 'saves the order', evidence: [EV.charge] }],
+    data: [], hosting: [{ what: 'One Node process listening on PORT', evidence: [EV.listen] }],
+    behaviour: items,
+    notes: { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] },
+  };
+}
+async function plannedShop() {
+  const project = await scannedShop();
+  script('parts.js', project, 'propose');
+  return { project, plan: readJson(path.join(project, 'architecture', 'data', 'reading-plan.json')) };
+}
+
+add('P-1', 'The proposed split puts every code and build file in exactly one part', async () => {
+  const { project, plan } = await plannedShop();
+  const parts = await load('parts.js');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  const want = map.files.filter(parts.mustRead).map((f) => f.path).sort();
+  const got = plan.parts.flatMap((p) => p.files).sort();
+  return { ok: JSON.stringify(want) === JSON.stringify(got) && parts.planProblems(project).length === 0, detail: `${plan.parts.length} parts, ${got.length} files` };
+});
+
+add('P-2', 'A large tree is split into at most 30 parts, none over its limit, every file once', async () => {
+  const parts = await load('parts.js');
+  const files = [];
+  for (let a = 0; a < 12; a += 1) for (let b = 0; b < 9; b += 1) for (let c = 0; c < 9; c += 1) files.push({ path: `src/m${a}/s${b}/f${c}.ts`, language: 'typescript' });
+  for (let i = 0; i < 40; i += 1) files.push({ path: `src/lib/x${i}.ts`, language: 'typescript' }, { path: `docs/d${i}.md`, language: 'markdown' });
+  const plan = parts.propose({ files });
+  const all = plan.parts.flatMap((p) => p.files);
+  const codeCount = files.filter((f) => f.language === 'typescript').length;
+  const biggest = Math.max(...plan.parts.map((p) => p.files.length));
+  return { ok: plan.parts.length <= 30 && all.length === codeCount && new Set(all).size === codeCount && !all.some((f) => f.endsWith('.md')), detail: `${plan.parts.length} parts, biggest ${biggest}, ${all.length} files` };
+});
+
+add('P-3', 'A file in two parts, or in none, fails the plan', async () => {
+  const { project, plan } = await plannedShop();
+  const parts = await load('parts.js');
+  const file = path.join(project, 'architecture', 'data', 'reading-plan.json');
+  const first = plan.parts[0].files[0];
+  writeJson(file, { ...plan, parts: [...plan.parts, { id: 'AREA-copy', name: 'copy', files: [first] }] });
+  const twice = parts.planProblems(project);
+  writeJson(file, { ...plan, parts: plan.parts.map((p, i) => (i === 0 ? { ...p, files: p.files.slice(1) } : p)) });
+  const none = parts.planProblems(project);
+  return { ok: twice.some((x) => x.includes('in both')) && none.some((x) => x.includes('in no part')), detail: [...twice, ...none].join(' | ') };
+});
+
+add('P-4', 'A part with an unanswered question or an unread file fails; a complete one passes', async () => {
+  const { project, plan } = await plannedShop();
+  const runner = await R();
+  const dir = path.join(project, 'architecture', 'data', 'areas');
+  const write = (opts) => plan.parts.forEach((p) => writeJson(path.join(dir, `${p.id}.json`), fullArea(plan, p.id, opts)));
+  const check = () => runner.CHECKS.areas_read({ p: runner.paths(project) });
+  write({});
+  const good = await check();
+  write({ drop: 'never_deleted' });
+  const noKind = await check();
+  write({ skipFile: plan.parts[0].files[0] });
+  const unread = await check();
+  return { ok: good.length === 0 && noKind.some((x) => x.includes('never deleted')) && unread.some((x) => x.includes('neither read nor skipped')), detail: [good.join(' | '), noKind[0], unread[0]].join(' || ') };
+});
+
+async function mergedShop() {
+  const { project, plan } = await plannedShop();
+  const dir = path.join(project, 'architecture', 'data', 'areas');
+  plan.parts.forEach((p) => writeJson(path.join(dir, `${p.id}.json`), fullArea(plan, p.id)));
+  const step = (part, what, ev) => ({ part, what, evidence: [ev] });
+  writeJson(path.join(dir, 'WORKFLOWS.json'), {
+    key_actions: [
+      { id: 'ACT-001', type: 'main_action', name: 'Checkout', steps: [step('PART-checkout-api', 'Reads the cart', EV.body), step('PART-checkout-api', 'Charges the card', EV.charge)] },
+      { id: 'ACT-002', type: 'sign_in', name: 'Log in', steps: [step('PART-checkout-api', 'Reads email and password', EV.login), step('PART-sqlite', 'Opens the database file', EV.dbFile)] },
+      { id: 'ACT-003', type: 'failure_path', name: 'Stripe fails', steps: [step('PART-checkout-api', 'Calls Stripe', EV.stripe), step('PART-checkout-api', 'The charge throws', EV.payFail)] },
+    ],
+    workflows_absent: [
+      { type: 'write_path', reason: 'Covered by checkout only.', evidence: [EV.charge] },
+      { type: 'background_job', reason: 'No queue or scheduler.', evidence: [{ type: 'scan', category: 'messaging_async' }] },
+    ],
+    notes: { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] },
+  });
+  return { project, plan, merge: script('parts.js', project, 'merge') };
+}
+
+add('P-5', 'The merge keeps one copy of a shared part, adds package proof from the map, and passes step 1.4c', async () => {
+  const { project, merge } = await mergedShop();
+  const today = readJson(path.join(project, 'architecture', 'today.json'));
+  const runner = await R();
+  atStep(project, '1.4c');
+  const problems = await runner.CHECKS.today_valid({ p: runner.paths(project), progress: { path: 'existing' } });
+  const sqlite = today.parts.filter((p) => p.id === 'PART-sqlite');
+  const express = today.dependencies.find((d) => d.name === 'express');
+  return { ok: merge.code === 0 && sqlite.length === 1 && express?.evidence?.length === 2 && today.behaviour.length >= 4 && problems.length === 0, detail: `${merge.out.trim()} | ${problems.slice(0, 3).join(' | ')}` };
+});
+
+add('P-6', 'A today.json written by hand, not merged from the parts, fails step 1.4c', async () => {
+  const { project } = await mergedShop();
+  const file = path.join(project, 'architecture', 'today.json');
+  writeJson(file, { ...readJson(file), note: 'Written by the Reader.' });
+  const runner = await R();
+  const problems = await runner.CHECKS.today_valid({ p: runner.paths(project), progress: { path: 'existing' } });
+  return { ok: problems.some((x) => x.includes('parts.js merge')), detail: problems.join(' | ') };
+});
+
+add('P-7', 'Behaviour answers are claims for the Verifier', async () => {
+  const { project } = await mergedShop();
+  const claims = (await load('verify_claims.js')).collectClaims(project).filter((c) => c.kind.startsWith('behaviour'));
+  return { ok: claims.length >= 4 && claims.every((c) => /^BEH-/.test(c.id)), detail: claims.map((c) => c.id).join(', ') };
+});
+
+const finding = (id, importance, ev = EV.body) => ({ id, importance, title: `Gap ${id}`, what: 'Something important the claims miss.', evidence: [ev] });
+function huntedShop(rounds, decisions = { matches: [], rejected: {} }) {
+  const project = copyProject('shop-api');
+  const dir = path.join(project, 'architecture', 'data', 'gaps');
+  for (const [file, findings] of Object.entries(rounds)) writeJson(path.join(dir, file), { findings, searched: 'routes' });
+  writeJson(path.join(dir, 'decisions.json'), decisions);
+  return project;
+}
+const noVerify = { verificationProblems: () => [] };
+
+add('G-1', 'Round 1 needs two independent Gap Hunters', async () => {
+  const gaps = await load('gaps.js');
+  const project = huntedShop({ 'round-1-A.json': [] });
+  const problems = await gaps.gapProblems(project, noVerify);
+  return { ok: problems.some((x) => x.includes('two independent')), detail: problems.join(' | ') };
+});
+
+add('G-2', 'An accepted high finding asks for another round; a round with none ends the hunt', async () => {
+  const gaps = await load('gaps.js');
+  const one = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'medium')] });
+  const more = await gaps.gapProblems(one, noVerify);
+  const two = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [], 'round-2-A.json': [finding('GAP-2A-1', 'medium')] });
+  const done = await gaps.gapProblems(two, noVerify);
+  const rejected = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [] }, { matches: [], rejected: { 'GAP-1A-1': { by: 'already_covered', why: 'FACT-001 says it', covered_by: 'FACT-001' } } });
+  const dropped = await gaps.gapProblems(rejected, noVerify);
+  return { ok: more.some((x) => x.includes('round 2')) && done.length === 0 && dropped.length === 0, detail: [more.join(' | '), done.join(' | '), dropped.join(' | ')].join(' || ') };
+});
+
+add('G-3', 'The hunt stops after three rounds, even with a high finding left', async () => {
+  const gaps = await load('gaps.js');
+  const h = (n) => [finding(`GAP-${n}A-1`, 'high')];
+  const three = huntedShop({ 'round-1-A.json': h(1), 'round-1-B.json': [], 'round-2-A.json': h(2), 'round-3-A.json': h(3) });
+  const four = huntedShop({ 'round-1-A.json': h(1), 'round-1-B.json': [], 'round-2-A.json': h(2), 'round-3-A.json': h(3), 'round-4-A.json': h(4) });
+  const p3 = await gaps.gapProblems(three, noVerify);
+  const p4 = await gaps.gapProblems(four, noVerify);
+  return { ok: p3.length === 0 && p4.some((x) => x.includes('at most 3')), detail: [p3.join(' | '), p4.join(' | ')].join(' || ') };
+});
+
+add('G-4', 'A rejection "by verifier" needs the Verifier\'s "not supported"; a match pairs Hunter A with Hunter B', async () => {
+  const gaps = await load('gaps.js');
+  const project = huntedShop(
+    { 'round-1-A.json': [finding('GAP-1A-1', 'medium'), finding('GAP-1A-2', 'medium')], 'round-1-B.json': [finding('GAP-1B-1', 'medium')] },
+    { matches: [{ a: 'GAP-1A-1', b: 'GAP-1A-2', why: 'same' }], rejected: { 'GAP-1B-1': { by: 'verifier', why: 'the code says otherwise' } } },
+  );
+  const problems = await gaps.gapProblems(project, noVerify);
+  return { ok: problems.some((x) => x.includes('did not say not supported')) && problems.some((x) => x.includes('pairs a round 1 Hunter A')), detail: problems.join(' | ') };
+});
+
+add('G-5', 'The overlap estimate follows Chapman\'s formula and counts only accepted high and medium findings', async () => {
+  const gaps = await load('gaps.js');
+  const A = ['high', 'high', 'medium', 'medium', 'low'].map((imp, i) => finding(`GAP-1A-${i + 1}`, imp));
+  const B = ['high', 'medium', 'medium', 'medium'].map((imp, i) => finding(`GAP-1B-${i + 1}`, imp));
+  const project = huntedShop({ 'round-1-A.json': A, 'round-1-B.json': B }, {
+    matches: [{ a: 'GAP-1A-1', b: 'GAP-1B-1', why: 'same' }, { a: 'GAP-1A-3', b: 'GAP-1B-2', why: 'same' }],
+    rejected: { 'GAP-1B-4': { by: 'already_covered', why: 'said', covered_by: 'FACT-001' } },
+  });
+  const e = gaps.estimate(project);
+  // n1 = 4 (the low one does not count), n2 = 3 (one rejected), m = 2: N = 5*4/3 - 1 = 5.67, found 5, hidden 1.
+  const zero = gaps.estimate(huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high'), finding('GAP-1A-2', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'high'), finding('GAP-1B-2', 'high')] }));
+  // No overlap: N = 3*3/1 - 1 = 8, found 4, hidden 4.
+  return { ok: e.n1 === 4 && e.n2 === 3 && e.m === 2 && e.hidden === 1 && zero.hidden === 4 && e.sentence.includes('about 1 important'), detail: `${e.sentence} | ${zero.sentence}` };
+});
+
+add('G-6', 'Accepted findings are claims; rejected ones are not', async () => {
+  const project = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'low')] }, { matches: [], rejected: { 'GAP-1B-1': { by: 'already_covered', why: 'said', covered_by: 'FACT-001' } } });
+  const ids = (await load('verify_claims.js')).collectClaims(project).map((c) => c.id);
+  return { ok: ids.includes('GAP-1A-1') && !ids.includes('GAP-1B-1'), detail: ids.join(', ') };
+});
+
+add('G-7', 'The summary must carry the overlap estimate word for word', async () => {
+  const project = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'high')] }, { matches: [{ a: 'GAP-1A-1', b: 'GAP-1B-1', why: 'same' }], rejected: {} });
+  const runner = await R();
+  const gaps = await load('gaps.js');
+  const data = baseData();
+  data.summary = Array.from({ length: 60 }, () => 'word').join(' ');
+  const file = path.join(project, 'architecture', 'data', 'phase-1.json');
+  writeJson(file, data);
+  const without = await runner.CHECKS.summary_ready({ p: runner.paths(project) });
+  data.summary += ` ${gaps.estimate(project).sentence}`;
+  writeJson(file, data);
+  const withIt = await runner.CHECKS.summary_ready({ p: runner.paths(project) });
+  return { ok: without.some((x) => x.includes('word for word')) && !withIt.some((x) => x.includes('word for word')), detail: without.filter((x) => x.includes('word')).join(' | ') };
+});
+
+add('S-14', 'A .env value the code also contains may be quoted; one only in .env is still caught', async () => {
+  const project = copyProject('shop-api');
+  const env = (await load('inspect_project.js')).readEnv(project, '.env');
+  fs.mkdirSync(path.join(project, 'architecture'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'architecture', 'notes.md'), `File: ${env.DB_FILE}. Key: ${env.STRIPE_SECRET_KEY}.\n`);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const leaks = problems.filter((p) => p.startsWith('SECRET'));
+  return { ok: leaks.some((x) => x.includes('STRIPE_SECRET_KEY')) && !leaks.some((x) => x.includes('DB_FILE')), detail: leaks.map((x) => x.replace(/value of (\w+).*/, 'value of $1')).join(' | ') };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };
