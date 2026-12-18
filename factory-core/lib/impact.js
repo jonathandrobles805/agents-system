@@ -17,7 +17,7 @@ import { loadSections } from './sections.js';
 import { readCard, resolveCard, riskTagsFor } from './cards.js';
 import { rank } from './rank/model.js';
 
-const CORE_KINDS = new Set(['file', 'route', 'env', 'table', 'event', 'key', 'consumer']);
+const CORE_KINDS = new Set(['file', 'route', 'page', 'env', 'table', 'event', 'key', 'consumer']);
 // The two sides of a channel or member: a file on one side depends on the other side only.
 const SIDE = { sends: 'send', connects: 'send', 'writes-key': 'send', calls: 'send', receives: 'recv', accepts: 'recv', 'reads-key': 'recv', defines: 'recv' };
 const TEST_FILE = /(^|\/)(__tests__|__mocks__|e2e|tests?)\/|\.(test|spec|e2e)\.[^./]+$/;
@@ -262,7 +262,7 @@ export function graphCandidates(g, targets, depth) {
         const users = into(d.to, 'uses-table');
         for (const u of users) visit(u.from, hop, `uses ${d.to}`, u, node, 0.9 / fan(users.length));
       }
-    } else if (kind === 'route' || kind === 'key') {
+    } else if (kind === 'route' || kind === 'page' || kind === 'key') {
       reached.has(node) || reached.set(node, { hop: 0, reason: 'target', at: '', via: null, score: 1 });
       const ends = [...into(node, 'defines'), ...into(node, 'calls')];
       for (const e of ends) visit(e.from, hop, `${e.type} ${node}`, e, node, 1 / fan(ends.length));

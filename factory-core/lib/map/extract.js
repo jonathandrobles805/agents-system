@@ -525,7 +525,10 @@ function chainReceiver(code, dot) {
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all'];
 const ROUTER_FACTORY = '(?:express(?:\\s*\\.\\s*Router)?|Router|Hono|Koa|KoaRouter|Fastify|fastify|Elysia|createRouter|polka|restify\\.createServer|require\\s*\\(\\s*[\'"]express[\'"]\\s*\\)(?:\\s*\\.\\s*Router)?)';
 const FACTORY_CALL = new RegExp(`^${ROUTER_FACTORY}\\s*\\(`);
-const ROUTER_DECL = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]*)?=\\s*(?:new\\s+)?${ROUTER_FACTORY}\\s*\\(`, 'g');
+const ROUTER_DECL = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]*)?=\\s*(?:new\\s+)?${ROUTER_FACTORY}\\s*(?:<[^>()]*>\\s*)?\\(`, 'g');
+// `const api = new Hono().basePath('/api')` (or `= app.basePath(...)`): api is
+// mounted at that path on whatever it was made from.
+const BASE_PATH = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:new\s+)?([A-Za-z_$][\w$]*)\b[^;\n]*?\.\s*basePath\s*\(\s*(['"`])(\/[^'"`$]*)\3\s*\)/g;
 const CLIENT_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*(?:axios\s*\.\s*create|ky\s*\.\s*(?:create|extend)|new\s+HttpClient|ofetch\s*\.\s*create|wretch)\s*\(/g;
 // Names that read as a server-side router when nothing else says what they are.
 const ROUTER_NAME = /^(?:app|router|server|routes?)$|(?:Router|App|Routes|Server)$/;
@@ -539,12 +542,16 @@ export function findRouting(code, lineOf) {
   while ((m = ROUTER_DECL.exec(code))) declared.add(m[1]);
   CLIENT_DECL.lastIndex = 0;
   while ((m = CLIENT_DECL.exec(code))) clients.add(m[1]);
-  const isRouter = (name) =>
-    !!name && !clients.has(name) && (declared.has(name) || name.startsWith('<') || (ROUTER_NAME.test(name) && !NEVER_ROUTER.test(name)));
-
   const defs = [];
   const uses = [];
   const consumed = new Set(); // offsets of strings that define or mount, never calls
+  for (const b of code.matchAll(BASE_PATH)) {
+    declared.add(b[1]);
+    uses.push({ recv: b[2], prefix: b[4], targets: [{ name: b[1] }], line: lineOf(b.index) });
+    consumed.add(b.index + b[0].lastIndexOf(b[3] + b[4]));
+  }
+  const isRouter = (name) =>
+    !!name && !clients.has(name) && (declared.has(name) || name.startsWith('<') || (ROUTER_NAME.test(name) && !NEVER_ROUTER.test(name)));
 
   // router.get('/x', ...)
   const direct = new RegExp(`\\.\\s*(${HTTP_METHODS.join('|')})\\s*\\(\\s*(['"\`])(/[^'"\`$]*|\\*)\\2`, 'g');
@@ -571,13 +578,13 @@ export function findRouting(code, lineOf) {
     }
   }
 
-  // x.use('/prefix', a, b) and x.use(a)
-  const use = /\.\s*use\s*\(/g;
+  // x.use('/prefix', a, b), x.use(a) and Hono's x.route('/prefix', sub)
+  const use = /\.\s*(use|route)\s*\(/g;
   while ((m = use.exec(code))) {
     const open = m.index + m[0].length - 1;
     const close = matchParen(code, open);
     const args = splitArgs(code, open, close);
-    if (!args.length) continue;
+    if (m[1] === 'route' ? args.length < 2 : !args.length) continue;
     const recv = chainReceiver(code, m.index);
     if (!isRouter(recv.name)) continue;
     let prefix = '';
@@ -599,9 +606,9 @@ export function findRouting(code, lineOf) {
     }
     uses.push({ recv: recv.name, prefix, targets, line: lineOf(m.index) });
   }
-  // A use() prefix string is a mount, never a call; nor is a decorator's
+  // A use() or route() prefix string is a mount, never a call; nor is a decorator's
   // route (NestJS `@Get('/x')`, `@Controller('v2/x')`).
-  const useStr = /\.\s*use\s*\(\s*(['"`])\/[^'"`$]*\1|@(?:Get|Post|Put|Patch|Delete|All|Options|Head|Controller)\s*\(\s*(['"`])/g;
+  const useStr = /\.\s*(?:use|route)\s*\(\s*(['"`])\/[^'"`$]*\1|@(?:Get|Post|Put|Patch|Delete|All|Options|Head|Controller)\s*\(\s*(['"`])/g;
   while ((m = useStr.exec(code))) consumed.add(m.index + m[0].indexOf(m[1] || m[2]));
 
   return { defs, uses, consumed };
@@ -856,16 +863,18 @@ export function findEnv(code, lineOf) {
 }
 
 // ---------- database tables ----------
+// A model is its table: `@@map("space_members")` names the table, else the model's name.
 export function findPrismaModels(schemaText, lineOf) {
   const found = [];
-  const re = /^[ \t]*model\s+([A-Za-z_]\w*)\s*\{/gm;
-  let m;
-  while ((m = re.exec(schemaText))) found.push({ table: m[1].toLowerCase(), line: lineOf(m.index) });
+  for (const m of schemaText.matchAll(/^[ \t]*model\s+([A-Za-z_]\w*)\s*\{([\s\S]*?)^[ \t]*\}/gm)) {
+    const mapped = /@@map\(\s*(?:name\s*:\s*)?"([^"]+)"/.exec(m[2])?.[1];
+    found.push({ table: (mapped || m[1]).toLowerCase(), model: m[1].toLowerCase(), line: lineOf(m.index) });
+  }
   return found;
 }
 
 const PRISMA_USE = /\b(?:prisma|db|tx)\.([a-z][A-Za-z0-9_]*)\.(?:findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|create|createMany|update|updateMany|upsert|delete|deleteMany|count|aggregate|groupBy)\b/g;
-const SQL_TABLE = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+["`]?([A-Za-z_][A-Za-z0-9_]*)/gi;
+const SQL_TABLE = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+["`]?([A-Za-z_][A-Za-z0-9_]*)/gi;
 // A string counts as SQL only when it reads like a statement: keywords in
 // capitals anywhere ("... SELECT id FROM users"), or any case when the string
 // starts with the statement ("select * from users"). Plain sentences such as
@@ -883,7 +892,7 @@ const NOT_TABLES = new Set([
   'on', 'set', 'values', 'select', 'where', 'table', 'key', 'primary', 'references', 'default', 'unique', 'index',
   'cascade', 'constraint', 'foreign', 'check', 'only', 'all', 'distinct', 'using', 'with', 'returning', 'temp',
   'temporary', 'lateral', 'cross', 'inner', 'outer', 'left', 'right', 'natural', 'full', 'join', 'from', 'into',
-  'update', 'delete', 'insert', 'create', 'alter', 'drop', 'when', 'then', 'else', 'end', 'case', 'by', 'order', 'group',
+  'update', 'delete', 'insert', 'create', 'alter', 'drop', 'when', 'then', 'else', 'end', 'case', 'by', 'order', 'group', 'of',
 ]);
 
 // SQL comments become spaces, so line numbers stay right and no comment word
@@ -896,41 +905,50 @@ export function stripSqlComments(text) {
     // quoted values ('from elsewhere') are data, not table names
     .replace(/'(?:[^'\\\n]|''|\\.)*'/g, blank);
 }
-// Table-valued SQL functions that read like tables after FROM/JOIN.
-const SQL_FUNCTIONS = /^(?:json_each|json_tree|jsonb_each|jsonb_array_elements|json_array_elements|generate_series|unnest|pragma_\w+|sqlite_master|sqlite_schema|sqlite_sequence|information_schema|pg_catalog|dual)$/;
+// Table-valued SQL functions and system catalogs that read like tables after FROM/JOIN.
+const SQL_FUNCTIONS = /^(?:json_each|json_tree|jsonb_each|jsonb_array_elements|json_array_elements|generate_series|unnest|pragma_\w+|sqlite_master|sqlite_schema|sqlite_sequence|information_schema|pg_\w+|dual)$/;
 
 export function looksLikeSql(text) {
   return SQL_START.test(text) || SQL_STATEMENT.some((re) => re.test(text));
 }
 
+// The tables a SQL text names: a word in table position, less the names the
+// text makes for itself (WITH x AS (...), CREATE TEMP TABLE x). FROM inside a
+// function's parentheses (extract(dow FROM x)) and IS DISTINCT FROM are not
+// table position; inside a subquery's they are.
+function sqlTables(text) {
+  const sql = stripSqlComments(text);
+  const own = new Set([...sql.matchAll(/(?:\bWITH(?:\s+RECURSIVE)?|,)\s*["`]?(\w+)["`]?\s+AS\s*(?:NOT\s+)?(?:MATERIALIZED\s*)?\(|\bCREATE\s+TEMP(?:ORARY)?\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?(\w+)/gi)].map((m) => (m[1] || m[2]).toLowerCase()));
+  const found = [];
+  const opens = []; // offsets of the "(" still open at the scan position
+  let at = 0;
+  for (const m of sql.matchAll(SQL_TABLE)) {
+    for (; at < m.index; at++) {
+      if (sql[at] === '(') opens.push(at);
+      else if (sql[at] === ')') opens.pop();
+    }
+    const table = m[1].toLowerCase();
+    const inner = opens.length ? sql.slice(opens.at(-1) + 1, m.index) : null;
+    if (inner !== null && !/^\s*(?:SELECT|WITH)\b/i.test(inner)) continue;
+    if (/\bDISTINCT\s+$/i.test(sql.slice(Math.max(0, m.index - 20), m.index))) continue;
+    if (!NOT_TABLES.has(table) && !SQL_FUNCTIONS.test(table) && !own.has(table)) found.push({ table, index: m.index });
+  }
+  return found;
+}
+
+// `prisma: true` marks a Prisma client call: its name is the model's, mapped to its table by the map.
 export function findTableUses(code, lineOf) {
   const found = [];
-  let m;
-  PRISMA_USE.lastIndex = 0;
-  while ((m = PRISMA_USE.exec(code))) found.push({ table: m[1].toLowerCase(), line: lineOf(m.index) });
+  for (const m of code.matchAll(PRISMA_USE)) found.push({ table: m[1].toLowerCase(), prisma: true, line: lineOf(m.index) });
   for (const s of stringLiterals(code)) {
-    if (!looksLikeSql(s.value)) continue;
-    const sql = stripSqlComments(s.value);
-    SQL_TABLE.lastIndex = 0;
-    while ((m = SQL_TABLE.exec(sql))) {
-      const table = m[1].toLowerCase();
-      if (!NOT_TABLES.has(table) && !SQL_FUNCTIONS.test(table)) found.push({ table, line: lineOf(s.offset) });
-    }
+    if (looksLikeSql(s.value)) for (const t of sqlTables(s.value)) found.push({ table: t.table, line: lineOf(s.offset) });
   }
   return found;
 }
 
 // Plain .sql files (migrations, queries).
 export function findSqlTables(text, lineOf) {
-  const found = [];
-  const re = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+["`]?([A-Za-z_][A-Za-z0-9_]*)/gi;
-  let m;
-  const sql = stripSqlComments(text);
-  while ((m = re.exec(sql))) {
-    const table = m[1].toLowerCase();
-    if (!NOT_TABLES.has(table) && !SQL_FUNCTIONS.test(table)) found.push({ table, line: lineOf(m.index) });
-  }
-  return found;
+  return sqlTables(text).map((t) => ({ table: t.table, line: lineOf(t.index) }));
 }
 
 // ---------- events ----------

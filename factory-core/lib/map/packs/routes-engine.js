@@ -79,9 +79,9 @@ export function exportedVerbs(code, lineOf) {
 // the core map are both link targets.
 export function routeOutput(ctx) {
   const out = { nodes: {}, edges: [], unresolved: [] };
-  const define = (file, pattern, method, line, confidence = 0.9, extra = {}) => {
-    const id = `route:${pattern}`;
-    const n = (out.nodes[id] ||= { kind: 'route', methods: [] });
+  const define = (file, pattern, method, line, confidence = 0.9, extra = {}, kind = 'route') => {
+    const id = `${kind}:${pattern}`;
+    const n = (out.nodes[id] ||= { kind, methods: [] });
     if (!n.methods.includes(method)) n.methods.push(method);
     out.edges.push({ from: file, to: id, type: 'defines', at: `${file}:${line}`, method, confidence, ...extra });
   };

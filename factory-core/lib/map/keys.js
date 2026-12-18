@@ -20,8 +20,11 @@
 
 // A usable name: starts with a letter, at least 3 characters, no spaces.
 // Names starting with "/" are URL paths, handled by the route scanner.
+// A word all in capitals is a protocol command (Redis INCR, HTTP GET), and a
+// BCP 47 tag (en-GB, zh-Hant, es-419) is a locale: neither names a handler.
 const KEY = /^[A-Za-z][A-Za-z0-9_.:-]{2,}$/;
-const isKey = (k) => KEY.test(k);
+const NOT_KEY = /^(?:[A-Z]+|[a-z]{2,3}(?:-[A-Z][a-z]{3}|-[A-Z]{2}|-\d{3})+)$/;
+const isKey = (k) => KEY.test(k) && !NOT_KEY.test(k);
 
 const STR = `(['"\`])([^'"\`\\n]+)\\1`;
 

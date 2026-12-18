@@ -2,7 +2,8 @@
 //
 // Every tracked file gets ONE read state on its map node:
 //   precise     a compiler-grade index covered it (an imported index; none ships yet)
-//   syntactic   an extractor ran on it (core's JS/TS/SQL/Prisma/env scanner, or a pack)
+//   syntactic   an extractor ran on it (core's JS/TS/SQL/Prisma/env scanner, or a pack),
+//               or it is data (JSON, YAML, TOML) read as text by whoever needs it
 //   alias       a symlink to a mapped file of the repo (`link`), read as that file
 //   text-only   no extractor, but it is valid text, so it can be searched
 //   unread      nothing read it; `reason` says why
@@ -37,6 +38,7 @@ export const READ_REASONS = [
   'disabled-by-attribute', // .gitattributes -factory-scan
   'secret-never-read', // real .env files and keys are never opened
   'not-a-regular-file', // a submodule, socket or similar
+  'symlink-dir', // a link to a folder: never followed, its files are mapped where they live
 ];
 
 // Reasons that are already evidence or a person's decision. Code left unread
@@ -48,6 +50,7 @@ export const EXPLAINED_REASONS = new Set([
   'compiled',
   'disabled-by-attribute',
   'secret-never-read',
+  'symlink-dir',
 ]);
 
 export const PARTIAL_FLAGS = [
@@ -78,10 +81,10 @@ const EXT = {
   ps1: 'powershell', lua: 'lua', ex: 'elixir', exs: 'elixir', erl: 'erlang', hs: 'haskell',
   clj: 'clojure', cljs: 'clojure', elm: 'elm', zig: 'zig', nim: 'nim', jl: 'julia', r: 'r',
   pl: 'perl', pm: 'perl', proto: 'protobuf', graphql: 'graphql', gql: 'graphql', tf: 'terraform',
-  hcl: 'hcl', cue: 'cue', astro: 'astro', mdx: 'mdx', ipynb: 'jupyter',
+  hcl: 'hcl', cue: 'cue', astro: 'astro', ipynb: 'jupyter',
 };
 const NOT_CODE_EXT = new Set([
-  'md', 'markdown', 'txt', 'jsonl', 'ndjson', 'geojson', 'rst', 'adoc', 'json', 'jsonc', 'json5', 'tsbuildinfo', 'yaml', 'yml', 'toml', 'ini',
+  'md', 'mdx', 'markdown', 'txt', 'jsonl', 'ndjson', 'geojson', 'rst', 'adoc', 'json', 'jsonc', 'json5', 'tsbuildinfo', 'yaml', 'yml', 'toml', 'ini',
   'cfg', 'conf', 'xml', 'csv', 'tsv', 'lock', 'log', 'snap', 'html', 'htm', 'css', 'scss', 'sass',
   'less', 'styl', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif', 'tif', 'tiff',
   'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'mp4', 'wav', 'webm', 'ogg', 'mov', 'zip', 'gz',
@@ -89,6 +92,7 @@ const NOT_CODE_EXT = new Set([
   'example', 'sample', 'template', 'editorconfig', 'gitignore', 'gitattributes', 'npmrc', 'nvmrc',
   'dockerignore', 'prettierignore', 'eslintignore', 'browserslistrc', 'gitkeep', 'keep', 'pem', 'key',
 ]);
+const DATA_EXT = new Set(['json', 'jsonc', 'json5', 'yaml', 'yml', 'toml']);
 const NAMES = { __proto__: null, dockerfile: 'docker', makefile: 'make', gemfile: 'ruby', rakefile: 'ruby', jenkinsfile: 'groovy', vagrantfile: 'ruby', justfile: 'just' };
 const DOC_NAMES = /^(license|licence|copying|notice|authors|contributors|changelog|readme|codeowners|owners|procfile|version|go\.mod|go\.sum|go\.work|go\.work\.sum|cargo\.lock)(\..*)?$/;
 
@@ -104,6 +108,7 @@ export function languageOf(file) {
   const ext = lower.slice(dot + 1);
   if (dot === 0 && !EXT[ext]) return { lang: 'config', code: false, extractor: null }; // .prettierrc, .yarnrc ...
   if (EXT[ext]) return { lang: EXT[ext], code: true, extractor: CODE_EXT.test(lower) || ext === 'prisma' || ext === 'sql' ? 'core' : null };
+  if (DATA_EXT.has(ext)) return { lang: ext, code: false, extractor: 'data' };
   if (NOT_CODE_EXT.has(ext) || /^(eslintrc|prettierrc|babelrc|stylelintrc|swcrc)/.test(ext)) return { lang: ext, code: false, extractor: null };
   return { lang: 'unknown', code: true, extractor: null };
 }

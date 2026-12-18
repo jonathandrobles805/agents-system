@@ -239,7 +239,7 @@ test('map: a symlink to a regular file in the repo is an alias of it; importers 
   commitAll(root, 'links');
   const m = buildMap(root);
   assert.deepEqual(m.nodes['src/ui/links/conf.js'], { kind: 'file', section: 'ui', lang: 'javascript', read: 'alias', link: 'src/lib/format.js' });
-  assert.equal(m.nodes['src/ui/links/dir.js'].reason, 'not-a-regular-file', 'a link to a folder stays unread');
+  assert.equal(m.nodes['src/ui/links/dir.js'].reason, 'symlink-dir', 'a link to a folder stays unread');
   assert.ok(m.edges.some((e) => e.from === 'src/ui/links/conf.js' && e.to === 'src/lib/format.js' && e.type === 'imports'));
   assert.ok(m.edges.some((e) => e.from === 'src/ui/use.js' && e.to === 'src/lib/format.js' && e.res === 'exact'));
   runCli(root, ['map', 'build']);

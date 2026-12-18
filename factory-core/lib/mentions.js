@@ -12,10 +12,10 @@ const INDEX_NAMES = new Set(['index', 'main', 'mod', 'init', '__init__', 'lib', 
 // Words a file written in another language would use to reach a target.
 export function mentionTerms(target) {
   const terms = new Set();
-  const m = /^(route|env|table|event|key|consumer):(.*)$/.exec(target);
+  const m = /^(route|page|env|table|event|key|consumer):(.*)$/.exec(target);
   if (m) {
     const [, kind, rest] = m;
-    if (kind === 'route') {
+    if (kind === 'route' || kind === 'page') {
       const lit = [];
       for (const seg of rest.split('/').filter(Boolean)) {
         if (seg.startsWith(':') || seg === '*') break;

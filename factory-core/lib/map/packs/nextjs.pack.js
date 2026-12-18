@@ -1,5 +1,6 @@
 // Next.js file routes: the app router (page and route files) and the pages
-// router, in every package that depends on next.
+// router, in every package that depends on next. UI pages are page: nodes, so
+// an API route on the same path stays apart.
 import { REST } from '../extract.js';
 import { exportedVerbs, packageRoots, routeOutput, routesOf } from './routes-engine.js';
 
@@ -12,7 +13,7 @@ const pagesSegment = (seg) => (seg.startsWith('_') ? null : dynamic(seg));
 
 export default {
   id: 'nextjs',
-  version: 1,
+  version: 2,
   detect(ctx) {
     const { roots } = packageRoots(ctx, ['next']);
     return roots.size ? [...roots.values()] : null;
@@ -32,18 +33,21 @@ export default {
       const name = parts.pop().replace(SOURCE, '');
       let patterns;
       let verbs;
+      let page;
       if (m[1] === 'app') {
         if (name !== 'page' && name !== 'route') continue;
         patterns = routesOf(parts, appSegment);
+        page = name === 'page';
         verbs = name === 'page' ? [{ method: 'GET', line: 1 }] : ctx.code(f) ? exportedVerbs(ctx.code(f), ctx.lineOf(f)) : [];
       } else {
         patterns = routesOf(name === 'index' ? parts : [...parts, name], pagesSegment);
-        verbs = [{ method: parts[0] === 'api' ? 'ALL' : 'GET', line: 1 }];
+        page = parts[0] !== 'api';
+        verbs = [{ method: page ? 'GET' : 'ALL', line: 1 }];
       }
       if (!patterns.length) continue;
       if (!verbs.length) r.out.unresolved.push({ from: f, kind: 'unknown-name', at: `${f}:1`, detail: 'route file exports no HTTP verb' });
       // `app`: the app that serves the route (the core links callers per app).
-      for (const p of patterns) for (const v of verbs) r.define(f, p, v.method, v.line, 0.9, { app: dir });
+      for (const p of patterns) for (const v of verbs) r.define(f, p, v.method, v.line, 0.9, { app: dir }, page ? 'page' : 'route');
     }
     return r.out;
   },

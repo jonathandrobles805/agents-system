@@ -41,15 +41,15 @@ test('nextjs: app and pages routers become routes; groups, slots and private fol
   });
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('nextjs')] });
-  const routes = Object.keys(m.nodes).filter((id) => id.startsWith('route:') && !id.startsWith('route:/api/history')).sort();
-  assert.deepEqual(routes, ['route:/api/auth/:param*', 'route:/api/posts', 'route:/api/posts/:param', 'route:/blog', 'route:/docs', 'route:/docs/:param*', 'route:/pricing']);
+  const routes = Object.keys(m.nodes).filter((id) => /^(?:route|page):/.test(id) && !id.startsWith('route:/api/history')).sort();
+  assert.deepEqual(routes, ['page:/blog', 'page:/docs', 'page:/docs/:param*', 'page:/pricing', 'route:/api/auth/:param*', 'route:/api/posts', 'route:/api/posts/:param']);
   assert.deepEqual(m.nodes['route:/api/posts'].methods, ['GET', 'POST']);
   assert.deepEqual(m.nodes['route:/api/posts/:param'].methods, ['DELETE', 'PATCH']);
   assert.deepEqual(m.nodes['route:/api/auth/:param*'].methods, ['ALL']);
   const def = defines(m, 'route:/api/posts')[0];
-  assert.deepEqual([def.from, def.at, def.producer, def.confidence], ['web/app/api/posts/route.ts', 'web/app/api/posts/route.ts:1', 'pack:nextjs@1', 0.9]);
+  assert.deepEqual([def.from, def.at, def.producer, def.confidence], ['web/app/api/posts/route.ts', 'web/app/api/posts/route.ts:1', 'pack:nextjs@2', 0.9]);
   // Core links callers to pack routes.
-  assert.deepEqual(calls(m, 'src/ui/posts.js'), ['route:/api/posts/:param', 'route:/pricing']);
+  assert.deepEqual(calls(m, 'src/ui/posts.js'), ['page:/pricing', 'route:/api/posts/:param']);
   // What the pack cannot read is reported, not dropped.
   assert.deepEqual(unres(m, 'web/app/api/broken/route.ts').map((u) => u.kind), ['unknown-name']);
   assert.match(unres(m, 'web/next.config.mjs')[0].detail, /basePath/);
@@ -136,14 +136,14 @@ test('rpc-dotted: router.post("a.b") under a mount, client.post("/a.b") callers,
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('rpc-dotted')] });
   const def = defines(m, 'route:/api/documents.list')[0];
-  assert.deepEqual([def.at, def.method, def.producer], ['server/api/documents.ts:2', 'POST', 'pack:rpc-dotted@1']);
+  assert.deepEqual([def.at, def.method, def.producer], ['server/api/documents.ts:2', 'POST', 'pack:rpc-dotted@2']);
   assert.ok(!m.nodes['route:/api/robots.txt'], 'a file name is no RPC name');
   // A router nothing mounts keeps its own path, and says so.
   assert.ok(m.nodes['route:/hooks.slack']);
   assert.match(unres(m, 'plugins/slack/api.ts')[0].detail, /no mount/);
   // Callers link by the RPC name.
   const e = m.edges.find((x) => x.from === 'src/ui/store.ts' && x.to === 'route:/api/documents.list');
-  assert.deepEqual([e.at, e.confidence, e.producer], ['src/ui/store.ts:1', 0.8, 'pack:rpc-dotted@1']);
+  assert.deepEqual([e.at, e.confidence, e.producer], ['src/ui/store.ts:1', 0.8, 'pack:rpc-dotted@2']);
   assert.deepEqual(calls(m, 'src/ui/store.ts'), ['route:/api/cron.:period', 'route:/api/documents.list', 'route:/api/users.info']);
   // router.register(name, methods): methods from the list; a name built at runtime is unknown.
   assert.deepEqual(m.nodes['route:/api/cron.:period'].methods, ['GET', 'POST']);
@@ -212,7 +212,7 @@ test('core callers: an ending that fits more than 3 routes is an ambiguous-call,
   });
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('nextjs')] });
-  assert.deepEqual(calls(m, 'web/src/amb.ts'), ['route:/a/:param/edit']);
+  assert.deepEqual(calls(m, 'web/src/amb.ts'), ['page:/a/:param/edit']);
   const amb = unres(m, 'web/src/amb.ts');
   assert.deepEqual(amb.map((u) => [u.kind, u.at, u.candidates, u.producer]), [['ambiguous-call', 'web/src/amb.ts:3', 4, 'core']]);
   assert.match(amb[0].detail, /could reach 4 routes \(\/:param\/edit\): unknown, check/);
@@ -237,9 +237,9 @@ test('nextjs: each app has its own routes; a relative URL links only to routes o
   });
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('nextjs')] });
-  assert.deepEqual(calls(m, 'apps/web/lib/nav.ts'), ['route:/settings'], 'not the other app\'s /booking, never into /api/trpc');
-  assert.deepEqual(calls(m, 'examples/base/src/nav.ts'), ['route:/booking']);
-  assert.deepEqual(calls(m, 'packages/ui/hooks.ts'), ['route:/booking'], 'a shared package may call any app');
+  assert.deepEqual(calls(m, 'apps/web/lib/nav.ts'), ['page:/settings'], 'not the other app\'s /booking, never into /api/trpc');
+  assert.deepEqual(calls(m, 'examples/base/src/nav.ts'), ['page:/booking']);
+  assert.deepEqual(calls(m, 'packages/ui/hooks.ts'), ['page:/booking'], 'a shared package may call any app');
   // Tester B D8: a path two apps serve is not linked to either one.
   assert.deepEqual(unres(m, 'packages/ui/hooks.ts').map((u) => [u.kind, u.at, u.candidates]), [['ambiguous-call', 'packages/ui/hooks.ts:2', 2]]);
 });
@@ -285,7 +285,7 @@ test('nextjs: [...x] and [[...x]] catch every deeper path', (t) => {
   });
   t.after(() => cleanup(root));
   const m = buildMap(root, { packs: [pack('nextjs')] });
-  assert.deepEqual(calls(m, 'web/src/client.ts'), ['route:/api/auth/:param*', 'route:/docs', 'route:/docs/:param*']);
+  assert.deepEqual(calls(m, 'web/src/client.ts'), ['page:/docs', 'page:/docs/:param*', 'route:/api/auth/:param*']);
 });
 
 test('medusa: nested and conditional query templates; a template fitting more than 3 routes is ambiguous', (t) => {
