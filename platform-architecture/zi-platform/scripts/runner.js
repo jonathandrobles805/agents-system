@@ -101,8 +101,9 @@ function check(schema, value, where, fileName, errors) {
   if (schema.enum && !schema.enum.includes(value)) errors.push(`${where}: must be one of ${schema.enum.join(', ')}, not "${value}"`);
   if (schema.type) {
     const actual = typeOf(value);
-    const ok = schema.type === actual || (schema.type === 'number' && actual === 'integer');
-    if (!ok) return errors.push(`${where}: must be ${schema.type === 'array' ? 'a list' : `a ${schema.type}`}, not ${actual}`);
+    const types = [schema.type].flat();
+    const ok = types.includes(actual) || (types.includes('number') && actual === 'integer');
+    if (!ok) return errors.push(`${where}: must be ${types.map((x) => (x === 'array' ? 'a list' : `a ${x}`)).join(' or ')}, not ${actual}`);
   }
   if (typeof value === 'string') {
     if (schema.minLength && value.trim().length < schema.minLength) errors.push(`${where}: is empty or too short`);
@@ -122,6 +123,13 @@ function check(schema, value, where, fileName, errors) {
       else if (schema.additionalProperties === false) errors.push(`${where}: has a field "${key}" that is not allowed`);
     }
   }
+}
+
+// Checks a value against one definition of a schema, such as architecture.json's "dependency".
+export function validateDef(schemaName, def, value) {
+  const errors = [];
+  check({ $ref: `${schemaName}#/$defs/${def}` }, value, def, schemaName, errors);
+  return errors;
 }
 
 export function validate(schemaName, value, label) {

@@ -423,6 +423,19 @@ add('S-10', 'A package with no import is "not found in imports", never "unused"'
   return { ok: map.not_found_in_imports.includes('lodash') && map.packages[0].imported === false && !/unused/i.test(text) && !/never imported/i.test(text), detail: r.out.trim() };
 });
 
+add('S-12', 'A package line is its line in the dependency block, not a script that runs it', async () => {
+  const project = makeProject({ 'package.json': '{\n  "scripts": {\n    "test": "vitest run"\n  },\n  "devDependencies": {\n    "vitest": "^5.0.0"\n  }\n}\n', 'src/app.js': 'x\n' });
+  script('inspect_project.js', project, 'map');
+  const pkg = readJson(path.join(project, 'architecture', 'map.json')).packages.find((p) => p.name === 'vitest');
+  return { ok: pkg?.line === 6, detail: `line ${pkg?.line}` };
+});
+
+add('S-13', 'The schema accepts "imported" as true, false or null, and nothing else', async () => {
+  const runner = await load('runner.js');
+  const direct = [true, false, null, 'yes'].map((v) => runner.validateDef('architecture.json', 'dependency', { name: 'x', imported: v }).length);
+  return { ok: direct[0] === 0 && direct[1] === 0 && direct[2] === 0 && direct[3] > 0, detail: JSON.stringify(direct) };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };

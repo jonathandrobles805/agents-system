@@ -272,8 +272,12 @@ function readPackages(project, files) {
         continue;
       }
       for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+        // Look inside the group's own block: the name also appears in scripts ("test": "vitest run") and other groups.
+        const start = lines.findIndex((l) => new RegExp(`^\\s*"${group}"\\s*:`).test(l));
         for (const [name, version] of Object.entries(json[group] ?? {})) {
-          const line = lines.findIndex((l) => l.includes(`"${name}"`)) + 1;
+          const key = new RegExp(`^\\s*"${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}"\\s*:`);
+          const at = lines.findIndex((l, i) => i > start && key.test(l));
+          const line = at + 1;
           add(name, String(version), file, line || 1, group === 'dependencies' ? 'npm' : `npm ${group}`);
         }
       }
