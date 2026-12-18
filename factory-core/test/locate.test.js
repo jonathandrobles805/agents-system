@@ -35,10 +35,10 @@ function setup() {
 }
 
 // A goal on src/lib/a.ts with one Contract row and its Compatibility class.
-function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], file = 'goal.md' } = {}) {
+function goal(root, { name = '`alpha`', change = 'change', cls = 'additive', impl = [], ac = [], glossary = [], out = [], partial = [], file = 'goal.md', target = 'src/lib/a.ts' } = {}) {
   writeFileSync(join(root, file), ['# Goal: x', '', '## Change type and size', '', `- Change type: fix ${D}`, ...impl.map((x) => `- Implementation: ${x} ${D}`), '',
     '## Contract', '', '| Name | Type | Nullable | Example | Change | Tag |', '|---|---|---|---|---|---|', `| ${name} | fn | no | x | ${change} | [verified: src/lib/a.ts:1] |`, '',
-    '## Consumers', '', `- none [verified: factory impact src/lib/a.ts]`, ...partial.map((x) => `- Impact is partial: ${x} (text-only) [verified: factory impact src/lib/a.ts]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, '',
+    '## Consumers', '', `- none [verified: factory impact ${target}]`, ...partial.map((x) => `- Impact is partial: ${x} (text-only) [verified: factory impact ${target}]`), '', '## Compatibility', '', `- Class: ${cls} ${D}`, '',
     '## Acceptance criteria', '', ...ac.map((x) => `- ${x} ${D}`), '', '## Not in this goal', '', ...out.map((x) => `- ${x}`), '',
     '## Glossary', '', ...glossary.map((x) => `- ${x} ${D}`), ''].join('\n'));
   return file;
@@ -73,10 +73,15 @@ test('factory locate: a renamed symbol is Must change; in an additive change a u
   assert.equal(locate(root, [goal(root, { cls: 'breaking' })]).of('src/services/uses-alpha.ts').class, 'Must change', 'a breaking change of a row retypes it');
 });
 
-test('factory locate: a barrel of the target\'s module is Should change when a symbol is added, renamed or removed', () => {
+test('factory locate: a re-export barrel is Should change only when the goal adds a symbol and it re-exports the target by name', () => {
   const root = setup();
-  assert.equal(locate(root, [goal(root, { name: '`delta`', change: 'add' })]).of('src/index.ts').class, 'Should change');
-  assert.notEqual(locate(root, [goal(root)]).of('src/index.ts')?.class, 'Should change');
+  const add = locate(root, [goal(root, { name: '`delta`', change: 'add' })]);
+  assert.deepEqual([add.of('src/lib/index.ts').class, add.of('src/index.ts')?.class], ['Should change', 'Verify only'], 'export * gets the new symbol with no edit');
+  assert.match(add.of('src/index.ts').why, /re-export/);
+  assert.notEqual(locate(root, [goal(root)]).of('src/lib/index.ts')?.class, 'Should change', 'nothing is added: a barrel has nothing to change');
+  writeFiles(root, { 'src/lib/cache/index.ts': "import { gamma } from '../b';\nexport const c = gamma;\n" });
+  runCli(root, ['map', 'build']);
+  assert.notEqual(locate(root, [goal(root, { name: '`delta`', change: 'add' })]).of('src/lib/cache/index.ts')?.class, 'Should change', 'an index file using a neighbour of the target is not its barrel');
 });
 
 test('factory locate: a path Implementation, Contract or acceptance criteria name is Should change, one only Glossary names a candidate, a named test Verify only; an unread file is never No impact', () => {
@@ -99,16 +104,19 @@ test('factory locate: files outside the links that name a changed symbol are ran
   assert.equal(of('goal.md'), undefined, 'never the goal itself');
 });
 
-test('factory locate: Should change is one ranked pool cut at max(5, 2 x (targets + Implementation and Contract code paths)), the rest Verify only; named paths always Should', () => {
+test('factory locate: Should change is one ranked pool cut at the lane\'s budget, the rest Verify only; named paths always Should', () => {
   const root = setup();
-  const { j, of } = locate(root, [goal(root)]);
-  assert.deepEqual([j.should_budget.budget, j.counts['Should change']], [5, 5]);
+  const { j, of, out } = locate(root, [goal(root)]);
+  assert.deepEqual([j.lane, j.should_budget.budget, j.should_budget.formula, j.counts['Should change']], [1, 5, 'lane 1: max(5, 2 x 1 target(s))', 5]);
   const over = j.entries.filter((e) => /^over the Should budget, rank \d+/.test(e.why));
   assert.deepEqual([over.length, over.every((e) => e.class === 'Verify only')], [j.should_budget.pool - 5, true]);
   assert.equal(of('src/services/uses-alpha.ts').class, 'Should change', 'a user of a changed symbol ranks first');
+  assert.match(runCli(root, ['locate', 'goal.md']).out, /Should budget 5 \(lane 1: max\(5, 2 x 1 target\(s\)\)\)/, out);
   const n = locate(root, [goal(root, { impl: ['edit `delta` in src/lib/b.ts and src/lib/db.js'] })]);
-  assert.deepEqual([n.j.should_budget.budget, n.of('src/lib/db.js').class], [6, 'Should change']);
+  assert.equal(n.of('src/lib/db.js').class, 'Should change');
   assert.ok(n.of('src/lib/a.ts').lines.some(([a, b]) => a <= 8 && b >= 10), 'a symbol Implementation names: its declaration in the target');
+  const wide = locate(root, [goal(root, { cls: 'breaking', ac: ['AC1. a', 'AC2. b', 'AC3. c', 'AC4. d'] })]).j;
+  assert.deepEqual([wide.lane, wide.should_budget.budget, wide.should_budget.formula], [2, 15, 'lane 2: max(10, 3 x (1 target(s) + 4 acceptance criteria))']);
 });
 
 test('locate ranking: the ranker enters the pool with a calibrated p >= 0.3, or its top 3 when uncalibrated', () => {
@@ -132,4 +140,92 @@ test('factory locate --probe: skipped without node_modules and a tsconfig; other
   assert.deepEqual([of('src/services/uses-beta.ts').class, of('src/services/uses-beta.ts').evidence, of('src/services/uses-beta.ts').lines], ['Must change', 'precise', [[1, 2]]]);
   assert.match(readFileSync(join(root, 'src/lib/a.ts'), 'utf8'), /function alpha\b/, 'the repo is never edited');
   assert.equal(existsSync(join(root, 'src/lib/a.ts.orig')), false);
+});
+
+test('factory locate: Regenerate is only a generated file, by header marker, generator config output or the map\'s tag', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'src/services/orval.ts': "/* eslint-disable */\n// This file is auto-generated by orval.\nimport { alpha } from '../lib/a';\nexport const o = alpha;\n",
+    'src/services/handmade.ts': "// Edit freely.\nimport { alpha } from '../lib/a';\nexport const h = alpha;\n",
+    'prisma/schema.prisma': 'generator client {\n  provider = "prisma-client-js"\n  output   = "../src/db"\n}\n',
+    'src/db/client.ts': "export const alpha = 'model';\n",
+  } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root)]);
+  assert.deepEqual(['src/services/orval.ts', 'src/db/client.ts', 'src/lib/types.gen.ts'].map((f) => of(f).class), ['Regenerate', 'Regenerate', 'Regenerate']);
+  assert.equal(of('src/services/handmade.ts').class, 'Should change');
+});
+
+test('factory locate: a caller of a changed tRPC procedure is never Regenerate and ranks ahead of plain links', () => {
+  const plain = Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`src/ui/p${i}.ts`, `import { appRouter } from '../api/router';\nexport const p${i} = appRouter;\n`]));
+  const root = makeFixture({ files: { ...plain,
+    'package.json': '{ "name": "t", "private": true, "dependencies": { "@trpc/server": "10.0.0" } }\n',
+    'src/api/router.ts': "import { router, publicProcedure } from './trpc';\nexport const appRouter = router({\n  alphaGet: publicProcedure.query(() => 1),\n  other: publicProcedure.query(() => 2),\n});\n",
+    'src/api/trpc.ts': 'export const router = (x) => x;\nexport const publicProcedure = {};\n',
+    'src/ui/view.ts': "import { api } from './client';\n// the router\nexport const v = () => api.alphaGet.useQuery();\n",
+    'src/ui/client.ts': 'export const api = {};\n',
+  } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root, { name: '`alphaGet`', target: 'src/api/router.ts' })]);
+  assert.deepEqual([of('src/ui/view.ts').class, of('src/ui/view.ts').symbols, of('src/ui/view.ts').lines], ['Should change', ['alphaGet', 'rpc:trpc:alphaGet'], [[3, 3]]]);
+  assert.ok(of('src/api/router.ts').lines.some(([a, b]) => a <= 3 && b >= 3), 'the target: the procedure\'s definition');
+  assert.ok(Object.keys(plain).some((f) => of(f).class === 'Verify only'), 'plain links fill the rest of the budget');
+});
+
+test('factory locate: Verify only never holds non-code files; the listed count prints with the Verify-only size', () => {
+  const root = makeFixture({ files: { ...FILES, 'docs/alpha.md': 'alpha\n', '.claude/skills/alpha.json': '{ "alpha": 1 }\n', 'img/alpha.svg': '<svg>alpha</svg>\n' } });
+  runCli(root, ['map', 'build']);
+  const { j, of } = locate(root, [goal(root)]);
+  for (const f of ['docs/alpha.md', '.claude/skills/alpha.json', 'img/alpha.svg']) assert.notEqual(of(f)?.class, 'Verify only', f);
+  assert.notEqual(of('config/flags.json').class, 'No impact', 'config is code a change can need');
+  const listed = j.entries.filter((e) => e.class !== 'No impact').length;
+  assert.deepEqual(j.listed, { any: listed, verify_only: j.counts['Verify only'], repo_files: j.listed.repo_files });
+  assert.match(runCli(root, ['locate', 'goal.md']).out, new RegExp(`Listed ${listed} of ${j.listed.repo_files} repo files, ${j.counts['Verify only']} of them Verify only`));
+});
+
+test('factory locate: Should drops a file Not in this goal names, by path or by every word of its name', () => {
+  const root = setup();
+  const { of } = locate(root, [goal(root, { out: ['src/services/uses-beta.ts', 'the uses gamma service'] })]);
+  for (const f of ['src/services/uses-beta.ts', 'src/services/uses-gamma.ts']) assert.deepEqual([of(f).class, /Not in this goal/.test(of(f).why)], ['Verify only', true], f);
+});
+
+test('factory locate: a path Implementation, Contract or acceptance criteria name that does not exist yet is a new Must change file in its folder', () => {
+  const root = setup();
+  const { of } = locate(root, [goal(root, { impl: ['add `src/services/new-thing.ts`'], ac: ['AC1. When x, the page `src/app/(public)/[id]/page.tsx` shall show y.'], glossary: ['other: src/services/later.ts', 'site: example.com/a/b.html'] })]);
+  assert.deepEqual(['class', 'new', 'folder'].map((k) => of('src/services/new-thing.ts')[k]), ['Must change', true, 'src/services']);
+  assert.deepEqual([of('src/app/(public)/[id]/page.tsx').new, of('src/app/(public)/[id]/page.tsx').folder], [true, 'src/app/(public)/[id]']);
+  assert.deepEqual([of('src/services/later.ts'), of('example.com/a/b.html')], [undefined, undefined], 'evidence sections and paths outside the repo\'s folders are not new files');
+});
+
+test('factory locate: a goal that changes a DB schema gets a new migration in the repo\'s migrations folder', () => {
+  const root = makeFixture({ files: { ...FILES, 'prisma/migrations/20260101000000_init/migration.sql': 'CREATE TABLE x ();\n' } });
+  runCli(root, ['map', 'build']);
+  const m = locate(root, [goal(root, { impl: ['one boolean column on the space table'] })]).j.entries.filter((e) => e.new && /migration/.test(e.file));
+  assert.deepEqual(m.map((e) => [e.file, e.class, e.folder]), [['prisma/migrations/<new migration>', 'Must change', 'prisma/migrations']]);
+  assert.equal(locate(root, [goal(root)]).j.entries.some((e) => e.new), false, 'no schema change, no migration');
+});
+
+test('factory locate: empty Must lines fall back to the declarations the goal names and the code its tags cite; a range over 150 lines is not a slice', () => {
+  const root = makeFixture({ files: { ...FILES, 'src/services/big.ts': `import { alpha } from '../lib/a';\nexport function big() {\n${'  const x = 1;\n'.repeat(160)}  return alpha(1);\n}\n` } });
+  runCli(root, ['map', 'build']);
+  const { of } = locate(root, [goal(root, { name: '`zeta`', change: 'remove', ac: ['AC1. When x, `beta` shall be 2.'], glossary: ['delta: here [verified: src/lib/a.ts:9]'] })]);
+  assert.deepEqual([of('src/lib/a.ts').lines, of('src/lib/a.ts').located], [[[1, 4], [8, 10]], undefined], 'the cited lines 1 and 9 and `beta`\'s declaration on 4');
+  const r = locate(root, [goal(root, { change: 'remove' })]).of('src/services/big.ts');
+  assert.deepEqual([r.class, r.lines, r.located], ['Must change', [], false]);
+  assert.match(r.why, /1-164 .*wider than 150 lines/);
+});
+
+test('factory locate: a new page URL the goal names is a new file beside the pages of the app nearest the targets', () => {
+  const root = makeFixture({ files: { ...FILES,
+    'package.json': '{ "name": "t", "private": true, "dependencies": { "next": "14.0.0" } }\n',
+    'src/app/[locale]/invite/[id]/page.tsx': 'export default function P() { return null; }\n',
+    'src/app/[locale]/settings/page.tsx': 'export default function P() { return null; }\n',
+    'src/app/api/hooks/route.ts': 'export function GET() {}\n',
+    'other/app/blog/page.tsx': 'export default function P() { return null; }\n',
+  } });
+  runCli(root, ['map', 'build']);
+  const { j, of } = locate(root, [goal(root, { ac: ['AC1. When a user opens `https://x.co/unsubscribe/<token>`, the page shall ask. A link to /settings stays.', 'AC2. POST /api/unsubscribe/:token shall mute, header `<https://x.co/unsubscribe/<token>>`.'] })]);
+  assert.deepEqual(['class', 'new', 'folder'].map((k) => of('src/app/[locale]/unsubscribe/[token]/page.tsx')?.[k]), ['Must change', true, 'src/app/[locale]/unsubscribe/[token]']);
+  assert.equal(of('src/app/api/unsubscribe/[token]/route.ts')?.new, true);
+  assert.equal(j.entries.filter((e) => e.new && /unsubscribe/.test(e.file)).length, 2, 'a header\'s closing `>` is no part of the URL');
+  assert.equal(j.entries.some((e) => e.new && /settings/.test(e.file)), false, 'an existing page is no new file');
 });
