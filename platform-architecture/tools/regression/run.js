@@ -586,7 +586,7 @@ add('P-8', 'One part can be checked alone, quotes included, without using a try'
 });
 
 add('S-15', 'The map lists withheld lines in a fixed order, so a rebuilt map matches', async () => {
-  const project = makeProject(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/k${i}.js`, `const k = "${['AKIA', 'QYLPMN5HHHFPZA', String(10 + i)].join('')}";\n`])));
+  const project = makeProject(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/k${i}.js`, `const k = "${['AKIA', 'QYLPMN5HHHFPZA', String.fromCharCode(65 + i) + '2'].join('')}";\n`])));
   const runs = [1, 2, 3].map(() => { script('inspect_project.js', project, 'map'); return JSON.stringify(readJson(path.join(project, 'architecture', 'map.json')).withheld); });
   const sorted = JSON.parse(runs[0]).every((w, i, all) => i === 0 || all[i - 1].file.localeCompare(w.file) <= 0);
   return { ok: runs.every((r) => r === runs[0]) && sorted && JSON.parse(runs[0]).length === 12, detail: `${JSON.parse(runs[0]).length} lines` };
