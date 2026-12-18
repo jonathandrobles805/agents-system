@@ -46,7 +46,7 @@ function docTail(file) {
 
 // NestJS names its end-to-end tests app.e2e-spec.ts.
 export const isTestFile = (f) => /\.(test|spec|e2e-spec)\.[^/]+$/.test(f);
-const FRONTEND_FILE = /\.(jsx|tsx|vue|svelte)$/;
+export const FRONTEND_FILE = /\.(jsx|tsx|vue|svelte)$/;
 
 // ---------- folder and package names (tier 5, except fixed folders) ----------
 // Some names are reliable anywhere ("migrations", "__tests__"); others only
@@ -73,6 +73,8 @@ const WEAK = [
   },
   // A server's own config folder is still configuration.
   { section: 'platform', names: ['config'], inside: ['backend', 'api'] },
+  // Translation data is what users read, wherever it is kept.
+  { section: 'ui', names: ['i18n', 'locales', 'locale', 'translations'], inside: [null, 'backend', 'api', 'platform'] },
 ];
 
 const KNOWLEDGE_NAME = /(^|[-_.])(docs?|documentation|release-notes|releasenotes|changelogs?|adrs?)$/;
@@ -129,7 +131,7 @@ const PACKAGE_RULES = [
   { section: 'ui', tokens: ['client', 'web', 'webapp', 'ui', 'components', 'component', 'frontend', 'mobile', 'react', 'design', 'storybook', 'views', 'widgets', 'app'] },
   { section: 'api', tokens: ['api', 'gateway', 'graphql', 'bff'] },
   { section: 'data', tokens: ['db', 'database', 'prisma', 'schema', 'migrations', 'models'] },
-  { section: 'backend', tokens: ['server', 'backend', 'core', 'shared', 'common', 'lib', 'crdt', 'service', 'services', 'worker', 'workers', 'engine', 'domain', 'sdk', 'plugins', 'functions'] },
+  { section: 'backend', tokens: ['server', 'backend', 'core', 'shared', 'common', 'lib', 'crdt', 'utils', 'service', 'services', 'worker', 'workers', 'engine', 'domain', 'sdk', 'plugins', 'functions'] },
 ];
 
 // The section a package's name (or its folder's name) proposes, or null.
@@ -147,7 +149,7 @@ export function packageNameSection(dir, pkgName) {
 const ROOT_FILE_RULES = [
   { section: 'platform', tier: 2, note: 'container, build or ownership file', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS)$/.test(f) },
   { section: 'platform', tier: 2, note: 'build manifest', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?|Cargo\.toml|go\.mod|go\.work|go\.sum|pyproject\.toml|setup\.py|setup\.cfg|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.properties|gradlew(\.bat)?|foundry\.toml|remappings\.txt)$/.test(f) },
-  { section: 'platform', tier: 2, note: 'tool config file', test: (f) => /\.config\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
+  { section: 'platform', tier: 2, note: 'tool config file', test: (f) => /\.(config|workspace)\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
   // Root dotfiles are tool configuration: .eslintrc, .prettierrc, .nvmrc, .yarnrc.yml, .gitignore, ...
   { section: 'platform', tier: 2, note: 'tool dotfile', test: (f) => /^\.[^/]+$/.test(f) },
   { section: 'knowledge', tier: 2, note: 'documentation file', test: (f) => /\.(md|mdx|rst|adoc|markdown)$/i.test(f) || /^(README|LICENSE|LICENCE|NOTICE|AUTHORS|CHANGELOG)/i.test(f) },
@@ -230,8 +232,10 @@ function walkFiles(node, fn) {
 //   kept       { section: [pattern] } patterns a person wrote, kept as written
 //   importOf   (file) -> { section, spec, line } | null   (the import pass)
 //   docTrue    [{ glob, line, file }]   .gitattributes linguist-documentation
+//   fileSection (file) -> { section, evidence } | null   (route, server-only and auth files)
+//   configRefs Map top-level folder -> evidence: a root config file points into it
 export function propose(files, opts = {}) {
-  const { units = [], claims = [], suppressed = new Set(), kept = {}, importOf = null, docTrue = [] } = opts;
+  const { units = [], claims = [], suppressed = new Set(), kept = {}, importOf = null, docTrue = [], fileSection = null, configRefs = new Map() } = opts;
   const extraSections = Object.keys(kept).filter((s) => !SECTION_ORDER.includes(s));
   for (const c of claims) if (!SECTION_ORDER.includes(c.section) && !extraSections.includes(c.section)) extraSections.push(c.section);
   const sectionIds = [...SECTION_ORDER, ...extraSections];
@@ -390,7 +394,12 @@ export function propose(files, opts = {}) {
         visit(child, depth + 1, ancestors);
         const loose = child.files.filter((f) => !isCovered(f));
         if (loose.length) addUnplaced(`${child.path}/*`, loose.length, 'files directly in this folder');
-      } else addUnplaced(`${child.path}/`, child.stats.code, 'no evidence');
+        continue;
+      }
+      // A top-level folder with no other evidence: a dot folder or one a root config file points into holds tool files.
+      const tool = depth === 1 && !suppressed.has(child.path) && (child.name.startsWith('.') ? { file: `${child.path}/`, note: 'dot folder' } : configRefs.get(child.path));
+      if (tool) entryAt.set(child.path, addEntry('platform', `${child.path}/**`, 5, [tool]));
+      else addUnplaced(`${child.path}/`, child.stats.code, 'no evidence');
     }
   };
   visit(tree, 1, []);
@@ -401,6 +410,37 @@ export function propose(files, opts = {}) {
     const rule = ROOT_FILE_RULES.find((r) => r.test(f));
     if (rule) entryAt.set(f, addEntry(rule.section, f, rule.tier, [{ file: f, note: rule.note }]));
     else if (!isDoc(f)) addUnplaced(f, 1, 'no rule for this root file');
+  }
+
+  // Inside folders placed as ui, files whose own evidence says otherwise
+  // (fileSection), proposed. A folder whose code files all agree moves whole.
+  const nearestFolderEntry = (f) => entryAt.get(parentsOf(f).findLast((p) => entryAt.has(p))) ?? null;
+  if (fileSection) {
+    const ownerOf = new Map(files.filter((f) => !isCovered(f) && !entryAt.has(f)).map((f) => [f, nearestFolderEntry(f)]));
+    const hits = new Map();
+    for (const [f, o] of ownerOf) {
+      const c = o?.section === 'ui' && fileSection(f, o.pattern.slice(0, -3));
+      // Never back to a section decided further up: its exclusion would cancel the pattern.
+      if (c && c.section !== 'ui' && !parentsOf(f).some((p) => entryAt.get(p)?.section === c.section)) hits.set(f, c);
+    }
+    const nodeAt = (path) => path.split('/').reduce((n, part) => n.children.get(part), tree);
+    const agree = (dir, section, owner) => {
+      let ok = true;
+      walkFiles(nodeAt(dir), (f) => (ok &&= isCovered(f) || (hits.get(f)?.section === section && ownerOf.get(f) === owner)));
+      return ok;
+    };
+    const moves = new Map(); // pattern -> { section, owner, evidence }
+    for (const [f, c] of hits) {
+      const owner = ownerOf.get(f);
+      const top = parentsOf(f).find((d) => d.length > owner.pattern.length - 3 && agree(d, c.section, owner));
+      const pattern = top ? `${top}/**` : f;
+      if (suppressed.has(top ?? f)) continue;
+      if (!moves.has(pattern)) moves.set(pattern, { section: c.section, owner, evidence: c.evidence });
+    }
+    for (const [pattern, m] of [...moves].sort((a, b) => cmp(a[0], b[0]))) {
+      entryAt.set(pattern.replace(/\/\*\*$/, ''), addEntry(m.section, pattern, 4, m.evidence));
+      paths[m.owner.section].push(`!${pattern}`);
+    }
   }
 
   // The factory's own config and the agents' definitions are platform files.
@@ -475,7 +515,6 @@ export function propose(files, opts = {}) {
   }
 
   // ---------- how many files each entry owns ----------
-  const nearestFolderEntry = (f) => entryAt.get(parentsOf(f).findLast((p) => entryAt.has(p))) ?? null;
   for (const f of files) {
     let e = null;
     if (isTestFile(f)) e = entries.get(`quality\0${TEST_PATTERNS.find((p) => matchesAny(f, [p]))}`);

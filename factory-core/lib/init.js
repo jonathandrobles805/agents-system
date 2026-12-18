@@ -30,32 +30,64 @@ import { isCode } from './map/coverage.js';
 const RISK_WORDS = [
   ['auth', /^(?:auth|sessions?|login|logout|passwords?|permissions?|rbac|roles?|oauth|jwt)$/],
   ['payments', /^(?:payments?|billing|invoices?|charges?|stripe|refunds?)$/],
-  ['secrets', /^(?:secrets?|credentials?|vault|kms)$/],
+  ['secrets', /^(?:secrets?|credentials?|vault|kms|env|crypto|encrypt(?:ion)?|decrypt(?:ion)?|signatures?)$/],
   ['migrations', /^migrations?$/],
 ];
+const MIGRATION = /(^|\/)[^/]*migrations?[^/]*(\/|$)/i;
 // What impact's isTest calls a test, as patterns: a proposed folder rule never tags its tests.
 const NOT_TESTS = ['!**/__tests__/**', '!**/__mocks__/**', '!**/e2e/**', '!**/test/**', '!**/tests/**', '!**/*.test.*', '!**/*.spec.*', '!**/*.e2e.*'];
 const wordsOf = (seg) => seg.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').toLowerCase().split(/[^a-z0-9]+/);
 
-// Proposed risk rules for a section's code files (not tests, docs or images), by path words: a person reviews them, like the other proposals.
-function riskProposals(files, given) {
+// Proposed risk rules for a section's code files (not tests, docs or images), by path words and by
+// the auth and payment libraries a file imports (riskOf): a person reviews them, like the other proposals.
+function riskProposals(files, given, riskOf) {
   const found = new Map();
+  const add = (tag, f, pattern, why) => {
+    if (given.some((r) => r.tags.includes(tag) && matchesAny(f, r.paths))) return;
+    if (!found.has(tag)) found.set(tag, new Map());
+    found.get(tag).set(pattern, why);
+  };
   for (const f of files.filter((x) => isCode(x) && !isTest(x))) {
+    // A migration records old changes: it is tagged migrations only, whatever its name says.
+    const migration = MIGRATION.test(f);
     const segs = f.split('/');
     segs.forEach((seg, i) => {
       for (const [tag, re] of RISK_WORDS) {
         const word = wordsOf(seg).find((w) => re.test(w));
-        if (!word || given.some((r) => r.tags.includes(tag) && matchesAny(f, r.paths))) continue;
-        if (!found.has(tag)) found.set(tag, new Map());
-        found.get(tag).set(i < segs.length - 1 ? `${segs.slice(0, i + 1).join('/')}/**` : f, word);
+        if (word && (!migration || tag === 'migrations')) add(tag, f, i < segs.length - 1 ? `${segs.slice(0, i + 1).join('/')}/**` : f, ['path words', word]);
       }
     });
+    if (!migration) for (const [tag, spec] of riskOf(f)) add(tag, f, f, ['imports', spec]);
   }
   return [...found].sort(([a], [b]) => cmp(a, b)).map(([tag, m]) => {
     const dirs = [...m.keys()].filter((p) => p.endsWith('/**')).map((p) => p.slice(0, -2));
     const paths = [...m.keys()].filter((p) => !dirs.some((d) => p !== `${d}**` && p.startsWith(d))).sort(cmp);
-    return { paths: [...paths, ...NOT_TESTS], tags: [tag], status: 'proposed', evidence: `path words: ${[...new Set(paths.map((p) => m.get(p)))].sort(cmp).join(', ')}` };
+    const why = Object.entries(Object.groupBy(paths.map((p) => m.get(p)), ([kind]) => kind)).sort(([a], [b]) => cmp(a, b));
+    return { paths: [...paths, ...NOT_TESTS], tags: [tag], status: 'proposed', evidence: why.map(([kind, l]) => `${kind}: ${[...new Set(l.map(([, w]) => w))].sort(cmp).join(', ')}`).join('; ') };
   });
+}
+
+// The test command the repository really has: its lockfile's package
+// manager, and the first test script its root package.json defines.
+const LOCKFILES = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'], ['package-lock.json', 'npm']];
+const NO_VERIFY = 'echo "no test script found: write the command that proves this section works" && exit 1';
+function verifyCommand(root) {
+  const pm = LOCKFILES.find(([f]) => existsSync(join(root, f)))?.[1] ?? 'npm';
+  const scripts = readJsonFile(join(root, 'package.json')).value?.scripts || {};
+  const name = ['test:unit', 'test'].find((n) => typeof scripts[n] === 'string');
+  return name ? `${pm} run ${name}` : NO_VERIFY;
+}
+
+// Proposed contracts: ORM model files are data's, route handlers, routers and API specs are api's.
+const CONTRACTS = {
+  data: [['orm-models', 'ORM model files', (f) => /\.prisma$|\.entity\.[cm]?[jt]s$|(^|\/)models\.py$/.test(f)]],
+  api: [
+    ['routes', 'route handlers and routers', (f, ev) => ev.fileSection(f)?.section === 'api'],
+    ['api-specs', 'OpenAPI and GraphQL specs', (f) => /(^|\/)(openapi|swagger)[^/]*\.(json|ya?ml)$|\.(graphql|gql)$/.test(f)],
+  ],
+};
+function contractsOf(id, files, ev) {
+  return (CONTRACTS[id] || []).map(([cid, note, test]) => ({ id: cid, files: files.filter((f) => !isTest(f) && test(f, ev)), status: 'proposed', evidence: note })).filter((c) => c.files.length);
 }
 
 export const DEFAULT_IGNORE = [
@@ -244,7 +276,7 @@ function keptFromExisting(existing, provenance) {
 // The whole ladder, in two passes: the second adds CODEOWNERS team majorities,
 // which need to know where the first pass put each team's other folders.
 function placeAll(files, ev, keep) {
-  const base = { units: ev.units, suppressed: keep.suppressed, kept: keep.kept, importOf: ev.importOf, docTrue: ev.docTrue };
+  const base = { units: ev.units, suppressed: keep.suppressed, kept: keep.kept, importOf: ev.importOf, docTrue: ev.docTrue, fileSection: ev.fileSection, configRefs: ev.configRefs };
   const fixed = [...keep.claims, ...ev.claims];
   const first = propose(files, { ...base, claims: [...fixed, ...ownerClaims(ev.owners, ev.dirs, null)] });
   if (!ev.owners) return first;
@@ -258,11 +290,10 @@ function placeAll(files, ev, keep) {
 }
 
 // ---------- the review list ----------
-// At most 20 lines, what a person should look at first: files that could
-// not be read (they explain what is missing), then the largest decisions.
-// Overflow rolls up into parent folders.
+// Every item, in the order a person should look at them: sections that own
+// nothing, what has no section, what could not be read, proposed placements,
+// proposed risk tags, and migration tags last. Largest first in each group.
 const fileCount = (k) => `${k} file${k === 1 ? '' : 's'}`;
-const REVIEW_LIMIT = 20;
 
 function where(ev) {
   const file = ev.file || '';
@@ -270,96 +301,47 @@ function where(ev) {
   return `${ev.note}${loc}`;
 }
 
-const depthOf = (p) => (p ? p.replace(/\/(\*\*?)?$/, '').split('/').length : 0);
-const prefixOf = (p, depth) => p.replace(/\/(\*\*?)?$/, '').split('/').slice(0, depth).join('/');
-
-function reviewItems({ entries, conflicts, unread, risks = [] }) {
-  const items = [];
-  for (const { section, rule } of risks) {
-    const paths = rule.paths.filter((p) => !p.startsWith('!'));
-    items.push({ kind: 'risk', path: '', files: paths.length, text: `proposed risk: ${rule.tags[0]} in ${section}: ${paths.length} path(s), e.g. ${paths.slice(0, 3).join(', ')} (${rule.evidence})` });
+function reviewList({ entries, conflicts, unread, risks = [], empty = [] }) {
+  const items = empty.map((text) => ({ rank: 0, files: 0, text }));
+  for (const e of entries) {
+    if (e.status !== 'unplaced') continue;
+    const dir = e.pattern.endsWith('/*') ? e.pattern.slice(0, -2) : null;
+    const text = dir ? `needs a section: ${dir}/ (${fileCount(e.files)} directly in it)` : `needs a section: ${e.pattern}${e.pattern.endsWith('/') ? ` (${fileCount(e.files)})` : ''}`;
+    items.push({ rank: 1, files: e.files, text });
   }
-  const byFile = new Map();
-  for (const u of unread) {
-    if (!byFile.has(u.file)) byFile.set(u.file, []);
-    byFile.get(u.file).push(u);
-  }
-  for (const [file, list] of [...byFile].sort((a, b) => cmp(a[0], b[0]))) {
+  const byFile = Map.groupBy(unread, (u) => u.file);
+  for (const [file, list] of byFile) {
     const first = list[0];
     const text =
       list.length === 1
         ? `unread: ${file}${first.line ? `:${first.line}` : ''}: ${first.reason}`
         : `unread: ${file}: ${list.length} parts not read (first, line ${first.line ?? '?'}: ${first.reason})`;
-    items.push({ kind: 'unread', path: '', files: Infinity, text });
+    items.push({ rank: 2, files: 0, text });
   }
   const conflictPaths = new Set(conflicts.map((c) => c.path));
   for (const c of conflicts) {
     const over = c.over.map((o) => `${o.section} (${where(o.evidence[0])})`).join(', ');
     const note = c.note ? `; ${c.note}` : '';
-    items.push({ kind: 'conflict', path: c.path, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
+    items.push({ rank: 3, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
   }
   const rootProposed = [];
   for (const e of entries) {
-    if (e.status === 'unplaced') {
-      const dir = e.pattern.endsWith('/*') ? e.pattern.slice(0, -2) : null;
-      const text = dir
-        ? `needs a section: ${dir}/ (${fileCount(e.files)} directly in it)`
-        : `needs a section: ${e.pattern}${e.pattern.endsWith('/') ? ` (${fileCount(e.files)})` : ''}`;
-      items.push({ kind: 'unplaced', path: e.pattern, files: e.files, text });
-      continue;
-    }
-    if (e.status !== 'proposed' || !e.files) continue;
-    const path = e.pattern.replace(/\/\*\*$/, '');
-    if (conflictPaths.has(path)) continue;
-    if (!e.pattern.includes('/')) {
-      rootProposed.push(e);
-      continue;
-    }
-    items.push({ kind: 'proposed', path: e.pattern, files: e.files, text: `proposed: ${path}/ (${fileCount(e.files)}) -> ${e.section}: ${where(e.evidence[0])}` });
+    if (e.status !== 'proposed' || !e.files || conflictPaths.has(e.pattern.replace(/\/\*\*$/, ''))) continue;
+    if (!e.pattern.includes('/')) rootProposed.push(e);
+    else items.push({ rank: 3, files: e.files, text: `proposed: ${e.pattern.replace(/\*\*$/, '')} (${fileCount(e.files)}) -> ${e.section}: ${where(e.evidence[0])}` });
   }
-  if (rootProposed.length) {
-    const names = rootProposed.map((e) => `${e.pattern} -> ${e.section}`);
-    items.push({ kind: 'proposed', path: '', files: rootProposed.length, text: `proposed: ${rootProposed.length} root file(s) by file type: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ', ...' : ''}` });
+  if (rootProposed.length) items.push({ rank: 3, files: rootProposed.length, text: `proposed: ${rootProposed.length} root file(s) by file type: ${rootProposed.map((e) => `${e.pattern} -> ${e.section}`).join(', ')}` });
+  for (const { section, rule } of risks) {
+    const paths = rule.paths.filter((p) => !p.startsWith('!'));
+    items.push({ rank: rule.tags.includes('migrations') ? 5 : 4, files: paths.length, text: `proposed risk: ${rule.tags[0]} in ${section}: ${paths.length} path(s), e.g. ${paths.slice(0, 3).join(', ')} (${rule.evidence})` });
   }
-  return items;
-}
-
-export function reviewList(data) {
-  let items = reviewItems(data).map((i) => ({ ...i, kinds: { [i.kind]: 1 }, depth: i.kind === 'unread' ? 0 : depthOf(i.path) }));
-  const count = items.length;
-  while (items.length > REVIEW_LIMIT) {
-    const maxDepth = Math.max(...items.map((i) => i.depth));
-    if (maxDepth <= 1) break;
-    const groups = new Map();
-    const rest = [];
-    for (const i of items) {
-      if (i.depth !== maxDepth) rest.push(i);
-      else {
-        const p = prefixOf(i.path, maxDepth - 1);
-        groups.set(p, [...(groups.get(p) || []), i]);
-      }
-    }
-    for (const [parent, list] of groups) {
-      if (list.length === 1) {
-        rest.push({ ...list[0], depth: maxDepth - 1 });
-        continue;
-      }
-      const total = list.reduce((sum, i) => sum + i.files, 0);
-      const kinds = {};
-      for (const i of list) for (const [k, c] of Object.entries(i.kinds)) kinds[k] = (kinds[k] || 0) + c;
-      const what = Object.entries(kinds).sort((a, b) => cmp(a[0], b[0])).map(([k, c]) => `${c} ${k}`).join(', ');
-      rest.push({ path: parent, files: total, kinds, depth: maxDepth - 1, text: `review: ${parent}/ (${fileCount(total)}): ${what} - see ${PROVENANCE_FILE}` });
-    }
-    items = rest;
-  }
-  items.sort((a, b) => (b.files === a.files ? cmp(a.text, b.text) : b.files - a.files));
-  if (items.length > REVIEW_LIMIT) items = [...items.slice(0, REVIEW_LIMIT - 1), { text: `... and ${items.length - REVIEW_LIMIT + 1} more (${PROVENANCE_FILE})` }];
-  return { lines: items.map((i) => i.text), total: count };
+  items.sort((a, b) => a.rank - b.rank || b.files - a.files || cmp(a.text, b.text));
+  return items.map((i) => i.text);
 }
 
 // ---------- the files init writes ----------
 
-function card(id, sectionPaths, files) {
+function card(id, sectionPaths, files, ev, verify) {
   const risk = [];
   const plain = sectionPaths.filter((p) => !p.startsWith('!'));
   if (id === 'security' && plain.length) risk.push({ paths: plain, tags: ['auth'] });
@@ -370,14 +352,14 @@ function card(id, sectionPaths, files) {
     risk.push({ paths: ['**/.env*'], tags: ['secrets'] });
   }
   // Docs describe risky code without being it (MDX even counts as code).
-  if (id !== 'knowledge') risk.push(...riskProposals(files.filter((f) => matchesAny(f, sectionPaths)), risk));
+  if (id !== 'knowledge') risk.push(...riskProposals(files.filter((f) => matchesAny(f, sectionPaths)), risk, ev.riskOf));
   return {
     section: id,
     owner_agent: `${id}-agent`,
     purpose: PURPOSES[id],
     skills: [SKILLS[id]],
-    verify: ['npm test'],
-    contracts: [],
+    verify: [verify],
+    contracts: contractsOf(id, files, ev),
     consumes: CONSUMES[id] || [],
     co_change: [],
     invariants: [],
@@ -451,7 +433,8 @@ export function init(root, { force = false, check = false } = {}) {
   const result = placeAll(files, ev, keep);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
-  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files)]));
+  const verify = verifyCommand(root);
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, ev, verify)]));
   // Written by people after the first run: created when missing, never replaced.
   const peopleFiles = [
     ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s])]),
@@ -513,11 +496,15 @@ export function init(root, { force = false, check = false } = {}) {
   for (const e of result.entries) counts[e.status]++;
   log.push('');
   log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced. Why each one: ${PROVENANCE_FILE}.`);
-  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, risks: SECTION_ORDER.flatMap((section) => cards[section].risk.filter((r) => r.status === 'proposed').map((rule) => ({ section, rule }))) });
-  if (review.lines.length) {
+  const empty = [
+    ...(verify === NO_VERIFY ? ['verify: no test script in package.json; write each card\'s "verify" command'] : []),
+    ...result.sectionIds.filter((s) => !result.entries.some((e) => e.section === s && e.files)).map((s) => `empty: ${s} owns no files yet`),
+  ];
+  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, empty, risks: SECTION_ORDER.flatMap((section) => cards[section].risk.filter((r) => r.status === 'proposed').map((rule) => ({ section, rule }))) });
+  if (review.length) {
     log.push('');
-    log.push(`To review (${review.total} item(s), largest first; "needs a section" must be added to factory/sections.json by a person):`);
-    for (const l of review.lines) log.push(`  ${l}`);
+    log.push(`To review (${review.length} item(s); "needs a section" must be added to factory/sections.json by a person):`);
+    for (const l of review) log.push(`  ${l}`);
   }
   log.push('');
   log.push('Add ".factory/" to your .gitignore: it holds per-job state such as .factory/scope.json.');

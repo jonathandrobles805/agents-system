@@ -13,7 +13,7 @@ import { matchesAny, globToRegex } from '../glob.js';
 import { findImports } from '../map/extract.js';
 import { stripComments, lineIndex, CODE_EXT } from '../map/source.js';
 import { parseYamlDocuments, parseToml, Unread } from './formats.js';
-import { SECTION_ORDER, isTestFile, cmp, parentsOf } from './ladder.js';
+import { SECTION_ORDER, FRONTEND_FILE, isTestFile, cmp, parentsOf } from './ladder.js';
 
 const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
 const tidy = (p) => p.replace(/^\.\//, '').replace(/\/$/, '');
@@ -43,9 +43,8 @@ function json(text) {
 }
 
 // ---------- what a dependency says about a layer ----------
-// Checked in this order: a docs site also depends on react, a full-stack app
+// Checked in key order: a docs site also depends on react, a full-stack app
 // also depends on an ORM, a server also depends on an auth library.
-const LAYER_ORDER = ['knowledge', 'ui', 'backend', 'data', 'security'];
 // Exact names, or a prefix ending in "/" (a scope or a Go module path).
 const LAYERS = {
   knowledge: ['@docusaurus/', 'docusaurus', 'vitepress', 'vuepress', '@vuepress/', 'nextra', 'nextra-theme-docs', '@astrojs/starlight', 'docsify', 'mkdocs', 'mkdocs-material', 'sphinx', 'furo', 'sphinx-rtd-theme'],
@@ -61,15 +60,38 @@ const LAYERS = {
   data: ['prisma', '@prisma/client', 'typeorm', 'sequelize', 'mongoose', 'knex', 'drizzle-orm', 'kysely', '@mikro-orm/core', 'sqlalchemy', 'alembic', 'peewee', 'diesel', 'sea-orm', 'sqlx', 'gorm.io/gorm', 'spring-boot-starter-data-jpa', 'hibernate-core', 'flyway-core', 'liquibase-core'],
   security: ['passport', 'next-auth', '@auth/core', 'oidc-provider', 'authlib', 'spring-boot-starter-security'],
 };
+// Weaker: what else a package depends on, then what its scripts run (proposed).
+const PACKAGE_DEPS = {
+  quality: ['@playwright/test', 'playwright', 'cypress', 'puppeteer'],
+  backend: ['stripe', '@paddle/', '@lemonsqueezy/', 'braintree', 'nodemailer'],
+  ui: ['@radix-ui/', '@base-ui/', '@mui/', '@chakra-ui/', 'antd', 'lucide-react', 'i18next', '@formatjs/', 'intl-messageformat'],
+  platform: ['pino', 'winston', 'bunyan', 'convict', '@tsconfig/', 'eslint', 'prettier'],
+};
+const SCRIPT_BINS = { quality: ['playwright', 'cypress'], data: ['prisma', 'drizzle-kit'], ui: ['next', 'vite', 'astro', 'storybook', 'expo'], knowledge: ['docusaurus', 'mintlify', 'vitepress'] };
+const AUTH_LIBS = ['next-auth', '@auth/', 'better-auth', 'lucia', 'jose', 'bcrypt', 'bcryptjs', '@casl/', 'iron-session'];
+const RISK_IMPORTS = { auth: AUTH_LIBS, payments: ['stripe', '@stripe/', '@paddle/', '@lemonsqueezy/', 'braintree'] };
+const ROUTER_LIBS = ['@trpc/server', 'hono', 'express'];
+// Client-side libraries: a data.ts or queries.ts that imports one runs in the browser.
+const CLIENT_LIBS = ['react', 'react-dom', 'vue', 'svelte', 'solid-js', 'preact', '@tanstack/', 'swr'];
+
 function matches(dep, list) {
   return list.some((n) => (n.endsWith('/') ? dep.startsWith(n) : dep === n || dep.startsWith(n + '/')));
+}
+// The first section of a table (in key order) one of the names matches.
+function hitIn(names, table) {
+  for (const s of Object.keys(table)) {
+    const name = names.find((d) => matches(d, table[s]));
+    if (name) return { section: s, dep: name };
+  }
+  return null;
 }
 
 // Runtime dependencies first, then development ones (bundled apps keep
 // everything there).
-function layerFromDeps(deps, devDeps) {
+function layerFromDeps(deps, devDeps, table) {
   for (const [list, dev] of [[deps, false], [devDeps, true]]) {
-    for (const s of LAYER_ORDER) for (const d of list) if (matches(d, LAYERS[s])) return { section: s, dep: d, dev };
+    const hit = hitIn(list, table);
+    if (hit) return { ...hit, dev };
   }
   return null;
 }
@@ -140,6 +162,7 @@ function readNpm(ctx) {
       name: typeof pkg.name === 'string' ? pkg.name : null,
       deps: Object.keys({ ...(pkg.dependencies || {}), ...(pkg.peerDependencies || {}) }).sort(),
       devDeps: Object.keys(pkg.devDependencies || {}).sort(),
+      scripts: Object.values(pkg.scripts || {}).filter((v) => typeof v === 'string'),
       manifest: f,
     });
   }
@@ -638,28 +661,46 @@ function readGitattributes(text) {
 }
 
 // ---------- the import pass ----------
-// The layer of the packages a code file imports, read from the top of the
-// file (imports are at the top). Cached per file.
-function createImportReader(read) {
+// The packages a code file imports and its "use server" directive, read from
+// the top of the file (imports are at the top). Cached per file.
+function createFileReader(read) {
   const cache = new Map();
   const bare = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
   return (file) => {
-    if (cache.has(file)) return cache.get(file);
-    let result = null;
-    if (CODE_EXT.test(file) && !isTestFile(file)) {
-      const code = stripComments((read(file) || '').slice(0, 16384));
-      const imports = findImports(code, lineIndex(code)).filter((im) => !im.spec.startsWith('.'));
-      for (const s of LAYER_ORDER) {
-        const hit = imports.find((im) => matches(bare(im.spec), LAYERS[s]));
-        if (hit) {
-          result = { section: s, spec: bare(hit.spec), line: hit.line };
-          break;
-        }
+    if (!cache.has(file)) {
+      const code = CODE_EXT.test(file) && !isTestFile(file) ? stripComments((read(file) || '').slice(0, 16384)) : '';
+      const imports = findImports(code, lineIndex(code)).filter((im) => !im.spec.startsWith('.')).map((im) => ({ spec: bare(im.spec), line: im.line }));
+      cache.set(file, { imports, useServer: /^\s*['"]use server['"]/.test(code) });
+    }
+    return cache.get(file);
+  };
+}
+
+// What one file is, highest first: a route handler or router, server-only
+// code, auth code. Frontend files are left out: a component that calls the
+// auth client is still UI.
+const FILE_RULES = [
+  { section: 'api', libs: ROUTER_LIBS, test: (f) => /(^|\/)app\/(.+\/)?route\.[cm]?[jt]s$|(^|\/)pages\/api\//.test(f), note: 'route handler' },
+  { section: 'backend', libs: [], test: (f, x, ui) => x.useServer || (!ui && /\.server\.[cm]?[jt]s$|(^|\/)server\/|(^|\/)(actions|data|mutations|queries)\.[cm]?[jt]s$/.test(f)), note: 'server-only file' },
+  { section: 'security', libs: AUTH_LIBS, test: (f) => /(^|\/)(middleware|proxy|ability)\.[cm]?[jt]s$|(^|\/)lib\/auth[^/]*|(^|\/)oauth\//.test(f), note: 'auth file' },
+];
+
+// Top-level folders a root config file points into ("./biome-plugins/x.grit"
+// in biome.json): tool files, for a folder with no other evidence.
+function configRefs(files, read) {
+  const configs = files.filter((f) => !f.includes('/') && /\.(json|jsonc|ya?ml|toml)$|\.config\.[cm]?[jt]s$/.test(f));
+  const out = new Map();
+  for (const d of [...new Set(files.filter((f) => f.includes('/')).map((f) => f.split('/')[0]))].sort(cmp)) {
+    const re = new RegExp(`(^|[^\\w.-])(\\./)?${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`, 'm');
+    for (const c of configs) {
+      const m = re.exec(read(c) || '');
+      if (m) {
+        out.set(d, { file: c, line: lineOfText(read(c), m[0]), note: `a root config file points into it (${c})` });
+        break;
       }
     }
-    cache.set(file, result);
-    return result;
-  };
+  }
+  return out;
 }
 
 // Everything above, read once.
@@ -672,24 +713,49 @@ export function gatherEvidence(files, read) {
   const attrs = readGitattributes(fileSet.has('.gitattributes') ? read('.gitattributes') || '' : '');
   const unitClaims = [];
   for (const u of units) {
-    const hit = layerFromDeps(u.deps, u.devDeps);
+    const strong = layerFromDeps(u.deps, u.devDeps, LAYERS);
+    const scripts = hitIn((u.scripts || []).flatMap((s) => s.split(/[\s;&|()]+/)), SCRIPT_BINS);
+    const hit = strong || layerFromDeps(u.deps, u.devDeps, PACKAGE_DEPS) || (scripts && { ...scripts, script: true });
     if (!hit) continue;
     const manifest = u.manifests.find((m) => lineOfText(read(m), hit.dep) !== null) || u.manifests[0];
     const text = read(manifest);
     unitClaims.push({
       path: u.root,
       section: hit.section,
-      tier: 2,
-      evidence: [{ file: manifest, line: lineOfText(text, `"${hit.dep}"`) ?? lineOfText(text, hit.dep), note: `${hit.dev ? 'develops with' : 'depends on'} ${hit.dep}` }],
+      tier: strong ? 2 : 4,
+      evidence: [{ file: manifest, line: lineOfText(text, `"${hit.dep}"`) ?? lineOfText(text, hit.dep), note: `${hit.script ? 'a script runs' : hit.dev ? 'develops with' : 'depends on'} ${hit.dep}` }],
     });
   }
+  const facts = createFileReader(read);
+  const importOf = (f) => {
+    const imports = facts(f).imports;
+    const hit = hitIn(imports.map((im) => im.spec), LAYERS);
+    return hit && { section: hit.section, spec: hit.dep, line: imports.find((im) => im.spec === hit.dep).line };
+  };
+  // Path rules look below `base`, the folder that placed the file: "server/" above it says nothing more.
+  const fileSection = (f, base = '') => {
+    if (FRONTEND_FILE.test(f)) return null;
+    const x = facts(f);
+    const ui = x.imports.some((i) => matches(i.spec, CLIENT_LIBS));
+    const rel = base ? f.slice(base.length + 1) : f;
+    for (const r of FILE_RULES) {
+      const im = x.imports.find((i) => matches(i.spec, r.libs));
+      if (im) return { section: r.section, evidence: [{ file: f, line: im.line, note: `imports ${im.spec}` }] };
+      if (r.test(rel, x, ui)) return { section: r.section, evidence: [{ file: f, note: x.useServer && r.section === 'backend' ? '"use server"' : r.note }] };
+    }
+    return null;
+  };
+  const riskOf = (f) => Object.entries(RISK_IMPORTS).flatMap(([tag, libs]) => facts(f).imports.filter((i) => matches(i.spec, libs)).map((i) => [tag, i.spec]));
   return {
     dirs,
     units,
     owners,
     claims: [...declared.claims.map((c) => ({ ...c, tier: 1 })), ...unitClaims],
     docTrue: attrs.docTrue,
-    importOf: createImportReader(read),
+    importOf,
+    fileSection,
+    riskOf,
+    configRefs: configRefs(files, read),
     unread: [...unitUnread, ...declared.unread, ...(owners?.unread || []), ...attrs.unread].sort((a, b) => cmp(a.file, b.file) || (a.line || 0) - (b.line || 0) || cmp(a.reason, b.reason)),
   };
 }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, cpSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { init, proposeSections, reviewList } from '../lib/init.js';
+import { init, proposeSections } from '../lib/init.js';
 import { checkSections } from '../lib/sections.js';
 import { parseYamlDocuments, parseToml, Unread } from '../lib/init/formats.js';
 import { findUnits } from '../lib/init/evidence.js';
@@ -343,21 +343,6 @@ test('an unreadable manifest is reported as unread, never guessed', () => {
 });
 
 // ---------- review list, --check, kept edits, determinism ----------
-
-test('the review list never has more than 20 lines: overflow rolls up to parent folders', () => {
-  const files = { 'package.json': {} };
-  for (let i = 0; i < 30; i++) for (let j = 0; j < 3; j++) files[`area${i % 3}/mod${i}/part${j}/x.bin`] = '';
-  for (let i = 0; i < 3; i++) files[`area${i}/components/A.tsx`] = '';
-  const r = run(files);
-  const lines = reviewLines(r.log);
-  assert.ok(lines.length <= 20, `${lines.length} lines`);
-  assert.ok(lines.some((l) => l.includes('review: area0/')), lines.join('\n'));
-  // The provenance file still has every item.
-  assert.ok(r.prov.entries.filter((e) => e.status === 'unplaced').length >= 30);
-  const many = reviewList({ entries: Array.from({ length: 50 }, (_, i) => ({ pattern: `top${i}/`, status: 'unplaced', files: i })), conflicts: [], unread: [] });
-  assert.equal(many.lines.length, 20);
-  assert.match(many.lines[19], /and 31 more/);
-});
 
 test('init --check writes nothing, exits 0 when up to date and 1 with a diff when the evidence changed', () => {
   const root = repo({ 'package.json': {}, 'src/components/A.tsx': '', 'docs/a.md': '' });

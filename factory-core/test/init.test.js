@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { init, DEFAULT_IGNORE, proposeSections, packageSection } from '../lib/init.js';
 import { checkSections } from '../lib/sections.js';
+import { checkCards } from '../lib/cards.js';
 import { tempDir } from './helpers.js';
 import { matchesAny } from '../lib/glob.js';
 
@@ -216,4 +217,134 @@ test('risk: init proposes risk tags in any section from whole words of path segm
   assert.ok(card.risk.every((r) => r.status !== 'proposed' || r.evidence), 'each proposal says why');
   assert.ok(!log.some((l) => /proposed risk: .* in knowledge|loginBackground/.test(l)), 'only code files are tagged');
   assert.ok(log.some((l) => /proposed risk: auth in backend: 2 path\(s\)/.test(l)), log.join('\n'));
+});
+
+// ---------- review of the setup run on Rallly (rows 1, 2, 4-7, 12) ----------
+
+const webApp = {
+  'package.json': { name: 'mono', workspaces: ['apps/*', 'packages/*'] },
+  'apps/web/package.json': { name: 'web', dependencies: { next: '15', react: '19' } },
+  'apps/web/src/components/Poll.tsx': 'export const P = 1;\n',
+  'apps/web/src/components/LoginForm.tsx': "import { authClient } from 'better-auth/react';\n",
+  'apps/web/src/app/page.tsx': 'export default 1;\n',
+  'apps/web/src/app/api/polls/route.ts': "import { NextResponse } from 'next/server';\n",
+  'apps/web/src/app/api/users/route.ts': 'export const GET = 1;\n',
+  'apps/web/src/trpc/routers/polls.ts': "import { TRPCError } from '@trpc/server';\n",
+  'apps/web/src/trpc/client.ts': "import { createTRPCReact } from '@trpc/react-query';\n",
+  'apps/web/src/features/poll/actions.ts': '"use server";\nexport const a = 1;\n',
+  'apps/web/src/features/poll/data.ts': "import { prisma } from '@acme/db';\n",
+  'apps/web/src/features/poll/queries.ts': "import { useState } from 'react';\n",
+  'apps/web/src/features/poll/ability.ts': 'export const can = 1;\n',
+  'apps/web/src/proxy.ts': 'export const config = {};\n',
+  'apps/web/src/lib/auth.ts': "import { betterAuth } from 'better-auth';\n",
+  'apps/web/src/lib/format.ts': 'export const f = 1;\n',
+};
+
+test('row 1: route handlers, server-only files and auth files inside a ui app go to api, backend and security, proposed', () => {
+  const r = run(webApp);
+  noOverlap(r.check);
+  const want = {
+    'apps/web/src/app/api/polls/route.ts': 'api',
+    'apps/web/src/trpc/routers/polls.ts': 'api',
+    'apps/web/src/features/poll/actions.ts': 'backend',
+    'apps/web/src/features/poll/data.ts': 'backend',
+    'apps/web/src/features/poll/ability.ts': 'security',
+    'apps/web/src/proxy.ts': 'security',
+    'apps/web/src/lib/auth.ts': 'security',
+    // A component that calls the auth client, client data hooks and the tRPC client stay ui.
+    'apps/web/src/components/LoginForm.tsx': 'ui',
+    'apps/web/src/features/poll/queries.ts': 'ui',
+    'apps/web/src/trpc/client.ts': 'ui',
+    'apps/web/src/lib/format.ts': 'ui',
+  };
+  for (const [f, s] of Object.entries(want)) assert.equal(r.owner(f), s, f);
+  // A folder whose code files all agree moves whole.
+  assert.ok(r.sections.api.paths.includes('apps/web/src/app/api/**'), r.sections.api.paths.join(' '));
+  const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
+  assert.equal(prov.entries.find((e) => e.pattern === 'apps/web/src/proxy.ts').status, 'proposed');
+  assert.ok(r.log.some((l) => l.includes('proposed: apps/web/src/proxy.ts (1 file) -> security')), r.log.join('\n'));
+});
+
+test('row 2: packages, dot and tool folders, translations and root config files all get a section', () => {
+  const r = run({
+    'package.json': { name: 'mono', workspaces: ['packages/*'], devDependencies: { '@biomejs/biome': '2' } },
+    'biome.json': '{ "plugins": ["./biome-plugins/no-x.grit"] }',
+    'biome-plugins/no-x.grit': 'x',
+    '.oss-scanner/Dockerfile': 'FROM x',
+    'i18n/lock/en/common.json': '{}',
+    'vitest.workspace.ts': 'export default [];\n',
+    'packages/billing/package.json': { name: '@acme/billing', dependencies: { stripe: '1' } },
+    'packages/billing/src/index.ts': '',
+    'packages/logger/package.json': { name: '@acme/logger', dependencies: { pino: '9' } },
+    'packages/logger/src/index.ts': '',
+    'packages/kit/package.json': { name: '@acme/kit', dependencies: { '@radix-ui/react-dialog': '1' } },
+    'packages/kit/src/index.ts': '',
+    'packages/shots/package.json': { name: '@acme/shots', scripts: { capture: 'playwright test' } },
+    'packages/shots/capture/run.ts': '',
+    'packages/utils/package.json': { name: '@acme/utils' },
+    'packages/utils/src/index.ts': '',
+  });
+  assert.deepEqual(r.check.errors, []);
+  const want = {
+    'packages/billing/src/index.ts': 'backend',
+    'packages/logger/src/index.ts': 'platform',
+    'packages/kit/src/index.ts': 'ui',
+    'packages/shots/capture/run.ts': 'quality',
+    'packages/utils/src/index.ts': 'backend',
+    'biome-plugins/no-x.grit': 'platform',
+    '.oss-scanner/Dockerfile': 'platform',
+    'i18n/lock/en/common.json': 'ui',
+    'vitest.workspace.ts': 'platform',
+  };
+  for (const [f, s] of Object.entries(want)) assert.equal(r.owner(f), s, f);
+});
+
+test('rows 4-6: auth and payment imports and crypto, signature and env files are tagged; migrations get only migrations', () => {
+  const { root } = run({
+    'package.json': { name: 'app' },
+    'src/services/checkout.ts': "import Stripe from 'stripe';\n",
+    'src/services/tokens.ts': "import { jwtVerify } from 'jose';\n",
+    'src/services/signature.ts': 'export const s = 1;\n',
+    'src/services/encryption.ts': 'export const e = 1;\n',
+    'src/services/env.ts': 'export const env = {};\n',
+    'src/db/migrations/20230101_next_auth_stripe/migration.sql': 'create table x();\n',
+  });
+  const tags = (id, f) => JSON.parse(readFileSync(join(root, `factory/cards/${id}.json`), 'utf8')).risk.filter((x) => matchesAny(f, x.paths)).flatMap((x) => x.tags).sort();
+  assert.deepEqual(tags('backend', 'src/services/checkout.ts'), ['payments']);
+  assert.deepEqual(tags('backend', 'src/services/tokens.ts'), ['auth']);
+  for (const f of ['signature', 'encryption', 'env']) assert.deepEqual(tags('backend', `src/services/${f}.ts`), ['secrets'], f);
+  assert.deepEqual(tags('data', 'src/db/migrations/20230101_next_auth_stripe/migration.sql'), ['migrations']);
+});
+
+test('row 7: verify uses the lockfile\'s package manager and a test script that exists', () => {
+  const verify = (files) => JSON.parse(readFileSync(join(run(files).root, 'factory/cards/ui.json'), 'utf8')).verify;
+  assert.deepEqual(verify({ 'package.json': { scripts: { 'test:unit': 'turbo test:unit', test: 'x' } }, 'pnpm-lock.yaml': '', 'src/components/A.tsx': '' }), ['pnpm run test:unit']);
+  assert.deepEqual(verify({ 'package.json': { scripts: { test: 'jest' } }, 'yarn.lock': '', 'src/components/A.tsx': '' }), ['yarn run test']);
+  const none = run({ 'package.json': { scripts: { build: 'x' } }, 'bun.lock': '', 'src/components/A.tsx': '' });
+  const card = JSON.parse(readFileSync(join(none.root, 'factory/cards/ui.json'), 'utf8'));
+  assert.ok(!card.verify.some((c) => /\btest\b/.test(c) && !/exit 1/.test(c)), card.verify.join());
+  assert.ok(none.log.some((l) => /verify: no test script/.test(l)), none.log.join('\n'));
+});
+
+test('row 7: proposed contracts from ORM models, route handlers and API specs', () => {
+  const r = run({ ...webApp, 'packages/db/package.json': { name: '@acme/db', dependencies: { '@prisma/client': '6' } }, 'packages/db/prisma/schema.prisma': 'model Poll { id String @id }\n', 'docs/openapi.json': '{}' });
+  const contracts = (id) => JSON.parse(readFileSync(join(r.root, `factory/cards/${id}.json`), 'utf8')).contracts;
+  assert.deepEqual(contracts('data').map((c) => [c.files, c.status]), [[['packages/db/prisma/schema.prisma'], 'proposed']]);
+  const api = contracts('api').flatMap((c) => c.files).sort();
+  assert.deepEqual(api, ['apps/web/src/app/api/polls/route.ts', 'apps/web/src/app/api/users/route.ts', 'apps/web/src/trpc/routers/polls.ts', 'docs/openapi.json']);
+  assert.deepEqual(checkCards(r.root).errors, []);
+});
+
+test('row 12: the review list shows every item: empty sections, unplaced, proposed placements, risk tags, migrations last', () => {
+  const files = { 'package.json': { scripts: { test: 'x' } }, 'src/components/A.tsx': '', 'src/services/user-migration.ts': '', 'src/services/billing.ts': '' };
+  for (let i = 0; i < 25; i++) files[`zone${i}/x.bin`] = '';
+  const r = run(files);
+  const i = r.log.findIndex((l) => l.startsWith('To review'));
+  const lines = r.log.slice(i + 1, r.log.indexOf('', i));
+  const kind = (l) => (/^ {2}empty:/.test(l) ? 0 : /^ {2}needs a section/.test(l) ? 1 : /^ {2}proposed: /.test(l) ? 2 : /^ {2}proposed risk: migrations/.test(l) ? 4 : /^ {2}proposed risk/.test(l) ? 3 : 9);
+  assert.equal(lines.filter((l) => kind(l) === 1).length, 25, lines.join('\n'));
+  assert.ok(lines.some((l) => l.includes('empty: security')), lines.join('\n'));
+  assert.deepEqual(lines.map(kind), [...lines.map(kind)].sort((a, b) => a - b), lines.join('\n'));
+  assert.match(r.log[i], /\((\d+) item/);
+  assert.equal(Number(/\((\d+) item/.exec(r.log[i])[1]), lines.length);
 });
