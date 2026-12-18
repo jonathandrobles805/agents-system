@@ -181,11 +181,14 @@ export function checkCards(root) {
 // replaced by a sub-section's card: every card on the chain counts, so adding
 // a level can never silently drop a risk tag.
 export function riskTagsFor(root, tree, sectionId, file) {
-  const tags = new Set();
+  return [...new Set(riskRulesFor(root, tree, sectionId, file).flatMap((r) => r.tags))].sort();
+}
+
+/** The risk rules of every card on the section's chain that match `file`. */
+export function riskRulesFor(root, tree, sectionId, file) {
+  const rules = [];
   for (let n = sectionId ? tree.nodes.get(sectionId) : null; n; n = n.parent ? tree.nodes.get(n.parent) : null) {
-    for (const r of readCard(root, n.id)?.risk || []) {
-      if (matchesAny(file, r.paths)) r.tags.forEach((t) => tags.add(t));
-    }
+    rules.push(...(readCard(root, n.id)?.risk || []).filter((r) => matchesAny(file, r.paths)));
   }
-  return [...tags].sort();
+  return rules;
 }

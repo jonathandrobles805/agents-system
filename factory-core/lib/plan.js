@@ -43,7 +43,7 @@ function contractVersion(lines) {
 export function plan(root, goalPath, l = locate(root, goalPath)) {
   const tree = loadSections(root);
   const goal = readGoal(root, goalPath);
-  const t = triage(root, goalPath, null, null, l.entries.filter((e) => e.class === 'Should change').map((e) => e.file));
+  const t = triage(root, goalPath);
   const cards = new Map();
   const card = (s) => cards.get(s) ?? cards.set(s, resolveCard(root, tree, s) ?? {}).get(s);
   const contracts = [...tree.nodes.keys()].flatMap((s) => (card(s).contracts ?? []).map((c) => [c.id, c.files]));
@@ -96,6 +96,15 @@ export function plan(root, goalPath, l = locate(root, goalPath)) {
   const e2e = all.flatMap((f) => E2E.filter(([re]) => re.test(f)).map(([, cmd, spec, kind]) => ({ dir: posix.dirname(f), cmd: cmd(f), spec, kind })));
   const inPkg = (r, files) => r.dir === '.' || files.some((f) => f.startsWith(`${r.dir}/`));
   const slug = posix.basename(goalPath).replace(/\.md$/, '');
+  // The folder that holds most of `files`, the repo's own test location.
+  const commonDir = (files, fallback) => {
+    const dirs = files.map((f) => posix.dirname(f));
+    return dirs.sort((p, q) => dirs.filter((d) => d === q).length - dirs.filter((d) => d === p).length || (p < q ? -1 : 1))[0] ?? fallback;
+  };
+  const pkgOf = (f) => {
+    for (let d = posix.dirname(f); d !== '.'; d = posix.dirname(d)) if (all.includes(`${d}/package.json`)) return d;
+    return '.';
+  };
   const placed = acceptance.map((a) => {
     const said = / the ((?:[^,.]|\.(?=\S))*?) shall (\w+)/i.exec(a.text); // a dot inside a name (`comments.add`) is not a sentence end
     const surface = said ? SURFACE.find(([, re]) => re.test(said[1]) || re.test(said[2]))?.[0] : null;
@@ -109,13 +118,21 @@ export function plan(root, goalPath, l = locate(root, goalPath)) {
     const code = (src.find((f) => f.class === 'Must change') ?? src[0])?.file;
     const runner = surface && code && e2e.find((r) => inPkg(r, [code]));
     let test = (a.text.match(PATH) ?? []).filter((p) => TEST.test(p));
-    if (!test.length && runner) {
-      const dirs = all.filter((f) => runner.spec.test(f) && inPkg(runner, [f])).map((f) => posix.dirname(f));
-      const dir = dirs.sort((p, q) => dirs.filter((d) => d === q).length - dirs.filter((d) => d === p).length || (p < q ? -1 : 1))[0] ?? runner.dir;
-      test = [posix.join(dir, `${slug}-${a.id.toLowerCase()}.${runner.kind}.ts`)];
-    } else if (!test.length && code) test = [code.replace(/(\.\w+)$/, '.test$1')];
+    if (!test.length && runner) test = [posix.join(commonDir(all.filter((f) => runner.spec.test(f) && inPkg(runner, [f])), runner.dir), `${slug}-${a.id.toLowerCase()}.${runner.kind}.ts`)];
+    else if (!test.length && code) test = [code.replace(/(\.\w+)$/, '.test$1')];
+    else if (!test.length && primary.layer !== 'tests' && primary.files.length) {
+      // A schema-only AC: a unit test where the schema's package keeps its unit tests.
+      const pkg = pkgOf(primary.files[0].file);
+      test = [posix.join(commonDir(all.filter((f) => /\.test\.[cm]?[jt]sx?$/.test(f) && pkgOf(f) === pkg), posix.join(pkg, 'tests')), `${slug}-${a.id.toLowerCase()}.test.ts`)];
+    }
     return { id: a.id, primary, also: found.filter((x) => x !== primary), test };
   });
+  // A task only a ranking or a mention put there (Should change files that are ranked, or use no changed symbol and are not named by the goal), with no AC, is no work: its files are read, in Verify only.
+  const weak = (e) => e?.evidence === 'ranked' || (e?.evidence !== 'named-by-goal' && !e?.symbols?.length);
+  const idle = (x) => x !== home && x.layer !== 'regenerate' && !placed.some((p) => p.primary === x) && x.files.every((f) => f.class === 'Should change' && weak(entry.get(f.file)));
+  for (const x of tasks.filter(idle)) verify.push(...x.files.map((f) => f.file));
+  tasks = tasks.filter((x) => !idle(x));
+  for (const p of placed) p.also = p.also.filter((x) => tasks.includes(x));
   // A proposed test that does not exist yet is a new file of the tests task, which runs every AC's test.
   const holds = new Set(tasks.flatMap((x) => x.files.map((f) => f.file)));
   for (const p of [...new Set(placed.flatMap((x) => x.test))].sort()) if (!existsSync(join(root, p)) && !holds.has(p)) home.files.push({ file: p, class: 'Must change', lines: [], new: true });
@@ -153,7 +170,7 @@ export function plan(root, goalPath, l = locate(root, goalPath)) {
     constraints: [...(goal.sections.get('Security and privacy')?.fields ?? []).map((f) => ({ from: 'goal', text: untagged(f.text) })),
       ...sections.flatMap((s) => (card(s).invariants ?? []).map((text) => ({ from: `card ${s}`, text })))],
     acceptance,
-    verify_only: { task: home.id, files: verify },
+    verify_only: { task: home.id, files: [...new Set(verify)].sort() },
     unowned,
     tasks: out,
   };
@@ -179,6 +196,9 @@ function problems(script, m, tree) {
   for (const f of script.verify_only.files) if (!m.verify_only?.files?.includes(f)) errors.push(`Verify-only ${f} was dropped`);
   if (!tasks.has(m.verify_only?.task)) errors.push(`verify_only names task ${m.verify_only?.task}, which is not in the plan`);
   for (const r of script.reviewers.forced_by_risk) if (!m.reviewers?.forced_by_risk?.some((x) => x.tag === r.tag && x.reviewer === r.reviewer)) errors.push(`the risk reviewer ${r.reviewer} (${r.tag}) was dropped`);
+  // Triage owns the risk: the manifest copies its tags and reviewers exactly, never adds or edits one.
+  if (JSON.stringify(m.risk_tags) !== JSON.stringify(script.risk_tags)) errors.push(`risk_tags ${(m.risk_tags ?? []).join(', ') || 'none'} differ from triage's ${script.risk_tags.join(', ') || 'none'}: copy them from factory triage`);
+  if (JSON.stringify(m.reviewers?.forced_by_risk) !== JSON.stringify(script.reviewers.forced_by_risk)) errors.push(`reviewers differ from triage's ${script.reviewers.forced_by_risk.map((f) => `${f.reviewer} (${f.tag})`).join(', ') || 'none'}: copy them from factory triage`);
   for (const r of m.reviewers?.forced_by_risk ?? []) if (!r.reviewer) errors.push(`risk tag ${r.tag} has no reviewer: add one to "risk_reviewers" in sections.json`);
   for (const c of script.constraints) if (!m.constraints?.some((x) => x.text === c.text)) errors.push(`the constraint "${c.text}" (${c.from}) was dropped`);
   for (const f of m.verify_only?.files ?? []) if (outside(f)) errors.push(`verify_only: ${f} is outside the repo`);
