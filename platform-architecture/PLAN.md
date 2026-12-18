@@ -1,8 +1,8 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 1.4
+Version: 1.5
 Status: Approved
-Approved by: Robles ("Change of direction. ... Update the plan to match, then start building.")
+Approved by: Robles ("New direction. Precision is good (96%). The remaining problem is completeness. ... Do not ask me to approve each fix.")
 Approved on: 2026-12-17
 
 ## Contents
@@ -30,8 +30,8 @@ Approved on: 2026-12-17
 3. Read this file before any work. State the current stage, the files to be touched and the rules that apply.
 4. Answer the six questions in section 4 before building anything.
 5. Build only the current stage. Do not start the next one until every "Done when" item passes.
-6. Do not add, remove, rename or merge files listed here without an approved change.
-7. If the plan turns out to be wrong, stop. Explain the problem, propose one change, and wait for the owner's yes.
+6. Any file may be added, changed, renamed or removed when the work needs it. The file list in section 6 describes the skill as it is; it is not a limit. The regression suite and a fresh audit decide whether the work is done, and fixes do not wait for the owner's yes.
+7. If the direction itself turns out to be wrong, stop, explain the problem, propose one change, and wait for the owner's yes.
 8. An approved change goes in the change log, the affected section is updated, and the version number goes up.
 9. Do only what the owner asked for. New ideas are suggested, never built without a yes.
 
@@ -184,12 +184,11 @@ A script can see that an answer is blank, or names a part that does not exist. I
 
 ### How this is enforced while we build
 
-1. Files are built one at a time, in the order of section 10. The next one waits for the owner's yes, unless the owner gave a standing yes for the stage. With a standing yes, each file still gets its record, check and commit, and the owner reviews the whole stage before it is ticked done.
-2. Before a file is written, `tools/build-record.json` gets the rules it serves, the six answers and how it is tested.
-3. `node tools/check_skill.js` runs after every file. It fails if a file is not in this plan, belongs to a later stage, has no record, has a blank answer, or if this plan changed without a new approved version.
-4. At the end of each stage, a separate agent that did not write the files checks them against section 3.
+1. `node tools/regression/run.js scripts` runs after every change, and `run.js verifier` (3 agreeing runs per case) whenever the Verifier's instructions or claim packets change.
+2. `node tools/check_skill.js` checks the skill against Anthropic's authoring rules (section 11).
+3. A stage is done only when a fresh agent that did not build it audits a real run against the real code.
 
-The checker proves that the answers exist. The owner and the separate agent judge whether they are good.
+The six questions are still answered for each design choice, in the commit message or the reference file that explains it.
 
 ### Already applied to this plan
 
@@ -237,7 +236,7 @@ The checker proves that the answers exist. The owner and the separate agent judg
 
 ## 6. The skill's files
 
-36 files.
+The files as they are now. This list is a description, not a limit (section 1, rule 6).
 
 ```text
 zi-platform/
@@ -316,7 +315,7 @@ zi-platform/
 | `templates/edit-guard.js` | The Claude Code hook that stops edits to project files in Phase 1 and edits that break a guardrail |
 | `evals/*.json` | The three tests that show whether the skill works |
 
-Kept outside the skill: `PLAN.md`, `CLAUDE.md`, `tools/check_skill.js`, `tools/build-record.json`, `test-projects/` (with `planted-mistakes.md`) and `baseline/`, which holds the runs without the skill.
+Kept outside the skill: `PLAN.md`, `CLAUDE.md`, `tools/check_skill.js`, `tools/regression/`, `test-projects/` (with `planted-mistakes.md`) and `baseline/`, which holds the runs without the skill.
 
 **The Reviewer** already exists, so it is not rebuilt. `phase-4-enforce.md` says what it must check. In a project without it, the skill starts a fresh agent with those same instructions.
 
@@ -485,7 +484,7 @@ Current stage: **2**
 - [x] `evals/existing-project.json`
 - [x] `evals/broken-architecture.json`
 
-Also build `tools/check_skill.js`, `tools/build-record.json` and the sample projects in `test-projects/`, with the planted mistakes from section 3.
+Also build `tools/check_skill.js` and the sample projects in `test-projects/`, with the planted mistakes from section 3.
 
 **Done when:**
 - [x] Every rule that a project can break, R1 to R34, has its planted mistake in `test-projects/planted-mistakes.md`: built now, or written down and built in the stage that creates its format
@@ -527,10 +526,16 @@ Also build `tools/check_skill.js`, `tools/build-record.json` and the sample proj
 
 Test levels: `node tools/regression/run.js scripts` after every change, `run.js verifier` when the Verifier changes, a fresh review at the end.
 
-**Also done when:**
-- [ ] All five are built and `run.js scripts` and `run.js verifier` pass
-- [ ] A fresh Umami run, checked by a fresh auditor on at least 30 random claims against the real code, is at least 95% correct (with 30 claims, at most one wrong; partly correct counts as wrong)
-- [ ] That run finds the 4 items missed last time: no retention, client-set IP and time, the silent Kafka failure, and Cloud built from other branches
+**Result of 1.4:** all five built; `run.js scripts` and `run.js verifier` pass; a fresh Umami run scored 35 of 36 random claims correct (97%) and found the 4 items missed before (`baseline/umami-phase-1-run-2/`). The audit still found 8 important misses, which led to plan 1.5.
+
+**Plan 1.5: making Phase 1 complete.** Precision reached 96%; the remaining problem is what Phase 1 misses.
+1. **One Reader per part.** Step 1.4 first splits the project into parts from the map (every source file in exactly one part). Each part gets its own fresh Reader, which answers four questions for its part with proof or "unknown": what happens when each outside call fails, what a caller can fake, what state survives a request, and what is never deleted. A merge script builds `today.json` from the part files; a last Reader traces the workflows across parts. Every answer is a claim for the Verifier.
+2. **The Gap Hunter, between steps 1.8 and 1.9.** A fresh agent gets the project and the list of claims and looks only for important things that are missing. Its findings become claims and go through the Verifier; a finding the Verifier rejects is kept, marked rejected. The first round runs two Hunters independently. Another round, with a new Hunter, follows while a round finds anything of high importance, three rounds at most.
+3. **How much is still hidden.** From the two independent Hunters, the overlap estimate (Chapman's form of Lincoln–Petersen: N = (n1+1)(n2+1)/(m+1) − 1, counting only high and medium findings) gives the number of important problems likely still unfound. It goes into the summary the owner approves, worded by the script.
+
+**Done when (replaces the 1.4 "Also done when"):**
+- [ ] `run.js scripts` and `run.js verifier` pass
+- [ ] On a real project the skill has never seen, a fresh auditor finds no high-importance miss, and at least 95% of sampled claims are correct (partly correct counts as wrong)
 
 ### Stage 3: Phase 2 (4 files)
 
@@ -628,3 +633,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.2 | 2026-12-17 | This skill makes the project map for now, so `check_map.js` was removed (32 files). Phase 1 is named Discover. Added the build record and the one-file-at-a-time check | The map skill does not exist yet. The owner asked how the rules are enforced while building | Robles |
 | 1.3 | 2026-12-17 | The owner can give a standing yes for a stage. Added `package.json` (33 files). The edit guard runs from `SKILL.md` in Phases 1 to 3. Planted mistakes listed in one file. The baseline runs alongside Stage 2 | The owner asked to keep building Phase 1 without stopping. Node needs to know the scripts use `import`. Phase 1 must not change project files. Eight rules need formats from later stages | Robles |
 | 1.4 | 2026-12-17 | Approval security dropped; a typed "yes" approves. Phase 1 gains the Verifier, the discovery catalog and workflows, the five coverage checks, always-regenerated readable files and a scanner that does not guess (36 files) | The owner chose to focus Phase 1 on understanding projects correctly | Robles |
+| 1.5 | 2026-12-17 | One Reader per part with four required questions; the Gap Hunter step between 1.8 and 1.9; the two-Hunter overlap estimate in the summary; done means no high-importance miss and ≥95% correct on an unseen project. Dropped the one-file-at-a-time rule, the build record and the fixed file list | Precision is good (96%); the remaining problem is completeness | Robles |
