@@ -196,7 +196,7 @@ test('planted 6: a catalog "website" in a folder named server goes to ui, and th
   const c = r.prov.conflicts.find((x) => x.path === 'server');
   assert.equal(c.chosen.section, 'ui');
   assert.deepEqual(c.over.map((o) => o.section), ['backend']);
-  assert.ok(reviewLines(r.log).some((l) => l.startsWith('  conflict: server/') && l.includes('-> ui') && l.includes('over backend')));
+  assert.ok(reviewLines(r.log).some((l) => l.startsWith('  place:server/**  conflict: server/') && l.includes('-> ui') && l.includes('over backend')));
   // TechDocs source folder is knowledge.
   assert.equal(r.owner('server/handbook/setup.txt'), 'knowledge');
 });
@@ -208,7 +208,7 @@ test('planted 7: a top-level folder with no evidence stays unplaced', () => {
   assert.equal(u.status, 'unplaced');
   assert.equal(u.section, null);
   assert.equal(u.files, 2);
-  assert.ok(reviewLines(r.log).includes('  needs a section: zed/ (2 files)'));
+  assert.ok(reviewLines(r.log).includes('  place:zed/  needs a section: zed/ (2 files)'));
   assert.ok(!Object.values(r.sections).some((s) => s.paths.some((p) => p.startsWith('zed'))));
 });
 
@@ -439,7 +439,7 @@ test('init --force keeps hand-written cards, declared, consumers and settings; -
   const r = init(root, { force: true });
   for (const [f, text] of Object.entries(mine)) {
     assert.equal(readFileSync(join(root, f), 'utf8'), text, f);
-    assert.ok(r.log.includes(`kept     ${f} (exists; init never replaces it)`), f);
+    assert.ok(r.log.includes(`kept     ${f} (exists; init writes only a person's decisions into it)`), f);
   }
   assert.ok(r.log.includes('created  factory/cards/data.json'));
   assert.equal(runCli(root, ['init', '--check', '--repo', root]).code, 0);

@@ -198,6 +198,6 @@ function proposedWarnings(root, tree) {
   const sample = open.slice(0, 3).map((e) => `${e.pattern} -> ${e.section}`).join(', ');
   return [
     `${open.length} placement(s) proposed by "factory init" are not confirmed yet (${sample}${open.length > 3 ? ', ...' : ''}). ` +
-      'Check each one, then set its "status" to "confirmed" in factory/init-provenance.json or move the pattern.',
+      'Settle each one with "factory review place:<pattern> confirm" or "move <section>", then run "factory setup".',
   ];
 }

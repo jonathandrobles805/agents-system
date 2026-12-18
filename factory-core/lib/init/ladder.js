@@ -409,7 +409,8 @@ export function propose(files, opts = {}) {
 
   // Root files.
   for (const f of [...tree.files].sort()) {
-    if (isTestFile(f) || suppressed.has(f)) continue;
+    // A root file a person placed (or confirmed) is kept as written, below: no rule proposes it again.
+    if (isTestFile(f) || suppressed.has(f) || Object.values(kept).some((l) => l.includes(f))) continue;
     const rule = ROOT_FILE_RULES.find((r) => r.test(f));
     if (rule) entryAt.set(f, addEntry(rule.section, f, rule.tier, [{ file: f, note: rule.note }]));
     else if (!isDoc(f)) addUnplaced(f, 1, 'no rule for this root file');

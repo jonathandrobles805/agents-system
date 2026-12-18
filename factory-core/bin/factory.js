@@ -2,7 +2,11 @@
 // The factory's command line. Run inside the target repository.
 //
 //   factory setup                    once, at install: init, sections, cards, map build, rank train, check,
-//                                    then one review list  [--json]   exit 0 check passes, 3 a person must settle items, 1 error
+//                                    then one review list  [--json]   exit 0 check passes and nothing is left to settle,
+//                                    3 a person must settle items, 1 error
+//   factory review                   every review item with its id; settled ones marked
+//   factory review <id> <action>     record a person's decision in factory/decisions.json, applied on every setup:
+//                                    confirm | move <section> | drop | drop-paths <path...> | allow-unread "<reason>"
 //   factory init                     create factory/ with a first sections.json and cards  [--force] [--check]
 //   factory sections                 Part 1 check: every file in exactly one section
 //   factory cards                    Part 2 check: every card valid
@@ -50,6 +54,7 @@ import { train } from '../lib/rank/model.js';
 // A flag that takes a value names it (shown in help); false: a switch.
 const FLAGS = {
   setup: { '--json': false },
+  review: {},
   init: { '--force': false, '--check': false },
   sections: {},
   cards: {},
@@ -176,6 +181,30 @@ const commands = {
     const r = await setup(root);
     console.log(flag('--json') ? JSON.stringify(r, null, 2) : formatSetup(r));
     return r.exit;
+  },
+
+  async review() {
+    const { formatReview, reviewList } = await import('../lib/setup.js');
+    const { decisionError, recordDecision } = await import('../lib/decisions.js');
+    const list = reviewList(root);
+    const [, id, verb, ...rest] = argv;
+    if (!id) {
+      console.log(formatReview(list));
+      return true;
+    }
+    const item = list.items.find((i) => i.id === id);
+    if (!item) usageError(`no review item "${id}"; "factory review" lists them`);
+    const action = verb?.replace('-', '_');
+    const d = { item: id, action, ...{ move: { to: rest[0] }, drop_paths: { paths: rest }, allow_unread: { reason: rest.join(' ') } }[action] };
+    const problem = decisionError(d);
+    if (problem) usageError(problem);
+    const sections = readJson(configPath(root, 'sections.json'))?.sections || {};
+    if (action === 'move' && !Object.hasOwn(sections, d.to)) usageError(`"${d.to}" is not a section (${Object.keys(sections).join(', ')})`);
+    const unknown = action === 'drop_paths' ? rest.filter((p) => !item.paths.includes(p)) : [];
+    if (unknown.length) usageError(`${id} has no path ${unknown.join(', ')} (it has: ${item.paths.join(', ')})`);
+    recordDecision(root, d);
+    console.log(`recorded: ${JSON.stringify(d)} in factory/decisions.json; run "factory setup" to apply it`);
+    return true;
   },
 
   async init() {

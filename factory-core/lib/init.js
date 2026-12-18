@@ -25,6 +25,7 @@ import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './in
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
 import { isTest } from './impact.js';
 import { isCode } from './map/coverage.js';
+import { readDecisions, staleNotes } from './decisions.js';
 
 // Risk words, matched against whole words of a path segment ("auth-guard", "RbacGuard", "sessions/"; never "authority" or "tokens").
 const RISK_WORDS = [
@@ -231,8 +232,9 @@ function readJsonFile(path) {
   }
 }
 
-// A provenance entry init worked out itself, and not a proposal a person accepted.
-const initWrote = (e) => e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed');
+// A provenance entry init worked out itself, and not a proposal a person accepted by hand.
+// One a decision settled is worked out again too: the decision is applied again after it.
+const initWrote = (e) => Boolean(e.decision) || (e.tier >= 1 && !(e.tier >= 3 && e.status === 'confirmed'));
 const keptFolder = (p) => /^([^*?!]+)\/\*\*$/.exec(p)?.[1];
 
 // Tier 0: what a person wrote in the existing sections.json. A pattern init
@@ -274,7 +276,7 @@ function keptFromExisting(existing, provenance) {
   // Removed by a person: written by init before (or removed earlier), and no
   // longer in its section. Recorded in the provenance file, so it stays removed.
   const removed = [
-    ...(provenance?.entries || []).filter((e) => e.section && initWrote(e)),
+    ...(provenance?.entries || []).filter((e) => e.section && initWrote(e) && !e.decision),
     ...(Array.isArray(provenance?.removed) ? provenance.removed : []),
   ];
   for (const e of removed) {
@@ -305,10 +307,14 @@ function placeAll(files, ev, keep) {
 }
 
 // ---------- the review list ----------
-// Every item, in the order a person should look at them: sections that own
-// nothing, what has no section, what could not be read, proposed placements,
-// proposed risk tags, and migration tags last. Largest first in each group.
+// Every item, with the id `factory review` takes, in the order a person should
+// look at them: sections that own nothing, what has no section, what could not
+// be read, placements, risk rules and contracts, and migration tags last.
+// Largest first in each group. An item a decision settled is kept, marked.
 const fileCount = (k) => `${k} file${k === 1 ? '' : 's'}`;
+const ref = (pattern) => (/[/*]/.test(pattern) ? `place:${pattern}` : `root:${pattern}`);
+const riskId = (section, rule) => `risk:${section}:${rule?.tags?.join?.('+')}`;
+const contractId = (section, c) => `contract:${section}:${c?.id}`;
 
 function where(ev) {
   const file = ev.file || '';
@@ -316,44 +322,86 @@ function where(ev) {
   return `${ev.note}${loc}`;
 }
 
-function reviewList({ entries, conflicts, unread, risks = [], empty = [] }) {
-  const items = empty.map((text) => ({ rank: 0, files: 0, text }));
-  for (const e of entries) {
-    if (e.status !== 'unplaced') continue;
+function reviewItems({ entries, conflicts, unread, cards, empty }, decisions) {
+  const settledBy = (id, confirmed) => decisions.get(id)?.action ?? (confirmed ? 'confirmed' : undefined);
+  const items = empty.map((i) => ({ rank: 0, files: 0, ...i, settled: settledBy(i.id) }));
+  for (const e of entries.filter((x) => x.status === 'unplaced')) {
     const dir = e.pattern.endsWith('/*') ? e.pattern.slice(0, -2) : null;
     const text = dir ? `needs a section: ${dir}/ (${fileCount(e.files)} directly in it)` : `needs a section: ${e.pattern}${e.pattern.endsWith('/') ? ` (${fileCount(e.files)})` : ''}`;
-    items.push({ rank: 1, files: e.files, text });
+    items.push({ rank: 1, files: e.files, id: ref(e.pattern), text, settled: e.decision });
   }
-  const byFile = Map.groupBy(unread, (u) => u.file);
-  for (const [file, list] of byFile) {
+  for (const [file, list] of Map.groupBy(unread, (u) => u.file)) {
     const first = list[0];
     const text =
       list.length === 1
         ? `unread: ${file}${first.line ? `:${first.line}` : ''}: ${first.reason}`
         : `unread: ${file}: ${list.length} parts not read (first, line ${first.line ?? '?'}: ${first.reason})`;
-    items.push({ rank: 2, files: 0, text });
+    items.push({ rank: 2, files: 0, id: `evidence:${file}`, text, settled: settledBy(`evidence:${file}`) });
   }
-  const conflictPaths = new Set(conflicts.map((c) => c.path));
+  const conflictPaths = new Set(conflicts.map((c) => `${c.path}/**`));
   for (const c of conflicts) {
     const over = c.over.map((o) => `${o.section} (${where(o.evidence[0])})`).join(', ');
-    const note = c.note ? `; ${c.note}` : '';
-    items.push({ rank: 3, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
+    const id = entries.some((e) => e.pattern === `${c.path}/**`) ? ref(`${c.path}/**`) : `conflict:${c.path}`;
+    items.push({ rank: 3, files: c.files, id, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${c.note ? `; ${c.note}` : ''}`, settled: settledBy(id) });
   }
-  // One line per section for its proposed placements and one per tag for proposed risk: the
-  // detail of each pattern is in the provenance file, of each risk rule in the section's card.
-  const proposed = entries.filter((e) => e.status === 'proposed' && e.files && !conflictPaths.has(e.pattern.replace(/\/\*\*$/, '')));
-  for (const [section, list] of Object.entries(Object.groupBy(proposed, (e) => e.section))) {
-    const files = list.reduce((n, e) => n + e.files, 0);
-    const top = [...list].sort((a, b) => b.files - a.files || cmp(a.pattern, b.pattern)).slice(0, 3).map((e) => `${e.pattern} (${e.evidence[0].note})`);
-    items.push({ rank: 3, files, text: `proposed: ${section}: ${fileCount(files)} in ${list.length} pattern${list.length === 1 ? '' : 's'}, e.g. ${top.join(', ')}; each in ${PROVENANCE_FILE}` });
+  for (const e of entries.filter((x) => (x.status === 'proposed' || x.decision) && x.section && x.files && !conflictPaths.has(x.pattern))) {
+    items.push({ rank: 3, files: e.files, id: ref(e.pattern), text: `proposed: ${e.section}: ${e.pattern} (${fileCount(e.files)}; ${where(e.evidence[0])})`, settled: e.decision });
   }
-  for (const [tag, list] of Object.entries(Object.groupBy(risks, ({ rule }) => rule.tags[0]))) {
-    const paths = list.flatMap(({ rule }) => rule.paths.filter((p) => !p.startsWith('!')));
-    const sections = [...new Set(list.map((r) => r.section))];
-    items.push({ rank: tag === 'migrations' ? 5 : 4, files: paths.length, text: `proposed risk: ${tag}: ${paths.length} path(s) in ${sections.join(', ')}, e.g. ${paths.slice(0, 3).join(', ')}; why each one is in the card's "evidence" (factory/cards/<section>.json)` });
+  for (const [section, card] of Object.entries(cards)) {
+    // Rules of one tag in one section (init's own and a proposed one) are one item: a decision settles them all.
+    for (const [id, rules] of Map.groupBy(Array.isArray(card?.risk) ? card.risk : [], (r) => riskId(section, r))) {
+      const all = rules.flatMap((r) => r?.paths || []);
+      const plain = all.filter((p) => !p.startsWith('!'));
+      const evidence = rules.map((r) => r?.evidence).filter(Boolean).join('; ') || 'no evidence written';
+      const text = `${rules.some((r) => r?.status === 'proposed') ? 'proposed risk' : 'risk'}: ${id.split(':')[2]} in ${section}: ${plain.join(', ')}${all.length > plain.length ? ` (and ${all.length - plain.length} exclusions)` : ''}; ${evidence}`;
+      items.push({ rank: id.endsWith(':migrations') ? 5 : 4, files: plain.length, id, text, paths: plain, settled: settledBy(id, rules.every((r) => r?.status === 'confirmed')) });
+    }
+    for (const c of Array.isArray(card?.contracts) ? card.contracts : []) {
+      const text = `${c.status === 'proposed' ? 'proposed contract' : 'contract'}: ${c.id} in ${section}: ${(c.files || []).join(', ')}; ${c.evidence ?? 'no evidence written'}`;
+      items.push({ rank: 4, files: (c.files || []).length, id: contractId(section, c), text, paths: c.files || [], settled: settledBy(contractId(section, c), c.status === 'confirmed') });
+    }
   }
   items.sort((a, b) => a.rank - b.rank || b.files - a.files || cmp(a.text, b.text));
-  return items.map((i) => i.text);
+  return items.map(({ rank, files, ...i }) => i);
+}
+
+// ---------- a person's decisions, applied after the proposals ----------
+// A placement: confirmed, moved (the old owner then excludes it, so no file is
+// in two sections) or dropped (its files go back to the folder around them).
+function applyPlacements({ entries, paths }, decisions) {
+  const without = (s, p) => (paths[s] = paths[s].filter((x) => x !== p));
+  for (const e of entries) {
+    const d = decisions.get(ref(e.pattern));
+    if (!d) continue;
+    // An unplaced folder ("dir/") is placed whole.
+    const p = e.pattern.endsWith('/') ? `${e.pattern}**` : e.pattern;
+    if (d.action === 'move' && !paths[d.to]) throw new Error(`factory/decisions.json: ${d.item} moves to "${d.to}", which is not a section`);
+    if (d.action !== 'confirm' && e.section) without(e.section, p);
+    if (d.action === 'drop') for (const s of Object.keys(paths)) without(s, `!${p}`);
+    if (d.action === 'move') {
+      if (e.section && paths[e.section].some((x) => !x.startsWith('!'))) paths[e.section].push(`!${p}`);
+      without(d.to, `!${p}`);
+      paths[d.to].unshift(p);
+      e.section = d.to;
+    }
+    e.decision = d.action;
+    if (e.status !== 'unplaced' || d.action === 'move') e.status = d.action === 'drop' ? 'dropped' : 'confirmed';
+  }
+}
+
+// A card's risk rules and contracts: confirmed, dropped, or with single paths taken out.
+function applyToCard(card, section, decisions) {
+  const settle = (list, key, idOf) =>
+    list.flatMap((x) => {
+      const d = decisions.get(idOf(section, x));
+      if (!d || !Array.isArray(x?.[key])) return [x];
+      const kept = d.action === 'drop_paths' ? x[key].filter((p) => !d.paths.includes(p)) : x[key];
+      return d.action === 'drop' || !kept.some((p) => !p.startsWith('!')) ? [] : [{ ...x, [key]: kept, status: 'confirmed' }];
+    });
+  const out = { ...card };
+  if (Array.isArray(card.risk)) out.risk = settle(card.risk, 'paths', riskId);
+  if (Array.isArray(card.contracts)) out.contracts = settle(card.contracts, 'files', contractId);
+  return out;
 }
 
 // ---------- the files init writes ----------
@@ -406,8 +454,8 @@ function provenanceDocument(result, unread, removed, ignored) {
     version: 1,
     about:
       'Why "factory init" wrote each pattern of factory/sections.json. status: confirmed (kept edits, declared architecture, manifests, fixed file kinds), ' +
-      'proposed (CODEOWNERS, file kinds and imports, names: a person should check these), unplaced (no evidence; not written). ' +
-      'Accept a proposal by setting its status to "confirmed": init keeps it on the next run. "removed" lists patterns a person took out; init does not write them again. "ignored" lists folders proven vendored, added to "ignore". Tiers: 0 kept, 1 declared, 2 manifest, 3 CODEOWNERS, 4 file kinds and imports, 5 names.',
+      'proposed (CODEOWNERS, file kinds and imports, names: a person should check these), unplaced (no evidence; not written), dropped. ' +
+      '"decision" marks an entry a person settled with "factory review" (factory/decisions.json); init applies it again on every run. Accepting a proposal by setting its status to "confirmed" by hand also keeps it. "removed" lists patterns a person took out; init does not write them again. "ignored" lists folders proven vendored, added to "ignore". Tiers: 0 kept, 1 declared, 2 manifest, 3 CODEOWNERS, 4 file kinds and imports, 5 names.',
     entries: result.entries,
     conflicts: result.conflicts,
     exceptions: result.exceptions,
@@ -447,15 +495,30 @@ export function init(root, { force = false, check = false } = {}) {
   const useExisting = force || check;
   const keep = keptFromExisting(useExisting ? existing.value : null, prov.value);
 
+  const decisions = readDecisions(root);
   const ev = gatherEvidence(files, reader(root));
   const result = placeAll(files, ev, keep);
+  applyPlacements(result, decisions);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
   const verifyOf = verifier(root, ev.units);
-  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, ev, verifyOf)]));
+  // A card is a person's once written: decisions are applied to it as it is on disk.
+  const onDisk = Object.fromEntries(SECTION_ORDER.map((s) => [s, readJsonFile(join(root, `factory/cards/${s}.json`))]));
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, onDisk[s].text === null ? card(s, result.paths[s], files, ev, verifyOf) : onDisk[s].value]));
+  for (const s of SECTION_ORDER) if (cards[s]) cards[s] = applyToCard(cards[s], s, decisions);
+  const decided = SECTION_ORDER.filter((s) => cards[s] && onDisk[s].value && json(cards[s]) !== json(onDisk[s].value));
+  const empty = [
+    ...(SECTION_ORDER.some((s) => [cards[s]?.verify].flat().includes(NO_VERIFY)) ? [{ id: null, text: 'verify: no test script in package.json; write each card\'s "verify" command' }] : []),
+    ...result.sectionIds.filter((s) => !result.entries.some((e) => e.section === s && e.files)).map((s) => ({ id: `empty:${s}`, text: `empty: ${s} owns no files yet` })),
+  ];
+  const items = reviewItems({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, empty, cards }, decisions);
+  const review = items.filter((i) => !i.settled);
+  // A moved unplaced folder comes back as a person's own pattern ("dir/**"), under the id it had.
+  const known = new Set([...items.map((i) => i.id), ...result.entries.flatMap((e) => [ref(e.pattern), ref(e.pattern.replace(/\*\*$/, ''))])]);
+  const stale = staleNotes(decisions, known, (id) => !id.startsWith('unread:'));
   // Written by people after the first run: created when missing, never replaced.
   const peopleFiles = [
-    ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s])]),
+    ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s] ?? {})]),
     ['factory/map/declared.json', json([])],
     ['factory/map/consumers.json', json([])],
     ['factory/map/settings.json', json({ ignored_events: DEFAULT_IGNORED_EVENTS, cochange: COCHANGE_DEFAULTS })],
@@ -467,14 +530,15 @@ export function init(root, { force = false, check = false } = {}) {
       ...diffLines('factory/sections.json', existing.text, json(sectionsDoc)),
       ...diffLines(PROVENANCE_FILE, prov.text, json(provDoc)),
       ...missing.flatMap(([rel, text]) => diffLines(rel, null, text)),
+      ...decided.flatMap((s) => diffLines(`factory/cards/${s}.json`, onDisk[s].text, json(cards[s]))),
     ];
     if (!diff.length) {
       log.push(`factory/sections.json, ${PROVENANCE_FILE}, the cards and the map inputs are up to date.`);
-      return { log, ok: true };
+      return { log, ok: true, items, review, stale };
     }
     log.push(`"factory init" would change ${diff.length} line(s). Run "factory init --force" to apply (a person's edits are kept):`);
     for (const l of diff) log.push(`  ${l}`);
-    return { log, ok: false };
+    return { log, ok: false, items, review, stale };
   }
 
   const write = (rel, text) => {
@@ -499,8 +563,9 @@ export function init(root, { force = false, check = false } = {}) {
   if (!sectionsExisted || force) write(PROVENANCE_FILE, json(provDoc));
   for (const [rel, text] of peopleFiles) {
     if (missing.some(([m]) => m === rel)) write(rel, text);
-    else log.push(`kept     ${rel} (exists; init never replaces it)`);
+    else log.push(`kept     ${rel} (exists; init writes only a person's decisions into it)`);
   }
+  for (const s of decided) writeFileSync(join(root, `factory/cards/${s}.json`), json(cards[s]));
   for (const v of vendored) log.push(`ignored  ${v.pattern} (${v.evidence[0].note}: ${v.evidence[0].file})`);
 
   log.push('');
@@ -510,21 +575,15 @@ export function init(root, { force = false, check = false } = {}) {
     const shown = plain.slice(0, 6).join(', ') + (plain.length > 6 ? `, ... (+${plain.length - 6} more)` : '');
     log.push(`  ${s.padEnd(10)} ${plain.length ? shown : '(nothing detected yet)'}`);
   }
-  const counts = { confirmed: 0, proposed: 0, unplaced: 0 };
+  const counts = { confirmed: 0, proposed: 0, unplaced: 0, dropped: 0 };
   for (const e of result.entries) counts[e.status]++;
   log.push('');
-  log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced. Why each one: ${PROVENANCE_FILE}.`);
-  const empty = [
-    ...(SECTION_ORDER.some((s) => cards[s].verify.includes(NO_VERIFY)) ? ['verify: no test script in package.json; write each card\'s "verify" command'] : []),
-    ...result.sectionIds.filter((s) => !result.entries.some((e) => e.section === s && e.files)).map((s) => `empty: ${s} owns no files yet`),
-  ];
-  // A card on disk is a person's: its risk rules, once confirmed or dropped there, are not listed again.
-  const keptRisk = (s) => [readJsonFile(join(root, `factory/cards/${s}.json`)).value?.risk ?? cards[s].risk].flat();
-  const review = reviewList({ entries: result.entries, conflicts: result.conflicts, unread: ev.unread, empty, risks: SECTION_ORDER.flatMap((section) => keptRisk(section).filter((r) => r?.status === 'proposed' && Array.isArray(r.paths)).map((rule) => ({ section, rule }))) });
+  log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced, ${counts.dropped} dropped. Why each one: ${PROVENANCE_FILE}.`);
+  for (const n of stale) log.push(`warning: ${n}`);
   if (review.length) {
     log.push('');
-    log.push(`To review (${review.length} item(s); "needs a section" must be added to factory/sections.json by a person):`);
-    for (const l of review) log.push(`  ${l}`);
+    log.push(`To review (${review.length} item(s); settle each with "factory review <id> <action>"):`);
+    for (const i of review) log.push(`  ${i.id ? `${i.id}  ` : ''}${i.text}`);
   }
   log.push('');
   log.push('Add ".factory/" to your .gitignore: it holds per-job state such as .factory/scope.json.');
@@ -534,5 +593,5 @@ export function init(root, { force = false, check = false } = {}) {
   log.push('  factory sections     check every file belongs to exactly one section');
   log.push('  factory cards        check the cards');
   log.push('  factory map build    build the system map');
-  return { log, ok: true, review };
+  return { log, ok: true, items, review, stale };
 }

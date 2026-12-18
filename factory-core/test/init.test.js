@@ -118,7 +118,7 @@ test('15: monorepo packages from package.json workspaces get whole-folder sectio
   assert.equal(r.owner('packages/widgets-x/src/Thing.tsx'), 'ui');
   // Unknown name and contents: platform by default, proposed for a person to check.
   assert.equal(r.owner('packages/odd/index.ts'), 'platform');
-  assert.ok(r.log.some((l) => /^ {2}proposed: platform: .*packages\/odd\/\*\* \(a package with no evidence/.test(l)), r.log.join('\n'));
+  assert.ok(r.log.some((l) => /^ {2}place:packages\/odd\/\*\* {2}proposed: platform: packages\/odd\/\*\* \(2 files; a package with no evidence/.test(l)), r.log.join('\n'));
   assert.ok(r.log.some((l) => /Found \d+ workspace package/.test(l)));
 });
 
@@ -216,7 +216,7 @@ test('risk: init proposes risk tags in any section from whole words of path segm
   for (const f of ['src/services/authority.ts', 'src/services/tokens.ts', 'src/services/sessions/store.test.ts', 'src/services/__tests__/login.ts']) assert.deepEqual(tags(f), [], f);
   assert.ok(card.risk.every((r) => r.status !== 'proposed' || r.evidence), 'each proposal says why');
   assert.ok(!log.some((l) => /proposed risk: .* in .*knowledge|loginBackground/.test(l)), 'only code files are tagged');
-  assert.ok(log.some((l) => /proposed risk: auth: 2 path\(s\) in backend/.test(l)), log.join('\n'));
+  assert.ok(log.some((l) => /^ {2}risk:backend:auth {2}proposed risk: auth in backend: src\/services\/RbacGuard\.ts, src\/services\/sessions\/\*\* \(and 8 exclusions\); /.test(l)), log.join('\n'));
 });
 
 // ---------- review of the setup run on Rallly (rows 1, 2, 4-7, 12) ----------
@@ -262,7 +262,7 @@ test('row 1: route handlers, server-only files and auth files inside a ui app go
   assert.ok(r.sections.api.paths.includes('apps/web/src/app/api/**'), r.sections.api.paths.join(' '));
   const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
   assert.equal(prov.entries.find((e) => e.section === 'security' && matchesAny('apps/web/src/proxy.ts', [e.pattern])).status, 'proposed');
-  assert.ok(r.log.some((l) => l.startsWith('  proposed: security: ') && l.includes('proxy.ts')), r.log.join('\n'));
+  assert.ok(r.log.some((l) => l.startsWith('  place:apps/web/src/**/proxy.ts  proposed: security: ')), r.log.join('\n'));
 });
 
 test('row 2: packages, dot and tool folders, translations and root config files all get a section', () => {
@@ -341,7 +341,10 @@ test('row 12: the review list shows every item: empty sections, unplaced, propos
   const r = run(files);
   const i = r.log.findIndex((l) => l.startsWith('To review'));
   const lines = r.log.slice(i + 1, r.log.indexOf('', i));
-  const kind = (l) => (/^ {2}empty:/.test(l) ? 0 : /^ {2}needs a section/.test(l) ? 1 : /^ {2}proposed: /.test(l) ? 2 : /^ {2}proposed risk: migrations/.test(l) ? 4 : /^ {2}proposed risk/.test(l) ? 3 : 9);
+  const kind = (raw) => {
+    const l = raw.replace(/^ {2}\S+ {2}/, '  ');
+    return /^ {2}empty:/.test(l) ? 0 : /^ {2}needs a section/.test(l) ? 1 : /^ {2}proposed: /.test(l) ? 2 : /^ {2}(proposed )?risk: migrations/.test(l) ? 4 : /^ {2}(proposed )?(risk|contract)/.test(l) ? 3 : 9;
+  };
   assert.equal(lines.filter((l) => kind(l) === 1).length, 25, lines.join('\n'));
   assert.ok(lines.some((l) => l.includes('empty: security')), lines.join('\n'));
   assert.deepEqual(lines.map(kind), [...lines.map(kind)].sort((a, b) => a - b), lines.join('\n'));
@@ -455,13 +458,12 @@ test('N4: a file inside an auth folder stays security, whatever weaker evidence 
   assert.equal(r.owner('apps/web/src/lib/oauth/server.ts'), 'security');
 });
 
-test('row 12: proposed placements are one line per section and risk tags one line per tag; each pattern is in the provenance', () => {
+test('row 12: each proposed placement and each risk rule is one line with its id and every path in full', () => {
   const r = run({ ...webApp, 'apps/web/src/features/poll/loaders.ts': '', 'apps/web/src/lib/session.ts': '' });
-  const lines = r.log.filter((l) => /^ {2}proposed( risk)?: /.test(l));
-  const per = (re) => lines.filter((l) => re.test(l)).length;
-  for (const s of ['api', 'backend', 'security']) assert.equal(per(new RegExp(`^ {2}proposed: ${s}: `)), 1, lines.join('\n'));
-  assert.equal(per(/^ {2}proposed risk: auth: /), 1, lines.join('\n'));
-  assert.ok(lines.some((l) => /proposed: backend: \d+ files in \d+ patterns?, e\.g\. /.test(l)), lines.join('\n'));
+  const lines = r.log.filter((l) => /^ {2}\S+ {2}proposed( risk)?: /.test(l));
+  assert.ok(lines.includes('  place:apps/web/src/features/poll/**/loaders.ts  proposed: backend: apps/web/src/features/poll/**/loaders.ts (1 file; server-only file (apps/web/src/features/poll/loaders.ts))'), lines.join('\n'));
+  assert.ok(lines.includes('  risk:ui:auth  proposed risk: auth in ui: apps/web/src/components/LoginForm.tsx, apps/web/src/lib/session.ts (and 8 exclusions); path words: login, session'), lines.join('\n'));
+  assert.ok(!lines.some((l) => l.includes('e.g.')), lines.join('\n'));
   const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
   assert.ok(prov.entries.some((e) => e.pattern === 'apps/web/src/features/poll/**/loaders.ts' && e.status === 'proposed'), prov.entries.map((e) => e.pattern).join(' '));
 });

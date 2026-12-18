@@ -32,20 +32,19 @@ test('runs the six steps in order, timing each', async () => {
   assert.ok(r.steps.every((s) => s.ok && Number.isInteger(s.ms) && s.ms >= 0));
 });
 
-test('unread code is grouped by language and folder with an allow entry; exit 3, then 0 once reasons are written', async () => {
+test('unread code is one item per language and folder; a reason written by hand in coverage.allow settles it too', async () => {
   const root = repo();
   const r = await setup(root);
   assert.equal(r.exit, 3);
-  const unread = r.review.filter((l) => l.startsWith('unread code:'));
-  assert.deepEqual(unread.map((l) => l.replace(/;.*/, '')), ['unread code: 1 docker file(s) in apps/web/', 'unread code: 2 shell file(s) in scripts/']);
-  const allow = unread.map((l) => JSON.parse(l.slice(l.indexOf('{'))));
-  assert.deepEqual(allow[1], { paths: ['scripts/build.sh', 'scripts/deploy.sh'], reason: '' });
-  assert.ok(r.review.some((l) => l.startsWith('proposed')), "init's list comes first, in the same list");
+  const unread = r.review.filter((i) => i.id.startsWith('unread:'));
+  assert.deepEqual(unread.map((i) => [i.id, i.paths]), [['unread:apps/web/:docker', ['apps/web/Dockerfile']], ['unread:scripts/:shell', ['scripts/build.sh', 'scripts/deploy.sh']]]);
+  assert.ok(r.review.some((i) => i.text.startsWith('proposed')), "init's list comes first, in the same list");
   const settings = JSON.parse(readFileSync(settingsPath(root), 'utf8'));
-  settings.coverage = { allow: allow.map((a) => ({ ...a, reason: 'run by hand in CI' })) };
+  settings.coverage = { allow: unread.map((i) => ({ paths: i.paths, reason: 'run by hand in CI' })) };
   writeFileSync(settingsPath(root), JSON.stringify(settings));
   const again = await setup(root);
-  assert.equal(again.exit, 0, again.review.join('\n'));
+  assert.deepEqual(again.review.filter((i) => i.id?.startsWith('unread:')), []);
+  assert.deepEqual(JSON.parse(readFileSync(settingsPath(root), 'utf8')).coverage, settings.coverage);
 });
 
 test('stops at the first hard error and names the step', async () => {
@@ -62,7 +61,7 @@ test('stops at the first hard error and names the step', async () => {
 test('a folder no section owns is one review item, not one per file', async () => {
   const r = await setup(repo({ 'zed/a.bin': '', 'zed/b.bin': '' }));
   assert.equal(r.exit, 3);
-  assert.deepEqual(r.review.filter((l) => l.startsWith('needs a section')), ['needs a section: zed/ (2 files)']);
+  assert.deepEqual(r.review.filter((i) => i.text.startsWith('needs a section')).map((i) => [i.id, i.text]), [['place:zed/', 'needs a section: zed/ (2 files)']]);
 });
 
 test('factory setup --json prints the result and exits with its code', () => {

@@ -12,6 +12,7 @@ Run these inside the repository you want the factory to work on:
 
 ```
 factory setup                      # once, at install: init, sections, cards, map build, rank train, check, then one review list
+factory review [<id> <action>]     # the review list with ids; record a decision in factory/decisions.json
 factory init                       # create factory/ with a first sections.json and one card per section
 factory sections                   # check: every file belongs to exactly one section
 factory cards                      # check: every card is complete and valid
@@ -27,7 +28,7 @@ factory triage goal.md             # Step 2: which lane (0-3), which steps run, 
 
 `factory check` runs the sections, cards and map checks together. Use it in CI.
 
-`factory setup [--json]` runs the first six in order, times each step, stops at the first hard error naming the step, and ends with one review list: init's, plus each folder no section owns and each group of unread code (by language and folder, with a `coverage.allow` entry to paste whose empty `reason` a person fills in). Exit 0 when the check passes, 3 when only review items block it, 1 on an error. The kit's `/zi-map` skill walks a person through the list.
+`factory setup [--json]` runs the first six in order, times each step, stops at the first hard error naming the step, and ends with one review list: init's (placements, every risk rule and contract), plus each folder no section owns and each group of unread code (by language and folder). Each item has an id; `factory review` prints them all, and `factory review <id> confirm|move <section>|drop|drop-paths <path...>|allow-unread "<reason>"` records a person's decision in `factory/decisions.json` and writes nothing else. Init and setup apply the decisions after their own proposals on every run, so they stick; a moved pattern is excluded from its old owner, and a decision whose item is gone is noted as stale. Exit 0 when the check passes and nothing is left to settle, 3 when items are left (only the open ones are listed), 1 on an error. The kit's `/zi-map` skill walks a person through the list.
 
 ### Command-line rules
 
