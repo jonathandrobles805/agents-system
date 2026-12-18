@@ -69,6 +69,9 @@ factory eval gate scores.json plants.json precision.json --against baseline-scor
 | `reports/2026-12-17-triage-blind-labels.md` | Step 2 triage, 5 runs on 30 real goals vs blind labels (goal + diff): agreement 70% (77% with the design's lane for owner-accepted breaks), under-triage 2/30, both from undeclared contracts in auto-initialised sections; all invariants pass |
 | `reports/2026-12-17-locate-vs-merged-prs.md` | Step 3 locate, 4 runs on 30 goals vs their merged PRs: at focus ≤ 3× (median 2.4×) strict file recall 0.64; at 20× it reached 0.85; 16 changed files never listed or No impact (9 config/JSON/generated absent from the map, 7 with no symbol link); Must-change line overlap 0.51; invariants and determinism pass |
 | `reports/2026-12-17-plan-black-box.md` | Step 4 plan, black box on 30 goals: determinism 30/30, coverage 2757/2757 entries, order and routing 0 gaps, 24/24 planted faults refused, 6/6 valid edits accepted; 13 refusals all from files no section owns; real-PR fit 53% (Step 3's recall). Ready |
+| `reports/2026-12-17-rallly-setup-review.md` | Install-time setup on Rallly (public, unseen), two independent reviews: v1 not usable (12 findings), v2 most fixed; then decisions persistence |
+| `reports/2026-12-17-rallly-zi-map-run.md` | /zi-map run on Rallly by a simulated maintainer: exposed decisions not sticking (fixed with factory review / decisions.json) |
+| `reports/2026-12-17-rallly-steps1-4-review.md` | Steps 1–4 on 6 real Rallly changes, independent review v1 and v2: intake, triage, plan ready with limits; locate strict recall 0.46 (any 0.83) at ~2×, not ready vs 0.9 from the goal alone |
 
 Reports are copied verbatim. They cover public repositories only. Private projects are measured the same way, but their reports stay out of this public repository.
 
