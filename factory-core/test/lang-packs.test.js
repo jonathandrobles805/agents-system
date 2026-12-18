@@ -89,7 +89,7 @@ test('a Go file with a syntax error and a .zig file are unread: impact says unkn
   assert.equal(impact(root, ['src/api/tool.zig']).status, 'unknown');
   const check = runCli(root, ['map', 'check']);
   assert.equal(check.code, 1);
-  assert.match(check.out, /src\/api\/broken\.go {2}\(extractor-error\)/);
+  assert.match(check.out, /src\/api\/: 2 file\(s\): broken\.go, tool\.zig \(extractor-error 1, no-extractor-for-language: zig 1\)/);
 });
 
 test('python: relative imports, packages, src layout, project roots and split namespace packages', { skip }, (t) => {
