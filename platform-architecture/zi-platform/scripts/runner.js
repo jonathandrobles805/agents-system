@@ -186,6 +186,53 @@ export function approvalChanges(p, phase) {
   return changes;
 }
 
+// ---------- workflows and the catalog ----------
+
+const WORKFLOW_TYPES = ['main_action', 'sign_in', 'write_path', 'background_job', 'failure_path'];
+// At least three different kinds of workflow give a picture of the system beyond its one main path.
+const MIN_WORKFLOWS = 3;
+
+export function workflowProblems(today) {
+  const problems = [];
+  const traced = new Set(today.key_actions.map((a) => a.type));
+  const absent = new Set((today.workflows_absent ?? []).map((w) => w.type));
+  if (traced.size < MIN_WORKFLOWS) {
+    problems.push(`today.json traces ${traced.size} kind${traced.size === 1 ? '' : 's'} of workflow (${[...traced].join(', ') || 'none'}). Trace at least ${MIN_WORKFLOWS} different kinds from: ${WORKFLOW_TYPES.join(', ')}.`);
+  }
+  for (const type of WORKFLOW_TYPES) {
+    if (traced.has(type) && absent.has(type)) problems.push(`today.json: ${type} is both traced and marked absent.`);
+    if (!traced.has(type) && !absent.has(type)) problems.push(`today.json: the ${type.replaceAll('_', ' ')} workflow is neither traced nor marked absent with evidence.`);
+  }
+  return problems;
+}
+
+export async function catalogProblems(p, data, pathKind) {
+  const inspect = await sibling('inspect_project.js');
+  const ids = inspect.loadCatalog().map((c) => c.id);
+  const scan = pathKind === 'existing' && exists(p.scan) ? readJson(p.scan) : null;
+  const answers = new Set((data.owner_answers ?? []).map((a) => a.id));
+  const problems = [];
+  for (const id of ids) {
+    const entry = data.catalog?.[id];
+    if (!entry) {
+      problems.push(`catalog: "${id}" is missing. Mark it present, absent or unknown, with evidence (references/discovery-catalog.md).`);
+      continue;
+    }
+    const kinds = new Set(entry.evidence.map((e) => e.type));
+    if (entry.status === 'absent' && pathKind === 'existing') {
+      if (!entry.evidence.some((e) => e.type === 'scan' && e.category === id)) problems.push(`catalog ${id}: "absent" must cite the scan: {"type": "scan", "category": "${id}"}.`);
+      const found = scan?.catalog?.[id]?.total ?? 0;
+      if (found > 0) problems.push(`catalog ${id}: marked absent, but the scan found ${found} signal${found === 1 ? '' : 's'} (first: ${scan.catalog[id].hits[0].file}:${scan.catalog[id].hits[0].line}). Look at them before marking it absent.`);
+    }
+    if (entry.status === 'unknown' && !entry.evidence.some((e) => e.type === 'owner' && answers.has(e.answer))) {
+      problems.push(`catalog ${id}: "unknown" needs the owner's answer to the catalog's questions, cited as owner evidence.`);
+    }
+    if (entry.status === 'present' && !kinds.has('code') && !kinds.has('owner')) problems.push(`catalog ${id}: "present" needs code or owner evidence.`);
+  }
+  for (const id of Object.keys(data.catalog ?? {})) if (!ids.includes(id)) problems.push(`catalog: "${id}" is not a catalog category.`);
+  return problems;
+}
+
 // ---------- the checks named in flow.json ----------
 
 function loadData(p, problems) {
@@ -260,7 +307,7 @@ export const CHECKS = {
       for (const end of [c.from, c.to]) if (!partIds.has(end)) problems.push(`today.json connection ${c.from} -> ${c.to}: ${end} is not a part.`);
     }
     for (const d of today.data) if (!partIds.has(d.store)) problems.push(`today.json data "${d.name}": store ${d.store} is not a part.`);
-    if (today.key_actions.length === 0) problems.push('today.json: no key action was followed (step 1.4).');
+    problems.push(...workflowProblems(today));
     for (const action of today.key_actions) {
       action.steps.forEach((s, i) => {
         if (!partIds.has(s.part)) problems.push(`${action.id} step ${i + 1}: ${s.part} is not a part.`);
@@ -318,10 +365,11 @@ export const CHECKS = {
     return problems;
   },
 
-  problems_listed(ctx) {
+  async problems_listed(ctx) {
     const problems = [];
     const data = loadData(ctx.p, problems);
     if (!data) return problems;
+    problems.push(...(await catalogProblems(ctx.p, data, ctx.progress.path)));
     duplicateIds(data.problems, 'problems', problems);
     for (const prob of data.problems) {
       if (prob.where.file && !exists(path.join(ctx.p.project, prob.where.file))) problems.push(`${prob.id}: ${prob.where.file} does not exist.`);

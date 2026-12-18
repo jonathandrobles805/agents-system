@@ -51,6 +51,7 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 |---|---|
 | [references/phase-1-discover.md](references/phase-1-discover.md) | What to do at each step of Phase 1. Read the section the runner names |
 | [agents/reader.md](agents/reader.md) | Instructions for the Reader agent at step 1.4. Pass them to one agent, with the project and skill folders, and wait for it |
+| [references/discovery-catalog.md](references/discovery-catalog.md) | The 16 categories every Phase 1 marks present, absent or unknown, with the code signals and owner questions for each |
 | [agents/verifier.md](agents/verifier.md) | Instructions for the Verifier at step 1.9. One fresh agent per batch from `verify_claims.js prepare`; it never sees how the claims were made |
 | `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |

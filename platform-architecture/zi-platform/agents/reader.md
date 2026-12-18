@@ -41,11 +41,22 @@ Read only what the map and the scans cannot tell you: the actual lines behind th
 | `data` | Each table or collection, its fields, the part that stores it, and `private: true` for personal or payment data |
 | `dependencies` | Every package from the map. `used` comes from the map; a used package needs proof of where it is imported |
 | `hosting` | How and where it runs |
-| `key_actions` | One key action, followed from the screen to the database (see below) |
+| `key_actions` | At least 3 workflows of different kinds, each followed step by step (see below) |
+| `workflows_absent` | Each of the 5 workflow kinds you did not trace, with proof it does not exist |
 
 Every part, data item, hosting item, used dependency and key action step needs at least one code evidence item.
 
-**2. `architecture/data/reader-notes.json`**, for what you saw but cannot prove, so the main skill can ask the owner:
+**2. The `catalog` in `architecture/data/phase-1.json`**: all 16 categories of `references/discovery-catalog.md` in the skill folder. Start from `scan.json` → `catalog`, which lists every signal the scan found for each category, then read the lines behind them.
+
+| Status | When | Evidence |
+|---|---|---|
+| `present` | The code shows it | The lines that show it |
+| `absent` | The scan found no signal, and you found nothing either | `{"type": "scan", "category": "<id>"}` |
+| `unknown` | Only the owner can say | Leave it for the main skill: write the catalog's owner questions in `reader-notes.json` under `ask_owner` |
+
+Write a one- or two-sentence `summary` for each. A category the scan found signals for cannot be `absent`.
+
+**3. `architecture/data/reader-notes.json`**, for what you saw but cannot prove, so the main skill can ask the owner:
 
 ```json
 {
@@ -66,15 +77,24 @@ Every part, data item, hosting item, used dependency and key action step needs a
 5. Follow one key action.
 6. Write both files, then check them (see "Before you finish").
 
-## Following one key action
+## Following the workflows
 
-Pick the action that matters most to the business, usually the one that moves money or personal data, such as checkout. Say why in `why_this_one`.
+There are five kinds. Trace **at least 3 different kinds**, and for every kind you do not trace, add it to `workflows_absent` with proof it does not exist (a scan citation, or the code that shows there is none):
 
-Follow it from the first screen to where the data is saved, one step per part, in order. Each step says what that part does and cites the line that does it:
+| `type` | What to follow |
+|---|---|
+| `main_action` | The action that matters most to the business, usually the one that moves money or personal data |
+| `sign_in` | How a user proves who they are, and what the session or token then allows |
+| `write_path` | A change to stored data, from the request to the database |
+| `background_job` | Work outside a request: a queue, a consumer, a scheduled job |
+| `failure_path` | What happens when an outside service or the database fails during the main action |
+
+Follow each from where it starts to where its data ends up, one step per part, in order. Each step says what that part does and cites the line that does it. If a trail leaves the repository (for example to a consumer that is not in this code), stop there and record the break in `reader-notes.json`:
 
 ```json
 {
   "id": "ACT-001",
+  "type": "main_action",
   "name": "Checkout",
   "why_this_one": "It takes the customer's money and saves the order.",
   "steps": [
@@ -107,4 +127,4 @@ node SKILL_FOLDER/scripts/runner.js check
 
 The runner check validates `today.json` against the schema and the rules above. If it still fails after three tries, stop and report the problems.
 
-Then reply to the main skill with at most three lines: that both files are written, how many parts you found, and the key action you followed.
+Then reply to the main skill with at most three lines: that the files are written, how many parts you found, and which workflows you traced.

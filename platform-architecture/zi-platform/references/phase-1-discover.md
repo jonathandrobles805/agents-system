@@ -65,7 +65,7 @@ Start one Reader agent. Give it the instructions in `agents/reader.md`, the full
 
 When it replies, do not trust the reply. Run `RUNNER check`: it passes only if `architecture/today.json` exists, matches the schema and every claim in it is proven. If it fails, send the Reader the problems and ask it to fix them.
 
-Then read `architecture/data/reader-notes.json`. Its guesses and conflicts become open questions at step 1.7; its problems become candidates for step 1.8.
+Then read `architecture/data/reader-notes.json`. Its guesses and conflicts become open questions at step 1.7; its problems become candidates for step 1.8; its `ask_owner` questions are asked at step 1.6.
 
 ## Step 1.5: What is still missing?
 
@@ -128,6 +128,8 @@ List what is wrong today in `problems`. Each needs:
 | `effect` | What it causes for the business or the users |
 | `confidence` | `high` (the code proves it), `medium` (very likely), or `low` (possible) |
 | `evidence` | The line that shows it, or the owner's words |
+
+**The catalog must be complete here.** Every one of the 16 categories in `references/discovery-catalog.md` is present, absent or unknown, with evidence. On an existing project the Reader filled most of it; finish the `unknown` ones from the owner's answers. On an idea, fill it from the interview: what the owner plans is `present` (owner evidence), what they rule out is `absent` (owner evidence), and what they have not decided is `unknown` (owner evidence).
 
 **No fixes.** The format has no field for one, and the effect describes the harm, not the cure. Fixes are designed in Phase 3, once the needs are known; a fix chosen now would skip that.
 

@@ -332,6 +332,23 @@
       },
       "tested_by": "Level 1 cases VER-1 to VER-5 in tools/regression/run.js; level 2 uses it to build all Verifier batches.",
       "owner_yes": "Robles, 2026-12-17: \"Update the plan to match, then start building. Don't ask me again until you have the Umami score.\""
+    },
+    "references/discovery-catalog.md": {
+      "rules": [
+        "R26",
+        "R30",
+        "R31"
+      ],
+      "six_questions": {
+        "need": "The Umami run missed whole areas because nothing listed what a complete discovery covers; a fixed catalog makes every area answered, absent with proof, or unknown.",
+        "then_what": "inspect_project.js reads its signal blocks, so editing a signal changes the scan, and every Phase 1 must fill all 16 categories before step 1.8 passes.",
+        "fit": "The JSON blocks are the scanner's only source of signals, the categories match the owner's list, and absent entries cite the scan in the evidence format both schemas share.",
+        "later": "Signals tuned for web apps will miss some stacks; a category with no hits is checked by the Verifier's own search before it can be called absent, and new signals are added as projects need them.",
+        "undo": "Easy: it is a reference file, and the scan rebuilds from it each run.",
+        "simpler": "Hard-coding the signals in the scanner was simpler, but then the list a person reads and the list the script uses could drift apart."
+      },
+      "tested_by": "Level 1 cases CAT-0 to CAT-4; the Umami re-run must fill all 16 categories.",
+      "owner_yes": "Robles, 2026-12-17: \"Update the plan to match, then start building. Don't ask me again until you have the Umami score.\""
     }
   }
 }

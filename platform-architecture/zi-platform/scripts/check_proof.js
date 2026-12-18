@@ -38,7 +38,7 @@ function* evidenceIn(value, label) {
     return;
   }
   if (!value || typeof value !== 'object') return;
-  if (value.type === 'code' || value.type === 'owner') {
+  if (value.type === 'code' || value.type === 'owner' || value.type === 'scan') {
     yield { label, evidence: value };
     return;
   }
@@ -77,6 +77,14 @@ function checkOwner({ label, evidence }, answers) {
   if (!answer) return `${label}: ${evidence.answer} is not in owner_answers.`;
   if (normalize(answer.answer).toLowerCase().includes(normalize(evidence.quote).toLowerCase())) return null;
   return `${label}: the owner's answer ${evidence.answer} does not contain "${evidence.quote}". Quote the owner's own words.`;
+}
+
+// Scan evidence says "the scan searched this category". It must name a category the scan really searched.
+function checkScanEvidence(project, { label, evidence }) {
+  const file = path.join(project, 'architecture', 'scan.json');
+  if (!fs.existsSync(file)) return `${label}: cites the scan, but architecture/scan.json does not exist.`;
+  const scan = readJson(file);
+  return scan.catalog?.[evidence.category] ? null : `${label}: cites the scan for "${evidence.category}", which the scan did not search.`;
 }
 
 function secretValues(project) {
@@ -142,7 +150,9 @@ export function checkProof(project, { only } = {}) {
     for (const item of evidenceIn(value, 'root')) {
       checked += 1;
       const label = `${source.name} ${item.label.replace(/^root /, '')}`;
-      const problem = item.evidence.type === 'code' ? checkCode(project, { ...item, label }, cache) : checkOwner({ ...item, label }, answers);
+      const problem = item.evidence.type === 'code' ? checkCode(project, { ...item, label }, cache)
+        : item.evidence.type === 'scan' ? checkScanEvidence(project, { ...item, label })
+          : checkOwner({ ...item, label }, answers);
       if (problem) problems.push(problem);
     }
   }

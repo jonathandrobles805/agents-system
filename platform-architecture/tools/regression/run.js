@@ -123,6 +123,81 @@ add('VER-5', 'Packets show the code around the cited line, never the architectur
   return { ok: excerpt.includes('>   16') && excerpt.includes('INSERT INTO orders') && !excerpt.includes('architecture/'), detail: excerpt.split('\n').slice(0, 2).join(' / ') };
 });
 
+// Item 2: the discovery catalog and workflows.
+async function scannedShop() {
+  const project = copyProject('shop-api');
+  script('inspect_project.js', project, 'map');
+  script('inspect_project.js', project, 'scan');
+  return project;
+}
+
+async function validCatalog(project) {
+  const inspect = await load('inspect_project.js');
+  const scan = readJson(path.join(project, 'architecture', 'scan.json'));
+  const catalog = {};
+  for (const { id } of inspect.loadCatalog()) {
+    catalog[id] = scan.catalog[id].total > 0
+      ? { status: 'present', summary: 'seen in code', evidence: [{ type: 'code', file: 'src/server.js', line: 1, quote: "require('express')" }] }
+      : { status: 'absent', summary: 'the scan found no signal', evidence: [{ type: 'scan', category: id }] };
+  }
+  return catalog;
+}
+
+const R = () => load('runner.js');
+const wf = (type) => ({ id: `ACT-00${['main_action', 'sign_in', 'write_path', 'background_job', 'failure_path'].indexOf(type) + 1}`, type, name: type, steps: [] });
+const absentWf = (type) => ({ type, reason: 'none found', evidence: [{ type: 'scan', category: 'messaging_async' }] });
+
+add('CAT-0', 'A complete, correct catalog passes', async () => {
+  const project = await scannedShop();
+  const p = (await R()).paths(project);
+  const problems = await (await R()).catalogProblems(p, { catalog: await validCatalog(project), owner_answers: [] }, 'existing');
+  return { ok: problems.length === 0, detail: problems.join(' | ') };
+});
+add('CAT-1', 'A missing catalog category fails', async () => {
+  const project = await scannedShop();
+  const catalog = await validCatalog(project);
+  delete catalog.observability;
+  const problems = await (await R()).catalogProblems((await R()).paths(project), { catalog, owner_answers: [] }, 'existing');
+  return { ok: problems.some((x) => x.includes('"observability" is missing')), detail: problems.join(' | ') };
+});
+add('CAT-2', '"Absent" with no scan evidence fails', async () => {
+  const project = await scannedShop();
+  const catalog = await validCatalog(project);
+  catalog.ci_cd = { status: 'absent', summary: 'no CI', evidence: [{ type: 'code', file: 'src/server.js', line: 1, quote: "require('express')" }] };
+  const problems = await (await R()).catalogProblems((await R()).paths(project), { catalog, owner_answers: [] }, 'existing');
+  return { ok: problems.some((x) => x.includes('ci_cd: "absent" must cite the scan')), detail: problems.join(' | ') };
+});
+add('CAT-3', '"Absent" when the scan found signals fails', async () => {
+  const project = await scannedShop();
+  const catalog = await validCatalog(project);
+  catalog.data_systems = { status: 'absent', summary: 'no database', evidence: [{ type: 'scan', category: 'data_systems' }] };
+  const problems = await (await R()).catalogProblems((await R()).paths(project), { catalog, owner_answers: [] }, 'existing');
+  return { ok: problems.some((x) => x.includes('data_systems: marked absent, but the scan found')), detail: problems.join(' | ') };
+});
+add('CAT-4', '"Unknown" with no owner answer fails', async () => {
+  const project = await scannedShop();
+  const catalog = await validCatalog(project);
+  catalog.infrastructure = { status: 'unknown', summary: 'not sure where it runs', evidence: [{ type: 'scan', category: 'infrastructure' }] };
+  const problems = await (await R()).catalogProblems((await R()).paths(project), { catalog, owner_answers: [] }, 'existing');
+  return { ok: problems.some((x) => x.includes('infrastructure: "unknown" needs the owner')), detail: problems.join(' | ') };
+});
+add('WF-0', 'Three traced kinds and two marked absent pass', async () => {
+  const problems = (await R()).workflowProblems({ key_actions: ['main_action', 'sign_in', 'write_path'].map(wf), workflows_absent: ['background_job', 'failure_path'].map(absentWf) });
+  return { ok: problems.length === 0, detail: problems.join(' | ') };
+});
+add('WF-1', 'Only one workflow traced fails', async () => {
+  const problems = (await R()).workflowProblems({ key_actions: [wf('main_action')], workflows_absent: ['sign_in', 'write_path', 'background_job', 'failure_path'].map(absentWf) });
+  return { ok: problems.some((x) => x.includes('traces 1 kind')), detail: problems.join(' | ') };
+});
+add('WF-2', 'Three traced, but the other two neither traced nor absent, fails', async () => {
+  const problems = (await R()).workflowProblems({ key_actions: ['main_action', 'sign_in', 'write_path'].map(wf), workflows_absent: [] });
+  return { ok: problems.filter((x) => x.includes('neither traced nor marked absent')).length === 2, detail: problems.join(' | ') };
+});
+add('WF-3', 'Two workflows of the same kind count once', async () => {
+  const problems = (await R()).workflowProblems({ key_actions: [wf('main_action'), { ...wf('main_action'), id: 'ACT-009' }, wf('sign_in')], workflows_absent: ['write_path', 'background_job', 'failure_path'].map(absentWf) });
+  return { ok: problems.some((x) => x.includes('traces 2 kinds')), detail: problems.join(' | ') };
+});
+
 async function runScripts() {
   let failed = 0;
   for (const c of SCRIPT_CASES) {

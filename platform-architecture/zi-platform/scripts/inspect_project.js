@@ -413,6 +413,52 @@ function scanHostingAndTests(project, map) {
   return { searched: ['Dockerfile, compose and platform files', 'CI workflows', '.env variable names (never values)', 'environment variables read by the code', 'test files and what they import'], items };
 }
 
+// ---------- the discovery catalog ----------
+
+// The signals live in references/discovery-catalog.md, one JSON block per category, so the catalog is their only source.
+// Hits per category are capped: the first ones are enough to show a category is present, and the count is kept.
+const MAX_CATALOG_HITS = 40;
+
+export function loadCatalog() {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'references', 'discovery-catalog.md');
+  const text = fs.readFileSync(file, 'utf8');
+  const blocks = [...text.matchAll(/```json\n(\{[^\n]*"id"[^\n]*\})\n```/g)].map((m) => JSON.parse(m[1]));
+  if (blocks.length === 0) throw new Error('references/discovery-catalog.md has no signal blocks');
+  return blocks;
+}
+
+function scanCatalog(project, map) {
+  const out = {};
+  const readable = map.files.filter((f) => !f.not_read && f.language !== 'env' && f.lines !== undefined);
+  const texts = new Map();
+  const textOf = (f) => {
+    if (!texts.has(f)) texts.set(f, (readText(project, f) ?? '').split('\n'));
+    return texts.get(f);
+  };
+  for (const cat of loadCatalog()) {
+    const hits = [];
+    let total = 0;
+    const push = (hit) => {
+      total += 1;
+      if (hits.length < MAX_CATALOG_HITS) hits.push(hit);
+    };
+    const fileRes = cat.files.map((r) => new RegExp(r));
+    for (const f of map.files) for (const re of fileRes) if (re.test(f.path)) { push({ signal: `file ${re.source}`, file: f.path, line: 1 }); break; }
+    const contentRes = cat.content.map((r) => new RegExp(r, 'i'));
+    if (contentRes.length) {
+      for (const f of readable) {
+        const lines = textOf(f.path);
+        lines.forEach((l, i) => { for (const re of contentRes) if (re.test(l)) { push({ signal: `code ${re.source}`, file: f.path, line: i + 1 }); break; } });
+      }
+    }
+    for (const pkg of map.packages) {
+      if (cat.packages.some((n) => (n.endsWith('/') ? pkg.name.startsWith(n) : pkg.name === n))) push({ signal: `package ${pkg.name}`, file: pkg.file, line: pkg.line });
+    }
+    out[cat.id] = { searched: `files: ${cat.files.length} patterns; code: ${cat.content.length} patterns; packages: ${cat.packages.join(', ') || 'none'}`, total, hits };
+  }
+  return out;
+}
+
 export function buildScan(project, map) {
   return {
     about: 'Made by inspect_project.js. Each item names a file and line; the text of the line is not copied.',
@@ -423,6 +469,7 @@ export function buildScan(project, map) {
     screens_and_apis: scanScreensAndApis(project, map),
     login_and_roles: scanLogin(project, map),
     hosting_and_tests: scanHostingAndTests(project, map),
+    catalog: scanCatalog(project, map),
   };
 }
 
@@ -436,6 +483,11 @@ export function checkScan(project) {
   const map = JSON.parse(fs.readFileSync(path.join(arch, 'map.json'), 'utf8'));
   const problems = [];
   if (scan.map_files_hash !== map.files_hash) problems.push('scan.json was made from an older map. Run: inspect_project.js scan');
+  const expected = loadCatalog().map((c) => c.id);
+  for (const id of expected) if (!scan.catalog?.[id]) problems.push(`scan.json: the catalog category "${id}" was not scanned. Run: inspect_project.js scan`);
+  for (const [id, c] of Object.entries(scan.catalog ?? {})) {
+    for (const h of c.hits ?? []) if (!fs.existsSync(path.join(project, h.file))) problems.push(`scan.json catalog ${id}: ${h.file} does not exist.`);
+  }
   for (const section of SCAN_SECTIONS) {
     if (!scan[section] || !Array.isArray(scan[section].items) || !Array.isArray(scan[section].searched)) {
       problems.push(`scan.json: the "${section}" scan is missing. Run: inspect_project.js scan`);
@@ -483,6 +535,7 @@ function main() {
     const scan = buildScan(project, JSON.parse(fs.readFileSync(mapFile, 'utf8')));
     write(path.join(arch, 'scan.json'), scan);
     for (const s of SCAN_SECTIONS) console.log(`${s.replaceAll('_', ' ')}: ${scan[s].items.length} items`);
+    console.log(`catalog: ${Object.entries(scan.catalog).map(([id, c]) => `${id} ${c.total}`).join(', ')}`);
     return 0;
   }
   if (command === 'check-map') {
