@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listFiles } from './inspect_project.js';
+import { isEnvFile, listFiles, readEnv, runGitleaks } from './inspect_project.js';
 
 // A statement can move a line or two when it wraps or a comment is added above it. More than that would let a
 // quote from a different part of the file pass.
@@ -21,7 +21,6 @@ const LINE_TOLERANCE = 2;
 const MIN_SECRET_LENGTH = 6;
 
 const normalize = (text) => String(text).replace(/\s+/g, ' ').trim();
-const isEnvFile = (file) => /(^|\/)\.env(\.[\w-]+)?$/.test(file);
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -49,13 +48,32 @@ function* evidenceIn(value, label) {
   }
 }
 
-function checkCode(project, { label, evidence }, cache) {
-  const file = String(evidence.file ?? '');
-  if (path.isAbsolute(file) || file.split('/').includes('..')) return `${label}: ${file} is outside the project.`;
-  if (file.startsWith('architecture/')) return `${label}: cites ${file}, which the skill wrote. Cite the project's own code.`;
-  if (isEnvFile(file)) return `${label}: cites ${file}. Never quote a .env file; cite the code that reads the variable instead.`;
+// Lines gitleaks flagged and files the map refused to read (minified, binary, too large, .env) are not citable.
+function loadGuard(project) {
+  const file = path.join(project, 'architecture', 'map.json');
+  if (!fs.existsSync(file)) return { withheld: new Set(), notRead: new Map() };
+  try {
+    const map = readJson(file);
+    return {
+      withheld: new Set((map.withheld ?? []).map((w) => `${w.file}:${w.line}`)),
+      notRead: new Map((map.files ?? []).filter((f) => f.not_read).map((f) => [f.path, f.not_read])),
+    };
+  } catch {
+    return { withheld: new Set(), notRead: new Map() };
+  }
+}
+
+function checkCode(project, { label, evidence }, cache, guard) {
+  const raw = String(evidence.file ?? '');
+  if (path.isAbsolute(raw) || raw.split(/[\\/]/).includes('..')) return `${label}: ${raw} is outside the project.`;
+  // "./architecture/x" and "architecture//x" name the same folder as "architecture/x".
+  const file = path.posix.normalize(raw.replaceAll('\\', '/'));
+  if (file === 'architecture' || file.startsWith('architecture/')) return `${label}: cites ${raw}, which the skill wrote. Cite the project's own code.`;
+  if (isEnvFile(file)) return `${label}: cites ${raw}. Never quote a .env file; cite the code that reads the variable instead.`;
+  if (guard.notRead.has(file)) return `${label}: cites ${raw}, which is not citable (${guard.notRead.get(file)}).`;
+  if (guard.withheld.has(`${file}:${evidence.line}`)) return `${label}: cites ${raw}:${evidence.line}, which holds a secret and is withheld. Cite the code that reads the value instead.`;
   const full = path.join(project, file);
-  if (!fs.existsSync(full)) return `${label}: ${file} does not exist.`;
+  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return `${label}: ${file} does not exist.`;
   if (!cache.has(file)) cache.set(file, fs.readFileSync(full, 'utf8').split('\n'));
   const lines = cache.get(file);
   if (!Number.isInteger(evidence.line) || evidence.line < 1 || evidence.line > lines.length) {
@@ -87,13 +105,21 @@ function checkScanEvidence(project, { label, evidence }) {
   return scan.catalog?.[evidence.category] ? null : `${label}: cites the scan for "${evidence.category}", which the scan did not search.`;
 }
 
+// Each secret is also searched in the forms a copy usually takes: other letter case, base64, base64url and hex.
+function forms(value) {
+  const buf = Buffer.from(value, 'utf8');
+  const b64 = buf.toString('base64');
+  return [...new Set([value, value.toLowerCase(), value.toUpperCase(), b64, b64.replace(/=+$/, ''), buf.toString('base64url'), buf.toString('hex'), buf.toString('hex').toUpperCase()])];
+}
+
 function secretValues(project) {
   const values = [];
   for (const file of listFiles(project).filter(isEnvFile)) {
-    const text = fs.readFileSync(path.join(project, file), 'utf8');
-    for (const m of text.matchAll(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/gm)) {
-      const value = m[2].trim().replace(/^(['"])(.*)\1$/, '$2');
-      if (value.length >= MIN_SECRET_LENGTH) values.push({ name: m[1], file, value });
+    for (const [name, value] of Object.entries(readEnv(project, file))) {
+      for (const line of String(value).split(/\r?\n/)) {
+        const v = line.trim();
+        if (v.length >= MIN_SECRET_LENGTH) values.push({ name, file, value: v, forms: forms(v) });
+      }
     }
   }
   return values;
@@ -108,17 +134,32 @@ function leakedSecrets(project) {
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
+      const rel = path.relative(project, full);
+      for (const s of secrets) {
+        if (s.forms.some((f) => entry.name.includes(f))) problems.push(`SECRET: the name of ${rel} contains the value of ${s.name} from ${s.file}. Rename it.`);
+      }
       if (entry.isDirectory()) walk(full);
       else {
         const text = fs.readFileSync(full, 'utf8');
         for (const s of secrets) {
-          if (text.includes(s.value)) problems.push(`SECRET: ${path.relative(project, full)} contains the value of ${s.name} from ${s.file}. Remove it; keep only the name.`);
+          if (s.forms.some((f) => text.includes(f))) problems.push(`SECRET: ${rel} contains the value of ${s.name} from ${s.file} (or an encoded copy). Remove it; keep only the name.`);
         }
       }
     }
   };
   walk(arch);
   return problems;
+}
+
+// gitleaks also looks for secrets that are in no .env file, such as a key pasted from the code into a finding.
+function gitleaksOnArchitecture(project) {
+  const arch = path.join(project, 'architecture');
+  if (!fs.existsSync(arch)) return [];
+  try {
+    return runGitleaks(arch).map((f) => `SECRET: gitleaks found a ${f.rule} secret in architecture/${f.file}:${f.line}. Remove it.`);
+  } catch (error) {
+    return [error.message];
+  }
 }
 
 export function checkProof(project, { only } = {}) {
@@ -139,6 +180,7 @@ export function checkProof(project, { only } = {}) {
     }
   }
   const cache = new Map();
+  const guard = loadGuard(project);
   for (const source of sources) {
     let value;
     try {
@@ -150,13 +192,13 @@ export function checkProof(project, { only } = {}) {
     for (const item of evidenceIn(value, 'root')) {
       checked += 1;
       const label = `${source.name} ${item.label.replace(/^root /, '')}`;
-      const problem = item.evidence.type === 'code' ? checkCode(project, { ...item, label }, cache)
+      const problem = item.evidence.type === 'code' ? checkCode(project, { ...item, label }, cache, guard)
         : item.evidence.type === 'scan' ? checkScanEvidence(project, { ...item, label })
           : checkOwner({ ...item, label }, answers);
       if (problem) problems.push(problem);
     }
   }
-  problems.push(...leakedSecrets(project));
+  problems.push(...leakedSecrets(project), ...gitleaksOnArchitecture(project));
   return { problems, checked };
 }
 

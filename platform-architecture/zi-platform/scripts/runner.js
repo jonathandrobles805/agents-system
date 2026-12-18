@@ -340,7 +340,7 @@ export const CHECKS = {
     needsCode(today.parts, 'parts');
     needsCode(today.data, 'data');
     needsCode(today.hosting, 'hosting');
-    needsCode(today.dependencies.filter((d) => d.used), 'dependencies');
+    needsCode(today.dependencies.filter((d) => d.imported), 'dependencies');
     for (const c of today.connections) {
       for (const end of [c.from, c.to]) if (!partIds.has(end)) problems.push(`today.json connection ${c.from} -> ${c.to}: ${end} is not a part.`);
     }

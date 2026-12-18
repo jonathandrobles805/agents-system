@@ -25,7 +25,7 @@ The main skill starts you with two paths: the **project folder** and the **skill
 
 | File | What it tells you |
 |---|---|
-| `architecture/map.json` | Every file, its imports and exports, every package, and which packages are never imported |
+| `architecture/map.json` | Every file, its imports and exports, every package and whether an import of it was found, the imports it could not resolve (unknown, not broken), and the secret lines it withholds. Never cite a withheld line or a file marked `not_read` |
 | `architecture/scan.json` | The five scans: files and packages, database, screens and APIs, login and roles, hosting and tests. Each item names a file and line |
 
 Read only what the map and the scans cannot tell you: the actual lines behind the items you use, and how the parts call each other.
@@ -39,7 +39,7 @@ Read only what the map and the scans cannot tell you: the actual lines behind th
 | `parts` | Each screen, API, service, database, outside service (such as Stripe), job and config that exists. IDs look like `PART-checkout-api` |
 | `connections` | Which part calls, reads, writes, imports or sends to which, with proof |
 | `data` | Each table or collection, its fields, the part that stores it, and `private: true` for personal or payment data |
-| `dependencies` | Every package from the map. `used` comes from the map; a used package needs proof of where it is imported |
+| `dependencies` | Every package from the map. `imported` comes from the map: `true` needs proof of where it is imported; `false` means only "not found in imports" (config, scripts or generated code may still use it), so never call it unused without that proof; `null` means unknown |
 | `hosting` | How and where it runs |
 | `key_actions` | At least 3 workflows of different kinds, each followed step by step (see below) |
 | `workflows_absent` | Each of the 5 workflow kinds you did not trace, with proof it does not exist |

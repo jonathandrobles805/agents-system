@@ -11,12 +11,21 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { parseEnv } from 'node:util';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Folders that hold installed, generated or tool files rather than the project's own code.
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'architecture', '.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', '__pycache__', 'target', '.turbo', '.cache']);
+// Folders skipped wherever they are: installed packages and version control.
+const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
+// Folders skipped only at the project root, where they hold build output or tools. Deeper down, a folder with one of
+// these names can be real code (for example src/build/), so it is read.
+const ROOT_SKIP = new Set(['architecture', '.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', 'target', '.turbo', '.cache']);
+// A line this long, or an average this long, is generated or minified code. It is listed but never read or cited.
+const MINIFIED_LINE = 5000;
+const MINIFIED_AVERAGE = 400;
 // Files bigger than this are data or bundles, not code a person wrote; they are listed but not read.
 const MAX_READ_BYTES = 1_000_000;
 const LANGUAGES = {
@@ -48,7 +57,7 @@ const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 export function listFiles(project) {
   const out = [];
-  const walk = (dir) => {
+  const walk = (dir, depth = 0) => {
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -60,7 +69,7 @@ export function listFiles(project) {
       if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) walk(full);
+        if (!ALWAYS_SKIP.has(entry.name) && !(depth === 0 && ROOT_SKIP.has(entry.name))) walk(full, depth + 1);
       } else if (entry.isFile()) out.push(toPosix(path.relative(project, full)));
     }
   };
@@ -77,7 +86,48 @@ function readText(project, file) {
   return buffer.toString('utf8');
 }
 
-const isEnvFile = (file) => /(^|\/)\.env(\.[\w-]+)?$/.test(file);
+function isMinified(text) {
+  const lines = text.split('\n');
+  return lines.some((l) => l.length > MINIFIED_LINE) || text.length / lines.length > MINIFIED_AVERAGE;
+}
+
+// ---------- gitleaks ----------
+
+export function findGitleaks() {
+  for (const candidate of [process.env.ZI_GITLEAKS, 'gitleaks'].filter(Boolean)) {
+    const r = spawnSync(candidate, ['version'], { encoding: 'utf8' });
+    if (r.status === 0) return candidate;
+  }
+  return null;
+}
+
+export const GITLEAKS_MISSING = 'gitleaks is not installed, so secrets cannot be found and withheld. Install it (macOS: brew install gitleaks; other systems: https://github.com/gitleaks/gitleaks/releases), or set ZI_GITLEAKS to its path, then run the map again.';
+
+// Runs gitleaks on a folder and returns each finding's file and line. Reports are redacted, so no secret is copied.
+export function runGitleaks(folder) {
+  const bin = findGitleaks();
+  if (!bin) throw new Error(GITLEAKS_MISSING);
+  const report = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-gitleaks-')), 'report.json');
+  const base = ['--no-banner', '--redact', '--report-format', 'json', '--report-path', report, '--exit-code', '0'];
+  let r = spawnSync(bin, ['dir', folder, ...base], { encoding: 'utf8', maxBuffer: 50_000_000 });
+  if (r.status !== 0 && /unknown command/.test(`${r.stderr}${r.stdout}`)) r = spawnSync(bin, ['detect', '--no-git', '--source', folder, ...base], { encoding: 'utf8', maxBuffer: 50_000_000 });
+  if (r.status !== 0) throw new Error(`gitleaks failed: ${(r.stderr || r.stdout).trim().split('\n').pop()}`);
+  const found = JSON.parse(fs.readFileSync(report, 'utf8') || '[]');
+  fs.rmSync(path.dirname(report), { recursive: true, force: true });
+  return found.map((f) => ({ file: toPosix(path.relative(folder, path.resolve(folder, f.File))), line: f.StartLine, end: f.EndLine ?? f.StartLine, rule: f.RuleID }));
+}
+
+// Every name an environment file goes by: .env, .env.production.local, .envrc, app.env.
+export const isEnvFile = (file) => /(^|\/)(\.env(\.[\w.-]+)?|\.envrc|[\w.-]+\.env)$/.test(file);
+
+// Node's own dotenv parser: quotes, comments after values and values over several lines are read correctly.
+export function readEnv(project, file) {
+  try {
+    return parseEnv(fs.readFileSync(path.join(project, file), 'utf8'));
+  } catch {
+    return {};
+  }
+}
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 function packageName(spec) {
@@ -85,19 +135,60 @@ function packageName(spec) {
   return spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
 }
 
-function resolveJs(project, fromFile, spec, files) {
-  const base = toPosix(path.normalize(path.join(path.dirname(fromFile), spec)));
-  const candidates = [base, ...JS_EXTENSIONS.map((e) => base + e), ...JS_EXTENSIONS.map((e) => `${base}/index${e}`)];
-  return candidates.find((c) => files.has(c)) ?? null;
+function candidatesFor(base) {
+  const out = [base, ...JS_EXTENSIONS.map((e) => base + e), ...JS_EXTENSIONS.map((e) => `${base}/index${e}`)];
+  // TypeScript code imports './x.js' when the file on disk is './x.ts'.
+  const m = base.match(/^(.*)\.(m|c)?jsx?$/);
+  if (m) out.push(`${m[1]}.ts`, `${m[1]}.tsx`, `${m[1]}.mts`, `${m[1]}.cts`);
+  return out;
 }
 
-function jsImports(project, file, text, files) {
+function resolveJs(project, fromFile, spec, files) {
+  const base = toPosix(path.normalize(path.join(path.dirname(fromFile), spec)));
+  return candidatesFor(base).find((c) => files.has(c)) ?? null;
+}
+
+// Path aliases from tsconfig.json or jsconfig.json, such as "@/*": ["./src/*"].
+function loadAliases(project, files) {
+  const aliases = [];
+  for (const name of ['tsconfig.json', 'jsconfig.json']) {
+    if (!files.has(name)) continue;
+    try {
+      const text = fs.readFileSync(path.join(project, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"])\/\/.*$/gm, '$1').replace(/,(\s*[}\]])/g, '$1');
+      const options = JSON.parse(text).compilerOptions ?? {};
+      const baseUrl = options.baseUrl ?? '.';
+      for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
+        aliases.push({ prefix: pattern.replace(/\*$/, ''), wildcard: pattern.endsWith('*'), targets: targets.map((t) => toPosix(path.normalize(path.join(baseUrl, t.replace(/\*$/, ''))))) });
+      }
+    } catch {
+      console.error(`${name} could not be read; its path aliases are not used.`);
+    }
+  }
+  return aliases;
+}
+
+function resolveAlias(spec, aliases, files) {
+  for (const a of aliases) {
+    if (a.wildcard ? !spec.startsWith(a.prefix) : spec !== a.prefix) continue;
+    const rest = a.wildcard ? spec.slice(a.prefix.length) : '';
+    for (const target of a.targets) {
+      const found = candidatesFor(toPosix(path.normalize(target + rest))).find((c) => files.has(c));
+      if (found) return found;
+    }
+    return null;
+  }
+  return undefined;
+}
+
+function jsImports(project, file, text, files, aliases = []) {
   const found = [];
   const pattern = /(?:\bimport\s+(?:[^'"`;]*?\s+from\s+)?|\brequire\s*\(\s*|\bimport\s*\(\s*)['"]([^'"\n]+)['"]/g;
   for (const m of text.matchAll(pattern)) {
     const spec = m[1];
     const item = { spec, line: lineOf(text, m.index) };
+    const aliased = spec.startsWith('.') ? undefined : resolveAlias(spec, aliases, files);
     if (spec.startsWith('.')) item.resolved = resolveJs(project, file, spec, files);
+    else if (aliased !== undefined) item.resolved = aliased;
     else {
       const pkg = packageName(spec);
       if (pkg) item.package = pkg;
@@ -197,6 +288,9 @@ function readPackages(project, files) {
 export function buildMap(project) {
   const fileList = listFiles(project);
   const files = new Set(fileList);
+  const aliases = loadAliases(project, files);
+  // Every line gitleaks flags is withheld: never quoted, shown to the Verifier or citable as evidence.
+  const withheld = runGitleaks(project).flatMap((f) => Array.from({ length: f.end - f.line + 1 }, (_, i) => ({ file: f.file, line: f.line + i, rule: f.rule })));
   const entries = [];
   for (const file of fileList) {
     const ext = path.posix.extname(file);
@@ -204,7 +298,8 @@ export function buildMap(project) {
     if (isEnvFile(file)) {
       entry.language = 'env';
       const text = readText(project, file) ?? '';
-      entry.secret_names = [...text.matchAll(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/gm)].map((m) => m[1]);
+      entry.secret_names = Object.keys(readEnv(project, file));
+      entry.not_read = 'environment file: names only, never values';
       entries.push(entry);
       continue;
     }
@@ -215,8 +310,13 @@ export function buildMap(project) {
       continue;
     }
     entry.lines = text.split('\n').length;
+    if (isMinified(text)) {
+      entry.not_read = 'minified or generated: listed, never read or cited';
+      entries.push(entry);
+      continue;
+    }
     if (JS_EXTENSIONS.includes(ext)) {
-      entry.imports = jsImports(project, file, text, files);
+      entry.imports = jsImports(project, file, text, files, aliases);
       entry.exports = jsExports(text);
     } else if (ext === '.py') {
       entry.imports = pyImports(project, file, text, files);
@@ -236,11 +336,12 @@ export function buildMap(project) {
   for (const pkg of packages) {
     if (pkg.ecosystem.startsWith('npm')) {
       pkg.imported_by = importedBy.get(pkg.name) ?? [];
-      pkg.used = pkg.imported_by.length > 0;
+      // "Not found in imports" is all the scan can say. A package can still be used by a config file, a script or a
+      // generated client, so whether it is really unused is a claim for the Reader and the Verifier.
+      pkg.imported = pkg.imported_by.length > 0;
     } else {
-      // Python, Go and Rust package names often differ from their import names, so use is not guessed.
-      pkg.used = null;
-      pkg.note = 'Use not checked: package and import names can differ in this ecosystem.';
+      pkg.imported = null;
+      pkg.note = 'Not checked: package and import names can differ in this ecosystem.';
     }
   }
   return {
@@ -250,12 +351,14 @@ export function buildMap(project) {
     files_hash: sha(fileList.join('\n')),
     files: entries,
     packages,
-    unused_packages: packages.filter((p) => p.used === false).map((p) => p.name),
-    unresolved_imports: entries.flatMap((e) => (e.imports ?? []).filter((i) => i.resolved === null).map((i) => `${e.path}:${i.line} ${i.spec}`)),
+    withheld,
+    not_found_in_imports: packages.filter((p) => p.imported === false).map((p) => p.name),
+    unknown_imports: entries.flatMap((e) => (e.imports ?? []).filter((i) => i.resolved === null).map((i) => `${e.path}:${i.line} ${i.spec}`)),
   };
 }
 
 export function checkMap(project) {
+  if (!findGitleaks()) return [GITLEAKS_MISSING];
   const mapFile = path.join(project, 'architecture', 'map.json');
   if (!fs.existsSync(mapFile)) return ['architecture/map.json does not exist. Run: inspect_project.js map'];
   const map = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
@@ -270,13 +373,25 @@ export function checkMap(project) {
     for (const imp of entry.imports ?? []) if (imp.resolved && !disk.has(imp.resolved)) problems.push(`${entry.path}:${imp.line} imports ${imp.resolved}, which does not exist.`);
   }
   if (map.file_count !== inMap.length) problems.push(`map.json says ${map.file_count} files but lists ${inMap.length}.`);
+  if (problems.length) return problems;
+  // The map is rebuilt and compared, so a hand-written or edited map cannot pass.
+  let fresh;
+  try {
+    fresh = buildMap(project);
+  } catch (error) {
+    return [error.message];
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(fresh.files, map.files)) problems.push('map.json does not match the project: its imports, exports or file details differ. Run: inspect_project.js map');
+  if (!same(fresh.packages, map.packages)) problems.push('map.json does not match the project: its packages differ. Run: inspect_project.js map');
+  if (!same(fresh.withheld, map.withheld)) problems.push('map.json does not match the project: the withheld secret lines differ. Run: inspect_project.js map');
   return problems;
 }
 
 // ---------- the five scans ----------
 
 function sourceFiles(map) {
-  return map.files.filter((f) => ['javascript', 'typescript', 'python'].includes(f.language) && !isTest(f.path));
+  return map.files.filter((f) => ['javascript', 'typescript', 'python'].includes(f.language) && !f.not_read && !isTest(f.path));
 }
 
 const isTest = (file) => /(^|\/)(tests?|__tests__|spec)\//.test(file) || /\.(test|spec)\.\w+$/.test(file) || /(^|\/)test_\w+\.py$/.test(file);
@@ -295,7 +410,7 @@ function eachMatch(project, files, pattern, make) {
 }
 
 function scanPackages(project, map) {
-  const items = map.packages.map((p) => ({ kind: 'package', name: p.name, version: p.version, used: p.used, file: p.file, line: p.line }));
+  const items = map.packages.map((p) => ({ kind: 'package', name: p.name, version: p.version, imported: p.imported, file: p.file, line: p.line }));
   // How the project starts: the "main" field and the start script of each package.json.
   for (const f of map.files.filter((x) => path.posix.basename(x.path) === 'package.json')) {
     const text = readText(project, f.path) ?? '';
@@ -409,7 +524,9 @@ function scanHostingAndTests(project, map) {
       if (resolved) tested.add(resolved);
     }
   }
-  for (const f of sourceFiles(map)) if (!tested.has(f.path)) items.push({ kind: 'untested', name: f.path, file: f.path, line: 1 });
+  // One summary, not one item per file: on a large project the list ran to thousands of items.
+  const untested = sourceFiles(map).filter((f) => !f.not_read && !tested.has(f.path)).map((f) => f.path);
+  if (untested.length) items.push({ kind: 'untested-summary', name: `${untested.length} source files are not imported by any test file`, file: untested[0], line: 1, sample: untested.slice(0, 20) });
   return { searched: ['Dockerfile, compose and platform files', 'CI workflows', '.env variable names (never values)', 'environment variables read by the code', 'test files and what they import'], items };
 }
 
@@ -519,11 +636,17 @@ function main() {
   const command = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--project');
   const arch = path.join(project, 'architecture');
   if (command === 'map') {
-    const map = buildMap(project);
+    let map;
+    try {
+      map = buildMap(project);
+    } catch (error) {
+      console.log(error.message);
+      return 1;
+    }
     write(path.join(arch, 'map.json'), map);
-    console.log(`Map written: ${map.file_count} files, ${map.packages.length} packages.`);
-    if (map.unused_packages.length) console.log(`Never imported: ${map.unused_packages.join(', ')}`);
-    if (map.unresolved_imports.length) console.log(`Imports that point to no file: ${map.unresolved_imports.join('; ')}`);
+    console.log(`Map written: ${map.file_count} files, ${map.packages.length} packages, ${map.withheld.length} secret lines withheld.`);
+    if (map.not_found_in_imports.length) console.log(`Not found in imports (may still be used by config, scripts or generated code): ${map.not_found_in_imports.join(', ')}`);
+    if (map.unknown_imports.length) console.log(`Imports that could not be resolved, so where they lead is unknown: ${map.unknown_imports.length}`);
     return 0;
   }
   if (command === 'scan') {

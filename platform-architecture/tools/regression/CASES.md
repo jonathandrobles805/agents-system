@@ -87,6 +87,8 @@ Whether a "not applicable" reason is true is judged by the Verifier (level 2), l
 
 ## 5. The scanner (level 1)
 
+Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner stops and says how to install it.
+
 | ID | Case | Expected |
 |---|---|---|
 | S-1 (A12) | `.env` value with a comment; quoted value with a comment; `.env.production.local`; a base64 copy; a secret in a file name | Each found when copied into `architecture/`; `.env.production.local` cannot be cited |

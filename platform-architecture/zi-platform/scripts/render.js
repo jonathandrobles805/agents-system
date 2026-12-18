@@ -49,7 +49,7 @@ function inventory(today, map) {
   out += `## Parts\n\n${table(['ID', 'Name', 'Kind', 'Job', 'Proof'], today.parts.map((p) => [p.id, p.name, p.kind, p.job, proof(p.evidence)]))}`;
   out += `\n## Connections\n\n${table(['From', 'To', 'How', 'What', 'Proof'], today.connections.map((c) => [name(c.from), name(c.to), c.kind, c.what ?? '', proof(c.evidence)]))}`;
   out += `\n## Data\n\n${table(['Name', 'Kind', 'Kept in', 'Fields', 'Private', 'Proof'], today.data.map((d) => [d.name, d.kind, name(d.store), (d.fields ?? []).join(', '), d.private ? 'yes' : '', proof(d.evidence)]))}`;
-  out += `\n## Dependencies\n\n${table(['Package', 'Version', 'Used', 'Proof'], today.dependencies.map((d) => [d.name, d.version ?? '', d.used ? 'yes' : '**never imported**', proof(d.evidence)]))}`;
+  out += `\n## Dependencies\n\n${table(['Package', 'Version', 'Imported', 'Proof'], today.dependencies.map((d) => [d.name, d.version ?? '', d.imported === true ? 'yes' : d.imported === false ? 'not found in imports' : 'unknown', proof(d.evidence)]))}`;
   out += `\n## Hosting\n\n${table(['What', 'Proof'], today.hosting.map((h) => [h.what, proof(h.evidence)]))}`;
   for (const action of today.key_actions) {
     out += `\n## Workflow (${String(action.type ?? 'workflow').replaceAll('_', ' ')}): ${action.name}\n\n`;

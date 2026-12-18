@@ -53,7 +53,7 @@ Ask the owner whether any code exists, unless their message already says so. The
 
 ## Step 1.2: Make the map
 
-Run `node SKILL_FOLDER/scripts/inspect_project.js map`, then `RUNNER check`. The map lists every file, import, export and package. Note the packages it says are never imported.
+Run `node SKILL_FOLDER/scripts/inspect_project.js map`, then `RUNNER check`. The map lists every file, import, export and package, and withholds every line gitleaks flags as a secret (the map step fails if gitleaks is not installed). Minified, binary and very large files are listed but not read or citable. A package the map marks "not found in imports" may still be used by config, scripts or generated code; an import it cannot resolve is "unknown", not broken.
 
 ## Step 1.3: Inspect the project
 

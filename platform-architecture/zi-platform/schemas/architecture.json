@@ -330,7 +330,7 @@
       "type": "object",
       "required": [
         "name",
-        "used"
+        "imported"
       ],
       "additionalProperties": false,
       "properties": {
@@ -341,8 +341,12 @@
         "version": {
           "type": "string"
         },
-        "used": {
-          "type": "boolean"
+        "imported": {
+          "description": "From the map: true when some file imports it, false when no import was found (it may still be used by config, scripts or generated code), null when not checked.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "evidence": {
           "$ref": "#/$defs/evidence_list"

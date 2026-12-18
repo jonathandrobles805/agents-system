@@ -296,7 +296,151 @@ add('R-4', 'Approval with no owner words is refused', async () => {
   return { ok: r.code !== 0 && r.out.includes("needs the owner's own words"), detail: r.out.trim() };
 });
 
+// Item 5: a scanner that does not guess. Secrets are built from pieces so the test file itself holds none whole.
+function makeProject(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-scan-'));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return dir;
+}
+const factsCiting = (project, evidence) => writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), {
+  project: 'scan', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [],
+  facts: evidence.map((e, i) => ({ id: `FACT-00${i + 1}`, statement: 'A claim.', evidence: [e] })),
+});
+const SECRET_A = ['sk', 'live', 'abcdef123456'].join('_');
+const SECRET_B = ['quoted', 'secret', 'value', '99'].join('-');
+const SECRET_C = ['prod', 'password', '777'].join('');
+const KEY_LINE = ['MIIEowIBAAKCAQEA', 'q8zLkF3nB7xVt2Wp9RdYh4Jm'].join('');
+const AWS_KEY = ['AKIA', 'QYLPMN5HHHFPZAM2'].join('');
+const PEM = (end) => `-----${end} RSA ${'PRIVATE'} KEY-----`;
+
+add('S-1', '.env values are parsed for real, and every copied form is caught', async () => {
+  const project = makeProject({
+    'src/app.js': 'const key = process.env.API_KEY;\n',
+    '.env': `API_KEY=${SECRET_A} # the live key\nQUOTED="${SECRET_B}" # quoted, with a comment\n`,
+    '.env.production.local': `DB_PASS=${SECRET_C}\n`,
+  });
+  const inspect = await load('inspect_project.js');
+  const env = inspect.readEnv(project, '.env');
+  fs.mkdirSync(path.join(project, 'architecture', 'notes'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'architecture', 'notes', 'a.md'), `The key is ${SECRET_A}.\n`);
+  fs.writeFileSync(path.join(project, 'architecture', 'notes', 'b.md'), `${Buffer.from(SECRET_B).toString('base64')}\n`);
+  fs.writeFileSync(path.join(project, 'architecture', 'notes', `${SECRET_C}.md`), 'x\n');
+  factsCiting(project, [{ type: 'code', file: '.env.production.local', line: 1, quote: 'DB_PASS' }]);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const has = (s) => problems.some((p) => p.includes(s));
+  const ok = env.API_KEY === SECRET_A && env.QUOTED === SECRET_B && inspect.isEnvFile('.env.production.local')
+    && has('a.md contains the value of API_KEY') && has('b.md contains the value of QUOTED') && has('the name of') && has('Never quote a .env file');
+  return { ok, detail: problems.map((p) => p.replace(/[\w-]{12,}/g, '…')).join(' | ') };
+});
+
+add('S-2', 'A private key over several lines is one value and is caught when copied', async () => {
+  const project = makeProject({ 'src/app.js': 'x\n', '.env': `PRIVATE_KEY="${PEM('BEGIN')}\n${KEY_LINE}\n${PEM('END')}"\nPORT=3000\n` });
+  const env = (await load('inspect_project.js')).readEnv(project, '.env');
+  fs.mkdirSync(path.join(project, 'architecture'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'architecture', 'notes.md'), `Key body: ${KEY_LINE}\n`);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const ok = env.PRIVATE_KEY.split('\n').length === 3 && env.PORT === '3000' && problems.some((p) => p.includes('contains the value of PRIVATE_KEY'));
+  return { ok, detail: `${Object.keys(env)} | ${problems.length} problems` };
+});
+
+add('S-3', 'A secret in a source file is withheld and cannot be cited', async () => {
+  const project = makeProject({ 'src/config.js': `const region = 'eu';\nconst awsKey = "${AWS_KEY}";\nmodule.exports = { region, awsKey };\n` });
+  const r = script('inspect_project.js', project, 'map');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  factsCiting(project, [{ type: 'code', file: 'src/config.js', line: 2, quote: 'const awsKey' }, { type: 'code', file: 'src/config.js', line: 1, quote: "const region = 'eu'" }]);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const ok = r.code === 0 && map.withheld.some((w) => w.file === 'src/config.js' && w.line === 2) && problems.length === 1 && problems[0].includes('withheld');
+  return { ok, detail: `${r.out.trim()} | ${problems.join(' | ')}` };
+});
+
+add('S-4', 'A minified file is listed but not read or citable', async () => {
+  const project = makeProject({ 'src/app.js': "import './vendor.min.js';\n", 'src/vendor.min.js': `var a=1;${'a+=1;'.repeat(1500)}\n` });
+  script('inspect_project.js', project, 'map');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  const entry = map.files.find((f) => f.path === 'src/vendor.min.js');
+  factsCiting(project, [{ type: 'code', file: 'src/vendor.min.js', line: 1, quote: 'var a=1;' }]);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  const ok = Boolean(entry?.not_read) && !entry.imports && problems.some((p) => p.includes('not citable'));
+  return { ok, detail: `${entry?.not_read} | ${problems.join(' | ')}` };
+});
+
+add('S-5', 'Evidence citing ./architecture/... is rejected', async () => {
+  const project = makeProject({ 'src/app.js': 'x\n' });
+  fs.mkdirSync(path.join(project, 'architecture'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'architecture', 'notes.md'), 'The app is fine.\n');
+  factsCiting(project, [{ type: 'code', file: './architecture/notes.md', line: 1, quote: 'The app is fine.' }, { type: 'code', file: 'architecture//notes.md', line: 1, quote: 'The app is fine.' }]);
+  const { problems } = (await load('check_proof.js')).checkProof(project);
+  return { ok: problems.length === 2 && problems.every((p) => p.includes('which the skill wrote')), detail: problems.join(' | ') };
+});
+
+add('S-6', 'A hand-written map with the imports removed fails at step 1.2', async () => {
+  const project = copyProject('shop-api');
+  script('inspect_project.js', project, 'map');
+  const file = path.join(project, 'architecture', 'map.json');
+  const map = readJson(file);
+  for (const f of map.files) delete f.imports;
+  writeJson(file, map);
+  atStep(project, '1.2');
+  const r = runner(project, 'check');
+  return { ok: r.code !== 0 && r.out.includes('does not match the project'), detail: r.out.trim().split('\n').slice(0, 3).join(' | ') };
+});
+
+add('S-7', 'Real code in src/build/ is in the map; a root build/ folder is not', async () => {
+  const project = makeProject({ 'src/build/compile.js': 'export const x = 1;\n', 'build/out.js': 'x\n', 'src/app.js': "import { x } from './build/compile.js';\n" });
+  script('inspect_project.js', project, 'map');
+  const paths = readJson(path.join(project, 'architecture', 'map.json')).files.map((f) => f.path);
+  return { ok: paths.includes('src/build/compile.js') && !paths.includes('build/out.js'), detail: paths.join(', ') };
+});
+
+add('S-8', 'TypeScript .js imports and @/ path aliases are resolved', async () => {
+  const project = makeProject({
+    'tsconfig.json': '{\n  // comments are allowed here\n  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] }, },\n}\n',
+    'src/a.ts': "import { b } from './b.js';\nimport { c } from '@/lib/c';\n",
+    'src/b.ts': 'export const b = 1;\n',
+    'src/lib/c.ts': 'export const c = 2;\n',
+  });
+  script('inspect_project.js', project, 'map');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  const imports = map.files.find((f) => f.path === 'src/a.ts').imports.map((i) => i.resolved);
+  return { ok: imports[0] === 'src/b.ts' && imports[1] === 'src/lib/c.ts' && map.unknown_imports.length === 0, detail: JSON.stringify(imports) };
+});
+
+add('S-9', 'An import that cannot be resolved is "unknown", never "broken"', async () => {
+  const project = makeProject({ 'src/app.js': "import './missing.js';\n" });
+  const r = script('inspect_project.js', project, 'map');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  return { ok: map.unknown_imports.length === 1 && /unknown/.test(r.out) && !/broken/i.test(r.out) && !('unresolved_imports' in map), detail: r.out.trim() };
+});
+
+add('S-10', 'A package with no import is "not found in imports", never "unused"', async () => {
+  const project = makeProject({ 'package.json': '{\n  "dependencies": {\n    "lodash": "^4.0.0"\n  }\n}\n', 'src/app.js': 'x\n' });
+  const r = script('inspect_project.js', project, 'map');
+  const map = readJson(path.join(project, 'architecture', 'map.json'));
+  const text = JSON.stringify(map) + r.out;
+  return { ok: map.not_found_in_imports.includes('lodash') && map.packages[0].imported === false && !/unused/i.test(text) && !/never imported/i.test(text), detail: r.out.trim() };
+});
+
+add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
+  const project = copyProject('shop-api');
+  const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };
+  const map = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'inspect_project.js'), 'map', '--project', project], { encoding: 'utf8', env });
+  atStep(project, '1.2');
+  writeJson(path.join(project, 'architecture', 'map.json'), { files: [], packages: [], file_count: 0 });
+  const check = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'runner.js'), 'check', '--project', project], { encoding: 'utf8', env });
+  const out = `${map.stdout}${map.stderr} | ${check.stdout}${check.stderr}`;
+  const says = (s) => s.includes('gitleaks is not installed') && s.includes('releases');
+  return { ok: map.status !== 0 && check.status !== 0 && says(`${map.stdout}`) && says(`${check.stdout}${check.stderr}`), detail: out.slice(0, 300) };
+});
+
 async function runScripts() {
+  const { findGitleaks, GITLEAKS_MISSING } = await load('inspect_project.js');
+  if (!findGitleaks()) {
+    console.log(`Cannot run the script cases: ${GITLEAKS_MISSING}`);
+    return 1;
+  }
   let failed = 0;
   for (const c of SCRIPT_CASES) {
     let result;
