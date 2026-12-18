@@ -10,7 +10,7 @@ import { impact, formatImpact } from '../lib/impact.js';
 import { CLI, cleanup, commitAll, git, makeFixture, runCli, writeFiles } from './helpers.js';
 
 test('coverage: fixed lists of states, reasons and partial flags', () => {
-  assert.deepEqual(READ_STATES, ['precise', 'syntactic', 'alias', 'text-only', 'unread']);
+  assert.deepEqual(READ_STATES, ['precise', 'syntactic', 'alias', 'data', 'text-only', 'unread']);
   for (const r of ['no-extractor-for-language', 'too-large', 'binary', 'unreadable', 'invalid-utf8', 'extractor-error', 'ignored-by-pattern', 'vendored-proven', 'minified']) {
     assert.ok(READ_REASONS.includes(r), r);
   }
@@ -83,7 +83,7 @@ test('coverage: an extractor that throws marks the file extractor-error, and che
   assert.equal(map.nodes['src/ui/widget.js'].reason, 'extractor-error');
   const check = run('map', 'check');
   assert.equal(check.status, 1, check.stdout);
-  assert.match(check.stdout, /src\/ui\/widget\.js.*extractor-error/);
+  assert.match(check.stdout, /src\/ui\/: 1 file\(s\): widget\.js \(extractor-error/);
 });
 
 test('coverage: build writes coverage.json, deterministic, never lists its own outputs', (t) => {
@@ -194,7 +194,7 @@ test('check: unread code in a section without a written reason fails; an allow e
   const bad = runCli(root, ['map', 'check']);
   assert.equal(bad.code, 1, bad.out);
   assert.match(bad.out, /api: 1 code file\(s\) not read and no reason written \(no-extractor-for-language: ruby 1\)/);
-  assert.match(bad.out, /src\/api\/legacy\.rb/);
+  assert.match(bad.out, /src\/api\/: 1 file\(s\): legacy\.rb/);
 
   writeFiles(root, { 'factory/map/settings.json': { coverage: { allow: [{ paths: ['src/api/*.rb'] }] } } });
   runCli(root, ['map', 'build']);

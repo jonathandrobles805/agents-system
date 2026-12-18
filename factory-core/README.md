@@ -258,7 +258,8 @@ Every file the map covers gets one **read state** on its node, so a file the map
 | State | Meaning |
 |---|---|
 | `precise` | A compiler-grade index covered it (reserved for an imported index; none ships yet). |
-| `syntactic` | A scanner ran on it: the core scanners above (`"extractor": "core"`) or a pack (`"extractor": "pack:<id>@<v>"`). JSON, YAML and TOML are data, read as text by whoever needs it (`"extractor": "data"`). |
+| `syntactic` | A scanner ran on it: the core scanners above (`"extractor": "core"`) or a pack (`"extractor": "pack:<id>@<v>"`). |
+| `data` | JSON, YAML or TOML: configs, specs and locale or translation files, read as text by whoever needs them (package.json entries, OpenAPI), never scanned for links of their own. |
 | `alias` | A symlink to a regular file of the repo that is mapped and no secret (`"link"` names it). The target is read as itself; the alias `imports` it, and an import of the alias links the target too. |
 | `text-only` | No scanner reads it, but it is valid text, so it can be searched. Shell, Ruby, Java... files today, and Go, Python and Solidity without the add-on. |
 | `unread` | Nothing read it. |

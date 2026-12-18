@@ -2,9 +2,10 @@
 //
 // Every tracked file gets ONE read state on its map node:
 //   precise     a compiler-grade index covered it (an imported index; none ships yet)
-//   syntactic   an extractor ran on it (core's JS/TS/SQL/Prisma/env scanner, or a pack),
-//               or it is data (JSON, YAML, TOML) read as text by whoever needs it
+//   syntactic   an extractor ran on it (core's JS/TS/SQL/Prisma/env scanner, or a pack)
 //   alias       a symlink to a mapped file of the repo (`link`), read as that file
+//   data        JSON, YAML or TOML (configs, specs, locale files): read as text by
+//               whoever needs it, never scanned for links of its own
 //   text-only   no extractor, but it is valid text, so it can be searched
 //   unread      nothing read it; `reason` says why
 // Below syntactic always carries a `reason` from READ_REASONS. A syntactic file
@@ -20,7 +21,7 @@ import { configPath, readJson } from '../repo.js';
 import { suggestionFor } from './classify.js';
 import { CODE_EXT } from './source.js';
 
-export const READ_STATES = ['precise', 'syntactic', 'alias', 'text-only', 'unread'];
+export const READ_STATES = ['precise', 'syntactic', 'alias', 'data', 'text-only', 'unread'];
 export const stronger = (a, b) => READ_STATES.indexOf(a) < READ_STATES.indexOf(b);
 export const belowSyntactic = (state) => state === 'text-only' || state === 'unread';
 
@@ -221,8 +222,15 @@ export function coverageProblems(map, coverage, baseline, settings) {
     const counts = {};
     for (const u of list) counts[u.why] = (counts[u.why] || 0) + 1;
     const summary = Object.entries(counts).sort().map(([k, n]) => `${k} ${n}`).join(', ');
-    const shown = list.slice(0, 20).map((u) => `\n           ${u.file}  (${u.why})`).join('');
-    const more = list.length > 20 ? `\n           ... ${list.length - 20} more (factory map skips --json lists all)` : '';
+    // One line per folder: a folder of scripts or Dockerfiles is one decision.
+    const folders = Map.groupBy(list, (u) => u.file.slice(0, u.file.lastIndexOf('/') + 1));
+    const line = ([dir, us]) => {
+      const why = {};
+      for (const u of us) why[u.why] = (why[u.why] || 0) + 1;
+      return `\n           ${dir || './'}: ${us.length} file(s): ${us.map((u) => u.file.slice(dir.length)).sort().join(', ')} (${Object.entries(why).sort().map(([k, n]) => `${k} ${n}`).join(', ')})`;
+    };
+    const shown = [...folders].slice(0, 20).map(line).join('');
+    const more = folders.size > 20 ? `\n           ... ${folders.size - 20} more folder(s) (factory map skips --json lists all)` : '';
     problems.push(
       `${sec}: ${list.length} code file(s) not read and no reason written (${summary}).${shown}${more}\n         Add a written reason to factory/map/settings.json: "coverage": { "allow": [{ "paths": ["..."], "reason": "..." }] }`,
     );

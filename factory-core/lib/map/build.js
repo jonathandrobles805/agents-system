@@ -55,8 +55,9 @@ import {
   REST,
 } from './extract.js';
 
-// The map's own outputs are never part of the map, or it could never be up to date with itself.
-const MAP_OUTPUTS = new Set(['factory/map/map.json', 'factory/map/cochange.json', 'factory/map/coverage.json']);
+// The factory's own outputs (map, coverage, ranker, caches) are never part of
+// the map, or it could never be up to date with itself.
+const MAP_OUTPUTS = /^(?:factory\/map|\.factory)\//;
 
 // How sure the core scanners are of each kind of link.
 const CORE_CONFIDENCE = { imports: 1, mocks: 1, defines: 1, reads: 1, declares: 1, 'uses-table': 0.9, emits: 0.8, listens: 0.8 };
@@ -65,6 +66,7 @@ const RES_ORDER = ['exact', 'namespace', 'ambiguous', 'syntactic-fallback'];
 // What a URL in code can reach: an HTTP route, or a UI page (kept apart: a page
 // and an API route may share a path).
 const ROUTE_ID = /^(?:route|page):/;
+const MIGRATION = /(?:^|\/)migrations?\//;
 
 const isDir = (abs) => {
   try {
@@ -91,7 +93,7 @@ export function buildMap(root, opts = {}) {
 // Returns { map, coverage }.
 export function buildAll(root, { packs = PACKS } = {}) {
   const tree = loadSections(root);
-  const all = listFiles(root, []).filter((f) => !MAP_OUTPUTS.has(f));
+  const all = listFiles(root, []).filter((f) => !MAP_OUTPUTS.test(f));
   const settings = readJson(configPath(root, 'map', 'settings.json')) || {};
   const ignoredEvents = settings.ignored_events || DEFAULT_IGNORED_EVENTS;
 
@@ -203,8 +205,8 @@ export function buildAll(root, { packs = PACKS } = {}) {
     if (cls.decision === 'skip') {
       unread(f, cls.reason);
     } else if (extractor) {
-      n.read = 'syntactic';
-      n.extractor = extractor;
+      n.read = extractor === 'data' ? 'data' : 'syntactic';
+      if (extractor === 'core') n.extractor = 'core';
       texts.set(f, text);
     } else {
       n.read = 'text-only';
@@ -560,7 +562,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
   for (const p of live()) {
     guard(p.file, () => {
       const seen = new Set();
-      for (const t of findTableUses(p.code, p.lineOf)) {
+      for (const t of findTableUses(p.code, p.lineOf, MIGRATION.test(p.file))) {
         const key = `${t.table}:${t.line}`;
         if (seen.has(key)) continue;
         seen.add(key);

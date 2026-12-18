@@ -936,12 +936,19 @@ function sqlTables(text) {
   return found;
 }
 
+// A string is SQL only where code hands it to a database: a sql`` or
+// Prisma.sql`` template, $queryRaw / $executeRaw, or a query-builder call
+// (.query, .execute, .exec, .raw, .prepare, .unsafe). Elsewhere a SELECT may be
+// another language (HogQL, a log line). In a migration folder every string counts.
+const SQL_SINK = /(?:\bsql|\$(?:query|execute)Raw(?:Unsafe)?|\b(?:query|execute|exec|raw|prepare|unsafe)\s*(?:<[^<>()]*>)?\s*\()\s*$/;
+
 // `prisma: true` marks a Prisma client call: its name is the model's, mapped to its table by the map.
-export function findTableUses(code, lineOf) {
+export function findTableUses(code, lineOf, anySql = false) {
   const found = [];
   for (const m of code.matchAll(PRISMA_USE)) found.push({ table: m[1].toLowerCase(), prisma: true, line: lineOf(m.index) });
   for (const s of stringLiterals(code)) {
-    if (looksLikeSql(s.value)) for (const t of sqlTables(s.value)) found.push({ table: t.table, line: lineOf(s.offset) });
+    if (!(anySql || SQL_SINK.test(code.slice(Math.max(0, s.offset - 40), s.offset))) || !looksLikeSql(s.value)) continue;
+    for (const t of sqlTables(s.value)) found.push({ table: t.table, line: lineOf(s.offset) });
   }
   return found;
 }

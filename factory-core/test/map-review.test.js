@@ -3,12 +3,12 @@
 // symlinked folders, and the ranker's holdout and must_review size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildAll, buildMap } from '../lib/map/build.js';
 import { languageOf } from '../lib/map/coverage.js';
 import { findKeys } from '../lib/map/keys.js';
-import { findSqlTables } from '../lib/map/extract.js';
+import { findSqlTables, findTableUses } from '../lib/map/extract.js';
 import { lineIndex } from '../lib/map/source.js';
 import { PACKS } from '../lib/map/packs/index.js';
 import { holdoutStart } from '../lib/rank/model.js';
@@ -109,10 +109,13 @@ test('rpc-dotted: tRPC procedures get their router path and link to callers', (t
     ].join('\n'),
     'web/trpc/invites.ts': 'export const invites = createTRPCRouter({\n  list: protectedProcedure.query(() => []),\n});\n',
     'web/ui.tsx': 'const a = api.polls.get.useQuery(id);\nconst b = utils.polls.invites.list.invalidate();\nconst c = trpc.polls.gone.useQuery();\n',
+    'web/e2e.ts': 'await page.request.post("/api/trpc/polls.get", {});\nawait fetch("/api/trpc/polls.get,polls.invites.list?batch=1");\n',
   });
   const m = buildMap(root, { packs: [pack('rpc-dotted')] });
   assert.deepEqual(ids(m, 'rpc'), ['rpc:trpc:polls.get', 'rpc:trpc:polls.invites.list']);
-  assert.deepEqual(links(m, 'rpc:trpc:polls.invites.list'), ['calls web/ui.tsx', 'defines web/trpc/invites.ts']);
+  assert.deepEqual(links(m, 'rpc:trpc:polls.invites.list'), ['calls web/e2e.ts', 'calls web/ui.tsx', 'defines web/trpc/invites.ts']);
+  assert.deepEqual(m.edges.filter((e) => e.from === 'web/e2e.ts' && e.to === 'rpc:trpc:polls.get').map((e) => e.at), ['web/e2e.ts:1', 'web/e2e.ts:2'], 'URL-form calls join the procedure');
+  assert.deepEqual(m.unresolved.filter((u) => u.from === 'web/e2e.ts'), []);
   assert.deepEqual(m.edges.find((e) => e.to === 'rpc:trpc:polls.get' && e.type === 'defines').at, 'web/trpc/polls.ts:4');
   assert.match(m.unresolved.find((u) => u.from === 'web/ui.tsx').detail, /polls\.gone/);
 });
@@ -150,10 +153,11 @@ test('keys: a key made only of a command word or a locale tag is no handler name
   assert.deepEqual(defines.map((d) => d.key), ['api-keys']);
 });
 
-test('coverage: JSON, YAML and TOML are read as data; .md and .mdx are not code', (t) => {
+test('coverage: JSON, YAML and TOML (locale files too) have the data state; .md and .mdx are not code', (t) => {
   const root = fixture(t, { 'web/tsconfig.json': '{}\n', 'web/ci.yaml': 'a: 1\n', 'web/pyproject.toml': 'a = 1\n', 'docs/a.mdx': '# A\n' });
-  const { map } = buildAll(root, { packs: [] });
-  for (const f of ['web/tsconfig.json', 'web/ci.yaml', 'web/pyproject.toml']) assert.deepEqual([map.nodes[f].read, map.nodes[f].extractor, map.nodes[f].reason], ['syntactic', 'data', undefined], f);
+  const { map, coverage } = buildAll(root, { packs: [] });
+  for (const f of ['web/tsconfig.json', 'web/ci.yaml', 'web/pyproject.toml']) assert.deepEqual([map.nodes[f].read, map.nodes[f].reason], ['data', undefined], f);
+  assert.ok(coverage.totals.data >= 3);
   assert.deepEqual([languageOf('docs/a.mdx').code, languageOf('docs/a.md').code], [false, false]);
 });
 
@@ -175,4 +179,34 @@ test('rank: the holdout is 90 days or 200 commits, whichever is more, leaving en
   assert.equal(holdoutStart(days(1000, 1)), 800, 'one a day: 200 commits is more than 90 days');
   assert.equal(holdoutStart(days(2000, 10)), 1100, 'ten a day: 90 days is more than 200 commits');
   assert.equal(holdoutStart(days(150, 1)), 120, 'a short history keeps commits to train on');
+});
+
+test('map: the factory\'s own outputs are never in the map, so a ranker.json written after the build leaves it up to date', (t) => {
+  const root = fixture(t, { '.factory/cache.json': '{}\n' });
+  assert.equal(runCli(root, ['map', 'build']).code, 0);
+  writeFileSync(join(root, 'factory/map/ranker.json'), '{}\n');
+  const m = buildMap(root);
+  assert.deepEqual(Object.keys(m.nodes).filter((id) => id.startsWith('factory/map/') || id.startsWith('.factory/')), []);
+  assert.doesNotMatch(runCli(root, ['map', 'check']).out, /out of date/);
+});
+
+test('tables: SQL is read only where it is SQL: tagged templates, raw-query calls and migration folders, never any string', () => {
+  const code = [
+    'const hogql = `SELECT count() FROM persons`;',
+    'const a = sql`SELECT * FROM alpha`;',
+    'const b = Prisma.sql`SELECT * FROM beta`;',
+    'await prisma.$queryRaw`SELECT * FROM gamma`;',
+    "await db.query('SELECT * FROM delta');",
+  ].join('\n');
+  const tables = (anySql) => findTableUses(code, lineIndex(code), anySql).map((x) => x.table).sort();
+  assert.deepEqual(tables(false), ['alpha', 'beta', 'delta', 'gamma']);
+  assert.deepEqual(tables(true), ['alpha', 'beta', 'delta', 'gamma', 'persons'], 'a migration folder\'s strings are SQL');
+});
+
+test('check: unread code is reported as one group per folder', (t) => {
+  const root = fixture(t, { 'server/ops/a.sh': 'echo a\n', 'server/ops/b.sh': 'echo b\n', 'server/ops/Dockerfile': 'FROM node\n' });
+  runCli(root, ['map', 'build']);
+  const out = runCli(root, ['map', 'check']).out;
+  assert.match(out, /server\/ops\/: 3 file\(s\): Dockerfile, a\.sh, b\.sh \(no-extractor-for-language: docker 1, no-extractor-for-language: shell 2\)/);
+  assert.doesNotMatch(out, /server\/ops\/a\.sh/);
 });

@@ -185,7 +185,7 @@ test('a catch-all route is recorded but never linked to callers', () => {
 });
 
 test('quoted SQL values and table functions are not tables', () => {
-  const code = `run("INSERT INTO t (v) VALUES ('from elsewhere')");\nq("SELECT a FROM json_each(x) JOIN accounts a ON 1");\nq("SELECT name FROM sqlite_master WHERE type='table'");\n`;
+  const code = `db.exec("INSERT INTO t (v) VALUES ('from elsewhere')");\ndb.query("SELECT a FROM json_each(x) JOIN accounts a ON 1");\ndb.query("SELECT name FROM sqlite_master WHERE type='table'");\n`;
   assert.deepEqual(findTableUses(code, lineIndex(code)).map((t) => t.table), ['t', 'accounts']);
 });
 
