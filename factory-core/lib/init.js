@@ -25,6 +25,7 @@ import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './in
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
 import { isTest } from './impact.js';
 import { isCode } from './map/coverage.js';
+import { createResolver } from './map/packages.js';
 
 // Risk words, matched against whole words of a path segment ("auth-guard", "RbacGuard", "sessions/"; never "authority" or "tokens").
 const RISK_WORDS = [
@@ -325,10 +326,24 @@ function reviewList({ entries, conflicts, unread, risks = [], empty = [] }) {
     items.push({ rank: 3, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
   }
   const rootProposed = [];
+  const groups = new Map(); // section and rule -> entries
   for (const e of entries) {
     if (e.status !== 'proposed' || !e.files || conflictPaths.has(e.pattern.replace(/\/\*\*$/, ''))) continue;
     if (!e.pattern.includes('/')) rootProposed.push(e);
-    else items.push({ rank: 3, files: e.files, text: `proposed: ${e.pattern.replace(/\*\*$/, '')} (${fileCount(e.files)}) -> ${e.section}: ${where(e.evidence[0])}` });
+    else groups.set(`${e.section}\0${e.evidence[0].note}`, [...(groups.get(`${e.section}\0${e.evidence[0].note}`) || []), e]);
+  }
+  // One line per rule and section, under the folder its patterns share: each pattern is in the provenance file.
+  for (const list of groups.values()) {
+    const [e] = list;
+    const files = list.reduce((n, x) => n + x.files, 0);
+    if (list.length === 1) {
+      items.push({ rank: 3, files, text: `proposed: ${e.pattern.replace(/\*\*$/, '')} (${fileCount(files)}) -> ${e.section}: ${where(e.evidence[0])}` });
+      continue;
+    }
+    const shown = list.map((x) => x.pattern.replace(/\*\*$/, ''));
+    const dir = parentsOf(shown[0]).findLast((d) => shown.every((p) => p.startsWith(`${d}/`))) ?? '';
+    const rel = (p) => (dir ? p.slice(dir.length + 1) : p);
+    items.push({ rank: 3, files, text: `proposed: ${e.section}: ${fileCount(files)} by ${e.evidence[0].note} under ${dir ? `${dir}/` : 'the repository'}, e.g. ${shown.slice(0, 3).map(rel).join(', ')} (${list.length} patterns in ${PROVENANCE_FILE})` });
   }
   if (rootProposed.length) items.push({ rank: 3, files: rootProposed.length, text: `proposed: ${rootProposed.length} root file(s) by file type: ${rootProposed.map((e) => `${e.pattern} -> ${e.section}`).join(', ')}` });
   for (const { section, rule } of risks) {
@@ -434,7 +449,11 @@ export function init(root, { force = false, check = false } = {}) {
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
   const verify = verifyCommand(root);
-  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, ev, verify)]));
+  const resolve = createResolver(root, listed, sectionsDoc.aliases);
+  const security = new Set(files.filter((f) => matchesAny(f, result.paths.security)));
+  // Every security file carries auth, so a file that imports one handles auth too (one hop only).
+  const riskOf = (f) => [...ev.riskOf(f), ...ev.specsOf(f).flatMap((spec) => resolve(f, spec)).filter((t) => security.has(t)).slice(0, 1).map((t) => ['auth', t])];
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, { ...ev, riskOf }, verify)]));
   // Written by people after the first run: created when missing, never replaced.
   const peopleFiles = [
     ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s])]),

@@ -669,8 +669,9 @@ function createFileReader(read) {
   return (file) => {
     if (!cache.has(file)) {
       const code = CODE_EXT.test(file) && !isTestFile(file) ? stripComments((read(file) || '').slice(0, 16384)) : '';
-      const imports = findImports(code, lineIndex(code)).filter((im) => !im.spec.startsWith('.')).map((im) => ({ spec: bare(im.spec), line: im.line }));
-      cache.set(file, { imports, useServer: /^\s*['"]use server['"]/.test(code) });
+      const found = findImports(code, lineIndex(code));
+      const imports = found.filter((im) => !im.spec.startsWith('.')).map((im) => ({ spec: bare(im.spec), line: im.line }));
+      cache.set(file, { specs: found.map((im) => im.spec), imports, useServer: /^\s*['"]use server['"]/.test(code), authWords: /auth|session|token/i.test(code) });
     }
     return cache.get(file);
   };
@@ -682,7 +683,8 @@ function createFileReader(read) {
 const FILE_RULES = [
   { section: 'api', libs: ROUTER_LIBS, test: (f) => /(^|\/)app\/(.+\/)?route\.[cm]?[jt]s$|(^|\/)pages\/api\//.test(f), note: 'route handler' },
   { section: 'backend', libs: [], test: (f, x, ui) => x.useServer || (!ui && /\.server\.[cm]?[jt]s$|(^|\/)server\/|(^|\/)(actions|data|mutations|queries)\.[cm]?[jt]s$/.test(f)), note: 'server-only file' },
-  { section: 'security', libs: AUTH_LIBS, test: (f) => /(^|\/)(middleware|proxy|ability)\.[cm]?[jt]s$|(^|\/)lib\/auth[^/]*|(^|\/)oauth\//.test(f), note: 'auth file' },
+  // A middleware or proxy is auth only when its code names auth, a session or a token: an i18n-only one is not.
+  { section: 'security', libs: AUTH_LIBS, test: (f, x) => /(^|\/)ability\.[cm]?[jt]s$|(^|\/)lib\/auth[^/]*|(^|\/)oauth\//.test(f) || (x.authWords && /(^|\/)(middleware|proxy)\.[cm]?[jt]s$/.test(f)), note: 'auth file' },
 ];
 
 // Top-level folders a root config file points into ("./biome-plugins/x.grit"
@@ -755,6 +757,7 @@ export function gatherEvidence(files, read) {
     importOf,
     fileSection,
     riskOf,
+    specsOf: (f) => facts(f).specs,
     configRefs: configRefs(files, read),
     unread: [...unitUnread, ...declared.unread, ...(owners?.unread || []), ...attrs.unread].sort((a, b) => cmp(a.file, b.file) || (a.line || 0) - (b.line || 0) || cmp(a.reason, b.reason)),
   };

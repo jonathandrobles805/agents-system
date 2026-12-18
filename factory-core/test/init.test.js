@@ -235,7 +235,7 @@ const webApp = {
   'apps/web/src/features/poll/data.ts': "import { prisma } from '@acme/db';\n",
   'apps/web/src/features/poll/queries.ts': "import { useState } from 'react';\n",
   'apps/web/src/features/poll/ability.ts': 'export const can = 1;\n',
-  'apps/web/src/proxy.ts': 'export const config = {};\n',
+  'apps/web/src/proxy.ts': "import { getSession } from './lib/auth';\n",
   'apps/web/src/lib/auth.ts': "import { betterAuth } from 'better-auth';\n",
   'apps/web/src/lib/format.ts': 'export const f = 1;\n',
 };
@@ -262,7 +262,7 @@ test('row 1: route handlers, server-only files and auth files inside a ui app go
   assert.ok(r.sections.api.paths.includes('apps/web/src/app/api/**'), r.sections.api.paths.join(' '));
   const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
   assert.equal(prov.entries.find((e) => e.pattern === 'apps/web/src/proxy.ts').status, 'proposed');
-  assert.ok(r.log.some((l) => l.includes('proposed: apps/web/src/proxy.ts (1 file) -> security')), r.log.join('\n'));
+  assert.ok(r.log.some((l) => l.startsWith('  proposed: security: 2 files by auth file under apps/web/src/') && l.includes('proxy.ts')), r.log.join('\n'));
 });
 
 test('row 2: packages, dot and tool folders, translations and root config files all get a section', () => {
@@ -347,4 +347,46 @@ test('row 12: the review list shows every item: empty sections, unplaced, propos
   assert.deepEqual(lines.map(kind), [...lines.map(kind)].sort((a, b) => a - b), lines.join('\n'));
   assert.match(r.log[i], /\((\d+) item/);
   assert.equal(Number(/\((\d+) item/.exec(r.log[i])[1]), lines.length);
+});
+
+test('review list: proposed placements are grouped by rule and folder; the provenance keeps each one', () => {
+  const files = { ...webApp };
+  for (let i = 0; i < 6; i++) {
+    files[`apps/web/src/features/f${i}/actions.ts`] = '"use server";\n';
+    files[`apps/web/src/features/f${i}/view.tsx`] = 'export const V = 1;\n';
+  }
+  const r = run(files);
+  const lines = r.log.filter((l) => /^ {2}proposed: /.test(l));
+  assert.ok(!lines.some((l) => l.includes('f0/actions.ts (1 file)')), lines.join('\n'));
+  assert.ok(lines.some((l) => /proposed: backend: 7 files by "use server" under apps\/web\/src\/features\/, e\.g\. /.test(l)), lines.join('\n'));
+  const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
+  for (let i = 0; i < 6; i++) assert.ok(prov.entries.some((e) => e.pattern === `apps/web/src/features/f${i}/actions.ts` && e.status === 'proposed'));
+});
+
+test('auth through local imports: one hop from a security file, never tests', () => {
+  const { root } = run({
+    ...webApp,
+    'apps/web/tsconfig.json': { compilerOptions: { paths: { '@/*': ['./src/*'] } } },
+    'apps/web/src/trpc/trpc.ts': "import { initTRPC } from '@trpc/server';\nimport { auth } from '@/lib/auth';\n",
+    'apps/web/src/features/keys/list.ts': "import { auth } from '../../lib/auth';\n",
+    'apps/web/src/features/keys/far.ts': "import { list } from './list';\n",
+    'apps/web/src/features/keys/list.test.ts': "import { auth } from '../../lib/auth';\n",
+  });
+  const tags = (id, f) => JSON.parse(readFileSync(join(root, `factory/cards/${id}.json`), 'utf8')).risk.filter((x) => matchesAny(f, x.paths)).flatMap((x) => x.tags);
+  assert.deepEqual(tags('api', 'apps/web/src/trpc/trpc.ts'), ['auth']);
+  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/list.ts'), ['auth']);
+  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/far.ts'), []);
+  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/list.test.ts'), []);
+});
+
+test('middleware and proxy files are security only when they touch auth', () => {
+  const r = run({
+    ...webApp,
+    'apps/web/src/proxy.ts': "import createMiddleware from 'next-intl/middleware';\nexport default createMiddleware({ locales: ['en'] });\n",
+    'apps/admin/package.json': { name: 'admin', dependencies: { next: '15' } },
+    'apps/admin/src/components/A.tsx': '',
+    'apps/admin/src/middleware.ts': 'export function middleware(req) { return req.cookies.get("session"); }\n',
+  });
+  assert.equal(r.owner('apps/web/src/proxy.ts'), 'ui');
+  assert.equal(r.owner('apps/admin/src/middleware.ts'), 'security');
 });
