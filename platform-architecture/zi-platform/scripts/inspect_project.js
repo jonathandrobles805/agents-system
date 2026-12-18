@@ -148,14 +148,35 @@ function resolveJs(project, fromFile, spec, files) {
   return candidatesFor(base).find((c) => files.has(c)) ?? null;
 }
 
+// tsconfig files allow comments and trailing commas. Strings are skipped, so "**/*.ts" is not read as a comment.
+function stripJsonComments(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      out += '\n';
+    } else if (ch === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2);
+      if (i < 0) break;
+      i += 1;
+    } else out += ch;
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
+}
+
 // Path aliases from tsconfig.json or jsconfig.json, such as "@/*": ["./src/*"].
 function loadAliases(project, files) {
   const aliases = [];
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
     if (!files.has(name)) continue;
     try {
-      const text = fs.readFileSync(path.join(project, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"])\/\/.*$/gm, '$1').replace(/,(\s*[}\]])/g, '$1');
-      const options = JSON.parse(text).compilerOptions ?? {};
+      const options = JSON.parse(stripJsonComments(fs.readFileSync(path.join(project, name), 'utf8'))).compilerOptions ?? {};
       const baseUrl = options.baseUrl ?? '.';
       for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
         aliases.push({ prefix: pattern.replace(/\*$/, ''), wildcard: pattern.endsWith('*'), targets: targets.map((t) => toPosix(path.normalize(path.join(baseUrl, t.replace(/\*$/, ''))))) });

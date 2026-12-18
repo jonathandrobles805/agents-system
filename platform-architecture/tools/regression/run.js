@@ -397,7 +397,7 @@ add('S-7', 'Real code in src/build/ is in the map; a root build/ folder is not',
 
 add('S-8', 'TypeScript .js imports and @/ path aliases are resolved', async () => {
   const project = makeProject({
-    'tsconfig.json': '{\n  // comments are allowed here\n  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] }, },\n}\n',
+    'tsconfig.json': '{\n  // comments are allowed here\n  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] }, },\n  /* a block comment */\n  "include": ["**/*.ts", ".next/types/**/*.ts"],\n}\n',
     'src/a.ts': "import { b } from './b.js';\nimport { c } from '@/lib/c';\n",
     'src/b.ts': 'export const b = 1;\n',
     'src/lib/c.ts': 'export const c = 2;\n',
