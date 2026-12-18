@@ -198,6 +198,44 @@ add('WF-3', 'Two workflows of the same kind count once', async () => {
   return { ok: problems.some((x) => x.includes('traces 2 kinds')), detail: problems.join(' | ') };
 });
 
+// Item 3: the five coverage checks.
+async function validCoverage() {
+  const { COVERAGE_CHECKS } = await R();
+  const ev = [{ type: 'code', file: 'src/server.js', line: 1, quote: "require('express')" }];
+  return Object.fromEntries(Object.keys(COVERAGE_CHECKS).map((id) => [id, { status: 'covered', summary: 'covered by FACT-001', refs: ['FACT-001'], evidence: ev }]));
+}
+const coverageData = async (coverage) => ({ coverage, facts: [{ id: 'FACT-001' }], problems: [], open_questions: [], owner_answers: [] });
+
+add('COV-0', 'Ten complete coverage entries pass', async () => {
+  const problems = (await R()).coverageProblems(await coverageData(await validCoverage()));
+  return { ok: problems.length === 0, detail: problems.join(' | ') };
+});
+add('COV-1', 'A missing coverage check fails', async () => {
+  const c = await validCoverage();
+  delete c.stride_repudiation;
+  const problems = (await R()).coverageProblems(await coverageData(c));
+  return { ok: problems.some((x) => x.includes('"stride_repudiation" is missing')), detail: problems.join(' | ') };
+});
+add('COV-2', '"Covered" with no links, or a link to nothing, fails', async () => {
+  const c = await validCoverage();
+  c.data_lifecycle.refs = [];
+  c.trust_boundaries.refs = ['FACT-404'];
+  const problems = (await R()).coverageProblems(await coverageData(c));
+  return { ok: problems.some((x) => x.includes('data_lifecycle: "covered" must link')) && problems.some((x) => x.includes('FACT-404, which does not exist')), detail: problems.join(' | ') };
+});
+add('COV-3', '"Not applicable" with no checkable evidence fails', async () => {
+  const c = await validCoverage();
+  c.deployment_reality = { status: 'not_applicable', summary: 'not relevant', evidence: [{ type: 'other' }] };
+  const problems = (await R()).coverageProblems(await coverageData(c));
+  return { ok: problems.some((x) => x.includes('deployment_reality: "not applicable" needs evidence')), detail: problems.join(' | ') };
+});
+add('COV-4', '"Unknown" with no owner answer fails', async () => {
+  const c = await validCoverage();
+  c.failure_observability = { status: 'unknown', summary: 'not known', evidence: [{ type: 'owner', answer: 'ANS-999', quote: 'not sure at all' }] };
+  const problems = (await R()).coverageProblems(await coverageData(c));
+  return { ok: problems.some((x) => x.includes('failure_observability: "unknown" needs the owner')), detail: problems.join(' | ') };
+});
+
 async function runScripts() {
   let failed = 0;
   for (const c of SCRIPT_CASES) {

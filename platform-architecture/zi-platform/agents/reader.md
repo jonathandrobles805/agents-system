@@ -54,9 +54,23 @@ Every part, data item, hosting item, used dependency and key action step needs a
 | `absent` | The scan found no signal, and you found nothing either | `{"type": "scan", "category": "<id>"}` |
 | `unknown` | Only the owner can say | Leave it for the main skill: write the catalog's owner questions in `reader-notes.json` under `ask_owner` |
 
-Write a one- or two-sentence `summary` for each. A category the scan found signals for cannot be `absent`.
+Write a one- or two-sentence `summary` for each. A category the scan found signals for cannot be `absent`. Facts and problems you write for the catalog and coverage go in `phase-1.json` too (`FACT-...` and `PROB-...`), each with evidence.
 
-**3. `architecture/data/reader-notes.json`**, for what you saw but cannot prove, so the main skill can ask the owner:
+Data models come from the current schema (for example `schema.prisma` or the latest state), never from the first migration.
+
+**3. The `coverage` in `architecture/data/phase-1.json`**: ten checks every Phase 1 must answer. Write a fact or problem for what you find, then link it.
+
+| Check | Find |
+|---|---|
+| `data_lifecycle` | How long each store keeps data, and what deleting really removes (look for TTLs, retention settings, delete code, soft deletes) |
+| `trust_boundaries` | Every way data comes in; which endpoints need no sign-in; which fields the client sets (IP, time, user agent, IDs) and could fake |
+| `failure_observability` | For each outside service and store: what happens when it fails, whether errors are swallowed, and how anyone would notice (logs at the default level, metrics, health checks that test dependencies) |
+| `deployment_reality` | What each environment runs and from which branch or tag (CI files), and what lives outside the repository |
+| `stride_spoofing`, `stride_tampering`, `stride_repudiation`, `stride_information_disclosure`, `stride_denial_of_service`, `stride_elevation_of_privilege` | One entry per threat: where this system is open to it, or why it is not |
+
+Each entry: `status` (`covered`, `not_applicable` or `unknown`), a short `summary`, `refs` (the FACT, PROB or Q IDs that cover it, required for `covered`) and `evidence` (the lines, or scan, that show it). Use `not_applicable` only with evidence that it cannot happen here. Leave `unknown` ones for the owner, with the question in `reader-notes.json` under `ask_owner`.
+
+**4. `architecture/data/reader-notes.json`**, for what you saw but cannot prove, so the main skill can ask the owner:
 
 ```json
 {

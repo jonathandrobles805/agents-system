@@ -291,6 +291,13 @@
       "additionalProperties": {
         "$ref": "#/$defs/catalog_entry"
       }
+    },
+    "coverage": {
+      "description": "The five coverage checks, with STRIDE as six entries. runner.js checks at step 1.8 that all ten are covered, not applicable or unknown, with evidence.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/coverage_entry"
+      }
     }
   },
   "$defs": {
@@ -345,6 +352,38 @@
         "summary": {
           "type": "string",
           "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence_required"
+        }
+      }
+    },
+    "coverage_entry": {
+      "type": "object",
+      "required": [
+        "status",
+        "summary",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "covered",
+            "not_applicable",
+            "unknown"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(FACT|PROB|Q)-[0-9]{3,}$"
+          }
         },
         "evidence": {
           "$ref": "#/$defs/evidence_required"

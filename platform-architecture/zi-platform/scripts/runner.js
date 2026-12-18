@@ -233,6 +233,45 @@ export async function catalogProblems(p, data, pathKind) {
   return problems;
 }
 
+// The five coverage checks. STRIDE is split into its six threats, so none can hide behind the others.
+export const COVERAGE_CHECKS = {
+  data_lifecycle: 'How long each store keeps data, and what deletion really removes',
+  trust_boundaries: 'Every way data comes in, who can write without signing in, and what the client controls, including fake data',
+  failure_observability: 'What happens when each outside service fails, and how anyone would notice lost data',
+  deployment_reality: 'What each environment runs, from which branch or tag, and what lives outside the repository',
+  stride_spoofing: 'STRIDE spoofing: pretending to be another user or system',
+  stride_tampering: 'STRIDE tampering: changing data or code without permission',
+  stride_repudiation: 'STRIDE repudiation: doing something with no record of who did it',
+  stride_information_disclosure: 'STRIDE information disclosure: data reaching someone who should not see it',
+  stride_denial_of_service: 'STRIDE denial of service: making the platform unavailable',
+  stride_elevation_of_privilege: 'STRIDE elevation of privilege: gaining rights one should not have',
+};
+
+export function coverageProblems(data) {
+  const problems = [];
+  const ids = new Set([...(data.facts ?? []), ...(data.problems ?? []), ...(data.open_questions ?? [])].map((x) => x.id));
+  const answers = new Set((data.owner_answers ?? []).map((a) => a.id));
+  for (const [id, what] of Object.entries(COVERAGE_CHECKS)) {
+    const entry = data.coverage?.[id];
+    if (!entry) {
+      problems.push(`coverage: "${id}" is missing (${what}).`);
+      continue;
+    }
+    if (entry.status === 'covered') {
+      if (!(entry.refs ?? []).length) problems.push(`coverage ${id}: "covered" must link the facts, problems or questions that cover it, in refs.`);
+      for (const ref of entry.refs ?? []) if (!ids.has(ref)) problems.push(`coverage ${id}: links ${ref}, which does not exist.`);
+    }
+    if (entry.status === 'not_applicable' && !entry.evidence.some((e) => e.type === 'code' || e.type === 'scan' || e.type === 'owner')) {
+      problems.push(`coverage ${id}: "not applicable" needs evidence the Verifier can check.`);
+    }
+    if (entry.status === 'unknown' && !entry.evidence.some((e) => e.type === 'owner' && answers.has(e.answer))) {
+      problems.push(`coverage ${id}: "unknown" needs the owner's answer, cited as owner evidence.`);
+    }
+  }
+  for (const id of Object.keys(data.coverage ?? {})) if (!(id in COVERAGE_CHECKS)) problems.push(`coverage: "${id}" is not a coverage check.`);
+  return problems;
+}
+
 // ---------- the checks named in flow.json ----------
 
 function loadData(p, problems) {
@@ -370,6 +409,7 @@ export const CHECKS = {
     const data = loadData(ctx.p, problems);
     if (!data) return problems;
     problems.push(...(await catalogProblems(ctx.p, data, ctx.progress.path)));
+    problems.push(...coverageProblems(data));
     duplicateIds(data.problems, 'problems', problems);
     for (const prob of data.problems) {
       if (prob.where.file && !exists(path.join(ctx.p.project, prob.where.file))) problems.push(`${prob.id}: ${prob.where.file} does not exist.`);

@@ -131,6 +131,8 @@ List what is wrong today in `problems`. Each needs:
 
 **The catalog must be complete here.** Every one of the 16 categories in `references/discovery-catalog.md` is present, absent or unknown, with evidence. On an existing project the Reader filled most of it; finish the `unknown` ones from the owner's answers. On an idea, fill it from the interview: what the owner plans is `present` (owner evidence), what they rule out is `absent` (owner evidence), and what they have not decided is `unknown` (owner evidence).
 
+**The ten coverage checks must be complete here too**: data lifecycle, trust boundaries, failure and observability, deployment reality, and the six STRIDE threats (`stride_spoofing` and so on). Each is `covered` (linking the facts, problems or questions that cover it), `not_applicable` (with evidence it cannot happen here) or `unknown` (with the owner's answer). On an idea, cover them from the interview.
+
 **No fixes.** The format has no field for one, and the effect describes the harm, not the cure. Fixes are designed in Phase 3, once the needs are known; a fix chosen now would skip that.
 
 ## Step 1.9: Is every claim proven?
