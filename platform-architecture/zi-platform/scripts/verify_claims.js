@@ -89,7 +89,14 @@ export function collectClaims(project) {
   const scan = readJson(p.scan);
   const ctx = { map, scan, withheld: withheldLines(map), answers: new Map((data?.owner_answers ?? []).map((a) => [a.id, a])) };
   const claims = [];
-  const add = (id, kind, claim, evidence) => claims.push({ id, kind, claim, evidence: describeEvidence(project, evidence, ctx) });
+  // Two claims can share a natural id, such as two connections between the same parts (one reads, one writes).
+  // Each gets its own id, so every claim has its own verdict and none is skipped.
+  const used = new Map();
+  const add = (id, kind, claim, evidence) => {
+    const n = (used.get(id) ?? 0) + 1;
+    used.set(id, n);
+    claims.push({ id: n === 1 ? id : `${id}#${n}`, kind, claim, evidence: describeEvidence(project, evidence, ctx) });
+  };
 
   if (today) {
     for (const x of today.parts) add(x.id, 'part', `${x.name} (${x.kind}) exists. Its job: ${x.job}`, x.evidence);

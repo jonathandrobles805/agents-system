@@ -436,6 +436,18 @@ add('S-13', 'The schema accepts "imported" as true, false or null, and nothing e
   return { ok: direct[0] === 0 && direct[1] === 0 && direct[2] === 0 && direct[3] > 0, detail: JSON.stringify(direct) };
 });
 
+add('VER-6', 'Two connections between the same parts each get their own claim and verdict', async () => {
+  const project = copyProject('shop-api');
+  const ev = [{ type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" }];
+  writeJson(path.join(project, 'architecture', 'today.json'), {
+    parts: [{ id: 'PART-a', name: 'A', kind: 'module', job: 'x', evidence: ev }, { id: 'PART-b', name: 'B', kind: 'store', job: 'y', evidence: ev }],
+    connections: [{ from: 'PART-a', to: 'PART-b', kind: 'reads', evidence: ev }, { from: 'PART-a', to: 'PART-b', kind: 'writes', evidence: ev }],
+    data: [], hosting: [], dependencies: [], key_actions: [], workflows_absent: [],
+  });
+  const ids = (await load('verify_claims.js')).collectClaims(project).map((c) => c.id).filter((id) => id.startsWith('CONN-'));
+  return { ok: ids.length === 2 && new Set(ids).size === 2, detail: ids.join(', ') };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };
