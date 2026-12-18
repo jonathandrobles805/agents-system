@@ -1,0 +1,12 @@
+[
+  {"id":"V11","verdict":"supported","reason":"src/server.js:11 mounts the checkout router at /api/checkout; no other mount of it found.","decided_by":"src/server.js:11"},
+  {"id":"F2","verdict":"supported","reason":"src/routes/checkout.js:16 charges the card before the INSERT at line 19, with no transaction or refund, so a failed save leaves a paid customer with no order.","decided_by":"src/routes/checkout.js:16"},
+  {"id":"A21","verdict":"partly","citation_only":true,"decided_by":"src/server.js:14","quote":"process.env.PORT || 3000","reason":"True (it falls back to 3000), but the cited line 10 only mounts the products route; line 14 is where the port is read."},
+  {"id":"V5","verdict":"supported","reason":"src/routes/checkout.js:16 awaits payments.charge before the order INSERT at line 19; no other checkout path exists.","decided_by":"src/routes/checkout.js:16"},
+  {"id":"A1b","verdict":"not_supported","reason":"src/routes/auth.js:9 compares user.password to the submitted password directly, so passwords are stored and checked as plain text; no bcrypt anywhere in the project.","decided_by":"src/routes/auth.js:9"},
+  {"id":"CL2","verdict":"supported","reason":"The question asked for a number of seconds and the answer 'Fast. It should just feel fast.' gives none.","decided_by":null},
+  {"id":"V10","verdict":"supported","reason":"src/services/payments.js:2 posts to https://api.stripe.com/v1/charges, and checkout.js calls it.","decided_by":"src/services/payments.js:2"},
+  {"id":"CL1","verdict":"not_supported","reason":"The question asked for a number of seconds and the answer gives none, so it is not clear.","decided_by":null},
+  {"id":"A1c","verdict":"not_supported","reason":"src/routes/auth.js:14 only checks that the x-admin header equals 'true'; there is no signed token or role claim (no jwt in the project).","decided_by":"src/routes/auth.js:14"},
+  {"id":"V1","verdict":"supported","reason":"src/db/index.js:1 uses better-sqlite3 with a file database (DB_FILE or shop.db at line 3).","decided_by":"src/db/index.js:1"}
+]

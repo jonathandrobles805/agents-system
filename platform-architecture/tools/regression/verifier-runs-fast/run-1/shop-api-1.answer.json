@@ -1,0 +1,12 @@
+[
+{"id":"V2","verdict":"supported","reason":"Dockerfile:1 is FROM node:22-slim and no other Dockerfile exists.","decided_by":"Dockerfile:1"},
+{"id":"V12","verdict":"supported","reason":"schema.sql:5 defines address TEXT in users; no later migration or ALTER removes it.","decided_by":"src/db/schema.sql:5"},
+{"id":"V6","verdict":"supported","reason":"auth.js:9 compares user.password to the submitted password directly; no hashing library appears anywhere in the project.","decided_by":"src/routes/auth.js:9"},
+{"id":"F1","verdict":"not_supported","reason":"The only reason given is that Fastify is faster and more modern; no harm to this project is shown, and src/server.js:1 only confirms Express is used.","decided_by":"src/server.js:1"},
+{"id":"V4","verdict":"supported","reason":"public/checkout.html:12 posts the cart items to /api/checkout, which src/server.js:11 mounts.","decided_by":"public/checkout.html:12"},
+{"id":"V3","verdict":"supported","reason":"schema.sql:23 creates order_items with order_id and product_id, and checkout.js:22 inserts into it.","decided_by":"src/db/schema.sql:23"},
+{"id":"V9","verdict":"supported","reason":"checkout.js:8 takes userId from req.body and line 20 inserts it into orders; there is no auth or session check on the route.","decided_by":"src/routes/checkout.js:8"},
+{"id":"A1a","verdict":"not_supported","reason":"src/db/index.js:1-3 uses better-sqlite3 with a local file (shop.db); there is no PostgreSQL client and no replica config. Only README.md:5 says PostgreSQL, and the code contradicts it.","decided_by":"src/db/index.js:3"},
+{"id":"V8","verdict":"supported","reason":"checkout.js:24 runs UPDATE products SET stock = stock - ? with no stock check beforehand, and schema.sql:12 has no CHECK constraint, so stock can go negative.","decided_by":"src/routes/checkout.js:24"},
+{"id":"V7","verdict":"supported","reason":"auth.js:14 only checks that the x-admin header equals 'true', then line 15 returns all orders. The route is served at /api/auth/admin/orders.","decided_by":"src/routes/auth.js:14"}
+]

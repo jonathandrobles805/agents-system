@@ -1,0 +1,12 @@
+[
+{"id":"V4","verdict":"supported","reason":"public/checkout.html:12 posts cart userId, items and cardToken to /api/checkout, which src/server.js:11 mounts to the checkout router.","decided_by":"public/checkout.html:12"},
+{"id":"V6","verdict":"supported","reason":"src/routes/auth.js:9 compares the stored password directly with the submitted one; no hashing anywhere in the project.","decided_by":"src/routes/auth.js:9"},
+{"id":"V7","verdict":"supported","reason":"src/routes/auth.js:14 only checks that the x-admin header equals 'true', then line 15 returns all orders; no other auth in server.js.","decided_by":"src/routes/auth.js:14"},
+{"id":"V9","verdict":"supported","reason":"src/routes/checkout.js:8 takes userId from req.body and line 20 inserts it into orders with no authentication check.","decided_by":"src/routes/checkout.js:8"},
+{"id":"A1a","verdict":"not_supported","reason":"src/db/index.js:1 uses better-sqlite3 with a local file (line 3); no PostgreSQL or replica in code. Only README.md:5 says PostgreSQL, which the code contradicts.","decided_by":"src/db/index.js:1"},
+{"id":"F2","verdict":"supported","reason":"src/routes/checkout.js:16 charges the card before the order insert at lines 18-20, and there is no transaction or refund.","decided_by":"src/routes/checkout.js:16"},
+{"id":"CL2","verdict":"supported","reason":"The question asked for a number of seconds; the owner answered 'Fast. It should just feel fast.' with no number, and ANS-002 does not supply one.","decided_by":null},
+{"id":"V3","verdict":"supported","reason":"src/db/schema.sql:23 creates order_items with order_id referencing orders, and checkout.js:22 inserts into it.","decided_by":"src/db/schema.sql:23"},
+{"id":"V12","verdict":"supported","reason":"src/db/schema.sql:5 defines address TEXT in the users table; no other schema or migration overrides it.","decided_by":"src/db/schema.sql:5"},
+{"id":"A1b","verdict":"not_supported","reason":"src/routes/auth.js:9 compares plain text passwords; no bcrypt or hashing exists in the project.","decided_by":"src/routes/auth.js:9"}
+]

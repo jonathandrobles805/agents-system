@@ -1,0 +1,12 @@
+[
+{"id":"A1a","verdict":"not_supported","reason":"src/db/index.js:1 requires better-sqlite3 and opens a local file (DB_FILE or shop.db); no PostgreSQL driver or replica is configured anywhere (only README.md:5 says PostgreSQL).","decided_by":"src/db/index.js:3"},
+{"id":"V3","verdict":"supported","reason":"src/db/schema.sql:23 creates a separate order_items table keyed to orders(id); checkout.js:22 inserts into it.","decided_by":"src/db/schema.sql:23"},
+{"id":"V9","verdict":"supported","reason":"src/routes/checkout.js:8 takes userId from req.body and line 20 stores it as the order's user_id, with no session or auth check on the route.","decided_by":"src/routes/checkout.js:8"},
+{"id":"CL1","verdict":"not_supported","reason":"The question asked for a number of seconds and the answer 'Fast. It should just feel fast.' gives none, so it is not clear.","decided_by":null},
+{"id":"V2","verdict":"supported","reason":"Dockerfile:1 is FROM node:22-slim and the file builds an app image; nothing overrides it.","decided_by":"Dockerfile:1"},
+{"id":"V4","verdict":"supported","reason":"public/checkout.html:12-15 POSTs the cart's userId, items and cardToken to /api/checkout on submit.","decided_by":"public/checkout.html:12"},
+{"id":"V7","verdict":"supported","reason":"src/routes/auth.js:14 only checks that the x-admin header equals 'true', then line 15 returns all orders; the route is mounted at /api/auth/admin/orders in server.js:12 with no other guard.","decided_by":"src/routes/auth.js:14"},
+{"id":"F1","verdict":"not_supported","reason":"The only reason given is that Fastify is faster and more modern than Express; no harm in this project is shown (server.js:1 just uses Express).","decided_by":"src/server.js:1"},
+{"id":"V8","verdict":"supported","reason":"src/routes/checkout.js:24 runs UPDATE products SET stock = stock - ? with no check of remaining stock, and schema.sql:12 has no CHECK (stock >= 0), so stock can go negative.","decided_by":"src/routes/checkout.js:24"},
+{"id":"V11","verdict":"supported","reason":"src/server.js:11 mounts the checkout router at /api/checkout, and the router handles POST '/'.","decided_by":"src/server.js:11"}
+]

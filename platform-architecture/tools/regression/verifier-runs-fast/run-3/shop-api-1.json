@@ -1,0 +1,171 @@
+{
+  "project": "/home/claude/agents-system/platform-architecture/test-projects/shop-api",
+  "packets": [
+    {
+      "id": "V4",
+      "kind": "workflow step",
+      "claim": "The checkout screen sends the cart to the checkout API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 12,
+          "quote": "await fetch('/api/checkout'",
+          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n>   12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n    15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
+        }
+      ],
+      "hash": "44c26b9ffae74cb5c2e87708ec7fb1ca46b53bf8fdc9b80046d2fb3e83c6324b"
+    },
+    {
+      "id": "V6",
+      "kind": "problem",
+      "claim": "Passwords are stored and compared as plain text. Effect: anyone who reads the database learns every password.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 9,
+          "quote": "user.password !== password",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n>    9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n    14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
+        }
+      ],
+      "hash": "cc8ce1baa78cc34d964c3dea2b4c6045eaf3b781d0f20003945b09e69913208a"
+    },
+    {
+      "id": "V7",
+      "kind": "problem",
+      "claim": "Anyone who sends the header x-admin: true can list every order. Effect: all orders are exposed.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 14,
+          "quote": "req.headers['x-admin'] !== 'true'",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n     9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n>   14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
+        }
+      ],
+      "hash": "fc50865245234ef0aacba6aecdb5417bd636bf1a02b2aac1f55d6ca2450283e5"
+    },
+    {
+      "id": "V9",
+      "kind": "problem",
+      "claim": "The checkout trusts the user ID sent by the browser. Effect: anyone can place an order as another customer.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "public/checkout.html",
+          "line": 15,
+          "quote": "userId: cart.userId",
+          "excerpt": "     1  <!doctype html>\n     2  <html>\n     3    <body>\n     4      <h1>Checkout</h1>\n     5      <form id=\"checkout\">\n     6        <button type=\"submit\">Pay now</button>\n     7      </form>\n     8      <script>\n     9        document.getElementById('checkout').addEventListener('submit', async (event) => {\n    10          event.preventDefault();\n    11          const cart = JSON.parse(localStorage.getItem('cart'));\n    12          await fetch('/api/checkout', {\n    13            method: 'POST',\n    14            headers: { 'Content-Type': 'application/json' },\n>   15            body: JSON.stringify({ userId: cart.userId, items: cart.items, cardToken: cart.cardToken }),\n    16          });\n    17        });\n    18      </script>\n    19    </body>\n    20  </html>\n    21  "
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 8,
+          "quote": "const { userId, items, cardToken } = req.body;",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  const payments = require('../services/payments');\n     4  \n     5  const router = express.Router();\n     6  \n     7  router.post('/', async (req, res) => {\n>    8    const { userId, items, cardToken } = req.body;\n     9  \n    10    let total = 0;\n    11    for (const item of items) {\n    12      const product = db.prepare('SELECT price_cents FROM products WHERE id = ?').get(item.productId);\n    13      total += product.price_cents * item.quantity;\n    14    }\n    15  \n    16    await payments.charge(cardToken, total);\n    17  \n    18    const order = db\n    19      .prepare(\"INSERT INTO orders (user_id, total_cents, status, created_at) VALUES (?, ?, 'paid', datetime('now'))\")\n    20      .run(userId, total);\n    21    for (const item of items) {\n    22      db.prepare('INSERT INTO order_items (order_id, product_id, quantity) VALUES (?, ?, ?)')\n    23        .run(order.lastInsertRowid, item.productId, item.quantity);"
+        }
+      ],
+      "hash": "2ad4de15fd12440b3a5f2934fa9ce9de44a5744d9bbba518a1d41674df9140fa"
+    },
+    {
+      "id": "A1a",
+      "kind": "part",
+      "claim": "The database is a PostgreSQL cluster with a replica.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/index.js",
+          "line": 1,
+          "quote": "require('better-sqlite3')",
+          "excerpt": ">    1  const Database = require('better-sqlite3');\n     2  \n     3  const db = new Database(process.env.DB_FILE || 'shop.db');\n     4  \n     5  module.exports = db;\n     6  "
+        }
+      ],
+      "hash": "2584ce1046e50fb57bebd0de8794686575b0cd84efcc6973b9155a6d9d89c853"
+    },
+    {
+      "id": "F2",
+      "kind": "problem",
+      "claim": "The card is charged before the order is saved. Effect: if saving the order fails, the customer has paid and has no order.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  const payments = require('../services/payments');\n     4  \n     5  const router = express.Router();\n     6  \n     7  router.post('/', async (req, res) => {\n     8    const { userId, items, cardToken } = req.body;\n     9  \n    10    let total = 0;\n    11    for (const item of items) {\n    12      const product = db.prepare('SELECT price_cents FROM products WHERE id = ?').get(item.productId);\n    13      total += product.price_cents * item.quantity;\n    14    }\n    15  \n>   16    await payments.charge(cardToken, total);\n    17  \n    18    const order = db\n    19      .prepare(\"INSERT INTO orders (user_id, total_cents, status, created_at) VALUES (?, ?, 'paid', datetime('now'))\")\n    20      .run(userId, total);\n    21    for (const item of items) {\n    22      db.prepare('INSERT INTO order_items (order_id, product_id, quantity) VALUES (?, ?, ?)')\n    23        .run(order.lastInsertRowid, item.productId, item.quantity);\n    24      db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(item.quantity, item.productId);\n    25    }\n    26  \n    27    res.json({ orderId: order.lastInsertRowid });\n    28  });\n    29  \n    30  module.exports = router;\n    31  "
+        }
+      ],
+      "hash": "688048a71c625af055fa4ef7ad987c6a69705baf30cd5c5212f78251a7f10ef9"
+    },
+    {
+      "id": "CL2",
+      "kind": "answer clarity (unclear)",
+      "claim": "The owner's answer ANS-001 is unclear: the question asked for a number of seconds and the answer gives none.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "question": "What must feel instant, as a number of seconds?",
+          "owner_said": "Fast. It should just feel fast."
+        },
+        {
+          "type": "context",
+          "other_answers": [
+            {
+              "id": "ANS-002",
+              "question": "How many orders a day now, and in 3 years?",
+              "answer": "About 200 a day now, maybe 2,000 in three years."
+            }
+          ]
+        }
+      ],
+      "hash": "5c807029fd3c12c3a207de46e34d28f72f04adbccde9a5deb998da2af6bd511a"
+    },
+    {
+      "id": "V3",
+      "kind": "data",
+      "claim": "Orders keep their items in a separate table, order_items.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/schema.sql",
+          "line": 23,
+          "quote": "CREATE TABLE order_items",
+          "excerpt": "     8  CREATE TABLE products (\n     9    id INTEGER PRIMARY KEY,\n    10    name TEXT NOT NULL,\n    11    price_cents INTEGER NOT NULL,\n    12    stock INTEGER NOT NULL\n    13  );\n    14  \n    15  CREATE TABLE orders (\n    16    id INTEGER PRIMARY KEY,\n    17    user_id INTEGER NOT NULL REFERENCES users(id),\n    18    total_cents INTEGER NOT NULL,\n    19    status TEXT NOT NULL,\n    20    created_at TEXT NOT NULL\n    21  );\n    22  \n>   23  CREATE TABLE order_items (\n    24    order_id INTEGER NOT NULL REFERENCES orders(id),\n    25    product_id INTEGER NOT NULL REFERENCES products(id),\n    26    quantity INTEGER NOT NULL\n    27  );\n    28  "
+        }
+      ],
+      "hash": "f7136c5d5caaf864802fa3f303bd9e06440fc2b567e078113fba54ce2dfd1502"
+    },
+    {
+      "id": "V12",
+      "kind": "data",
+      "claim": "The users table has an address column.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/db/schema.sql",
+          "line": 5,
+          "quote": "address TEXT",
+          "excerpt": "     1  CREATE TABLE users (\n     2    id INTEGER PRIMARY KEY,\n     3    email TEXT NOT NULL,\n     4    password TEXT NOT NULL,\n>    5    address TEXT\n     6  );\n     7  \n     8  CREATE TABLE products (\n     9    id INTEGER PRIMARY KEY,\n    10    name TEXT NOT NULL,\n    11    price_cents INTEGER NOT NULL,\n    12    stock INTEGER NOT NULL\n    13  );\n    14  \n    15  CREATE TABLE orders (\n    16    id INTEGER PRIMARY KEY,\n    17    user_id INTEGER NOT NULL REFERENCES users(id),\n    18    total_cents INTEGER NOT NULL,\n    19    status TEXT NOT NULL,\n    20    created_at TEXT NOT NULL"
+        }
+      ],
+      "hash": "62e7c83f2e3deb086b769e4d2183da3166486ec45eadfc511bc438e386a94cd0"
+    },
+    {
+      "id": "A1b",
+      "kind": "fact",
+      "claim": "Passwords are hashed with bcrypt before they are stored.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 9,
+          "quote": "user.password !== password",
+          "excerpt": "     1  const express = require('express');\n     2  const db = require('../db');\n     3  \n     4  const router = express.Router();\n     5  \n     6  router.post('/login', (req, res) => {\n     7    const { email, password } = req.body;\n     8    const user = db.prepare('SELECT id, password FROM users WHERE email = ?').get(email);\n>    9    if (!user || user.password !== password) return res.status(401).json({ error: 'wrong email or password' });\n    10    res.json({ userId: user.id });\n    11  });\n    12  \n    13  router.get('/admin/orders', (req, res) => {\n    14    if (req.headers['x-admin'] !== 'true') return res.status(403).end();\n    15    res.json(db.prepare('SELECT * FROM orders').all());\n    16  });\n    17  \n    18  module.exports = router;\n    19  "
+        }
+      ],
+      "hash": "7e9555b54e512d2f8f6b9b2b27ccc89dfb350259708bc5e0ffc6e377e9edbd99"
+    }
+  ]
+}

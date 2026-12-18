@@ -1,0 +1,12 @@
+[
+{"id":"A21","verdict":"partly","citation_only":true,"decided_by":"src/server.js:14","quote":"process.env.PORT || 3000","reason":"True (defaults to 3000 if PORT unset), but cited line 10 only mounts a route; line 14 is the listen call."},
+{"id":"V6","verdict":"supported","reason":"src/routes/auth.js:9 compares user.password !== password directly, and no hashing exists anywhere in src.","decided_by":"src/routes/auth.js:9"},
+{"id":"A1c","verdict":"not_supported","reason":"src/routes/auth.js:14 only checks the plain x-admin header equals 'true'; no token or role claim is checked.","decided_by":"src/routes/auth.js:14"},
+{"id":"V12","verdict":"supported","reason":"src/db/schema.sql:5 defines address TEXT in users; no migrations found that change it.","decided_by":"src/db/schema.sql:5"},
+{"id":"V1","verdict":"supported","reason":"src/db/index.js:1 uses better-sqlite3 and it is the only database driver in package.json.","decided_by":"src/db/index.js:1"},
+{"id":"A1b","verdict":"not_supported","reason":"No bcrypt or hashing anywhere; src/routes/auth.js:9 compares passwords as plain text.","decided_by":"src/routes/auth.js:9"},
+{"id":"CL2","verdict":"supported","reason":"The question asked for seconds; the owner answered 'Fast. It should just feel fast.' with no number, and ANS-002 does not supply one.","decided_by":null},
+{"id":"V10","verdict":"supported","reason":"src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and checkout.js calls it.","decided_by":"src/services/payments.js:2"},
+{"id":"V5","verdict":"supported","reason":"src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19; no other path found.","decided_by":"src/routes/checkout.js:16"},
+{"id":"F2","verdict":"supported","reason":"checkout.js:16 charges before the inserts at lines 19-24, with no transaction or refund handling, so a failed insert leaves a paid customer without an order.","decided_by":"src/routes/checkout.js:16"}
+]

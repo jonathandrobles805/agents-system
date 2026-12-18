@@ -1,0 +1,12 @@
+[
+{"id":"V8","verdict":"supported","reason":"src/routes/checkout.js:24 decrements stock with no check, and src/db/schema.sql:12 declares 'stock INTEGER NOT NULL' with no CHECK constraint, so it can go below zero.","decided_by":"src/routes/checkout.js:24"},
+{"id":"A21","verdict":"partly","citation_only":true,"decided_by":"src/server.js:14","quote":"process.env.PORT || 3000","reason":"True (it falls back to 3000), but the cited line 10 only mounts the products router; line 14 is where the port is set."},
+{"id":"F1","verdict":"not_supported","reason":"The only reason given is that a different framework (Fastify) exists and is faster or newer; no harm to this project is shown (src/server.js:1 just shows Express is used).","decided_by":"src/server.js:1"},
+{"id":"CL1","verdict":"not_supported","reason":"The question asked for a number of seconds and the owner answered 'Fast. It should just feel fast.', which gives no number, so it is not clear.","decided_by":null},
+{"id":"V2","verdict":"supported","reason":"Dockerfile:1 is 'FROM node:22-slim' and nothing else in the Dockerfile overrides it.","decided_by":"Dockerfile:1"},
+{"id":"V11","verdict":"supported","reason":"src/server.js:11 mounts the checkout router at /api/checkout and no other mount of it exists.","decided_by":"src/server.js:11"},
+{"id":"V10","verdict":"supported","reason":"src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and checkout.js calls payments.charge.","decided_by":"src/services/payments.js:2"},
+{"id":"V5","verdict":"supported","reason":"src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19.","decided_by":"src/routes/checkout.js:16"},
+{"id":"V1","verdict":"supported","reason":"src/db/index.js:1 and :3 open a better-sqlite3 database file (shop.db by default); no other data store found.","decided_by":"src/db/index.js:1"},
+{"id":"A1c","verdict":"not_supported","reason":"src/routes/auth.js:14 only checks that the request header x-admin equals 'true'; there is no signed token or role claim, and anyone can send the header.","decided_by":"src/routes/auth.js:14"}
+]
