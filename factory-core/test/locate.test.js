@@ -259,7 +259,7 @@ test('factory locate: a Not in this goal row "<Kind>s other than ..." drops that
   assert.equal(of('src/emails/send.ts').class, 'Should change', 'a file the goal names as evidence stays');
 });
 
-test('factory locate: Verify only never holds lockfiles, Docker, CI or editor files, and past its stated cap keeps only users of a changed name', () => {
+test('factory locate: Verify only never holds lockfiles, Docker, CI or editor files, and lists every linked, using or mentioning file past the pool in rank order under a stated top cutoff', () => {
   const users = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/use/u${i}.ts`, `import { alpha } from '../lib/a';\nexport const u${i} = alpha;\n`]));
   const texts = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/txt/t${i}.ts`, `export const t${i} = 'alpha';\n`]));
   const infra = { 'pnpm-lock.yaml': 'alpha: 1\n', Dockerfile: 'RUN alpha\n', 'docker-compose.yml': 'alpha: 1\n', '.github/workflows/ci.yml': 'alpha: 1\n', '.vscode/settings.json': '{ "alpha": 1 }\n' };
@@ -267,10 +267,11 @@ test('factory locate: Verify only never holds lockfiles, Docker, CI or editor fi
   runCli(root, ['map', 'build']);
   const { j, of } = locate(root, [goal(root)]);
   for (const f of Object.keys(infra)) assert.notEqual(of(f)?.class, 'Verify only', f);
-  assert.deepEqual(j.verify_cap, { cap: 20, formula: 'ranks up to 4 x the Should budget (5), plus every user of a changed name' });
-  assert.ok(Object.keys(users).every((f) => of(f).class !== 'No impact'), 'a user of a changed name is never cut');
-  assert.ok(Object.keys(texts).some((f) => /^over the Verify-only cap/.test(of(f).why) && of(f).class === 'No impact'));
-  assert.match(runCli(root, ['locate', 'goal.md']).out, /Verify-only cap 20 \(ranks up to 4 x the Should budget/);
+  assert.deepEqual(j.verify_top, { cutoff: 20, formula: '4 x the Should budget (5)' });
+  assert.ok([...Object.keys(users), ...Object.keys(texts)].every((f) => of(f).class !== 'No impact'), 'a linked, using or mentioning file is never No impact');
+  const ranks = j.entries.filter((e) => e.class === 'Verify only' && e.rank).map((e) => e.rank);
+  assert.deepEqual([ranks.length > 40, ranks, j.entries.find((e) => e.class === 'Verify only').rank], [true, [...ranks].sort((x, y) => x - y), 6], 'ranked first, in rank order');
+  assert.match(runCli(root, ['locate', 'goal.md']).out, /Verify-only top 20 \(4 x the Should budget \(5\)\): ranks 6-20/);
 });
 
 test('factory locate: new UI text in the acceptance criteria puts the source locale file of the touched package in Should, evidence i18n', () => {

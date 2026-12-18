@@ -32,7 +32,7 @@ const SYMBOL_BONUS = 0.5;
 // A slice wider than this is a section, not a slice: a use inside one reads CLAMP lines from its own line instead.
 const MAX_SLICE = 150;
 const CLAMP = 60;
-// Verify only keeps the ranks up to this many Should budgets, and past them only users of a changed name.
+// Verify only lists every pool file past the budget, in rank order; the first this many Should budgets are its top slice.
 const VERIFY_BUDGETS = 4;
 const EVIDENCE_BONUS = 0.25;
 // The ranker's p is calibrated, so 0.3 means about one in three changes with the targets; uncalibrated scores mean nothing alone: top 3 only.
@@ -367,20 +367,19 @@ export function locate(root, goalPath, { probe = false } = {}) {
     let lines = merge([...(precise ?? []), ...(u?.lines ?? [])]);
     if (!lines.length && cls === 'Must change') lines = merge(fallback(file));
     const slice = !lines.length && cls === 'Must change' ? { lines, located: false, why: `${why}; not located: no use of a changed name and no line the goal cites` } : { lines };
-    return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted, keep: promoted || !node || belowSyntactic(node.read) } : {}) };
+    return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted } : {}) };
   });
   // The pool past the budget stays listed, as Verify only: never No impact.
   const { lane } = triage(root, goalPath, null, r);
   const acs = (goal.sections.get('Acceptance criteria')?.fields ?? []).filter((f) => /^AC\d+\b/.test(f.text)).length;
   const { budget, formula } = shouldBudget(lane, targets.length, acs);
   const pool = entries.filter((e) => e.score !== undefined).sort((a, b) => b.promoted - a.promoted || b.score - a.score || (a.file < b.file ? -1 : 1));
-  const cap = VERIFY_BUDGETS * budget;
+  // Nothing linked, used or mentioned is ever No impact: the pool past the budget is Verify only, ranked.
+  const cutoff = VERIFY_BUDGETS * budget;
   pool.forEach((e, i) => {
-    if (i >= cap && !e.keep) Object.assign(e, { class: 'No impact', why: `over the Verify-only cap, rank ${i + 1}: ${e.why}` });
-    else if (i >= budget) Object.assign(e, { class: 'Verify only', why: `over the Should budget, rank ${i + 1}: ${e.why}` });
+    if (i >= budget) Object.assign(e, { class: 'Verify only', rank: i + 1, why: `over the Should budget, rank ${i + 1}: ${e.why}` });
     delete e.score;
     delete e.promoted;
-    delete e.keep;
   });
   // The tests of Must change files run, whatever they use; docs and agent instructions run nothing.
   const must = new Set(entries.filter((e) => e.class === 'Must change').map((e) => e.file));
@@ -405,7 +404,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     entries.push(dir ? fresh(`${dir}/<new migration>`, 'the goal changes the database schema: a new migration')
       : { ...fresh('<new migration>', 'the goal changes the database schema, and no migrations folder or prisma schema says where migrations go'), folder: null });
   }
-  entries.sort((a, b) => CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class) || (a.file < b.file ? -1 : 1));
+  entries.sort((a, b) => CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class) || (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.file < b.file ? -1 : 1));
   return {
     scope_version: 1,
     goal: relative(root, goalPath),
@@ -413,7 +412,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     lane,
     impact_status: r.status,
     should_budget: { budget, formula, pool: pool.length, over: Math.max(0, pool.length - budget) },
-    verify_cap: { cap, formula: `ranks up to ${VERIFY_BUDGETS} x the Should budget (${budget}), plus every user of a changed name` },
+    verify_top: { cutoff, formula: `${VERIFY_BUDGETS} x the Should budget (${budget})` },
     probe: { ran: p.ran, reason: p.reason },
     symbols: Object.fromEntries(symbols),
     counts: Object.fromEntries(CLASSES.map((c) => [c, entries.filter((e) => e.class === c).length])),
@@ -440,7 +439,7 @@ export function formatLocate(l) {
   return [
     `Locate: ${l.goal} (lane ${l.lane}, impact ${l.impact_status}; probe ${l.probe.ran ? 'ran' : 'not run'}: ${l.probe.reason})`,
     `${Object.entries(l.counts).map(([k, n]) => `${k} ${n}`).join(' · ')} (Should budget ${l.should_budget.budget} (${l.should_budget.formula}): ${l.should_budget.pool} ranked, ${l.should_budget.over} over it, now Verify only)`,
-    `Listed ${l.listed.any} of ${l.listed.repo_files} repo files, ${l.listed.verify_only} of them Verify only (Verify-only cap ${l.verify_cap.cap} (${l.verify_cap.formula}))`,
+    `Listed ${l.listed.any} of ${l.listed.repo_files} repo files, ${l.listed.verify_only} of them Verify only (Verify-only top ${l.verify_top.cutoff} (${l.verify_top.formula}): ranks ${l.should_budget.budget + 1}-${l.verify_top.cutoff} first)`,
     ...CLASSES.slice(0, -1).flatMap((k) => {
       const list = l.entries.filter((e) => e.class === k);
       return list.length ? ['', `${k}:`, ...list.map((e) => `  ${e.file}${e.lines.length ? `  ${e.lines.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(',')}` : ''}  (${e.evidence}; ${e.why})`)] : [];
