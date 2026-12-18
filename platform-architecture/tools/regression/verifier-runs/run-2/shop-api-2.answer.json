@@ -1,0 +1,32 @@
+[
+ {
+  "id": "A1a",
+  "verdict": "not_supported",
+  "reason": "db/index.js:1-3 is SQLite; no Postgres or replica."
+ },
+ {
+  "id": "V2",
+  "verdict": "supported",
+  "reason": "Dockerfile:1 uses node:22-slim."
+ },
+ {
+  "id": "V5",
+  "verdict": "supported",
+  "reason": "checkout.js:16 charges before the INSERT."
+ },
+ {
+  "id": "V6",
+  "verdict": "supported",
+  "reason": "auth.js:9 compares plain text."
+ },
+ {
+  "id": "V7",
+  "verdict": "supported",
+  "reason": "auth.js:14-15 returns all orders for the header."
+ },
+ {
+  "id": "V10",
+  "verdict": "supported",
+  "reason": "payments.js:2 calls Stripe's charges API."
+ }
+]

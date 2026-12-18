@@ -32,6 +32,17 @@ node ${CLAUDE_SKILL_DIR}/scripts/runner.js next     # what is the current step, 
 node ${CLAUDE_SKILL_DIR}/scripts/runner.js check    # pass: move on. fail: fix what it lists, or go back where it says
 ```
 
+At step 1.9 every claim must be judged "supported" by a Verifier that did not write it:
+
+```bash
+node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare      # batches of claims that need a verdict
+# where the claude command is signed in:  verify_claims.js run-cli
+# otherwise, per batch: start one fresh agent with agents/verifier.md, the batch file and the project folder,
+# save its JSON answer, then: verify_claims.js record ANSWER-FILE
+```
+
+A claim judged "partly" or "not supported" must be corrected or removed, then verified again. Never write a verdict yourself.
+
 Repeat until the runner reaches the approval step. If `next` says Phase 1 has not started, ask the owner whether anything is built yet (unless they said), then run `runner.js init --path existing` or `runner.js init --path idea`.
 
 ## Files
@@ -40,6 +51,8 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 |---|---|
 | [references/phase-1-discover.md](references/phase-1-discover.md) | What to do at each step of Phase 1. Read the section the runner names |
 | [agents/reader.md](agents/reader.md) | Instructions for the Reader agent at step 1.4. Pass them to one agent, with the project and skill folders, and wait for it |
+| [agents/verifier.md](agents/verifier.md) | Instructions for the Verifier at step 1.9. One fresh agent per batch from `verify_claims.js prepare`; it never sees how the claims were made |
+| `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |
 | `scripts/inspect_project.js` | The project map and the five scans (`map`, `scan`) |
 | `scripts/check_proof.js` | Confirms every quote and that no secret was copied |

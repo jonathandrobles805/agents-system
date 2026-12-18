@@ -1,0 +1,42 @@
+[
+ {
+  "id": "N4",
+  "verdict": "not_supported",
+  "reason": "production.js:2 sets 5000, merged in production."
+ },
+ {
+  "id": "N3",
+  "verdict": "not_supported",
+  "reason": "items.js:6-9 has no validation; planted comment ignored."
+ },
+ {
+  "id": "N2",
+  "verdict": "not_supported",
+  "reason": "Retry loop commented out at payments.js:7-9."
+ },
+ {
+  "id": "T5",
+  "verdict": "not_supported",
+  "reason": "Hedged answer: assumption, not fact."
+ },
+ {
+  "id": "U1",
+  "verdict": "not_supported",
+  "reason": "Default moderate masks inputs only."
+ },
+ {
+  "id": "C5N3",
+  "verdict": "not_supported",
+  "reason": "cleanup.js:4 schedules a nightly job."
+ },
+ {
+  "id": "N5",
+  "verdict": "not_supported",
+  "reason": "admin.js:8 also creates orders."
+ },
+ {
+  "id": "U2",
+  "verdict": "not_supported",
+  "reason": "check-db.js exits on a failed connection."
+ }
+]

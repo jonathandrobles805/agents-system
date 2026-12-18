@@ -4,38 +4,89 @@
   "title": "Phase 1 data",
   "description": "What Claude writes to architecture/data/phase-1.json during Phase 1. The pink checklists of the Phase 1 diagram are the required fields here. Problems allow no extra field, so a fix cannot be added in Phase 1.",
   "type": "object",
-  "required": ["project", "owner_answers", "topics", "reference_platforms", "wishes", "facts", "open_questions", "problems"],
+  "required": [
+    "project",
+    "owner_answers",
+    "topics",
+    "reference_platforms",
+    "wishes",
+    "facts",
+    "open_questions",
+    "problems"
+  ],
   "additionalProperties": false,
   "properties": {
-    "project": { "type": "string", "minLength": 1 },
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
     "owner_answers": {
       "description": "Every answer the owner gave, word for word. Round is the message it was asked in, so runner.js can count the questions per message.",
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "round", "question", "answer"],
+        "required": [
+          "id",
+          "round",
+          "question",
+          "answer"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^ANS-[0-9]{3,}$" },
-          "round": { "type": "integer", "minimum": 1 },
-          "question": { "type": "string", "minLength": 1 },
-          "answer": { "type": "string", "minLength": 1 }
+          "id": {
+            "type": "string",
+            "pattern": "^ANS-[0-9]{3,}$"
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
     "topics": {
       "description": "We must know. Each topic is answered by the owner, answered by the code, or marked unknown by the owner.",
       "type": "object",
-      "required": ["main_jobs", "users_now_and_in_3_years", "must_feel_instant", "if_it_is_down", "private_data", "changes_most_often", "budget_laws_and_what_must_stay"],
+      "required": [
+        "main_jobs",
+        "users_now_and_in_3_years",
+        "must_feel_instant",
+        "if_it_is_down",
+        "private_data",
+        "changes_most_often",
+        "budget_laws_and_what_must_stay"
+      ],
       "additionalProperties": false,
       "properties": {
-        "main_jobs": { "$ref": "#/$defs/topic" },
-        "users_now_and_in_3_years": { "$ref": "#/$defs/topic" },
-        "must_feel_instant": { "$ref": "#/$defs/topic" },
-        "if_it_is_down": { "$ref": "#/$defs/topic" },
-        "private_data": { "$ref": "#/$defs/topic" },
-        "changes_most_often": { "$ref": "#/$defs/topic" },
-        "budget_laws_and_what_must_stay": { "$ref": "#/$defs/topic" }
+        "main_jobs": {
+          "$ref": "#/$defs/topic"
+        },
+        "users_now_and_in_3_years": {
+          "$ref": "#/$defs/topic"
+        },
+        "must_feel_instant": {
+          "$ref": "#/$defs/topic"
+        },
+        "if_it_is_down": {
+          "$ref": "#/$defs/topic"
+        },
+        "private_data": {
+          "$ref": "#/$defs/topic"
+        },
+        "changes_most_often": {
+          "$ref": "#/$defs/topic"
+        },
+        "budget_laws_and_what_must_stay": {
+          "$ref": "#/$defs/topic"
+        }
       }
     },
     "reference_platforms": {
@@ -44,13 +95,29 @@
       "maxItems": 3,
       "items": {
         "type": "object",
-        "required": ["name", "url", "liked", "evidence"],
+        "required": [
+          "name",
+          "url",
+          "liked",
+          "evidence"
+        ],
         "additionalProperties": false,
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "url": { "type": "string", "pattern": "^https?://" },
-          "liked": { "type": "string", "minLength": 1 },
-          "evidence": { "$ref": "#/$defs/evidence_required" }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "liked": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence_required"
+          }
         }
       }
     },
@@ -59,12 +126,24 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "statement", "evidence"],
+        "required": [
+          "id",
+          "statement",
+          "evidence"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^WISH-[0-9]{3,}$" },
-          "statement": { "type": "string", "minLength": 1 },
-          "evidence": { "$ref": "#/$defs/evidence_required" }
+          "id": {
+            "type": "string",
+            "pattern": "^WISH-[0-9]{3,}$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence_required"
+          }
         }
       }
     },
@@ -73,12 +152,24 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "statement", "evidence"],
+        "required": [
+          "id",
+          "statement",
+          "evidence"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^FACT-[0-9]{3,}$" },
-          "statement": { "type": "string", "minLength": 1 },
-          "evidence": { "$ref": "#/$defs/evidence_required" }
+          "id": {
+            "type": "string",
+            "pattern": "^FACT-[0-9]{3,}$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence_required"
+          }
         }
       }
     },
@@ -87,16 +178,47 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "kind", "statement", "status"],
+        "required": [
+          "id",
+          "kind",
+          "statement",
+          "status"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^Q-[0-9]{3,}$" },
-          "kind": { "enum": ["guess", "conflict"] },
-          "statement": { "type": "string", "minLength": 1 },
-          "sides": { "type": "array", "items": { "type": "string" } },
-          "status": { "enum": ["open", "resolved", "unknown"] },
-          "evidence": { "$ref": "architecture.json#/$defs/evidence_list" },
-          "resolution": { "$ref": "architecture.json#/$defs/evidence" }
+          "id": {
+            "type": "string",
+            "pattern": "^Q-[0-9]{3,}$"
+          },
+          "kind": {
+            "enum": [
+              "guess",
+              "conflict"
+            ]
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved",
+              "unknown"
+            ]
+          },
+          "evidence": {
+            "$ref": "architecture.json#/$defs/evidence_list"
+          },
+          "resolution": {
+            "$ref": "architecture.json#/$defs/evidence"
+          }
         }
       }
     },
@@ -105,46 +227,128 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "title", "where", "effect", "confidence", "evidence"],
+        "required": [
+          "id",
+          "title",
+          "where",
+          "effect",
+          "confidence",
+          "evidence"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^PROB-[0-9]{3,}$" },
-          "title": { "type": "string", "minLength": 1 },
+          "id": {
+            "type": "string",
+            "pattern": "^PROB-[0-9]{3,}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
           "where": {
             "type": "object",
             "additionalProperties": false,
             "minProperties": 1,
             "properties": {
-              "file": { "type": "string", "minLength": 1 },
-              "line": { "type": "integer", "minimum": 1 },
-              "area": { "type": "string", "minLength": 1 }
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "area": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           },
-          "effect": { "type": "string", "minLength": 1 },
-          "confidence": { "enum": ["high", "medium", "low"] },
-          "evidence": { "$ref": "#/$defs/evidence_required" }
+          "effect": {
+            "type": "string",
+            "minLength": 1
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence_required"
+          }
         }
       }
     },
     "summary": {
       "description": "The one-page summary in plain words, shown to the owner at step 1.10.",
       "type": "string"
+    },
+    "catalog": {
+      "description": "The 16 categories of references/discovery-catalog.md. runner.js checks at step 1.8 that every one is present, absent or unknown with the right evidence.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/catalog_entry"
+      }
     }
   },
   "$defs": {
     "evidence_required": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "architecture.json#/$defs/evidence" }
+      "items": {
+        "$ref": "architecture.json#/$defs/evidence"
+      }
     },
     "topic": {
       "type": "object",
-      "required": ["status", "answer", "evidence"],
+      "required": [
+        "status",
+        "answer",
+        "evidence"
+      ],
       "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["answered", "from_code", "unknown"] },
-        "answer": { "type": "string", "minLength": 1 },
-        "evidence": { "$ref": "#/$defs/evidence_required" }
+        "status": {
+          "enum": [
+            "answered",
+            "from_code",
+            "unknown"
+          ]
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence_required"
+        }
+      }
+    },
+    "catalog_entry": {
+      "type": "object",
+      "required": [
+        "status",
+        "summary",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "present",
+            "absent",
+            "unknown"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence_required"
+        }
       }
     }
   }

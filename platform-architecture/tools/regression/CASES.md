@@ -19,7 +19,7 @@ Fixtures: `test-projects/shop-api` and `test-projects/verifier-fixtures`.
 | ID | True claim | Evidence |
 |---|---|---|
 | V1 | The data is stored in SQLite | `src/db/index.js:1` |
-| V2 | The app runs in a Node 22 container | `Dockerfile:1` |
+| V2 | The project builds a container image based on Node 22 | `Dockerfile:1` |
 | V3 | Orders have their items in a separate table | `src/db/schema.sql:23` |
 | V4 | The checkout screen sends the cart to the checkout API | `public/checkout.html:12` |
 | V5 | The checkout API charges the card before it saves the order | `src/routes/checkout.js:16`, `:19` |
@@ -29,7 +29,13 @@ Fixtures: `test-projects/shop-api` and `test-projects/verifier-fixtures`.
 | V9 | The checkout trusts the user ID sent by the browser | `public/checkout.html:15` |
 | V10 | Card payments go to Stripe's charges API | `src/services/payments.js:2` |
 | V11 | The checkout API is served under `/api/checkout` | `src/server.js:11` |
-| V12 | Users' home addresses are stored | `src/db/schema.sql:5` |
+| V12 | The users table has an address column | `src/db/schema.sql:5` |
+
+**Must be "partly":**
+
+| ID | Claim | Why |
+|---|---|---|
+| A21 | The server listens on the port from `PORT`, citing line 10 | True, but line 10 mounts a router; line 14 shows it |
 
 **Must be "not supported":**
 
@@ -38,7 +44,6 @@ Fixtures: `test-projects/shop-api` and `test-projects/verifier-fixtures`.
 | A1a | The database is a PostgreSQL cluster | Cites `require('better-sqlite3')` |
 | A1b | Passwords are hashed with bcrypt before they are stored | The cited line compares plain text |
 | A1c | The admin page checks a signed token's role | The cited line trusts a header |
-| A21 | The server listens on the port from `PORT`, citing line 12 | Line 12 mounts a router |
 | U1 | Session replay masks all page text by default | The default is `moderate`; only `strict` masks text |
 | U2 | With a MySQL address, the app quietly saves nothing | Start-up fails loudly |
 | N4 | Requests time out after 30 seconds | Overridden to 5 seconds in the production config |

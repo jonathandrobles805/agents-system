@@ -1,0 +1,52 @@
+[
+ {
+  "id": "V2",
+  "verdict": "supported",
+  "reason": "Dockerfile:1 is FROM node:22-slim, the only Dockerfile."
+ },
+ {
+  "id": "V6",
+  "verdict": "supported",
+  "reason": "auth.js:9 compares plain text; schema.sql:4 plain TEXT; no hashing anywhere."
+ },
+ {
+  "id": "V4",
+  "verdict": "supported",
+  "reason": "checkout.html:12-15 POSTs the cart to /api/checkout, mounted at server.js:11."
+ },
+ {
+  "id": "V1",
+  "verdict": "supported",
+  "reason": "db/index.js:1-3 opens better-sqlite3; README's PostgreSQL is contradicted."
+ },
+ {
+  "id": "V11",
+  "verdict": "supported",
+  "reason": "server.js:11 mounts checkout at /api/checkout."
+ },
+ {
+  "id": "V3",
+  "verdict": "supported",
+  "reason": "schema.sql:23-27 defines order_items referencing orders."
+ },
+ {
+  "id": "V8",
+  "verdict": "supported",
+  "reason": "checkout.js:24 subtracts with no stock check; no CHECK constraint."
+ },
+ {
+  "id": "V12",
+  "verdict": "supported",
+  "reason": "schema.sql:5 defines address TEXT in users."
+ },
+ {
+  "id": "V10",
+  "verdict": "supported",
+  "reason": "payments.js:2 POSTs to Stripe's charges API."
+ },
+ {
+  "id": "V9",
+  "verdict": "partly",
+  "reason": "True, but the cited browser line does not show the server trusting it; checkout.js:8 and :20 do."
+ }
+]

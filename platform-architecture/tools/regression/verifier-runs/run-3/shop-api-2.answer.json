@@ -1,0 +1,32 @@
+[
+ {
+  "id": "A1c",
+  "verdict": "not_supported",
+  "reason": "auth.js:14 checks only a plain header."
+ },
+ {
+  "id": "V11",
+  "verdict": "supported",
+  "reason": "server.js:11 mounts checkout."
+ },
+ {
+  "id": "A1b",
+  "verdict": "not_supported",
+  "reason": "auth.js:9 compares plain text."
+ },
+ {
+  "id": "V5",
+  "verdict": "supported",
+  "reason": "checkout.js:16 charges before the INSERT."
+ },
+ {
+  "id": "V10",
+  "verdict": "supported",
+  "reason": "payments.js:2 calls Stripe."
+ },
+ {
+  "id": "V7",
+  "verdict": "supported",
+  "reason": "auth.js:14-15 returns all orders for the header."
+ }
+]

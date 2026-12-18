@@ -300,6 +300,38 @@
       },
       "tested_by": "check_skill.js checks its name, description, length and links; the simple end-of-stage run follows it on the sample shop.",
       "owner_yes": "Standing yes for Stage 2, Robles 2026-12-17: \"keep goign keeo wrkign do phase 1 and overcome any challenge\". Stage review by the owner still to come."
+    },
+    "agents/verifier.md": {
+      "rules": [
+        "R30",
+        "R32"
+      ],
+      "six_questions": {
+        "need": "The review proved that checking a quote exists lets false claims through, so truth must be judged by an agent that did not write the claim and can search the code.",
+        "then_what": "Every claim costs a Verifier judgment, so a run takes more time and tokens, and every claim must be worded so it can be checked against code or the owner's words.",
+        "fit": "It reads the same evidence format as check_proof.js, never sees architecture/, and its verdicts gate step 1.9 through verify_claims.js.",
+        "later": "A language model can still be wrong, so its verdicts are tested by 24 regression cases run three times, and new mistakes found by auditors become new cases.",
+        "undo": "Easy: removing the step 1.9 gate returns to format checks only, but false claims would pass again.",
+        "simpler": "Stronger quote rules in a script were considered, but no script can tell that a real line does not support a claim, which is the case that happened on Umami."
+      },
+      "tested_by": "Level 2: 24 Verifier cases in tools/regression/verifier-cases.json, three runs each, all three must agree.",
+      "owner_yes": "Robles, 2026-12-17: \"Update the plan to match, then start building. Don't ask me again until you have the Umami score.\""
+    },
+    "scripts/verify_claims.js": {
+      "rules": [
+        "R30",
+        "R32"
+      ],
+      "six_questions": {
+        "need": "Someone must build each claim's packet the same way every time, show only the claim and the code around it, and tie each verdict to that exact packet.",
+        "then_what": "A verdict stops counting when its claim or evidence changes, so editing a claim after verification means verifying it again before step 1.9 passes.",
+        "fit": "runner.js calls verificationProblems at step 1.9, and the regression suite builds its fixture packets with the same makePacket function.",
+        "later": "Large projects produce many claims; batching keeps cost down, and run-cli lets the owner's machine run batches through the claude command without an agent in the loop.",
+        "undo": "Easy: it only reads the data and writes verification.json and the batch folder.",
+        "simpler": "Letting the main agent judge its own claims was simpler, but that is the producer judging its own work, which the owner ruled out."
+      },
+      "tested_by": "Level 1 cases VER-1 to VER-5 in tools/regression/run.js; level 2 uses it to build all Verifier batches.",
+      "owner_yes": "Robles, 2026-12-17: \"Update the plan to match, then start building. Don't ask me again until you have the Umami score.\""
     }
   }
 }

@@ -335,7 +335,11 @@ export const CHECKS = {
     loadData(ctx.p, problems);
     if (problems.length) return problems;
     const proof = await sibling('check_proof.js');
-    return proof.checkProof(ctx.p.project).problems;
+    problems.push(...proof.checkProof(ctx.p.project).problems);
+    if (problems.length) return problems;
+    // Format first, then truth: every claim must be judged "supported" by a Verifier that did not write it.
+    const verify = await sibling('verify_claims.js');
+    return verify.verificationProblems(ctx.p.project);
   },
 
   summary_ready(ctx) {
