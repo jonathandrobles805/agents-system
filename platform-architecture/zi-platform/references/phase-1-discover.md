@@ -145,10 +145,10 @@ Write a summary in plain words into the `summary` field: 40 to 450 words. Cover 
 
 ## Step 1.11: Do you approve?
 
-**Never run the approve command yourself**, and never say the phase is approved until `RUNNER status` shows it. The edit guard blocks the command, and approval needs the owner's own terminal.
+Ask the owner whether they approve Phase 1. Never say it is approved until `RUNNER status` shows it.
 
-- If the owner approves, tell them to run this in their own terminal, from the project folder: `node SKILL_FOLDER/scripts/runner.js approve 1 --by THEIR-NAME`. After they confirm, run `RUNNER status` to see it recorded.
-- If the owner says no, run `RUNNER reject --note "what the owner said"`. Fix it in the data, then the proof and the summary are checked again before you ask once more.
+- If the owner types yes, run `RUNNER approve 1 --by THEIR-NAME --said "their exact words"`. It renders the readable files once more, so the approval covers exactly what the owner reads.
+- If the owner says no, run `RUNNER reject --note "what the owner said"`. Fix it in the data; the files are rendered again, and the proof and the summary are checked again before you ask once more.
 
 The approval covers the exact files. If any of them changes later, the approval no longer holds and the owner must approve again.
 

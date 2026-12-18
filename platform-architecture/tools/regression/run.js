@@ -236,6 +236,66 @@ add('COV-4', '"Unknown" with no owner answer fails', async () => {
   return { ok: problems.some((x) => x.includes('failure_observability: "unknown" needs the owner')), detail: problems.join(' | ') };
 });
 
+// Item 4: readable files always regenerated from the data.
+function atStep(project, step) {
+  const state = path.join(project, 'architecture', '.state');
+  fs.mkdirSync(state, { recursive: true });
+  writeJson(path.join(state, 'progress.json'), { format: 1, path: 'existing', step, tries: {}, blocked: null, history: [] });
+}
+const baseData = () => ({ project: 'shop', owner_answers: [{ id: 'ANS-001', round: 1, question: 'Products you like?', answer: 'None for now.' }], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [{ id: 'FACT-001', statement: 'The data is stored in SQLite.', evidence: [{ type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" }] }] });
+
+add('R-1', 'A hand edit and a data change are both replaced by the next passing step', async () => {
+  const project = copyProject('shop-api');
+  const dataFile = path.join(project, 'architecture', 'data', 'phase-1.json');
+  writeJson(dataFile, baseData());
+  const render = await load('render.js');
+  render.renderPhase1(project);
+  const findings = path.join(project, 'architecture', 'findings.md');
+  fs.appendFileSync(findings, '\nHand edit: everything is fine.\n');
+  const data = baseData();
+  data.facts.push({ id: 'FACT-002', statement: 'Card payments go to Stripe.', evidence: [{ type: 'code', file: 'src/services/payments.js', line: 2, quote: 'https://api.stripe.com/v1/charges' }] });
+  writeJson(dataFile, data);
+  atStep(project, '1.5');
+  runner(project, 'check');
+  const text = fs.readFileSync(findings, 'utf8');
+  return { ok: !text.includes('Hand edit') && text.includes('FACT-002') && render.checkRendered(project).length === 0, detail: text.slice(0, 200) };
+});
+add('R-2', 'When the owner says no, the fixed data is rendered again', async () => {
+  const project = copyProject('shop-api');
+  const dataFile = path.join(project, 'architecture', 'data', 'phase-1.json');
+  writeJson(dataFile, baseData());
+  const render = await load('render.js');
+  render.renderPhase1(project);
+  const data = baseData();
+  data.facts[0].statement = 'The data is stored in SQLite, in one local file.';
+  writeJson(dataFile, data);
+  atStep(project, '1.11');
+  const r = runner(project, 'reject', '--note', 'say it is one local file');
+  const text = fs.readFileSync(path.join(project, 'architecture', 'findings.md'), 'utf8');
+  return { ok: r.code === 0 && text.includes('in one local file'), detail: r.out.slice(0, 200) };
+});
+add('R-3', 'Products answered late reach the readable file', async () => {
+  const project = copyProject('shop-api');
+  const dataFile = path.join(project, 'architecture', 'data', 'phase-1.json');
+  const data = baseData();
+  data.topics = { main_jobs: { status: 'answered', answer: 'Sell candles.', evidence: [{ type: 'owner', answer: 'ANS-001', quote: 'None for now.' }] } };
+  writeJson(dataFile, data);
+  (await load('render.js')).renderPhase1(project);
+  data.reference_platforms = [{ name: 'Shopify', url: 'https://www.shopify.com', liked: 'simple checkout', evidence: [{ type: 'owner', answer: 'ANS-001', quote: 'None for now.' }] }];
+  writeJson(dataFile, data);
+  atStep(project, '1.5');
+  runner(project, 'check');
+  const text = fs.readFileSync(path.join(project, 'architecture', 'reference-platforms.md'), 'utf8');
+  return { ok: text.includes('Shopify'), detail: text.slice(0, 200) };
+});
+add('R-4', 'Approval with no owner words is refused', async () => {
+  const project = copyProject('shop-api');
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), baseData());
+  atStep(project, '1.11');
+  const r = runner(project, 'approve', '1', '--by', 'Robles');
+  return { ok: r.code !== 0 && r.out.includes("needs the owner's own words"), detail: r.out.trim() };
+});
+
 async function runScripts() {
   let failed = 0;
   for (const c of SCRIPT_CASES) {

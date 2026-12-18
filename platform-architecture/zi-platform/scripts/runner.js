@@ -7,8 +7,8 @@
 //   node runner.js missing                     list the topics and questions that still need the owner
 //   node runner.js status                      where the project is, and whether approvals still hold
 //   node runner.js reject --note "TEXT"        the owner said no at an approval step: record it and go back
-//   node runner.js approve 1 --by NAME         OWNER ONLY, in the owner's own terminal
-//   node runner.js resume --by NAME            OWNER ONLY: continue after three failed tries
+//   node runner.js approve 1 --by NAME --said "WORDS"   after the owner typed their yes in the chat; records their words
+//   node runner.js resume --by NAME --said "WORDS"      after the owner said to continue past three failed tries
 //   node runner.js verify                      exit 1 if an approved file changed after approval
 //
 // Every command takes --project DIR (default: the current folder). Output is plain text for Claude and the owner.
@@ -17,7 +17,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -442,7 +441,7 @@ export const CHECKS = {
 
   approved(ctx) {
     const changes = approvalChanges(ctx.p, String(ctx.step.phase));
-    if (changes === null) return ['Waiting for the owner to approve in their own terminal.'];
+    if (changes === null) return ['Waiting for the owner to say yes in the chat.'];
     return changes.map((c) => `Approval no longer holds: ${c}.`);
   },
 };
@@ -518,7 +517,7 @@ function showNext(p, progress) {
   console.log(`Do: ${step.do}`);
   if (step.writes.length) console.log(`Writes: ${step.writes.join(', ')}`);
   console.log(`Instructions: ${phase.reference}, section "Step ${step.id}"`);
-  if (step.check === 'approved') console.log('Then stop and wait. Never run the approve command yourself.');
+  if (step.check === 'approved') console.log('Then stop and wait for the owner. Run approve only after the owner types yes, with their words in --said.');
   else console.log('When it is done, run: runner.js check');
   return 0;
 }
@@ -541,11 +540,8 @@ async function runCheck(p, progress) {
   }
   if (problems.length === 0) {
     progress.tries[step.id] = 0;
-    if (step.renders?.length) {
-      const render = await sibling('render.js');
-      const written = render.renderPhase1(p.project);
-      console.log(`Rendered: ${written.join(', ')}`);
-    }
+    // Every passing step renders again, so the readable files never lag behind the data.
+    await renderAll(p);
     const next = pick(step.next, progress.path);
     progress.step = next;
     saveProgress(p, progress, 'pass', step.id);
@@ -589,16 +585,21 @@ function printMissing(p, progress) {
   console.log(`Ask at most ${MAX_QUESTIONS_PER_ROUND} questions per message.`);
 }
 
-// The owner's commands need a real terminal and a typed confirmation, so a tool call cannot run them by itself.
-async function confirmByOwner(what) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.log(`Refused: ${what} must be run by the owner in their own terminal. Claude must never run it (rule R24).`);
-    return false;
+async function renderAll(p) {
+  const render = await sibling('render.js');
+  const written = render.renderPhase1(p.project);
+  if (written.length) console.log(`Rendered: ${written.join(', ')}`);
+  return render;
+}
+
+// Approval is the owner's typed answer in the chat (plan 1.4, decision D7). Claude records it with the owner's own words.
+function ownerSaid(args, what) {
+  const said = typeof args.said === 'string' ? args.said.trim() : '';
+  if (!said) {
+    console.log(`Refused: ${what} needs the owner's own words from the chat: --said "..."`);
+    return null;
   }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise((resolve) => rl.question(`Type "yes" to confirm that you, the owner, ${what}: `, resolve));
-  rl.close();
-  return answer.trim().toLowerCase() === 'yes';
+  return said;
 }
 
 async function approve(p, progress, args) {
@@ -606,16 +607,21 @@ async function approve(p, progress, args) {
   const meta = FLOW.phases.find((ph) => String(ph.phase) === phase);
   if (!meta) return fail(`Unknown phase "${phase}". Use: runner.js approve 1 --by NAME`);
   if (!args.by) return fail('Say who approves: --by NAME');
+  const said = ownerSaid(args, `approving Phase ${phase}`);
+  if (!said) return 1;
   if (progress.step !== meta.approval_step) return fail(`Phase ${phase} is at step ${progress.step}, not at its approval step ${meta.approval_step}. Finish the steps first.`);
   const recheck = FLOW.steps.filter((s) => s.phase === meta.phase && s.id !== meta.approval_step && !['path_chosen', 'missing_listed'].includes(s.check) && (!s.path || s.path === progress.path));
   for (const step of recheck) {
     const problems = await CHECKS[step.check]({ p, progress, step });
     if (problems.length) return fail(`Cannot approve: step ${step.id} no longer passes.\n${problems.map((x) => `  - ${x}`).join('\n')}`);
   }
-  if (!(await confirmByOwner(`approve Phase ${phase} as it is now`))) return fail('Not approved.');
+  // Render once more and confirm it took, so the approval covers exactly what the owner reads.
+  const render = await renderAll(p);
+  const stale = render.checkRendered(p.project);
+  if (stale.length) return fail(`Cannot approve: the readable files do not match the data.\n${stale.map((x) => `  - ${x}`).join('\n')}`);
   const approvals = loadApprovals(p);
   const files = Object.fromEntries(listArchFiles(p).map((f) => [f, sha(path.join(p.arch, f))]));
-  approvals.phases[phase] = { by: args.by, at: now(), files };
+  approvals.phases[phase] = { by: args.by, said, at: now(), files };
   writeJson(p.approvals, approvals);
   progress.step = pick(stepById(meta.approval_step).next, progress.path);
   saveProgress(p, progress, 'approved', `phase ${phase} by ${args.by}`);
@@ -623,13 +629,14 @@ async function approve(p, progress, args) {
   return 0;
 }
 
-function reject(p, progress, args) {
+async function reject(p, progress, args) {
   const step = stepById(progress.step);
   if (!step?.on_no) return fail(`Step ${progress.step} is not an approval step, so there is nothing to reject.`);
   if (!args.note) return fail('Record what the owner said is wrong: --note "TEXT"');
   progress.step = step.on_no;
   progress.tries[step.on_no] = 0;
   saveProgress(p, progress, 'owner said no', args.note);
+  await renderAll(p);
   console.log(`Recorded: the owner said no ("${args.note}"). Fix it, then the proof and the summary are checked again.`);
   return showNext(p, progress);
 }
@@ -637,7 +644,7 @@ function reject(p, progress, args) {
 async function resume(p, progress, args) {
   if (!progress.blocked) return fail('Nothing is blocked.');
   if (!args.by) return fail('Say who decides: --by NAME');
-  if (!(await confirmByOwner(`let step ${progress.blocked.step} be tried again`))) return fail('Still blocked.');
+  if (!ownerSaid(args, 'resuming')) return 1;
   progress.tries[progress.blocked.step] = 0;
   progress.blocked = null;
   saveProgress(p, progress, 'resumed', `by ${args.by}`);
@@ -702,7 +709,7 @@ async function main() {
     case 'resume': return resume(p, requireProgress(p), args);
     case 'verify': return verify(p);
     default:
-      console.log('Commands: init, next, check, missing, status, reject, verify. Owner only: approve, resume. See the top of runner.js.');
+      console.log('Commands: init, next, check, missing, status, reject, approve, resume, verify. See the top of runner.js.');
       return 2;
   }
 }

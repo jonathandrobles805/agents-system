@@ -17,12 +17,13 @@ Understand the project and the owner's vision first, design second, choose techn
 
 ## Ground rules
 
-1. **Claude proposes, scripts check, only the owner approves.** Never run `runner.js approve` or `runner.js resume`, never write to `architecture/.state/`, and never say a phase is approved until `runner.js status` shows it. A guard blocks these while the skill is in use.
+1. **Claude proposes, scripts and the Verifier check, only the owner approves.** Run `runner.js approve` only after the owner types yes in the chat, with their words in `--said`. Never write to `architecture/.state/`, and never say a phase is approved until `runner.js status` shows it.
 2. **Evidence or it does not count.** Every claim cites a file and line with an exact quote, or the owner's recorded words. `check_proof.js` opens each one.
 3. **Today, Target and Proposed never mix.** Phase 1 writes only Today: what the code proves. What the owner asks for is a wish, not a decision.
 4. **Phase 1 is read only.** Change nothing outside `architecture/`. No fixes, no technology choices and no application code in this phase, even when the owner asks to skip ahead; see the last section of the Phase 1 instructions.
 5. **Files, not messages.** Work counts once it is saved. The `.md` files in `architecture/` are made by `render.js`; change the data, never those files.
 6. **Three tries, then the owner.** When the runner stops a step, explain what failed and wait.
+7. **The readable files are always rendered from the data.** The runner renders after every passing step and before approval.
 
 ## The loop
 
@@ -72,8 +73,8 @@ Run the scripts; do not read them unless one fails in a way its message does not
 | `missing` | Claude | Lists the unanswered topics and open questions |
 | `status` | Anyone | Shows the step and whether each approval still holds |
 | `reject --note "..."` | Claude, when the owner says no | Records why and goes back to fix it |
-| `approve 1 --by NAME` | **Owner only**, in their own terminal | Approves Phase 1 and locks its files |
-| `resume --by NAME` | **Owner only** | Lets a stopped step be tried again |
+| `approve 1 --by NAME --said "..."` | Claude, only after the owner types yes | Renders the files again, then records the approval with the owner's words |
+| `resume --by NAME --said "..."` | Claude, only after the owner says to go on | Lets a stopped step be tried again |
 
 ## What the owner sees
 

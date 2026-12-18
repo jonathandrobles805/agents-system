@@ -23,8 +23,12 @@ const TOPIC_TITLES = {
 };
 const SOURCE_WORDS = { answered: 'Owner', from_code: 'Code', unknown: 'Unknown (owner)' };
 
+const VERDICT_WORDS = { supported: 'yes', partly: 'PARTLY', not_supported: 'NO' };
+let verdicts = {};
+const verified = (id) => VERDICT_WORDS[verdicts[id]?.verdict] ?? 'not yet';
+
 const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
-const proof = (list) => (list ?? []).map((e) => (e.type === 'code' ? `\`${e.file}:${e.line}\`` : `owner ${e.answer}`)).join(', ') || 'none';
+const proof = (list) => (list ?? []).map((e) => (e.type === 'code' ? `\`${e.file}:${e.line}\`` : e.type === 'scan' ? `scan of ${e.category}` : `owner ${e.answer}`)).join(', ') || 'none';
 
 function table(headers, rows) {
   if (!rows.length) return '_None._\n';
@@ -48,9 +52,12 @@ function inventory(today, map) {
   out += `\n## Dependencies\n\n${table(['Package', 'Version', 'Used', 'Proof'], today.dependencies.map((d) => [d.name, d.version ?? '', d.used ? 'yes' : '**never imported**', proof(d.evidence)]))}`;
   out += `\n## Hosting\n\n${table(['What', 'Proof'], today.hosting.map((h) => [h.what, proof(h.evidence)]))}`;
   for (const action of today.key_actions) {
-    out += `\n## Key action: ${action.name}\n\n`;
+    out += `\n## Workflow (${String(action.type ?? 'workflow').replaceAll('_', ' ')}): ${action.name}\n\n`;
     if (action.why_this_one) out += `${action.why_this_one}\n\n`;
-    out += action.steps.map((s, i) => `${i + 1}. **${name(s.part)}**: ${s.what} (${proof(s.evidence)})`).join('\n') + '\n';
+    out += action.steps.map((s, i) => `${i + 1}. **${name(s.part)}**: ${s.what} (${proof(s.evidence)}; verified: ${verified(`${action.id}.${i + 1}`)})`).join('\n') + '\n';
+  }
+  if (today.workflows_absent?.length) {
+    out += `\n## Workflows this project does not have\n\n${table(['Kind', 'Why', 'Proof', 'Verified'], today.workflows_absent.map((w) => [w.type.replaceAll('_', ' '), w.reason, proof(w.evidence), verified(`WFABS-${w.type}`)]))}`;
   }
   return out;
 }
@@ -76,7 +83,14 @@ function references(data) {
 }
 
 function findings(data) {
-  return `# Findings\n\nFacts with proof. Guesses and conflicts are in open-questions.md.\n\n${table(['ID', 'Fact', 'Proof'], data.facts.map((f) => [f.id, f.statement, proof(f.evidence)]))}`;
+  let out = `# Findings\n\nFacts with proof. "Verified" is the Verifier's verdict. Guesses and conflicts are in open-questions.md.\n\n${table(['ID', 'Fact', 'Proof', 'Verified'], data.facts.map((f) => [f.id, f.statement, proof(f.evidence), verified(f.id)]))}`;
+  if (Object.keys(data.catalog ?? {}).length) {
+    out += `\n## Discovery catalog\n\n${table(['Category', 'Status', 'Summary', 'Proof', 'Verified'], Object.entries(data.catalog).map(([id, c]) => [id.replaceAll('_', ' '), c.status, c.summary, proof(c.evidence), verified(`CAT-${id}`)]))}`;
+  }
+  if (Object.keys(data.coverage ?? {}).length) {
+    out += `\n## Coverage checks\n\n${table(['Check', 'Status', 'Summary', 'Covered by', 'Verified'], Object.entries(data.coverage).map(([id, c]) => [id.replaceAll('_', ' '), c.status.replace('_', ' '), c.summary, (c.refs ?? []).join(', ') || proof(c.evidence), verified(`COV-${id}`)]))}`;
+  }
+  return out;
 }
 
 function openQuestions(data) {
@@ -85,7 +99,7 @@ function openQuestions(data) {
 
 function assessment(data) {
   const where = (w) => (w.file ? `\`${w.file}${w.line ? `:${w.line}` : ''}\`` : w.area);
-  return `# Initial assessment\n\nProblems found in Phase 1. No fixes yet: those are designed in Phase 3.\n\n${table(['ID', 'Problem', 'Where', 'What it causes', 'How sure', 'Proof'], data.problems.map((p) => [p.id, p.title, where(p.where), p.effect, p.confidence, proof(p.evidence)]))}`;
+  return `# Initial assessment\n\nProblems found in Phase 1. No fixes yet: those are designed in Phase 3. "Verified" is the Verifier's verdict.\n\n${table(['ID', 'Problem', 'Where', 'What it causes', 'How sure', 'Proof', 'Verified'], data.problems.map((p) => [p.id, p.title, where(p.where), p.effect, p.confidence, proof(p.evidence), verified(p.id)]))}`;
 }
 
 // ---------- rendering ----------
@@ -95,12 +109,13 @@ function phase1Files(project) {
   const today = readJson(path.join(arch, 'today.json'));
   const map = readJson(path.join(arch, 'map.json'));
   const data = readJson(path.join(arch, 'data', 'phase-1.json'));
+  verdicts = readJson(path.join(arch, 'data', 'verification.json'))?.verdicts ?? {};
   const files = {};
   if (today) files['current-system-inventory.md'] = NOTICE(['today.json', 'map.json']) + inventory(today, map);
   if (data) {
     if (Object.keys(data.topics ?? {}).length) files['project-overview.md'] = NOTICE(['data/phase-1.json']) + overview(data);
     if (data.reference_platforms?.length || Object.keys(data.topics ?? {}).length) files['reference-platforms.md'] = NOTICE(['data/phase-1.json']) + references(data);
-    if (data.facts?.length || data.open_questions?.length) {
+    if (data.facts?.length || data.open_questions?.length || Object.keys(data.catalog ?? {}).length || Object.keys(data.coverage ?? {}).length) {
       files['findings.md'] = NOTICE(['data/phase-1.json']) + findings(data);
       files['open-questions.md'] = NOTICE(['data/phase-1.json']) + openQuestions(data);
     }
