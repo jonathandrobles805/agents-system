@@ -106,6 +106,7 @@ test('plan: routing from triage and cards: owner, skills, done-check with the AC
   assert.deepEqual(task(m, 'regenerate/backend').done_check.acceptance, [], 'never on a task with no owner');
   for (const a of m.acceptance) assert.equal(m.tasks.filter((x) => x.done_check.acceptance.includes(a.id)).length, 1, `${a.id} has one primary task`);
   assert.deepEqual([m.lane, m.risk_tags, m.reviewers.forced_by_risk, m.max_review_rounds], [2, ['auth'], [{ tag: 'auth', reviewer: 'security' }], 2]);
+  assert.deepEqual(m.reviewers, JSON.parse(runCli(root, ['triage', 'goal.md', '--json']).out).reviewers, 'copied from triage exactly');
   assert.deepEqual(m.constraints, [{ from: 'goal', text: 'auth: the session check changes' }, { from: 'card backend', text: 'no side effects' }]);
   assert.deepEqual(m.acceptance.map((a) => a.id), ['AC1', 'AC2', 'AC3']);
   assert.match(m.contract_version, /^[0-9a-f]{64}$/);
@@ -138,7 +139,8 @@ test('plan: an AC goes to the task serving its surface when its Covers reach onl
   const on = (id) => [m.tasks.filter((t) => t.done_check.acceptance.includes(id)).map((t) => t.id), m.tasks.filter((t) => t.done_check.also.includes(id)).map((t) => t.id)];
   assert.deepEqual(on('AC4'), [['api/api'], ['contract/api']], 'a schema declares the name; the route implements the AC');
   assert.deepEqual(on('AC5'), [['consumers/ui'], ['backend/backend', 'api/api']]);
-  assert.deepEqual([on('AC6')[0], task(m, 'contract/api').done_check.tests], [['contract/api'], []], 'no unit test is proposed next to a schema');
+  assert.deepEqual([on('AC6')[0], task(m, 'contract/api').done_check.tests], [['contract/api'], ['src/lib/goal-ac6.test.ts']], 'a schema-only AC gets a new test where its package keeps unit tests');
+  assert.ok(task(m, 'tests/quality').files.some((f) => f.file === 'src/lib/goal-ac6.test.ts' && f.new));
 });
 
 test('plan: done-checks run each AC\'s named test, or a new one proposed where the repo keeps tests for that surface; the tests task runs them and the e2e runner', () => {
@@ -153,6 +155,20 @@ test('plan: done-checks run each AC\'s named test, or a new one proposed where t
   assert.ok(q.done_check.commands.includes(e2e) && task(m, 'consumers/ui').done_check.commands.includes(e2e) && task(m, 'api/api').done_check.commands.includes(e2e));
   assert.ok(!m.tasks.some((t) => t.done_check.commands.some((c) => c.includes('tools/shots'))), 'a runner in another package runs only for that package');
   assert.deepEqual(m.problems, []);
+});
+
+test('plan: a specialist task made only of Should change files that are ranked, or that use no changed symbol and hold no AC, folds into Verify only', () => {
+  const root = setup();
+  const g = goal(root);
+  const base = JSON.parse(runCli(root, ['locate', g, '--json']).out);
+  const withEntry = (e) => plan(root, g, { ...base, entries: [...base.entries, { file: 'src/security/permissions.js', class: 'Should change', lines: [], ...e }] });
+  for (const e of [{ symbols: ['alpha'], evidence: 'ranked' }, { symbols: [], evidence: 'syntactic' }]) {
+    const m = withEntry(e);
+    assert.ok(!m.tasks.some((t) => t.section === 'security') && m.verify_only.files.includes('src/security/permissions.js'), JSON.stringify(e));
+    assert.deepEqual(m.problems, []);
+    assert.deepEqual(checkPlan(root, m, g).errors, []);
+  }
+  assert.ok(withEntry({ symbols: ['alpha'], evidence: 'syntactic' }).tasks.some((t) => t.section === 'security'), 'a file that uses a changed symbol keeps its task');
 });
 
 test('plan: locate\'s new files become tasks in their folder\'s section; an unlocated entry keeps its reason', () => {
@@ -191,6 +207,8 @@ test('plan --check: refuses each of the 8 planted faults with a clear message', 
   };
   fault((e) => { task(e, 'consumers/ui').files = []; }, /^src\/ui\/view\.ts \(Must change\) was dropped/);
   fault((e) => { e.reviewers.forced_by_risk = []; }, /^the risk reviewer security \(auth\) was dropped/);
+  fault((e) => { e.risk_tags = ['auth', 'payments']; }, /^risk_tags auth, payments differ from triage's auth/);
+  fault((e) => { e.reviewers.forced_by_risk.push({ tag: 'payments', reviewer: 'security' }); }, /^reviewers differ from triage's/);
   fault((e) => { task(e, 'api/api').depends_on = []; task(e, 'contract/api').depends_on = ['api/api']; }, /^contract\/api depends on api\/api, a later layer/);
   fault((e) => { task(e, 'backend/backend').depends_on = ['api/api']; task(e, 'api/api').layer = 'backend'; }, /^a dependency cycle: backend\/backend → api\/api → backend\/backend$/);
   fault(() => {}, /^the goal's Contract changed since this plan \(contract_version .+\): make a new plan/, goal(root, { example: 'alpha(2)', file: 'goal2.md' }));

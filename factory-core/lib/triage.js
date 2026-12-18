@@ -4,6 +4,7 @@
 // gets the same lane.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { riskRulesFor } from './cards.js';
 import { impact } from './impact.js';
 import { classify, isWithin, loadSections } from './sections.js';
 import { parse } from './intake/check.js';
@@ -30,11 +31,16 @@ const ROW_TAGS = {
 const NO_CHANGE = /^(?:none|no change|unchanged|not changed)\b|\b(?:not (?:touched|changed|affected)|untouched|unchanged|touches no|no risk tag|leaves (?:\w+ ){0,3}alone)\b/i;
 // A [verified] row is a fact read in the code (zi-start: "the code shows the change does not touch it"), so "still" or "stays" is a verdict there too; in a decided row it may describe the change.
 const KEPT = /\b(?:still|stays?|remains?)\b/i;
+// A new entry point (Implementation rows, added Contract names) that is reached without login: a token, a signed or magic link, public, a webhook.
+const ENTRY = /route|endpoint|url|link|page|webhook/i;
+const NO_LOGIN = /\b(?:no login|without (?:a )?(?:login|logging in|signing in|an account)|unauthenticated|anonymous|tokens?|signed|one-time|magic links?|public|webhooks?)\b/i;
+// A card rule a person accepted, or one init proposed from what the file does, means the file itself defines or enforces the tag.
+const ENFORCES = (r) => r.status !== 'proposed' || /defines or enforces|declares/i.test(r.evidence ?? '');
 export const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 // A field's text without its [verified: …] or [decided: …] tag and what follows it.
 export const untagged = (t) => t.split(/\s\[(?:verified|decided|proposed|open|accepted):/)[0];
 
-/** The lane for a goal ({ changeType, compatibility, contractChanged, files, sections: what it touches, rowTags: [{ tag, row }] from Security and privacy }) and its impact answer. `prev`: an earlier lane, never lowered. */
+/** The lane for a goal ({ changeType, compatibility, contractChanged, files, sections: what it touches, rowTags: [{ tag, reason }] the goal's rows add, notes: reasons about card tags }) and its impact answer. `prev`: an earlier lane, never lowered. */
 export function decide(goal, r, reviewers, prev = null) {
   // A contract is crossed only when the goal changes it: a target that merely lives in a contract file keeps its promise.
   const changes = goal.contractChanged || goal.compatibility === 'breaking';
@@ -79,12 +85,12 @@ export function decide(goal, r, reviewers, prev = null) {
     lane = 2;
     reasons.push('a file no section owns: lane 2 or higher');
   }
-  for (const tag of goal.untouchedTags ?? []) reasons.push(`card risk tag ${tag} only on files the change does not touch: not counted`);
+  reasons.push(...(goal.notes ?? []));
   if (r.status === 'unknown' && lane < 2) {
     lane = 2;
     reasons.push('impact is unknown: lane 2 or higher');
   }
-  for (const x of rowTags) reasons.push(`Security and privacy names a${x.tag === 'auth' ? 'n' : ''} ${x.tag} change: ${x.row}`);
+  for (const x of rowTags) reasons.push(x.reason);
   const forced = tags.map((tag) => ({ tag, reviewer: reviewers[tag] ?? null }));
   for (const f of forced) reasons.push(`risk tag ${f.tag}: lane 2 or higher${f.reviewer ? `, reviewer ${f.reviewer}` : ' (no reviewer in risk_reviewers)'}`);
   if (prev !== null && prev > lane) {
@@ -110,8 +116,8 @@ export function readGoal(root, goalPath) {
   return { sections, lines, fields, targets, named, breaking, contractChanged };
 }
 
-/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run; `also`: locate's Should change files. Throws on anything it cannot read. */
-export function triage(root, goalPath, prevPath = null, r = null, also = []) {
+/** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
+export function triage(root, goalPath, prevPath = null, r = null) {
   const { sections, fields, targets, named, breaking, contractChanged } = readGoal(root, goalPath);
   const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   let prev = null;
@@ -136,13 +142,31 @@ export function triage(root, goalPath, prevPath = null, r = null, also = []) {
   const names = (x, re) => re.test(`${x.key} ${x.v}`);
   const rows = all.filter((x) => !x.kept);
   // The first row that names each tag, in ROW_TAGS order.
-  const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => ({ tag, row: rows.find((x) => names(x, re))?.key })).filter((x) => x.row);
-  // A card tag counts on what the change touches: a target or a file the goal names always, a Should change file unless a verified row says the tag's behaviour is not touched.
-  const cleared = (tag) => all.some((x) => x.kept && x.verified && (x.key.toLowerCase() === tag || (ROW_TAGS[tag] && names(x, ROW_TAGS[tag]))));
+  const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => [tag, rows.find((x) => names(x, re))?.key]).filter(([, row]) => row)
+    .map(([tag, row]) => ({ tag, reason: `Security and privacy names a${tag === 'auth' ? 'n' : ''} ${tag} change: ${row}` }));
+  const impl = fields.filter((f) => /^Implementation:/i.test(f.text)).map((f) => untagged(f.text).replace(/^Implementation:\s*/i, ''));
+  const added = (sections.get('Contract')?.fields ?? []).filter((f) => /^add/i.test(f.cells?.change ?? '')).map((f) => f.cells.name.replace(/`/g, ''));
+  const open = [...rows.map((x) => x.key === x.v ? x.v : `${x.key}: ${x.v}`), ...impl].find((t) => NO_LOGIN.test(t));
+  if (open && [...impl, ...added].some((t) => ENTRY.test(t))) rowTags.push({ tag: 'auth', reason: `the goal adds an entry point reached without login: ${open}` });
+  // A card tag counts on the files the change touches. A verified "not touched" row overrides it there, unless the file itself defines or enforces the tag: then the row looks wrong, and the conflict is reported.
+  const clearedBy = (tag) => all.find((x) => x.kept && x.verified && (x.key.toLowerCase() === tag || (ROW_TAGS[tag] && names(x, ROW_TAGS[tag]))))?.key;
   const impacted = r ?? impact(root, targets);
-  const kept = Object.entries(impacted.risk_tags).filter(([tag, fs]) => fs.some((f) => files.includes(f) || (also.includes(f) && !cleared(tag))));
-  const untouchedTags = Object.keys(impacted.risk_tags).filter((tag) => !kept.some(([k]) => k === tag));
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags, untouchedTags };
+  const notes = [];
+  const kept = Object.entries(impacted.risk_tags).filter(([tag, fs]) => {
+    const on = fs.filter((f) => files.includes(f));
+    const row = clearedBy(tag);
+    if (!on.length) {
+      notes.push(`card risk tag ${tag} only on files the change does not touch: not counted`);
+      return false;
+    }
+    if (!row) return true;
+    const enforcing = on.filter((f) => riskRulesFor(root, tree, classify(tree, f).section, f).some((x) => x.tags.includes(tag) && ENFORCES(x)));
+    notes.push(enforcing.length
+      ? `Security and privacy row "${row}" says ${tag} is not touched, but ${enforcing.join(', ')} defines or enforces it (card rule, not a proposed guess): ${tag} kept; check that row`
+      : `card risk tag ${tag} on ${on.join(', ')}: overridden by the verified Security and privacy row "${row}"`);
+    return enforcing.length > 0;
+  });
+  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags, notes };
   return decide(goal, { ...impacted, risk_tags: Object.fromEntries(kept) }, { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 

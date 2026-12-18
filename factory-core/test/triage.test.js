@@ -184,16 +184,38 @@ test('factory triage: a Security and privacy row that names a payment, billing, 
   assert.deepEqual(t(['migrations: shared spaces are backfilled as shared']).reviewers.forced_by_risk, [{ tag: 'migrations', reviewer: 'data' }]);
 });
 
-test('factory triage: a card risk tag counts only on files the change touches; a verified "not touched" row overrides it on reached files', () => {
+test('factory triage: a card risk tag counts only on files the change touches', () => {
   const root = fixture();
   const reached = r({ risk_tags: { auth: ['src/security/permissions.js'], payments: ['src/events/listeners.js'] } });
-  const t = (security = [], also = []) => triage(root, join(root, goalFile(root, ['src/events/listeners.js'], { security })), null, reached, also);
-  const only = t();
+  const only = triage(root, join(root, goalFile(root, ['src/events/listeners.js'])), null, reached);
   assert.deepEqual(only.reviewers.forced_by_risk.map((f) => f.tag), ['payments'], 'a tag on the target counts');
   assert.ok(only.reasons.includes('card risk tag auth only on files the change does not touch: not counted'), only.reasons.join('; '));
-  assert.deepEqual(t([], ['src/security/permissions.js']).reviewers.forced_by_risk.map((f) => f.tag), ['auth', 'payments'], 'a Should change file is touched');
-  const verified = ['auth: the session code is not touched [verified: src/security/permissions.js:1]', 'payments: the billing code is not touched [verified: src/events/listeners.js:1]'];
-  assert.deepEqual(t(verified, ['src/security/permissions.js']).reviewers.forced_by_risk.map((f) => f.tag), ['payments'], 'the row overrides reached files, not the targets');
+});
+
+test('factory triage: a verified "not touched" row overrides a card tag on a touched file, unless the file defines or enforces it', () => {
+  const root = fixture();
+  const row = 'auth: the session code is not touched [verified: src/events/listeners.js:1]';
+  // listeners.js has no card rule of its own here: the tag is only a reach of the card's rules.
+  const guessed = triage(root, join(root, goalFile(root, ['src/events/listeners.js'], { security: [row] })), null, r({ risk_tags: { auth: ['src/events/listeners.js'] } }));
+  assert.deepEqual(guessed.reviewers.forced_by_risk, []);
+  assert.ok(guessed.reasons.includes('card risk tag auth on src/events/listeners.js: overridden by the verified Security and privacy row "auth"'), guessed.reasons.join('; '));
+  // permissions.js is under the security card's accepted auth rule: it defines or enforces auth, so the row is what looks wrong.
+  const enforced = triageJson(root, [goalFile(root, ['src/security/permissions.js'], { security: [row] })]).j;
+  assert.deepEqual(enforced.reviewers.forced_by_risk.map((f) => f.tag), ['auth']);
+  assert.ok(enforced.reasons.includes('Security and privacy row "auth" says auth is not touched, but src/security/permissions.js defines or enforces it (card rule, not a proposed guess): auth kept; check that row'), enforced.reasons.join('; '));
+});
+
+test('factory triage: a new entry point reached without login (a token, a signed link, public, a webhook) is an auth risk', () => {
+  const root = fixture();
+  const tags = (o) => triageJson(root, [goalFile(root, ['src/events/listeners.js'], o)]).j.reviewers.forced_by_risk.map((f) => f.tag);
+  const route = ['a one-click POST route for unsubscribe'];
+  assert.deepEqual(tags({ impl: route, security: ['Token holder can only mute one poll'] }), ['auth']);
+  assert.deepEqual(tags({ impl: ['the webhook endpoint takes signed events'] }), ['auth']);
+  assert.deepEqual(tags({ impl: route }), [], 'a route behind the usual login');
+  assert.deepEqual(tags({ security: ['Token holder can only mute one poll'] }), [], 'no new entry point');
+  assert.deepEqual(tags({ impl: route, security: ['payments: the billing webhook is not changed'] }), [], 'a row that says it is not touched');
+  const d = triageJson(root, [goalFile(root, ['src/events/listeners.js'], { impl: route, security: ['Token holder can only mute one poll'] })]).j;
+  assert.ok(d.reasons.includes('the goal adds an entry point reached without login: Token holder can only mute one poll'), d.reasons.join('; '));
 });
 
 test('factory triage: sections.json risk_reviewers overrides the default reviewer', () => {
