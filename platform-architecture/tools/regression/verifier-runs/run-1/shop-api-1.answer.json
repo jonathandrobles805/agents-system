@@ -1,52 +1,12 @@
 [
- {
-  "id": "V2",
-  "verdict": "supported",
-  "reason": "Dockerfile:1 is FROM node:22-slim, the only Dockerfile."
- },
- {
-  "id": "V6",
-  "verdict": "supported",
-  "reason": "auth.js:9 compares plain text; schema.sql:4 plain TEXT; no hashing anywhere."
- },
- {
-  "id": "V4",
-  "verdict": "supported",
-  "reason": "checkout.html:12-15 POSTs the cart to /api/checkout, mounted at server.js:11."
- },
- {
-  "id": "V1",
-  "verdict": "supported",
-  "reason": "db/index.js:1-3 opens better-sqlite3; README's PostgreSQL is contradicted."
- },
- {
-  "id": "V11",
-  "verdict": "supported",
-  "reason": "server.js:11 mounts checkout at /api/checkout."
- },
- {
-  "id": "V3",
-  "verdict": "supported",
-  "reason": "schema.sql:23-27 defines order_items referencing orders."
- },
- {
-  "id": "V8",
-  "verdict": "supported",
-  "reason": "checkout.js:24 subtracts with no stock check; no CHECK constraint."
- },
- {
-  "id": "V12",
-  "verdict": "supported",
-  "reason": "schema.sql:5 defines address TEXT in users."
- },
- {
-  "id": "V10",
-  "verdict": "supported",
-  "reason": "payments.js:2 POSTs to Stripe's charges API."
- },
- {
-  "id": "V9",
-  "verdict": "partly",
-  "reason": "True, but the cited browser line does not show the server trusting it; checkout.js:8 and :20 do."
- }
+  { "id": "V2", "verdict": "supported", "reason": "Dockerfile:1 uses FROM node:22-slim; no other Dockerfile or build config exists in the project.", "decided_by": "Dockerfile:1" },
+  { "id": "V6", "verdict": "supported", "reason": "src/routes/auth.js:9 compares the stored password directly with the request password, and no hashing library or hashing code exists anywhere (package.json:10-14, schema.sql:4 password TEXT).", "decided_by": "src/routes/auth.js:9" },
+  { "id": "V4", "verdict": "supported", "reason": "public/checkout.html:11-15 reads the cart from localStorage and POSTs its userId, items and cardToken to /api/checkout.", "decided_by": "public/checkout.html:12" },
+  { "id": "V1", "verdict": "supported", "reason": "src/db/index.js:1-3 opens a better-sqlite3 database (DB_FILE=shop.db in .env); README.md:5 says PostgreSQL, but no PostgreSQL code or dependency exists, so the README is out of date.", "decided_by": "src/db/index.js:1" },
+  { "id": "V11", "verdict": "supported", "reason": "src/server.js:11 mounts the checkout router at /api/checkout, and src/routes/checkout.js:7 serves POST / under it.", "decided_by": "src/server.js:11" },
+  { "id": "V3", "verdict": "supported", "reason": "src/db/schema.sql:23-27 defines order_items with order_id referencing orders, and src/routes/checkout.js:22 inserts items into it.", "decided_by": "src/db/schema.sql:23" },
+  { "id": "V8", "verdict": "supported", "reason": "src/routes/checkout.js:24 subtracts quantity with no stock check before it (lines 11-14 read only price_cents), and schema.sql:12 has no CHECK on stock.", "decided_by": "src/routes/checkout.js:24" },
+  { "id": "V12", "verdict": "supported", "reason": "src/db/schema.sql:5 declares address TEXT in the users table; there are no migrations that change it.", "decided_by": "src/db/schema.sql:5" },
+  { "id": "V10", "verdict": "supported", "reason": "src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and it is the only payment code (called from src/routes/checkout.js:16).", "decided_by": "src/services/payments.js:2" },
+  { "id": "V9", "verdict": "supported", "reason": "src/routes/checkout.js:8 takes userId from the request body and line 20 writes it to the order, with no session or auth check; login (auth.js:10) only returns the userId and sets no session.", "decided_by": "src/routes/checkout.js:8" }
 ]

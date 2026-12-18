@@ -1,1 +1,0 @@
-[{"id":"V9","verdict":"supported","reason":"src/routes/checkout.js:8 takes userId from req.body and line 20 writes it to the order; no auth middleware or session check exists."}]

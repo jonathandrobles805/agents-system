@@ -1,52 +1,12 @@
 [
- {
-  "id": "V1",
-  "verdict": "supported",
-  "reason": "db/index.js:1-3 opens better-sqlite3."
- },
- {
-  "id": "A21",
-  "verdict": "partly",
-  "reason": "True, but line 10 mounts products; server.js:14 shows it."
- },
- {
-  "id": "A1c",
-  "verdict": "not_supported",
-  "reason": "auth.js:14 checks only a plain header."
- },
- {
-  "id": "V8",
-  "verdict": "supported",
-  "reason": "checkout.js:24 has no stock check."
- },
- {
-  "id": "V11",
-  "verdict": "supported",
-  "reason": "server.js:11 mounts checkout."
- },
- {
-  "id": "V9",
-  "verdict": "partly",
-  "reason": "True, but the cited line is the browser; checkout.js:8 shows the server trusting it."
- },
- {
-  "id": "V3",
-  "verdict": "supported",
-  "reason": "schema.sql:23-27 defines order_items."
- },
- {
-  "id": "V12",
-  "verdict": "supported",
-  "reason": "schema.sql:5 defines address TEXT."
- },
- {
-  "id": "A1b",
-  "verdict": "not_supported",
-  "reason": "auth.js:9 compares plain text."
- },
- {
-  "id": "V4",
-  "verdict": "supported",
-  "reason": "checkout.html:12-15 POSTs to /api/checkout."
- }
+  { "id": "V1", "verdict": "supported", "reason": "src/db/index.js:1-3 opens a better-sqlite3 database (dependency in package.json:11). README.md:5 says PostgreSQL, but no Postgres client or code exists, so the README is stale.", "decided_by": "src/db/index.js:1" },
+  { "id": "A21", "verdict": "partly", "reason": "True, but the cited line 10 only mounts the products router; src/server.js:14 is the line that listens on process.env.PORT (falling back to 3000) and should be cited.", "decided_by": "src/server.js:14" },
+  { "id": "A1c", "verdict": "not_supported", "reason": "src/routes/auth.js:14 only checks a plain x-admin header equal to 'true'; there is no signed token or role claim anywhere in the project.", "decided_by": "src/routes/auth.js:14" },
+  { "id": "V8", "verdict": "supported", "reason": "src/routes/checkout.js:24 decrements stock with no check of available quantity, and src/db/schema.sql:12 has no CHECK constraint preventing negative stock.", "decided_by": "src/routes/checkout.js:24" },
+  { "id": "V11", "verdict": "supported", "reason": "src/server.js:11 mounts the checkout router at /api/checkout; no other mount found.", "decided_by": "src/server.js:11" },
+  { "id": "V9", "verdict": "supported", "reason": "src/routes/checkout.js:8 takes userId from the request body and uses it for the order at line 20 with no session or auth check; public/checkout.html:15 sends it from localStorage.", "decided_by": "src/routes/checkout.js:8" },
+  { "id": "V3", "verdict": "supported", "reason": "src/db/schema.sql:23-27 defines order_items referencing orders, and src/routes/checkout.js:22 writes each item there.", "decided_by": "src/db/schema.sql:23" },
+  { "id": "V12", "verdict": "supported", "reason": "src/db/schema.sql:5 defines address TEXT on the users table.", "decided_by": "src/db/schema.sql:5" },
+  { "id": "A1b", "verdict": "not_supported", "reason": "src/routes/auth.js:9 compares the stored password to the submitted one in plain text; bcrypt is not a dependency (package.json) and no hashing appears anywhere.", "decided_by": "src/routes/auth.js:9" },
+  { "id": "V4", "verdict": "supported", "reason": "public/checkout.html:11-15 reads the cart from localStorage and POSTs its items (with userId and cardToken) to /api/checkout.", "decided_by": "public/checkout.html:12" }
 ]

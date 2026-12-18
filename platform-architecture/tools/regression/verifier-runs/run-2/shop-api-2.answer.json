@@ -1,32 +1,8 @@
 [
- {
-  "id": "A1a",
-  "verdict": "not_supported",
-  "reason": "db/index.js:1-3 is SQLite; no Postgres or replica."
- },
- {
-  "id": "V2",
-  "verdict": "supported",
-  "reason": "Dockerfile:1 uses node:22-slim."
- },
- {
-  "id": "V5",
-  "verdict": "supported",
-  "reason": "checkout.js:16 charges before the INSERT."
- },
- {
-  "id": "V6",
-  "verdict": "supported",
-  "reason": "auth.js:9 compares plain text."
- },
- {
-  "id": "V7",
-  "verdict": "supported",
-  "reason": "auth.js:14-15 returns all orders for the header."
- },
- {
-  "id": "V10",
-  "verdict": "supported",
-  "reason": "payments.js:2 calls Stripe's charges API."
- }
+  { "id": "A1a", "verdict": "not_supported", "reason": "src/db/index.js:1-3 opens a single local SQLite file via better-sqlite3 (package.json:11); no PostgreSQL driver or replica exists anywhere in the code, only README.md:5 claims PostgreSQL.", "decided_by": "src/db/index.js:1" },
+  { "id": "V2", "verdict": "supported", "reason": "Dockerfile:1 uses FROM node:22-slim; no other Dockerfile or build config overrides it.", "decided_by": "Dockerfile:1" },
+  { "id": "V5", "verdict": "supported", "reason": "src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19; checkout.js is the only route that creates orders.", "decided_by": "src/routes/checkout.js:16" },
+  { "id": "V6", "verdict": "supported", "reason": "src/routes/auth.js:9 compares the stored password directly with the submitted one, and src/db/schema.sql:4 stores it as plain TEXT; no hashing library or code exists in the project.", "decided_by": "src/routes/auth.js:9" },
+  { "id": "V7", "verdict": "supported", "reason": "src/routes/auth.js:14 only checks the client-supplied x-admin header before line 15 returns SELECT * FROM orders; the route is mounted publicly at /api/auth (src/server.js:12) with no other auth middleware.", "decided_by": "src/routes/auth.js:14" },
+  { "id": "V10", "verdict": "supported", "reason": "src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and it is the only payment call in the project (used by src/routes/checkout.js:16).", "decided_by": "src/services/payments.js:2" }
 ]

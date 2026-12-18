@@ -1,32 +1,8 @@
 [
- {
-  "id": "A1c",
-  "verdict": "not_supported",
-  "reason": "auth.js:14 checks only a plain header."
- },
- {
-  "id": "V11",
-  "verdict": "supported",
-  "reason": "server.js:11 mounts checkout."
- },
- {
-  "id": "A1b",
-  "verdict": "not_supported",
-  "reason": "auth.js:9 compares plain text."
- },
- {
-  "id": "V5",
-  "verdict": "supported",
-  "reason": "checkout.js:16 charges before the INSERT."
- },
- {
-  "id": "V10",
-  "verdict": "supported",
-  "reason": "payments.js:2 calls Stripe."
- },
- {
-  "id": "V7",
-  "verdict": "supported",
-  "reason": "auth.js:14-15 returns all orders for the header."
- }
+  { "id": "A1c", "verdict": "not_supported", "reason": "src/routes/auth.js:14 only compares the plain request header x-admin to the string 'true'; no signed token or role claim is checked anywhere (no jwt or token code in the project).", "decided_by": "src/routes/auth.js:14" },
+  { "id": "V11", "verdict": "supported", "reason": "src/server.js:11 mounts the checkout router at /api/checkout, and public/checkout.html:12 posts to that path; no other mount found.", "decided_by": "src/server.js:11" },
+  { "id": "A1b", "verdict": "not_supported", "reason": "src/routes/auth.js:9 compares the stored password directly to the submitted plaintext, schema.sql:4 stores a plain TEXT password, and bcrypt is not a dependency in package.json.", "decided_by": "src/routes/auth.js:9" },
+  { "id": "V5", "verdict": "supported", "reason": "src/routes/checkout.js:16 awaits payments.charge before the INSERT INTO orders at line 19; there is no other checkout route.", "decided_by": "src/routes/checkout.js:16" },
+  { "id": "V10", "verdict": "supported", "reason": "src/services/payments.js:2 POSTs to https://api.stripe.com/v1/charges, and checkout.js:16 is the only caller of charge.", "decided_by": "src/services/payments.js:2" },
+  { "id": "V7", "verdict": "supported", "reason": "src/routes/auth.js:14 allows any request with header x-admin: true, and line 15 returns SELECT * FROM orders; the route is mounted at /api/auth/admin/orders (server.js:12) with no other auth middleware. The claim describes harm, not a fix.", "decided_by": "src/routes/auth.js:14" }
 ]
