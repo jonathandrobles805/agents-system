@@ -1,0 +1,586 @@
+[
+  {
+    "id": "CONN-PART-link-pixel-collect-PART-collect-api",
+    "kind": "connection",
+    "claim": "PART-link-pixel-collect calls PART-collect-api: Builds an event request and calls the send handler in-process",
+    "cited": [
+      "src/app/(collect)/q/[slug]/route.ts:66"
+    ],
+    "n": 1
+  },
+  {
+    "id": "DATA-event_data",
+    "kind": "data",
+    "claim": "table \"event_data\" has fields: id, websiteId, websiteEventId, dataKey, stringValue, numberValue, dateValue, dataType, createdAt. It holds private data",
+    "cited": [
+      "prisma/schema.prisma:186",
+      "prisma/schema.prisma:205"
+    ],
+    "n": 2
+  },
+  {
+    "id": "DATA-two_factor_rate_limit",
+    "kind": "data",
+    "claim": "table \"two_factor_rate_limit\" has fields: id, userId, attempts, lockedUntil, updatedAt",
+    "cited": [
+      "prisma/schema.prisma:518",
+      "prisma/schema.prisma:526"
+    ],
+    "n": 3
+  },
+  {
+    "id": "DATA-clickhouse.error_event",
+    "kind": "data",
+    "claim": "table \"clickhouse.error_event\" has fields: website_id, event_id, issue_id, session_id, visit_id, created_at, received_at, name, message, stack, frames, tags, handled, url_path, release, environment, browser, os, device. It holds private data",
+    "cited": [
+      "db/clickhouse/schema.sql:431"
+    ],
+    "n": 4
+  },
+  {
+    "id": "CONN-PART-recorder-script-PART-record-api",
+    "kind": "connection",
+    "claim": "PART-recorder-script sends PART-record-api: POST replay and heatmap events",
+    "cited": [
+      "src/recorder/index.js:132"
+    ],
+    "n": 5
+  },
+  {
+    "id": "CONN-PART-app-queries-PART-postgres",
+    "kind": "connection",
+    "claim": "PART-app-queries writes PART-postgres: All app entities through Prisma on the PostgreSQL datasource (some modules also update Redis caches)",
+    "cited": [
+      "src/queries/prisma/website.ts:201",
+      "prisma/schema.prisma:8",
+      "src/queries/prisma/website.ts:285"
+    ],
+    "n": 6
+  },
+  {
+    "id": "ACT-001.12",
+    "kind": "workflow step (main_action: Record a page view or event from a customer's website)",
+    "claim": "PART-clickhouse: ClickHouse path with Kafka off: direct insert into website_event",
+    "cited": [
+      "src/queries/sql/events/saveEvent.ts:272"
+    ],
+    "n": 7
+  },
+  {
+    "id": "CONN-PART-auth-api-PART-auth-lib",
+    "kind": "connection",
+    "claim": "PART-auth-api calls PART-auth-lib: With Redis, saves the session through saveAuth in src/lib/auth.ts; without Redis, the login route signs the token itself with createSecureToken from src/lib/jwt.ts",
+    "cited": [
+      "src/app/api/auth/login/route.ts:65",
+      "src/app/api/auth/login/route.ts:67",
+      "src/app/api/auth/login/route.ts:4"
+    ],
+    "n": 8
+  },
+  {
+    "id": "FACT-030",
+    "kind": "fact",
+    "claim": "The collect request may carry its own Unix timestamp, which becomes the event time.",
+    "cited": [
+      "src/app/api/send/request-schema.ts:99",
+      "src/app/api/send/route.ts:106"
+    ],
+    "n": 9
+  },
+  {
+    "id": "CONN-PART-auth-lib-PART-redis",
+    "kind": "connection",
+    "claim": "PART-auth-lib writes PART-redis: Stores auth:{key} sessions with a TTL (30 days by default, 1 day for SSO sessions) and refreshes it on use when a ttl is stored",
+    "cited": [
+      "src/lib/auth.ts:186",
+      "src/lib/auth.ts:126",
+      "src/lib/constants.ts:19",
+      "src/app/api/auth/sso/route.ts:20"
+    ],
+    "n": 10
+  },
+  {
+    "id": "PART-website-add-form",
+    "kind": "part",
+    "claim": "Add website form (screen) exists. Its job: Form that creates a website by posting to /api/websites.",
+    "cited": [
+      "src/app/(main)/websites/WebsiteAddForm.tsx:17"
+    ],
+    "n": 11
+  },
+  {
+    "id": "PART-load-cache",
+    "kind": "part",
+    "claim": "Cached loaders (service) exists. Its job: Loads websites and sessions through Redis when it is set, and reads Cloud account, team and block keys from Redis.",
+    "cited": [
+      "src/lib/load.ts:10",
+      "src/lib/load.ts:126"
+    ],
+    "n": 12
+  },
+  {
+    "id": "PART-collect-api",
+    "kind": "part",
+    "claim": "Collect API (/api/send, /api/batch) (api) exists. Its job: Public endpoint with no sign-in: validates the payload, checks the website, works out the client info and session, and saves events, identify data and performance data.",
+    "cited": [
+      "src/app/api/send/route.ts:25",
+      "src/app/api/send/route.ts:207",
+      "src/app/api/batch/route.ts:36"
+    ],
+    "n": 13
+  },
+  {
+    "id": "HOST-4",
+    "kind": "hosting",
+    "claim": "CD cloud: pushes to branches analytics and cloud build umamisoftware/umami cloud-* images on Docker Hub; where they run is outside the repo",
+    "cited": [
+      ".github/workflows/cd-cloud.yml:6",
+      ".github/workflows/cd-cloud.yml:24"
+    ],
+    "n": 14
+  },
+  {
+    "id": "CONN-PART-share-screens-PART-share-api",
+    "kind": "connection",
+    "claim": "PART-share-screens calls PART-share-api: Resolves the share slug to a share token",
+    "cited": [
+      "src/app/share/ShareProvider.tsx:58",
+      "src/components/hooks/queries/useShareTokenQuery.ts:11",
+      "src/app/api/share/[slug]/route.ts:167"
+    ],
+    "n": 15
+  },
+  {
+    "id": "ACT-001.6",
+    "kind": "workflow step (main_action: Record a page view or event from a customer's website)",
+    "claim": "PART-collect-api: Drops bots and blocked IPs",
+    "cited": [
+      "src/app/api/send/route.ts:97",
+      "src/app/api/send/route.ts:102"
+    ],
+    "n": 16
+  },
+  {
+    "id": "DATA-team_user",
+    "kind": "data",
+    "claim": "table \"team_user\" has fields: id, teamId, userId, role, createdAt, updatedAt",
+    "cited": [
+      "prisma/schema.prisma:252",
+      "prisma/schema.prisma:265"
+    ],
+    "n": 17
+  },
+  {
+    "id": "ACT-002.4",
+    "kind": "workflow step (sign_in: Sign in with username and password (and 2FA))",
+    "claim": "PART-auth-api: Builds the session {userId, role, hash of password hash}",
+    "cited": [
+      "src/app/api/auth/login/route.ts:59",
+      "src/app/api/auth/login/route.ts:60"
+    ],
+    "n": 18
+  },
+  {
+    "id": "CONN-PART-analytics-queries-PART-clickhouse#2",
+    "kind": "connection",
+    "claim": "PART-analytics-queries reads PART-clickhouse: Reports and stats when CLICKHOUSE_URL is set",
+    "cited": [
+      "src/queries/sql/getWebsiteStats.ts:22",
+      "src/lib/db.ts:27"
+    ],
+    "n": 19
+  },
+  {
+    "id": "CONN-PART-load-cache-PART-app-queries",
+    "kind": "connection",
+    "claim": "PART-load-cache calls PART-app-queries: Falls back to the database",
+    "cited": [
+      "src/lib/load.ts:12"
+    ],
+    "n": 20
+  },
+  {
+    "id": "Q-005",
+    "kind": "open question (conflict, unknown)",
+    "claim": "Which sign-in session mode does Cloud use: Redis sessions that expire after 30 days and can be revoked at logout, or stateless tokens with no expiry?",
+    "cited": [
+      "src/app/api/auth/login/route.ts:67",
+      "src/lib/auth.ts:186",
+      "owner ANS-006",
+      "owner ANS-013"
+    ],
+    "n": 21
+  },
+  {
+    "id": "DATA-website_event",
+    "kind": "data",
+    "claim": "table \"website_event\" has fields: id, websiteId, sessionId, visitId, createdAt, urlPath, urlQuery, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, referrerPath, referrerQuery, referrerDomain, pageTitle, gclid, fbclid, msclkid, ttclid, lifatid, twclid, eventType, eventName, tag, hostname, lcp, inp, cls, fcp, ttfb. It holds private data",
+    "cited": [
+      "prisma/schema.prisma:133",
+      "prisma/schema.prisma:183"
+    ],
+    "n": 22
+  },
+  {
+    "id": "FACT-003",
+    "kind": "fact",
+    "claim": "On Cloud, PostgreSQL holds accounts, websites and settings, and the program that reads Kafka and writes ClickHouse is a separate consumer in a private repository.",
+    "cited": [
+      "owner ANS-006",
+      "owner ANS-006"
+    ],
+    "n": 23
+  },
+  {
+    "id": "CAT-external_integrations",
+    "kind": "catalog entry (present)",
+    "claim": "external integrations: present. GeoLite2 databases downloaded at build time from GEO_DATABASE_URL, MaxMind (with a licence key) or a GitHub mirror; the update check at api.umami.is and the telemetry pixel at i.umami.is; website icons from icons.duckduckgo.com by default; on Cloud, Cloudflare in front, and the dashboard reads Google Ads and Search Console data from the Cloud URL.",
+    "cited": [
+      "scripts/build-geo.js:29",
+      "src/lib/constants.ts:23",
+      "owner ANS-009",
+      "src/lib/constants.ts:24",
+      "scripts/build-geo.js:32",
+      "src/components/hooks/queries/useGoogleAdsQuery.ts:59",
+      "scripts/build-geo.js:23",
+      "src/lib/constants.ts:25",
+      "src/components/hooks/queries/useSearchConsoleQuery.ts:31"
+    ],
+    "n": 24
+  },
+  {
+    "id": "ACT-002.1",
+    "kind": "workflow step (sign_in: Sign in with username and password (and 2FA))",
+    "claim": "PART-login-screen: Posts username and password to /api/auth/login",
+    "cited": [
+      "src/app/login/LoginForm.tsx:22"
+    ],
+    "n": 25
+  },
+  {
+    "id": "PROB-013",
+    "kind": "problem",
+    "claim": "Without Redis, sign-in tokens never expire. Effect: Where Redis is off, a stolen sign-in token works until the user changes their password. Whether Cloud runs Redis is not known.",
+    "cited": [
+      "src/app/api/auth/login/route.ts:67",
+      "owner ANS-013"
+    ],
+    "n": 26
+  },
+  {
+    "id": "DATA-app_setting",
+    "kind": "data",
+    "claim": "table \"app_setting\" has fields: key, value",
+    "cited": [
+      "prisma/schema.prisma:529",
+      "prisma/schema.prisma:533"
+    ],
+    "n": 27
+  },
+  {
+    "id": "PART-admin-screens",
+    "kind": "part",
+    "claim": "Admin screens (screen) exists. Its job: Lists of users, teams and websites, plus an admin security page, shown only to admins and hidden in Cloud mode.",
+    "cited": [
+      "src/app/(main)/admin/teams/AdminTeamsTable.tsx:44",
+      "src/app/(main)/admin/AdminLayout.tsx:9"
+    ],
+    "n": 28
+  },
+  {
+    "id": "FACT-002",
+    "kind": "fact",
+    "claim": "The self-hosted docker-compose runs the published Umami image with only PostgreSQL 15.",
+    "cited": [
+      "docker-compose.yml:4",
+      "docker-compose.yml:24"
+    ],
+    "n": 29
+  },
+  {
+    "id": "DATA-browser localStorage umami.auth token",
+    "kind": "data",
+    "claim": "file \"browser localStorage umami.auth token\" has fields: auth token. It holds private data",
+    "cited": [
+      "src/lib/constants.ts:2",
+      "src/lib/storage.ts:3",
+      "src/lib/client.ts:9"
+    ],
+    "n": 30
+  },
+  {
+    "id": "FACT-001",
+    "kind": "fact",
+    "claim": "PostgreSQL (through Prisma) is the main database. When CLICKHOUSE_URL is set, analytics queries go to ClickHouse instead; inside that path, event, session, replay and heatmap writes go to Kafka when KAFKA_URL and KAFKA_BROKER are set, while revenue and error events are always inserted directly.",
+    "cited": [
+      "prisma/schema.prisma:8",
+      "src/lib/db.ts:27",
+      "src/lib/kafka.ts:15",
+      "src/queries/sql/events/saveEvent.ts:269",
+      "src/queries/sql/events/saveRevenue.ts:46",
+      "src/queries/sql/errors/store.ts:69"
+    ],
+    "n": 31
+  },
+  {
+    "id": "FACT-013",
+    "kind": "fact",
+    "claim": "The dashboard keeps the sign-in token in browser localStorage and sends it as a Bearer header.",
+    "cited": [
+      "src/lib/storage.ts:3",
+      "src/components/hooks/useApi.ts:31",
+      "src/lib/client.ts:9"
+    ],
+    "n": 32
+  },
+  {
+    "id": "FACT-008",
+    "kind": "fact",
+    "claim": "With ClickHouse and Kafka on, an event is sent to the Kafka topic 'event'; with Kafka off it is inserted into ClickHouse directly.",
+    "cited": [
+      "src/queries/sql/events/saveEvent.ts:270",
+      "src/queries/sql/events/saveEvent.ts:272"
+    ],
+    "n": 33
+  },
+  {
+    "id": "DATA-board",
+    "kind": "data",
+    "claim": "table \"board\" has fields: id, type, name, description, parameters, userId, teamId, createdAt, updatedAt",
+    "cited": [
+      "prisma/schema.prisma:381",
+      "prisma/schema.prisma:398"
+    ],
+    "n": 34
+  },
+  {
+    "id": "ACT-004.4",
+    "kind": "workflow step (failure_path: A store fails while recording an event)",
+    "claim": "PART-kafka: Messages over the size limit are dropped and only logged at debug level",
+    "cited": [
+      "src/lib/kafka.ts:105"
+    ],
+    "n": 35
+  },
+  {
+    "id": "FACT-021",
+    "kind": "fact",
+    "claim": "Most server-side error logging for Redis goes through the debug package, which prints nothing unless DEBUG is set.",
+    "cited": [
+      "src/lib/redis.ts:4",
+      "src/lib/redis.ts:9"
+    ],
+    "n": 36
+  },
+  {
+    "id": "PROB-001",
+    "kind": "problem",
+    "claim": "Events are lost silently when sending to Kafka fails. Effect: On Cloud, where events go through Kafka, a Kafka error is only written to the log and the request still succeeds, so visits are lost for good and nobody is told. The owner named losing data for good as the real problem.",
+    "cited": [
+      "src/lib/kafka.ts:140",
+      "src/lib/kafka.ts:142",
+      "owner ANS-002"
+    ],
+    "n": 37
+  },
+  {
+    "id": "PROB-002",
+    "kind": "problem",
+    "claim": "Oversized events are dropped with only a debug log. Effect: An event larger than the Kafka size limit is skipped and only logged when DEBUG is set, so it disappears with no trace in normal logs.",
+    "cited": [
+      "src/lib/kafka.ts:105",
+      "src/lib/kafka.ts:7"
+    ],
+    "n": 38
+  },
+  {
+    "id": "PROB-003",
+    "kind": "problem",
+    "claim": "The tracker does not retry a failed send. Effect: Any time collection is down or answers with an error, the visits from customers' sites in that time are lost for good and their numbers have a hole.",
+    "cited": [
+      "src/tracker/index.ts:529",
+      "owner ANS-002"
+    ],
+    "n": 39
+  },
+  {
+    "id": "PROB-004",
+    "kind": "problem",
+    "claim": "The health check tests nothing. Effect: The health check says ok even when PostgreSQL, ClickHouse, Redis or Kafka is down, so monitoring and container restarts that rely on it do not notice a broken part.",
+    "cited": [
+      "src/app/api/heartbeat/route.ts:2",
+      "docker-compose.yml:19"
+    ],
+    "n": 40
+  },
+  {
+    "id": "PROB-005",
+    "kind": "problem",
+    "claim": "No alert when events are lost or a part stops. Effect: Lost events or a stopped part are found only from customer emails or by watching logs, so data can be lost for hours before anyone knows.",
+    "cited": [
+      "owner ANS-007",
+      "owner ANS-007"
+    ],
+    "n": 41
+  },
+  {
+    "id": "PROB-006",
+    "kind": "problem",
+    "claim": "Some server errors are silent unless DEBUG is set. Effect: Redis client errors and dropped oversized Kafka messages go only through the debug package, which prints nothing by default, so the logs the engineer watches miss them.",
+    "cited": [
+      "src/lib/redis.ts:9",
+      "src/lib/redis.ts:4",
+      "src/lib/kafka.ts:105",
+      "src/lib/kafka.ts:7"
+    ],
+    "n": 42
+  },
+  {
+    "id": "PROB-007",
+    "kind": "problem",
+    "claim": "Anyone can fake the visitor IP address and browser. Effect: A sender can pass any IP address and user agent in the request body, so location, visitor counts, bot filtering and IP blocking can be faked and cannot be trusted. The owner asked for this to be listed.",
+    "cited": [
+      "src/lib/detect.ts:139",
+      "src/lib/detect.ts:138",
+      "owner ANS-011"
+    ],
+    "n": 43
+  },
+  {
+    "id": "PROB-008",
+    "kind": "problem",
+    "claim": "Anyone can set the time of an event. Effect: A sender can give any timestamp, so fake or back-dated events can change past reports that customers rely on.",
+    "cited": [
+      "src/app/api/send/route.ts:106",
+      "src/app/api/send/request-schema.ts:99"
+    ],
+    "n": 44
+  },
+  {
+    "id": "PROB-009",
+    "kind": "problem",
+    "claim": "No limit on ordinary events per sender inside the app. Effect: The collect endpoint needs no sign-in and, apart from a per-website quota on error events, has no rate limit in this code; on Cloud the gateway and Cloudflare are relied on, but a self-hosted install can be flooded with fake events.",
+    "cited": [
+      "src/app/api/send/route.ts:25",
+      "owner ANS-011",
+      "src/lib/errors/collect.ts:73"
+    ],
+    "n": 45
+  },
+  {
+    "id": "PROB-010",
+    "kind": "problem",
+    "claim": "URL query strings are recorded by default. Effect: Emails or tokens that some sites put after the \"?\" are stored unless the site opts out, which does not fit the promise of no personal data by default.",
+    "cited": [
+      "src/tracker/index.ts:337",
+      "prisma/schema.prisma:140",
+      "owner ANS-010"
+    ],
+    "n": 46
+  },
+  {
+    "id": "PROB-011",
+    "kind": "problem",
+    "claim": "Deleted websites may keep their data. Effect: Deleting a website removes its PostgreSQL rows (on Cloud the website row itself is only marked deleted), but no delete of ClickHouse data was found in this code, so on setups using ClickHouse the analytics data customers believe is gone may still be stored. The owner believed it was gone.",
+    "cited": [
+      "src/queries/prisma/website.ts:319",
+      "src/queries/prisma/website.ts:292",
+      "owner ANS-008",
+      "src/queries/prisma/website.ts:298"
+    ],
+    "n": 47
+  },
+  {
+    "id": "PROB-012",
+    "kind": "problem",
+    "claim": "Data is kept forever, with no way to set a time limit. Effect: Analytics tables have no expiry and no clean-up job, so storage and cost grow with every event, and the 13-month or 25-month limits customers ask for under GDPR cannot be offered.",
+    "cited": [
+      "db/clickhouse/schema.sql:51",
+      "owner ANS-008",
+      "owner ANS-008"
+    ],
+    "n": 48
+  },
+  {
+    "id": "PROB-014",
+    "kind": "problem",
+    "claim": "Logging out does not end a session without Redis. Effect: Without Redis, logging out only forgets the token in the browser; a copied token keeps working.",
+    "cited": [
+      "src/app/api/auth/logout/route.ts:12"
+    ],
+    "n": 49
+  },
+  {
+    "id": "PROB-015",
+    "kind": "problem",
+    "claim": "No attempt limit on password login. Effect: Passwords can be guessed again and again on the login form; only the two-factor step has a limit of 5 tries.",
+    "cited": [
+      "src/app/api/auth/login/route.ts:27",
+      "src/lib/two-factor/rate-limit.ts:4"
+    ],
+    "n": 50
+  },
+  {
+    "id": "PROB-016",
+    "kind": "problem",
+    "claim": "Sign-in token kept where page scripts can read it. Effect: The dashboard token sits in localStorage, so any script that runs on the dashboard page could read it and act as the user.",
+    "cited": [
+      "src/lib/storage.ts:3",
+      "src/lib/client.ts:9",
+      "src/lib/constants.ts:2"
+    ],
+    "n": 51
+  },
+  {
+    "id": "PROB-017",
+    "kind": "problem",
+    "claim": "Sign-in token passed in the page address. Effect: The /sso page reads the sign-in token from the address, which can end up in browser history and server or proxy logs where others may read it.",
+    "cited": [
+      "src/app/sso/SSOPage.tsx:17"
+    ],
+    "n": 52
+  },
+  {
+    "id": "PROB-018",
+    "kind": "problem",
+    "claim": "Collect cache token never expires. Effect: The cache token is signed with no expiry, and while it verifies the website lookup is skipped, so events for a website that was deleted can still be accepted by the app.",
+    "cited": [
+      "src/app/api/send/route.ts:320",
+      "src/app/api/send/route.ts:78"
+    ],
+    "n": 53
+  },
+  {
+    "id": "PROB-019",
+    "kind": "problem",
+    "claim": "No record of who did what. Effect: No audit table was found in the database schema, and deleting a website writes no record of who did it, so a harmful change cannot be traced to a person.",
+    "cited": [
+      "src/queries/prisma/website.ts:292"
+    ],
+    "n": 54
+  },
+  {
+    "id": "PROB-020",
+    "kind": "problem",
+    "claim": "Important parts of Cloud are outside this repository and unknown. Effect: The gateway, the Kafka consumer and the Cloud app that serves the Google Ads, Search Console and ads-connection data are not in this code; how they are set up and which branch Cloud is built from are not known, and the engineer who knows cannot be asked now, so problems in them cannot be seen in this review.",
+    "cited": [
+      "owner ANS-009",
+      "owner ANS-009",
+      "owner ANS-012",
+      "src/components/hooks/queries/useAdsConnectionsQuery.ts:16",
+      "owner ANS-009"
+    ],
+    "n": 55
+  },
+  {
+    "id": "PROB-021",
+    "kind": "problem",
+    "claim": "API answers any website's browser requests. Effect: Most /api/ responses allow any origin and any header, so any website can call the API from a visitor's browser; harm is limited because a token is needed.",
+    "cited": [
+      "next.config.ts:90",
+      "next.config.ts:67",
+      "next.config.ts:72"
+    ],
+    "n": 56
+  }
+]

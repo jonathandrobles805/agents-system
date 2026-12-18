@@ -1,0 +1,4 @@
+[
+  { "id": "COV-stride_denial_of_service", "verdict": "partly", "reason": "Ordinary event collection has no in-app rate limit, but error payloads sent to the same /api/send route are throttled per website with a 429 (src/lib/errors/collect.ts:73, src/queries/sql/errors/store.ts:7). The health check claim is true (src/app/api/heartbeat/route.ts:2 always returns ok without touching any store), but the cited lines do not show it.", "decided_by": "src/lib/errors/collect.ts:73" },
+  { "id": "COV-stride_elevation_of_privilege", "verdict": "partly", "reason": "Role comes from the database user loaded in checkAuth (src/lib/auth.ts:100, 165), and stateless tokens are signed without expiresIn (src/lib/auth.ts:196, src/lib/jwt.ts:16-17). But a stolen stateless token also stops working when the password changes (src/lib/auth.ts:104), so it does not always last until it expires, and the cited lines do not show that there is no expiry.", "decided_by": "src/lib/auth.ts:104" }
+]

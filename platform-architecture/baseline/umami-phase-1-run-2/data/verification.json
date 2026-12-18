@@ -1,0 +1,1915 @@
+{
+  "verdicts": {
+    "PART-tracker-script": {
+      "hash": "d1f323d9c1e28f862401fa39daf6dafad25c2b7206e830de60a190d64d62fcd9",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:511-527 posts to the collect endpoint (default /api/send per rollup.tracker.config.js:16) and stores data.cache; identify (line 552-567) and performance (line 733) also go through send().",
+      "decided_by": "src/tracker/index.ts:511",
+      "at": "2026-12-18T01:06:08.167Z"
+    },
+    "PART-recorder-script": {
+      "hash": "84f2164fb523dc6be097a44d68e5c6e8e374e045dbf792ca0e1374ae1d7c11ab",
+      "verdict": "supported",
+      "reason": "src/recorder/index.js:35 and :132 post to /api/record; bootstrap (lines ~690-712) only starts captures when replayEnabled or heatmapEnabled, and heatmap capture queues click and scroll events (lines 533, 570).",
+      "decided_by": "src/recorder/index.js:132",
+      "at": "2026-12-18T01:06:08.168Z"
+    },
+    "PART-login-screen": {
+      "hash": "d604b7b3cd9ecbcc0ee0066cfc07eded80a58c52303f65e6aa55fc132616a8ee",
+      "verdict": "supported",
+      "reason": "src/app/login/LoginForm.tsx:22-32 posts to /auth/login, which getApiUrl (src/lib/api-url.ts:6,44) always maps to /api/auth/login. It stores the partial token in sessionStorage and moves to /login/two-factor, or saves the token through setItem without the session flag, which is localStorage (src/lib/storage.ts:3).",
+      "decided_by": "src/app/login/LoginForm.tsx:28",
+      "at": "2026-12-18T01:14:22.162Z"
+    },
+    "PART-dashboard-screens": {
+      "hash": "9d3625041888dc7d5c310bfd0e4d9361c635c5dae2df67cb00ede888bc2b1d23",
+      "verdict": "supported",
+      "reason": "useApi adds the bearer header on every call (src/components/hooks/useApi.ts:31), while the Google Ads, Search Console and ads-connection queries call httpGet on process.env.cloudUrl or window.location.origin with no headers (useGoogleAdsQuery.ts:59,100; useSearchConsoleQuery.ts:29,57; useAdsConnectionsQuery.ts:19,29). src/lib/fetch.ts:24-31 adds no auth header of its own, and the screens are under src/app/(main)/.",
+      "decided_by": "src/components/hooks/useApi.ts:31",
+      "at": "2026-12-18T01:19:10.420Z"
+    },
+    "PART-website-add-form": {
+      "hash": "f5822afa70c6c5d6a4ab68eb408a617bdcf35d1a2232a8525895e9cf8f4f331c",
+      "verdict": "supported",
+      "reason": "src/app/(main)/websites/WebsiteAddForm.tsx:17 uses useUpdateQuery('/websites'), which posts via useApi (src/components/hooks/queries/useUpdateQuery.ts:9) to the POST handler in src/app/api/websites/route.ts:31.",
+      "decided_by": "src/app/(main)/websites/WebsiteAddForm.tsx:17",
+      "at": "2026-12-18T01:06:08.168Z"
+    },
+    "PART-admin-screens": {
+      "hash": "9bf4debe998f03c04855a11883a2660381a343b943d114a53cd882442d498988",
+      "verdict": "supported",
+      "reason": "src/app/(main)/admin has users, teams, websites and security pages, all wrapped by AdminLayout (layout.tsx:9). AdminLayout returns null for non-admins or in cloud mode (AdminLayout.tsx:9).",
+      "decided_by": "src/app/(main)/admin/AdminLayout.tsx:9",
+      "at": "2026-12-18T01:14:22.163Z"
+    },
+    "PART-share-screens": {
+      "hash": "09f17c42a922d6f9f69ab3d1fbb61b7de48abfa30d438a21a45fdb445eee3cf6",
+      "verdict": "supported",
+      "reason": "SharePage imports the dashboard pages (SharePage.tsx:5-20). In src/permissions, only the view checks (canViewWebsite, canViewBoard, canViewLink, canViewPixel and the share.ts view helpers) read shareToken, while every canUpdate*/canDelete* check needs a user (for example website.ts:151, report.ts:65).",
+      "decided_by": "src/permissions/website.ts:151",
+      "at": "2026-12-18T01:14:22.163Z"
+    },
+    "PART-cloud-integration-screens": {
+      "hash": "c1d80a22f41b2cf43e5b20f9d784bc8e33afc80674164973a9f7aaf19b82b700",
+      "verdict": "supported",
+      "reason": "src/components/hooks/queries/useGoogleAdsQuery.ts:55-61 fetches from the Cloud app's /api/integrations route, and useSearchConsoleQuery.ts:25 says the same for Search Console; no /api/integrations route exists under src/app/api.",
+      "decided_by": "src/components/hooks/queries/useGoogleAdsQuery.ts:55",
+      "at": "2026-12-18T01:06:08.168Z"
+    },
+    "PART-collect-api": {
+      "hash": "68915b894377a96b384c6d3cc103e133513ce8c2c8234080aebde1719f30ca49",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:25 parses with the schema and skipAuth; it checks the website (line 79), gets client info (line 91), creates the session (line 126), and saves events (207), identify data (283) and performance (296); /api/batch forwards to it (batch/route.ts:36).",
+      "decided_by": "src/app/api/send/route.ts:25",
+      "at": "2026-12-18T01:06:08.168Z"
+    },
+    "PART-record-api": {
+      "hash": "ebc5cc5fa44544aaefb0cc2f927d4d51bf5c9895c83ddba852949068c3f69b90",
+      "verdict": "supported",
+      "reason": "src/app/api/record/route.ts:121 uses skipAuth (it requires only a cache token from /api/send, line 138-154) and saves replay chunks (line 217) and heatmap events (line 256).",
+      "decided_by": "src/app/api/record/route.ts:121",
+      "at": "2026-12-18T01:06:08.168Z"
+    },
+    "PART-link-pixel-collect": {
+      "hash": "ded2e031280587196b237d3c9647db6b8ea87258ae974ad95cdd5be3e53cafbc",
+      "verdict": "supported",
+      "reason": "Both routes look up the link/pixel by slug (redis or findLink/findPixel), call the /api/send POST in-process, then redirect (q/[slug]/route.ts:66-68) or return a GIF (p/[slug]/route.ts:62-64); nothing contradicts it.",
+      "decided_by": "src/app/(collect)/q/[slug]/route.ts:66",
+      "at": "2026-12-18T01:06:08.242Z"
+    },
+    "PART-auth-api": {
+      "hash": "1f987da7d02e333076a169d288a63e0264001cd8c1219522a5403c3751726c63",
+      "verdict": "supported",
+      "reason": "src/app/api/auth holds exactly the login, logout, verify, sso and subscription routes, and each cited handler does what the claim says (for example login/route.ts:27 checks the password).",
+      "decided_by": "src/app/api/auth/login/route.ts:27",
+      "at": "2026-12-18T01:14:22.163Z"
+    },
+    "PART-2fa-api": {
+      "hash": "ce767efe371b49add4c36c1bbbe3d6e5621a573786a32a7ac2c8d190acb65891",
+      "verdict": "supported",
+      "reason": "All /api/2fa/* routes (setup initiate/confirm/cancel, verify, disable) and /api/admin/2fa/global, /api/admin/teams/[teamId]/2fa and /api/admin/users/[userId]/2fa (GET, POST, DELETE reset) return notFound under CLOUD_MODE, while src/app/api/2fa/status/route.ts:14-21 returns isEnabled false; verify swaps the partial token for a full token at src/app/api/2fa/verify/route.ts:39-143.",
+      "decided_by": "src/app/api/2fa/status/route.ts:14",
+      "at": "2026-12-18T01:20:07.694Z"
+    },
+    "PART-websites-api": {
+      "hash": "f4b69b086b0749a7c1420fcdab417f83faf5a76aa54b5e2602827acd3a511862",
+      "verdict": "supported",
+      "reason": "websites/route.ts:24-28 lists the user's own websites, or team websites too with includeTeams (website.ts:134-177), and :80 creates one. [websiteId]/route.ts:39 updates and :125 deletes; reset/route.ts:22 and transfer/route.ts:30-46 reset and transfer.",
+      "decided_by": "src/app/api/websites/route.ts:24",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-analytics-api": {
+      "hash": "128201347f421ee88c2560421dafc5d85c17fc43f92f82cc3edd7c57824c26a8",
+      "verdict": "supported",
+      "reason": "stats/route.ts:20 uses canViewWebsiteSection, which accepts a share token that includes the website (share.ts:61). export, heatmaps (heatmaps/route.ts:14), replays and error routes (lib/errors/access.ts:20) use canViewAuthenticatedWebsite, which checks only the user (share.ts:127-131).",
+      "decided_by": "src/permissions/share.ts:127",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-account-api": {
+      "hash": "fbe81c475b457168011c0d22353fd2d24ac9e1b819eaf9cc68eadcab60559d16",
+      "verdict": "supported",
+      "reason": "POST handlers exist for teams, users, me/api-keys, boards, links and pixels. next.config.ts:240-246 rewrites legacy /api/reports to the compat routes, and funnels/route.ts:30 and goals/route.ts:30 create reports. No non-compat /api/reports directory exists.",
+      "decided_by": "next.config.ts:242",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-share-api": {
+      "hash": "a0f967aa3066bb3e419d36e6de71b53a4f89c61b2f1a8d8f454777c9dbf6fbec",
+      "verdict": "supported",
+      "reason": "share/[slug]/route.ts:119-167 resolves the slug and mints a SHARE_TOKEN_TYPE token. share/route.ts:10 creates shares, and share/id/[shareId]/route.ts:52 and :91 check update and delete rights before updating or deleting.",
+      "decided_by": "src/app/api/share/[slug]/route.ts:167",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-mcp-api": {
+      "hash": "878d59319585b1d3eb84bcc560268c4b498e85025fae9cc81c16972f7522b3a6",
+      "verdict": "supported",
+      "reason": "mcp/route.ts:44 returns 404 unless MCP_ENABLED=1. mcp/auth.ts:22 accepts only API keys, which are disabled in CLOUD_MODE (api-key.ts:91), and dispatch.ts:18/276 dispatch an allowlist in-process. All 41 allowlisted routes are GET, so 'mostly read-only' if anything understates it.",
+      "decided_by": "src/lib/mcp/dispatch.ts:18",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-heartbeat-api": {
+      "hash": "9a5898367e8a851393b9a54da905ef9723e4b912c1435de07611514bec42fdba",
+      "verdict": "supported",
+      "reason": "src/app/api/heartbeat/route.ts:2 returns {ok:true} without touching any store, and docker-compose.yml:19 (also podman/podman-compose.yml:19 and docker-compose.test.yml:27) uses it as the health check.",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-telemetry-script-api": {
+      "hash": "4ea732c4193161daadc553995a7f0b77408bcac83900aeb4a6dbf9e52ba47404",
+      "verdict": "supported",
+      "reason": "src/app/api/scripts/telemetry/route.ts:4-8 turns it off outside production or when DISABLE_TELEMETRY or PRIVATE_MODE is set; otherwise line 18 loads TELEMETRY_PIXEL (constants.ts:24, i.umami.is) with the version. next.config.ts:249 also serves it at /telemetry.js.",
+      "decided_by": "src/app/api/scripts/telemetry/route.ts:18",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-auth-lib": {
+      "hash": "71c2a2b7dd5f403bdfeafd84f31b775a5d1d476cda326cde87d664a957755e52",
+      "verdict": "supported",
+      "reason": "src/lib/auth.ts:77-129 reads the bearer token as an API key, a secure JWT or a Redis authKey, parses the share token (line 94), loads the user, rejects partial tokens (89) and stale password fingerprints (106, 117); password.ts and jwt.ts cover passwords and tokens.",
+      "decided_by": "src/lib/auth.ts:77",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-request-parser": {
+      "hash": "5a5a44f4cd7faedcd77f008262d15393f755e226c514ee5f3d81c74e3fbbcd34",
+      "verdict": "supported",
+      "reason": "src/lib/request.ts:33 runs zod only when a schema is passed, and line 57 runs checkAuth unless skipAuth is set, then blocks pending 2FA setup; a search found routes that skip parseRequest (heartbeat, telemetry, share/[slug], websites/[websiteId]/errors/*).",
+      "decided_by": "src/lib/request.ts:57",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-permissions": {
+      "hash": "a5181fb9cda98ee40c634714d13c563b11bd41f3b3dc648f12573888218a3018",
+      "verdict": "supported",
+      "reason": "src/permissions/*.ts holds view/update/delete checks for websites, teams, users, boards, links, pixels, reports and entities, create/transfer/2FA-enforce checks, and share.ts has only view functions; billing past-due applies only when CLOUD_MODE and Redis are on (src/lib/load.ts:89). Nothing found that contradicts it.",
+      "decided_by": "src/lib/load.ts:89",
+      "at": "2026-12-18T01:20:07.695Z"
+    },
+    "PART-collection-session": {
+      "hash": "faa87233ebf551ebb34a64930a3456c14015bc2db6cac1d5c7b4355cd1959a67",
+      "verdict": "supported",
+      "reason": "src/lib/collection-session.ts:111 derives the session id from source, IP, UA, rotating salt and distinctId, and :110/:113 derive the visit id from the hour. The cache is sent in the x-umami-cache header (src/app/api/send/route.ts:67), and no cookie is used.",
+      "decided_by": "src/lib/collection-session.ts:111",
+      "at": "2026-12-18T01:06:08.307Z"
+    },
+    "PART-client-detect": {
+      "hash": "07670804cf0238903022b08d2fab91da847037d95337eeede83ce3c86136c829",
+      "verdict": "supported",
+      "reason": "src/lib/detect.ts:137-149 gets IP, browser, OS, device and location; getLocation reads CDN headers (lines 13-48, 95) and then falls back to MaxMind (117); hasBlockedIp (151-156) applies IGNORE_IP and IGNORE_ASN and is used by send, record and error collection.",
+      "decided_by": "src/lib/detect.ts:137",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-load-cache": {
+      "hash": "c175b7b45964cbf95aba2a508d89baaf142a34dcab639b8b52aa9da3e1c5f0f2",
+      "verdict": "supported",
+      "reason": "src/lib/load.ts:9-13 and :25-33 cache websites and sessions through Redis when it is enabled, and :43, :49 and :126 read account:, team: and user:block: keys from Redis.",
+      "decided_by": "src/lib/load.ts:10",
+      "at": "2026-12-18T01:06:08.307Z"
+    },
+    "PART-analytics-queries": {
+      "hash": "87b8b2797814211701d892b921d73a31e058ea259e79f031f254070468508e42",
+      "verdict": "supported",
+      "reason": "db.ts:26-39 chooses ClickHouse when CLICKHOUSE_URL is set, else Prisma for postgres; getEventDataUsage.ts:9 is ClickHouse-only and createSession.ts is Prisma-only. errors/query.ts:13 branches on clickhouse.enabled. On the ClickHouse path, event, session, replay and heatmap saves use Kafka when kafka.enabled, while saveRevenue.ts:46 and errors/store.ts:69 insert directly.",
+      "decided_by": "src/lib/db.ts:27",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-app-queries": {
+      "hash": "a5b52d3a7002de8c244edccd1d40472fd58b8e7e025e285978822853bb99e6bf",
+      "verdict": "supported",
+      "reason": "src/queries/prisma has Prisma modules for user, team/teamUser, website, report, board, link, pixel, share and apiKey, and sessionReplay.ts has replay chunks (line 37) and saved replays (lines 68-95); segments and annotations are there too but go unmentioned.",
+      "decided_by": "src/queries/prisma/sessionReplay.ts:37",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-mcp-package": {
+      "hash": "f35f9511c8487fee520284c720eed2ed57560f97e8e95d91ae52a14bea6a6530",
+      "verdict": "supported",
+      "reason": "packages/mcp/src/index.ts:2 and :13 export the HTTP handler and stdio server, and packages/mcp/src/server.ts:22 and :32 show the tools call the Umami API through an @umami/api-client UmamiClient (stdio.ts:57 builds one).",
+      "decided_by": "packages/mcp/src/server.ts:32",
+      "at": "2026-12-18T01:06:08.307Z"
+    },
+    "PART-api-client-package": {
+      "hash": "4f9371b8d1dc29f301bcc972e8677439382c45f3e9077e9a9f7bbf344b10e953",
+      "verdict": "supported",
+      "reason": "packages/api-client/src/client.ts:49 extends GeneratedUmamiClient, and packages/api-client/src/generated/operations.ts:1 is marked as generated from public/openapi.json.",
+      "decided_by": "packages/api-client/src/client.ts:49",
+      "at": "2026-12-18T01:06:08.307Z"
+    },
+    "PART-postgres": {
+      "hash": "aa830c32fc6263a211ef1ca9104097b0af11b788efe17860ac78d6a545ff4cc4",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:8 sets postgresql, src/lib/prisma.ts:885 throws when DATABASE_URL is missing, db.ts:37-38 sends analytics to Prisma when CLICKHOUSE_URL is unset, getEventUsage and getEventDataUsage use notImplemented for Prisma, and DATABASE_REPLICA_URL adds an optional read replica (prisma.ts:903-925).",
+      "decided_by": "src/lib/prisma.ts:885",
+      "at": "2026-12-18T01:14:22.244Z"
+    },
+    "PART-clickhouse": {
+      "hash": "38b719c960cf2ae497f51cb6075e813bdc03dbad97353aa10304e2698464dc40",
+      "verdict": "supported",
+      "reason": "src/lib/clickhouse.ts:38 enables it from CLICKHOUSE_URL and src/lib/db.ts:27 routes queries to it; db/clickhouse/schema.sql defines website_event, event_data, session_data, website_revenue, session_replay, heatmap_event and error_event (lines 2-431).",
+      "decided_by": "src/lib/db.ts:27",
+      "at": "2026-12-18T01:06:08.374Z"
+    },
+    "PART-redis": {
+      "hash": "45401f5921201b7df04095aef61b099032fecc30bc166b3c45e9eede97306812",
+      "verdict": "supported",
+      "reason": "src/lib/redis.ts:106 enables Redis only when REDIS_URL is set; auth.ts:186 stores login sessions, load.ts:10/27 and q/[slug]/route.ts:17 cache websites, sessions and links, load.ts:43 reads account keys. Redis is also used for pixel cache, team keys and anonymous-session claims (p/[slug]/route.ts:18, teams/route.ts:79, tryClaimAnonymousSession.ts:140), which the claim leaves out but does not contradict.",
+      "decided_by": "src/lib/redis.ts:106",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "PART-kafka": {
+      "hash": "fef58242249a04d60d2e850295f6dc6e0d84c1c8f17d44fb32ffdb8e6401e9a8",
+      "verdict": "supported",
+      "reason": "kafka.ts:15 enables Kafka only when KAFKA_URL and KAFKA_BROKER are set. The ClickHouse-path writers send event, event_data, session_data, session_link (also tryClaimAnonymousSession.ts:161), session_replay and heatmap_event messages, while revenue and error events go through insert. A search found no Kafka consumer in the repo.",
+      "decided_by": "src/lib/kafka.ts:15",
+      "at": "2026-12-18T01:17:46.869Z"
+    },
+    "PART-maxmind": {
+      "hash": "7599a60933fbe2fdcc6bd6a7776fa901f4b316d6cdaadb1d97fb362b4e1b4dcb",
+      "verdict": "supported",
+      "reason": "scripts/build-geo.js:10-33 shows the skip conditions and City URL order (GEO_DATABASE_URL, licence key, GitHub mirror); lines 111-115 and 177 show the optional ASN download and that hasIgnoredAsn returns early unless IGNORE_ASN is set (src/lib/detect.ts:179). The City file is also used when headers are skipped (detect.ts:96, SKIP_LOCATION_HEADERS or payload IP), which does not contradict the claim.",
+      "decided_by": "scripts/build-geo.js:10",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "PART-umami-services": {
+      "hash": "3c64e57c7f1ba3e8f7ecc3dd97539324d36b90eb98b9f7245bef95b71eff033f",
+      "verdict": "supported",
+      "reason": "src/store/version.ts:20 fetches UPDATES_URL (api.umami.is); src/app/api/scripts/telemetry/route.ts:18 loads the i.umami.is pixel with the version, and scripts/postbuild.js:6 sends build telemetry via scripts/telemetry.js:9. Both can be turned off with DISABLE_TELEMETRY.",
+      "decided_by": "src/app/api/scripts/telemetry/route.ts:18",
+      "at": "2026-12-18T01:06:08.374Z"
+    },
+    "PART-umami-cloud": {
+      "hash": "5032914cbf484c6024a723b5c6d2c49d7f3e7cef7ee92f2169265f99ce09a519",
+      "verdict": "supported",
+      "reason": "The Google Ads and Search Console hooks call /api/integrations/... on cloudUrl (useGoogleAdsQuery.ts:59, useSearchConsoleQuery.ts:29), the pages 404 unless cloudMode (google-ads/page.tsx), and no api/integrations route exists in src/app. account: and user:block: are only read (load.ts:43, 126), never written, and send/route.ts:77 has the gateway comment.",
+      "decided_by": "src/lib/load.ts:126",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "PART-startup-migrate": {
+      "hash": "b058b32f3966ce6505a4f777a96eb35ff8709c956d29bdad0618bc68ae830f53",
+      "verdict": "supported",
+      "reason": "scripts/start-docker.sh:14-21 runs check-db.js, update-tracker.js, then exec node server.js; check-db.js:11-13 exits before any check when SKIP_DB_CHECK is set and line 73 skips only prisma migrate deploy for SKIP_DB_MIGRATION; update-tracker.js:8-13 rewrites /api/send only when COLLECT_API_ENDPOINT is set.",
+      "decided_by": "scripts/start-docker.sh:14",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "PART-env-config": {
+      "hash": "08848e458d6770cb56e0e71832681ef8ac9bbea8316111918008ef2f180af68d",
+      "verdict": "supported",
+      "reason": "A search finds about 80 distinct process.env names, some of them test-only, so 'about 70' is fair. Stores switch on DATABASE_URL/CLICKHOUSE_URL (db.ts:27), REDIS_URL (redis.ts:106) and KAFKA_* (kafka.ts:15). src/instrumentation.ts:7 calls getAppSecret at runtime start, and that throws when APP_SECRET is unset (app-secret.ts:4-8).",
+      "decided_by": "src/instrumentation.ts:7",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "PART-docker-proxy": {
+      "hash": "eea65e67350546b6c8cc2fc45616ae7aa7fa1adcac7b48f6073c78d83312e282",
+      "verdict": "supported",
+      "reason": "No src/proxy.ts or src/middleware.ts exists; Dockerfile:34 copies docker/proxy.ts into src. That file rewrites the collect path, script names and TRACKER_SCRIPT_URL with CORS * headers, 403s /login when DISABLE_LOGIN is set, and sets CSP on every response (matcher '/:path*', line 102).",
+      "decided_by": "Dockerfile:34",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "CONN-PART-tracker-script-PART-collect-api": {
+      "hash": "7b2ca5d56abaa58d510cd322657a6efbc29e7e47e9e45b99476623743bcc33dc",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:511-519 POSTs JSON {type, payload} to the endpoint, which rollup.tracker.config.js:16 sets to /api/send by default; the x-umami-cache header is added once a token has been returned (line 519, set at line 527).",
+      "decided_by": "src/tracker/index.ts:519",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-recorder-script-PART-record-api": {
+      "hash": "7c220a833d2a744477fa91ab98e81a5f08de50b8840362cf7b4a07fbd04e48dd",
+      "verdict": "supported",
+      "reason": "src/recorder/index.js:35 sets the endpoint to /api/record, and sendPayload (line 132) POSTs both replay chunks (line 147) and 'heatmap' batches (line 281-282).",
+      "decided_by": "src/recorder/index.js:132",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-link-pixel-collect-PART-collect-api": {
+      "hash": "99c53fefc7184d95845aea3b7d764c313b6b14174d01e2e470535cd12e30a04c",
+      "verdict": "supported",
+      "reason": "src/app/(collect)/q/[slug]/route.ts:4 imports POST from the send route, and lines 51-66 build an event Request and await POST(req) in-process.",
+      "decided_by": "src/app/(collect)/q/[slug]/route.ts:66",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-link-pixel-collect-PART-redis": {
+      "hash": "cfe93c884b7c78eddb35edfb34bb885253cf4130338bd40fc16b91f63304c78e",
+      "verdict": "supported",
+      "reason": "src/app/(collect)/q/[slug]/route.ts:16-28 caches findLink under link:${slug} for 86400s when redis is enabled; without redis it calls findLink directly (line 34).",
+      "decided_by": "src/app/(collect)/q/[slug]/route.ts:17",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-collect-api-PART-request-parser": {
+      "hash": "7a783167a650159e8d8cc93a9334816bf1e2b582885a473577747531be8e6f1f",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:25 calls parseRequest with collectionSchema and skipAuth: true; src/lib/request.ts:36 validates the body and line 57 skips checkAuth when skipAuth is set.",
+      "decided_by": "src/app/api/send/route.ts:25",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-collect-api-PART-load-cache": {
+      "hash": "280db7d534305b49c83ca39a02054dd4e04111e205681ea9cc3bbce34da066b9",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:79-83 calls fetchWebsite and returns 400 if it is missing; this happens only when no valid cache token is present (line 78). src/lib/load.ts:6-17 looks the website up through redis or Prisma and treats deleted websites as missing.",
+      "decided_by": "src/app/api/send/route.ts:79",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-collect-api-PART-client-detect": {
+      "hash": "271edae566cb39e24d26030e03cf6e919109df09a32ab39aaaef395ae4b7a691",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:91 gets ip, device and location from getClientInfo, and line 102 checks hasBlockedIp; both are imported from src/lib/detect.ts (lines 137 and 151).",
+      "decided_by": "src/app/api/send/route.ts:102",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-collect-api-PART-collection-session": {
+      "hash": "4a4341a000a3490cdf9206d59c03e2dfd8f76cb37ca2b7f366b72e61f2c1d357",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:109 calls resolveIdentifiedSession, imported from src/lib/collection-session.ts:30, and gets back sessionId and visitId.",
+      "decided_by": "src/app/api/send/route.ts:109",
+      "at": "2026-12-18T01:06:08.443Z"
+    },
+    "CONN-PART-collect-api-PART-analytics-queries": {
+      "hash": "86cc0c1fd7477ac12d57a5e6a13094c5f6d448712c9718e8487b872f138df89b",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:13-20 imports these from @/queries/sql and calls createSession (126), saveEvent (207, 296), saveSessionLink (262), updateSession (268) and saveSessionData (283). It also passes tryClaimAnonymousSession (119), which the claim does not exclude.",
+      "decided_by": "src/app/api/send/route.ts:20",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "CONN-PART-record-api-PART-analytics-queries": {
+      "hash": "21576260bc51522827c526e2613c61a3e096e98fa4a44d6c9c50570d91d24e7d",
+      "verdict": "supported",
+      "reason": "src/app/api/record/route.ts:16-17 imports saveRecording and saveHeatmapEvents from @/queries/sql and calls them at lines 217 and 256.",
+      "decided_by": "src/app/api/record/route.ts:217",
+      "at": "2026-12-18T01:14:22.322Z"
+    },
+    "CONN-PART-record-api-PART-client-detect": {
+      "hash": "45a1c636320aa1024893dbdc6e24c9c4c04292a370b65b37d85f91ac037abdcd",
+      "verdict": "supported",
+      "reason": "src/app/api/record/route.ts:7 imports getClientInfo and hasBlockedIp from @/lib/detect, and lines 190 and 196 call them for client info and the IP block check.",
+      "decided_by": "src/app/api/record/route.ts:7",
+      "at": "2026-12-18T01:06:08.517Z"
+    },
+    "CONN-PART-analytics-queries-PART-postgres": {
+      "hash": "d25b05581043df09e8ad0e680178716a816d03eb71d56f9b5c79eabe421aa043",
+      "verdict": "supported",
+      "reason": "src/lib/db.ts:27-38 runs the PRISMA branch only when CLICKHOUSE_URL is unset (and DATABASE_URL is postgres), and getWebsiteStats.ts:21 supplies that relational query; every runQuery caller in src/queries has a PRISMA branch.",
+      "decided_by": "src/lib/db.ts:38",
+      "at": "2026-12-18T01:14:22.402Z"
+    },
+    "CONN-PART-analytics-queries-PART-clickhouse": {
+      "hash": "23c9431f393480a39457dc20f8727c9d2dc4f6529105f0a4dfdaee39634a3f56",
+      "verdict": "supported",
+      "reason": "src/lib/db.ts:27-32 runs the CLICKHOUSE branch whenever CLICKHOUSE_URL is set (no read query defines a KAFKA branch), and getWebsiteStats.ts:22 supplies the ClickHouse query.",
+      "decided_by": "src/lib/db.ts:32",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-analytics-queries-PART-kafka": {
+      "hash": "c4b4b5740227c622b4239c26a956235d6574c7490f7879059f23fb6fd37a9fec",
+      "verdict": "supported",
+      "reason": "A search for sendMessage( finds only the topics event, event_data, session_data, session_link (saveSessionLink.ts:75 and tryClaimAnonymousSession.ts:161), session_replay and heatmap_event, matching the cited lines.",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:270",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-load-cache-PART-redis": {
+      "hash": "c58448d30a0265fd97093ab3202fe7b1d123fa3de220e3642e9ca01906e78f10",
+      "verdict": "supported",
+      "reason": "src/lib/load.ts reads exactly website: (line 10), session: (27), account: (43), team: (49) and user:block: (126), and user:block: is guarded by CLOUD_MODE at line 122; no other redis keys appear in load.ts.",
+      "decided_by": "src/lib/load.ts:126",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-load-cache-PART-app-queries": {
+      "hash": "6aa4dc6fe49a1165bec663a61789cc81b1ea22484abded0baaf17c3fa9a7b01a",
+      "verdict": "supported",
+      "reason": "src/lib/load.ts:12 calls getWebsite from @/queries/prisma when Redis is off (and line 10 uses it as the cache-miss loader); fetchSession does the same with getWebsiteSession at lines 28 and 32.",
+      "decided_by": "src/lib/load.ts:12",
+      "at": "2026-12-18T01:06:08.517Z"
+    },
+    "CONN-PART-client-detect-PART-maxmind": {
+      "hash": "c4ffef33687fdd64d8367595bea61f91c09c0ec3bbb9c6d3e26b245822ee7aea",
+      "verdict": "supported",
+      "reason": "src/lib/detect.ts:117-118 opens GeoLite2-City.mmdb for location lookup, and getAsnDb (line 165) is called only from hasIgnoredAsn (line 189), which returns early unless IGNORE_ASN is set (line 177-180).",
+      "decided_by": "src/lib/detect.ts:189",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-login-screen-PART-auth-api": {
+      "hash": "69902189a36e3c13973ef2c994bb998029be090b6bccd8d52169245fa675dcb2",
+      "verdict": "supported",
+      "reason": "LoginForm.tsx:22 uses useUpdateQuery('/auth/login'), which posts the form data (useUpdateQuery.ts:9), and the form fields are username and password (LoginForm.tsx:48-66); the route reads both at src/app/api/auth/login/route.ts:23.",
+      "decided_by": "src/app/login/LoginForm.tsx:22",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-login-screen-PART-2fa-api": {
+      "hash": "2e9e76e5be487172b38f0dc249f0425dd030fd3a68211b2784c7ddcf52855a2c",
+      "verdict": "supported",
+      "reason": "useTwoFactorVerifyMutation.ts:17-19 POSTs the code (or backup code) to /api/2fa/verify with the partial token as a Bearer header, and LoginTwoFactorPage.tsx:66 stores the returned token with setClientAuthToken.",
+      "decided_by": "src/components/hooks/queries/useTwoFactorVerifyMutation.ts:17",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-auth-api-PART-app-queries": {
+      "hash": "b9469687bb4f30b15515b0bcb56030c7da7cf7f0125b172b164790316298994c",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:25 calls getUserByUsername from @/queries/prisma with includePassword. src/queries/prisma/user.ts:41 then selects the password hash.",
+      "decided_by": "src/app/api/auth/login/route.ts:25",
+      "at": "2026-12-18T01:06:08.589Z"
+    },
+    "CONN-PART-auth-api-PART-postgres": {
+      "hash": "5b49844e68b7680f4c57adade74baf5992d13ee7413f77db2186c694d1740c57",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:37 reads twoFactorAuth via Prisma by userId. This happens only when CLOUD_MODE is off (line 36), and the claim does not say otherwise.",
+      "decided_by": "src/app/api/auth/login/route.ts:37",
+      "at": "2026-12-18T01:06:08.589Z"
+    },
+    "CONN-PART-auth-api-PART-auth-lib": {
+      "hash": "795e1c8bae539daba66f701b5d7feef014c216c33fc49eb50a7f7971d1c78c82",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:64-68 calls saveAuth when redis.enabled and otherwise createSecureToken imported from @/lib/jwt (line 4).",
+      "decided_by": "src/app/api/auth/login/route.ts:64",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-auth-lib-PART-redis": {
+      "hash": "c0801281e68619326c691b76935e6d04ecf4d9625e336c73491907f8cefe6940",
+      "verdict": "supported",
+      "reason": "src/lib/auth.ts:179-186 stores auth:{key} with ttl defaulting to AUTH_SESSION_TTL (30 days, constants.ts:19), sso/route.ts:20 passes 86400, and auth.ts:125-126 refreshes expiry only when key.ttl is stored.",
+      "decided_by": "src/lib/auth.ts:186",
+      "at": "2026-12-18T01:14:22.403Z"
+    },
+    "CONN-PART-auth-lib-PART-app-queries": {
+      "hash": "26ba5da7bd8fee69a6b4d5c25022db76fe1ecd4505938191eb79dbc86e8bd23f",
+      "verdict": "supported",
+      "reason": "src/lib/auth.ts:26-28 imports getApiKeyByHash, getShare and getUser from @/queries/prisma. They are called at lines 46, 101/113 and 305, each when the matching kind of token is present.",
+      "decided_by": "src/lib/auth.ts:101",
+      "at": "2026-12-18T01:06:08.589Z"
+    },
+    "CONN-PART-request-parser-PART-auth-lib": {
+      "hash": "6b99621a02c9300c6257a1d4b4ffa89d3e452c13087d00d5c067658278684ce1",
+      "verdict": "supported",
+      "reason": "src/lib/request.ts:57-58 calls checkAuth unless skipAuth is set. Routes that skip parseRequest are either public (share/[slug], heartbeat, telemetry) or go through it indirectly, like the errors routes via src/lib/errors/access.ts:16.",
+      "decided_by": "src/lib/request.ts:58",
+      "at": "2026-12-18T01:06:08.589Z"
+    },
+    "CONN-PART-dashboard-screens-PART-analytics-api": {
+      "hash": "ac2709d89e9b1afb4a740e3991722199aa73b86f5e81ea9c407d504a0842fef8",
+      "verdict": "supported",
+      "reason": "src/components/hooks/useApi.ts:31 adds the Bearer header to get/post; useWebsiteStatsQuery.ts:31 GETs stats, and FunnelEditForm.tsx:171 with useUpdateQuery.ts:9 POSTs to the funnel routes, which have POST handlers (funnels/route.ts:21, funnels/[funnelId]/route.ts:20).",
+      "decided_by": "src/components/hooks/useApi.ts:31",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "CONN-PART-dashboard-screens-PART-account-api": {
+      "hash": "055008387fea7a06e93c4c6c7ae253eb485723663d1d16b9c6285c2ecb9261f3",
+      "verdict": "supported",
+      "reason": "useApi.ts:31 adds the Bearer header to every call, and the cited hooks GET /teams/:id/users, /users/:id, /boards/:id, /links/:id and /pixels/:id; nothing found contradicts it.",
+      "decided_by": "src/components/hooks/useApi.ts:31",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-dashboard-screens-PART-umami-services": {
+      "hash": "4b7e5c985d5466e66d3cbcb6999ba7ceb96b34da2581603e2bb73f7cc37fe948",
+      "verdict": "supported",
+      "reason": "src/store/version.ts:20 fetches UPDATES_URL, which is https://api.umami.is/v1/updates (src/lib/constants.ts:23). It is triggered from src/app/(main)/UpdateNotice.tsx:41, but only for admins in production with updates allowed.",
+      "decided_by": "src/store/version.ts:20",
+      "at": "2026-12-18T01:06:08.589Z"
+    },
+    "CONN-PART-website-add-form-PART-websites-api": {
+      "hash": "93f56c0276e6c89b0e30146ad406c33e2e4fab49975e4d7c275f87e23586362b",
+      "verdict": "supported",
+      "reason": "WebsiteAddForm.tsx:17 uses useUpdateQuery('/websites'), which posts via useApi().post (src/components/hooks/queries/useUpdateQuery.ts:9), handled by POST in src/app/api/websites/route.ts:31.",
+      "decided_by": "src/app/(main)/websites/WebsiteAddForm.tsx:17",
+      "at": "2026-12-18T01:06:08.665Z"
+    },
+    "CONN-PART-admin-screens-PART-account-api": {
+      "hash": "7031a75da2e8d320bae9d688e158a49d6a3a29cc2286dc58b88f84d47911bfd5",
+      "verdict": "supported",
+      "reason": "Admin tables use useTeamsQuery, useUsersQuery and useWebsitesQuery (admin/teams/AdminTeamsDataTable.tsx:12, admin/users/UsersDataTable.tsx:7, admin/websites/AdminWebsitesDataTable.tsx:6), which GET /admin/teams, /admin/users and /admin/websites; matching routes exist under src/app/api/admin/.",
+      "decided_by": "src/components/hooks/queries/useTeamsQuery.ts:13",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-share-screens-PART-share-api": {
+      "hash": "9b7e4706888f1e83d87e5fb66cc3d5daf1aafb1dc0e45c8927ac374506c15aa7",
+      "verdict": "supported",
+      "reason": "ShareProvider.tsx:58 calls useShareTokenQuery, which GETs /share/:slug (useShareTokenQuery.ts:11); the route resolves the slug with getShareByCode (src/app/api/share/[slug]/route.ts:122) and mints a share token at line 167.",
+      "decided_by": "src/app/api/share/[slug]/route.ts:167",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-cloud-integration-screens-PART-umami-cloud": {
+      "hash": "bbca382a373aaa80565449a76c44c4a0a5106255a0b6f616e20b0a703d0f8882",
+      "verdict": "supported",
+      "reason": "Both hooks build URLs on process.env.cloudUrl (from CLOUD_URL, next.config.ts:17) or the same origin, pointing at /api/integrations/...; this repo has no such route (src/app/api has no integrations folder), so the Cloud app serves it.",
+      "decided_by": "src/components/hooks/queries/useGoogleAdsQuery.ts:59",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-websites-api-PART-permissions": {
+      "hash": "8e2c616fc73bd3fa3499050bc3871e2b3588c8675789c44ce8faae23666ca8db",
+      "verdict": "supported",
+      "reason": "src/app/api/websites/route.ts:57 calls canCreateWebsite (or canCreateTeamWebsite at line 56) and src/app/api/websites/[websiteId]/route.ts:121 calls canDeleteWebsite.",
+      "decided_by": "src/app/api/websites/[websiteId]/route.ts:121",
+      "at": "2026-12-18T01:06:08.665Z"
+    },
+    "CONN-PART-websites-api-PART-app-queries": {
+      "hash": "950b7ded5873ae0ba941f9bb7502dc1383fc0eb4f5c745e1974b8f210cd1dc55",
+      "verdict": "supported",
+      "reason": "All six calls appear in the cited routes and come from @/queries/prisma (websites/route.ts:9, [websiteId]/route.ts:8-15, reset/route.ts:4, transfer/route.ts:5). The list leaves out deleteSharesByEntityId at [websiteId]/route.ts:82, but the claim does not say the list is complete.",
+      "decided_by": "src/app/api/websites/[websiteId]/route.ts:72",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "CONN-PART-analytics-api-PART-permissions": {
+      "hash": "2ba9f09bb89fe62917166348ac6680d08954a2ebff39866b02d4b34b6fb9cbc5",
+      "verdict": "supported",
+      "reason": "stats/route.ts:20 calls canViewWebsiteSection, and most other analytics routes (metrics, pageviews, sessions, etc.) do the same.",
+      "decided_by": "src/app/api/websites/[websiteId]/stats/route.ts:20",
+      "at": "2026-12-18T01:06:08.665Z"
+    },
+    "CONN-PART-analytics-api-PART-analytics-queries": {
+      "hash": "1fb485745a3cdd3a943aa518748a7b8c16357c8571ca80504b583530cb87e09f",
+      "verdict": "supported",
+      "reason": "stats/route.ts:26 calls getWebsiteStats from @/queries/sql, and the other report routes (metrics, pageviews, retention, journeys etc.) import from @/queries/sql too.",
+      "decided_by": "src/app/api/websites/[websiteId]/stats/route.ts:26",
+      "at": "2026-12-18T01:06:08.665Z"
+    },
+    "CONN-PART-analytics-api-PART-request-parser": {
+      "hash": "729870ed01cc14eb9ab0cd203bcf01ef1f1808ca765e1ec2d72630583fdf9dcf",
+      "verdict": "supported",
+      "reason": "stats/route.ts:12 calls parseRequest with the schema, and parseRequest validates it (src/lib/request.ts:36) and checks auth (src/lib/request.ts:58).",
+      "decided_by": "src/app/api/websites/[websiteId]/stats/route.ts:12",
+      "at": "2026-12-18T01:06:08.665Z"
+    },
+    "CONN-PART-app-queries-PART-postgres": {
+      "hash": "abd18c94643c369914bbf81bbc686eb7ca212e4374dadd1eb0efea76ddef920d",
+      "verdict": "supported",
+      "reason": "src/queries/prisma modules write through prisma.client, and the only datasource is postgresql (prisma/schema.prisma:8). Read replicas in src/lib/prisma.ts affect reads only, and some modules also set or delete Redis keys (e.g. website.ts:285, link.ts:72).",
+      "decided_by": "prisma/schema.prisma:8",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-app-queries-PART-redis": {
+      "hash": "14d36a4b144ce84dacc41f60d7cebdd00b4d149643a7d994977c3049480aab61",
+      "verdict": "supported",
+      "reason": "src/queries/prisma/website.ts:285 sets and :334 (also :219, :258) deletes the website:<id> key when redis is enabled; nothing contradicts it.",
+      "decided_by": "src/queries/prisma/website.ts:285",
+      "at": "2026-12-18T01:06:08.734Z"
+    },
+    "CONN-PART-mcp-api-PART-mcp-package": {
+      "hash": "0a40b01f91611a8332e2bc19ae8f3094ab814bb3d9c31498ff3de08236da391d",
+      "verdict": "supported",
+      "reason": "src/app/mcp/route.ts:3 imports createUmamiMcpHttpHandler from @umami/mcp (workspace package, package.json:89) and builds the handler at line 25.",
+      "decided_by": "src/app/mcp/route.ts:3",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "CONN-PART-mcp-api-PART-api-client-package": {
+      "hash": "1b9a466ff0ebaa997a54c895b2e87dcbae156903248db984b5399ca3b9920866",
+      "verdict": "supported",
+      "reason": "src/app/mcp/route.ts:1 imports UmamiClient from @umami/api-client (a workspace package, package.json:88, packages/api-client), and line 38 passes createInProcessFetch() from src/lib/mcp/dispatch.ts:276.",
+      "decided_by": "src/app/mcp/route.ts:38",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-telemetry-script-api-PART-umami-services": {
+      "hash": "ddd980e0825ddd497de236ecc271d94f2858879a8d4b62d4664c042c5a2f8707",
+      "verdict": "supported",
+      "reason": "src/app/api/scripts/telemetry/route.ts:18 emits a script loading TELEMETRY_PIXEL, defined as https://i.umami.is/a.png in src/lib/constants.ts:24 (only in production and when telemetry is not disabled).",
+      "decided_by": "src/app/api/scripts/telemetry/route.ts:18",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "CONN-PART-startup-migrate-PART-postgres": {
+      "hash": "25967b8f46fb62f8d06f90d5190643bb58e6dd1495586d7e454f006324b265a9",
+      "verdict": "supported",
+      "reason": "scripts/check-db.js:76 runs prisma migrate deploy unless SKIP_DB_MIGRATION is set; it runs at startup via start:docker (package.json:21).",
+      "decided_by": "scripts/check-db.js:76",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "CONN-PART-umami-cloud-PART-redis": {
+      "hash": "c27fef9c7cbdca3a3d88dbd48637bd0d3bca44afd9be6ce18f0d4875d7182c3b",
+      "verdict": "supported",
+      "reason": "A search of src finds only reads of account: and user:block: keys (src/lib/load.ts:43, 126) and no writer. team: keys are set in Cloud mode at src/app/api/teams/route.ts:78-79.",
+      "decided_by": "src/lib/load.ts:126",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "CONN-PART-env-config-PART-collect-api": {
+      "hash": "e36808ae9936625117d19554fd161f6b246c69573fe37fc4387b11e27f96c4ad",
+      "verdict": "supported",
+      "reason": "next.config.ts:18 reads COLLECT_API_ENDPOINT and lines 119-128 rewrite it to /api/send when set.",
+      "decided_by": "next.config.ts:127",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "CONN-PART-docker-proxy-PART-collect-api": {
+      "hash": "3a74873a163b8664a39755c26b46c43050b0019f74bf5a4b22a6c436fe257068",
+      "verdict": "supported",
+      "reason": "docker/proxy.ts:32-39 rewrites a matching COLLECT_API_ENDPOINT path to COLLECT_PATH '/api/send' (line 11); Dockerfile:34 copies it into src.",
+      "decided_by": "docker/proxy.ts:39",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "DATA-user": {
+      "hash": "09f01dcb1f7beb3426e136a1f4d059eaafabce324ee7d920ada938b6f2a79157",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:12-22 lists exactly these fields mapped to table user (line 37); password hash and username are private data.",
+      "decided_by": "prisma/schema.prisma:12",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "DATA-api_key": {
+      "hash": "3bd9747d499e83b6e4201041d5b3c0af5fb0d27b0a512e47271adf7b3d4d62e7",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:40-47 lists exactly these fields mapped to table api_key (line 52); keyHash and keyPrefix are private credentials data.",
+      "decided_by": "prisma/schema.prisma:40",
+      "at": "2026-12-18T01:06:08.735Z"
+    },
+    "DATA-session": {
+      "hash": "11b50b5d9ca8d8fc90ef833c65aa09cda65ebf6df6e46ec1f58f5a9025284f97",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:55-67 lists exactly these fields, mapped to \"session\" at line 84; visitor device, geo (country/region/city) and distinctId are private data. Migrations show no later change.",
+      "decided_by": "prisma/schema.prisma:55",
+      "at": "2026-12-18T01:06:08.803Z"
+    },
+    "DATA-session_link": {
+      "hash": "82d0bf6d4bb1ba1f89d5b74aa9f961610698c7e25e64ed93276b3e00417d8d41",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:87-95 defines websiteId, sessionId, distinctId, createdAt mapped to \"session_link\"; distinctId links a visitor identity to sessions, which is private data.",
+      "decided_by": "prisma/schema.prisma:87",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-website": {
+      "hash": "8ac4e7533d111a9ea4a917d1426765784d9fb0b40f6d7dd62904a6b9aeac1ff4",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:98-111 lists exactly these fields (recorderEnabled, replayConfig at 110-111), mapped to \"website\" at line 130.",
+      "decided_by": "prisma/schema.prisma:98",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-website_event": {
+      "hash": "1c59d069de797f925705e692528c5c20a03f155d58aa7db0f1d517cdcbf30d4a",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:133-164 lists all 31 fields as claimed (lifatid maps to li_fat_id), mapped to \"website_event\" at line 183; URL queries, click IDs and per-session browsing are private data.",
+      "decided_by": "prisma/schema.prisma:133",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-event_data": {
+      "hash": "ce985205fc48c3e8a526f71b3600d37cc029b29d9ba57db06e5101168f2828ca",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:186-195 lists exactly these fields, mapped to \"event_data\" at line 205; it stores arbitrary custom values tied to visitor events.",
+      "decided_by": "prisma/schema.prisma:186",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-session_data": {
+      "hash": "db009e349f6e54452ee1d6390b38d65363e00e6d14c5c28b24a657d89aa7c454",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:208-218 lists exactly these fields including distinctId, mapped to \"session_data\" at line 229; custom per-visitor values are private data.",
+      "decided_by": "prisma/schema.prisma:208",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-team": {
+      "hash": "2ebdb05c1e15bac555babd177daca0981b88c917b2b700e67a808f327f95b1cc",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:232-240 lists exactly these fields, mapped to \"team\" at line 249; two_factor_required is added to team in prisma/migrations/22_add_2fa/migration.sql:2.",
+      "decided_by": "prisma/schema.prisma:232",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-team_user": {
+      "hash": "ae9414d84880a5035b80c09918b75c72703f8ff55a86ce0169139c1826dbb711",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:252-258 lists id, teamId, userId, role, createdAt, updatedAt, mapped to \"team_user\" at line 265.",
+      "decided_by": "prisma/schema.prisma:252",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-report": {
+      "hash": "43e9804a358675a02085454c414af771107880aac8e354dc8bb4b70fa7e1b7de",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:268-277 lists exactly these fields, mapped to \"report\" at line 286.",
+      "decided_by": "prisma/schema.prisma:268",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-annotation": {
+      "hash": "cab691d89d6e8a12bb4a0af3165404b36d581956b85f1cd43d59f2b2d6a2ecc7",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:289-297 lists exactly these fields, mapped to \"annotation\" at line 302, matching prisma/migrations/25_add_annotation.",
+      "decided_by": "prisma/schema.prisma:289",
+      "at": "2026-12-18T01:06:08.804Z"
+    },
+    "DATA-segment": {
+      "hash": "d47e224783cddf765c2612abd3e0351433252f2cd0d9cbd4f0bb44730748d908",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:305-317 defines Segment mapped to \"segment\" with exactly id, websiteId, type, name, parameters, createdAt, updatedAt; no other schema file or later migration contradicts it.",
+      "decided_by": "prisma/schema.prisma:305",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-revenue": {
+      "hash": "29c3a22aed57ad533bf629fa4ae038102aec2df9a37b3879653ff7f5f3336384",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:320-337 lists exactly these fields mapped to \"revenue\"; rows tie per-visitor sessionId to purchase amounts and currency, which is private business/visitor data.",
+      "decided_by": "prisma/schema.prisma:320",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-link": {
+      "hash": "71b2e8bae14760501f4143ae07b204d75b3cfc3f1a82b0ae7bf37306f336ca51",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:340-358 defines Link mapped to \"link\" with exactly the listed fields.",
+      "decided_by": "prisma/schema.prisma:340",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-pixel": {
+      "hash": "26eb7821341361ee170a4e7715b74adfa81957db6b0d8c928d0108dd238ece5a",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:361-378 defines Pixel mapped to \"pixel\" with exactly the listed fields.",
+      "decided_by": "prisma/schema.prisma:361",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-board": {
+      "hash": "0b50b23480267756499b3056067598ba0c12027643ad0c54fb5ee72e799e09b2",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:381-398 defines Board mapped to \"board\" with exactly the listed fields.",
+      "decided_by": "prisma/schema.prisma:381",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-share": {
+      "hash": "2ddabb2f6f60139f761994f72473917b3495d3395ac49cecf7dd2d14ac0fe4a8",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:401-412 defines Share mapped to \"share\" with exactly the listed fields.",
+      "decided_by": "prisma/schema.prisma:401",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-session_replay": {
+      "hash": "4c9af24ee3a516a9ab157c68fb04af0712f588487c7125752cf80c9e911d25be",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:415-436 lists exactly these fields (ClickHouse db/clickhouse/schema.sql:292 matches); events holds recorded visitor sessions per sessionId, which is private data.",
+      "decided_by": "prisma/schema.prisma:415",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-session_replay_saved": {
+      "hash": "c349c0b6da62328fa65316b646b51258d21f8069476ff5017784ab871faaf3f3",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:439-453 defines SessionReplaySaved mapped to \"session_replay_saved\" with exactly the listed fields.",
+      "decided_by": "prisma/schema.prisma:439",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-heatmap_event": {
+      "hash": "d5f60344dcc20be37f8078e5d262b92fe00dcd70382f9cf90ddbf524b3eda2d6",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:456-480 lists exactly these 16 fields (ClickHouse db/clickhouse/schema.sql:394 matches); per-session/visit click and scroll positions are private visitor behaviour data.",
+      "decided_by": "prisma/schema.prisma:456",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-two_factor_auth": {
+      "hash": "d942ec27c9615768594738a607c5dbd8e249e0b9bbff57881ff2e9e8f05df882",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:483-492 lists exactly these fields; secret holds the user's TOTP secret (stored encrypted per src/app/api/2fa/setup/initiate/route.ts:49), which is private.",
+      "decided_by": "prisma/schema.prisma:483",
+      "at": "2026-12-18T01:06:08.876Z"
+    },
+    "DATA-two_factor_backup_code": {
+      "hash": "d14af524f33cd05f72d6f87edc278ec85f7b599aa9b68180be295cc6ea9b7eed",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:495-505 defines exactly id, userId, codeHash, used, createdAt mapped to two_factor_backup_code, matching prisma/migrations/22_add_2fa/migration.sql; per-user backup code hashes are private security data.",
+      "decided_by": "prisma/schema.prisma:495",
+      "at": "2026-12-18T01:06:08.945Z"
+    },
+    "DATA-two_factor_otp_used": {
+      "hash": "5357fcf1480168640e46541569a964e0b94c5b12c1e8bfd4f10dd482cfa2454c",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:507-516 defines id, userId, otp, expiresAt mapped to two_factor_otp_used, matching migration 22_add_2fa; it stores users' used OTP codes (src/lib/two-factor/replay-prevention.ts:13), private data.",
+      "decided_by": "prisma/schema.prisma:507",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-two_factor_rate_limit": {
+      "hash": "0d968efc799e206acd73696873ef07c45eaad6a7207ec8cefa4f33859441ee76",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:518-527 defines id, userId, attempts, lockedUntil, updatedAt, matching migration 22_add_2fa; no other definition found.",
+      "decided_by": "prisma/schema.prisma:518",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-app_setting": {
+      "hash": "23c81955a87291da87399dee98db5cfbff70ec3fa0ad02a90006fc9a2ab3f5e4",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:529-534 defines only key and value mapped to app_setting, matching migration 22_add_2fa.",
+      "decided_by": "prisma/schema.prisma:529",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-error_issue": {
+      "hash": "c34f63d870d8fbf2a03b7ed72cacbcd8b84c0727a5ae37bc0b5981b90744b5da",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:536-549 defines id (issue_id), websiteId, fingerprint, groupingVersion, title, status, resolvedAt, createdAt, matching prisma/migrations/27_add_error_tracking/migration.sql.",
+      "decided_by": "prisma/schema.prisma:536",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-error_event": {
+      "hash": "d51ebe6bc02d618465b9f43489f789102bbe5bd6c56f5813e7642015daf15463",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:551-576 lists exactly these 19 fields, matching migration 27_add_error_tracking; session/visit ids, URL paths, error messages and stacks are private visitor data.",
+      "decided_by": "prisma/schema.prisma:551",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-error_rate_limit": {
+      "hash": "6ab011dcacdf1cee102799d45ce11621724c8badf5e576f48bcdeab002a04699",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:578-584 defines websiteId, bucket, count, matching migration 27_add_error_tracking.",
+      "decided_by": "prisma/schema.prisma:578",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-clickhouse.website_event": {
+      "hash": "a68aa7e2c9381cafa78546f97b9832da54ff3e1d88358f200d93ba1431f031f5",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:2-50 defines exactly the listed 41 columns; later migrations (e.g. 06 renaming subdivision1 to region, 09 adding performance columns) converge on the same set. Location, URL, click IDs and distinct_id make it private.",
+      "decided_by": "db/clickhouse/schema.sql:2",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-clickhouse.event_data": {
+      "hash": "c35389fcb5997eeac13827ba13304b6d3a3e7cfa26ac0e01380b8324d2bd16f0",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:57-71 defines exactly the listed 12 columns; migrations add only projections, no columns. Custom event values tied to sessions are private.",
+      "decided_by": "db/clickhouse/schema.sql:57",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-clickhouse.session_data": {
+      "hash": "ed47359ef1c251a8357110e4d2bc6c6cbd2357628ffa51fef4e236b3e038738d",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:76-88 defines exactly the listed 10 columns (distinct_id also added by migrations/07_add_distinct_id.sql:4); per-session custom data and distinct_id are private.",
+      "decided_by": "db/clickhouse/schema.sql:76",
+      "at": "2026-12-18T01:06:08.946Z"
+    },
+    "DATA-clickhouse.website_event_stats_hourly": {
+      "hash": "c853bdbc6f07b4d4f10f6877235760f77c614aa09248adc47a95bf3b7ec54057",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:113-153 defines exactly these 37 columns (distinct_id added in migration 07 is in the schema); session_id, distinct_id, city, url_query and click IDs make it private visitor data.",
+      "decided_by": "db/clickhouse/schema.sql:113",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.website_revenue": {
+      "hash": "ebe5a5f1df3c0f5002def1317e4026b5a1def2ebc310e6904f27952221b1d3b0",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:276-284 lists exactly these columns; revenue tied to session_id is private, and saveRevenue.ts:46 writes it directly (migration 17 dropped the old MV).",
+      "decided_by": "db/clickhouse/schema.sql:276",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.session_replay": {
+      "hash": "b516480e1f2c0028e93ac5a6ad44ec37cf6d97e0f28cbce07b27ff63ecdcfc02",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:292-304 lists exactly these columns; events holds recorded session content tied to session_id, which is private.",
+      "decided_by": "db/clickhouse/schema.sql:292",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.event_data_pivot": {
+      "hash": "6c8b0d7b172dbe1652cd411c5d9825d7ccd45ec52791d3ba9e0ade74d0ff8a06",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:320-331 lists exactly these columns, aggregated from custom event_data properties per session (line 354), which is private.",
+      "decided_by": "db/clickhouse/schema.sql:320",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.session_data_pivot": {
+      "hash": "fd5f5b1778d135e57602eb4d25f1f67686c4566163a9d654b2931636bdbb5165",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:358-368 lists exactly these columns, including distinct_id and session properties from session_data, which is private.",
+      "decided_by": "db/clickhouse/schema.sql:358",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.heatmap_event": {
+      "hash": "161030c973aece635f91c6d6f8ae54cc70a3e6443f90c5604e44313e6ea59413",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:394-412 lists exactly these columns (scroll_pct and created_at at 410-411); per-session click/scroll positions are private behavioural data.",
+      "decided_by": "db/clickhouse/schema.sql:394",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.session_link": {
+      "hash": "3594db80a39f0dda8cd0dc2c7ce92b5d2b7107809f84bea104fe42b911fedef7",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:419-424 lists exactly these columns; it maps sessions to a distinct_id user identifier, which is private.",
+      "decided_by": "db/clickhouse/schema.sql:419",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-clickhouse.error_event": {
+      "hash": "241cedf84c777e926ed29b3bb42530fdfc9d12d937ded1a548129e5a13e6a3f0",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:431-452 (and migration 16) list exactly these 19 columns; error messages, stacks and tags per session are private.",
+      "decided_by": "db/clickhouse/schema.sql:431",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-redis auth:{key} login sessions": {
+      "hash": "4dd685f8c55650e7f63cdb7050fc39b7fba5586111caf291b68c739748078b38",
+      "verdict": "supported",
+      "reason": "saveAuth stores data plus ttl at auth:{key} (src/lib/auth.ts:186). Its callers save userId, role and pwd, and only login adds twoFactorSetup (auth/login/route.ts:60; 2fa/verify/route.ts:141). The SSO record leaves out role (auth/sso/route.ts:20).",
+      "decided_by": "src/lib/auth.ts:186",
+      "at": "2026-12-18T01:14:22.476Z"
+    },
+    "DATA-redis website:, session:, link: caches": {
+      "hash": "2aab689a287100d9f95e1cd3a06c2304409222e78b0b457896a68907a5b3575a",
+      "verdict": "supported",
+      "reason": "src/lib/load.ts:10 and :27 and src/app/(collect)/q/[slug]/route.ts:18 cache the full website, session and link rows (also set at src/queries/prisma/website.ts:285); session rows carry visitor details, so private.",
+      "decided_by": "src/lib/load.ts:27",
+      "at": "2026-12-18T01:06:09.012Z"
+    },
+    "DATA-redis account:, team:, user:block: keys (Cloud)": {
+      "hash": "b25a552f84a823de1da5ee24ed9e33375935d443e54c348098422c5ddde83db1",
+      "verdict": "supported",
+      "reason": "src/app/api/teams/route.ts:79-89 writes team:<id> with teamOwnerId and the six billing fields; account:<id> fields are read through SubscriptionAccount (src/lib/subscription.ts:1-8, 38-43) and user:block:<id> is read in src/lib/load.ts:126. Nothing contradicts the field list.",
+      "decided_by": "src/app/api/teams/route.ts:79",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "DATA-kafka topics event, event_data, session_data, session_link, session_replay, heatmap_event": {
+      "hash": "511eee3fcf665a136432eedbb3e51984404c809a6e7759bd27dc437e1829884d",
+      "verdict": "supported",
+      "reason": "Each save function sends the same message object to Kafka that it otherwise inserts into ClickHouse (e.g. src/queries/sql/events/saveEvent.ts:269-273); the only other sender, tryClaimAnonymousSession.ts:161, uses session_link too. Messages carry distinct_id, city and replay events, which are private.",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:270",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "DATA-browser localStorage umami.auth token": {
+      "hash": "34dea737a50e00517c5809b4fca1cf44596489bee0b4beead5c1599afd16afa8",
+      "verdict": "supported",
+      "reason": "setClientAuthToken (src/lib/client.ts:9) calls setItem without the session flag, so src/lib/storage.ts:3 writes it to localStorage under 'umami.auth' (src/lib/constants.ts:2). It is set after login, 2FA, SSO and password change.",
+      "decided_by": "src/lib/client.ts:9",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "HOST-1": {
+      "hash": "558e4528cce9d9cadb2c9d54b2d63c9cc32771fbd8ff429d8aff3a90e2292400",
+      "verdict": "supported",
+      "reason": "The Dockerfile has three FROM stages (lines 7, 25, 48) on a default 22.23.5-alpine node image, runs pnpm build:docker (45), uses USER nextjs (101), EXPOSE/PORT 3000 (103-106) and CMD start-docker.sh (108). That script runs check-db.js (with its SKIP_DB_CHECK and SKIP_DB_MIGRATION checks), then update-tracker.js, then exec node server.js.",
+      "decided_by": "Dockerfile:108",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "HOST-2": {
+      "hash": "d7bcbea1bc72a43c2172e14ae2e45e4c4bda2b266a3701f00cea0e1007955708",
+      "verdict": "supported",
+      "reason": "docker-compose.yml:4 uses the ghcr.io image, :24 uses postgres:15-alpine with the named volume umami-db-data (:30,38), and :19 runs the health check against /api/heartbeat.",
+      "decided_by": "docker-compose.yml:19",
+      "at": "2026-12-18T01:06:09.080Z"
+    },
+    "HOST-3": {
+      "hash": "ea3284d5c0e715b9504b313ac956fc0b9e488e53065868c7764c3321b6b46143",
+      "verdict": "supported",
+      "reason": ".github/workflows/cd.yml:4-8 triggers on v*.*.* tags and workflow_dispatch, and the workflow pushes to GHCR (line ~106) and to Docker Hub (line ~116). The Docker Hub push runs only when the repository is umami-software/umami.",
+      "decided_by": ".github/workflows/cd.yml:6",
+      "at": "2026-12-18T01:06:09.080Z"
+    },
+    "HOST-4": {
+      "hash": "d9a05e06895f7ba77016991afd6e0a773be80c0f2a9b2873d13cf6757b712236",
+      "verdict": "supported",
+      "reason": ".github/workflows/cd-cloud.yml:4-7 triggers on the analytics and cloud branches and pushes umamisoftware/umami with tags cloud-<hash> and cloud-latest (line 25). The 29-line file has no deploy step.",
+      "decided_by": ".github/workflows/cd-cloud.yml:24",
+      "at": "2026-12-18T01:06:09.080Z"
+    },
+    "HOST-5": {
+      "hash": "072807bbf49cfa840752d619f776236d1c7048b3d5a724984a249d79de173dc7",
+      "verdict": "supported",
+      "reason": ".github/workflows/ci.yml:3 runs on push and pull_request, and the job is limited to umami-software/umami (line 15). It runs lint:i18n (32), openapi generate and check (33-34), pnpm test (37) and pnpm build (39).",
+      "decided_by": ".github/workflows/ci.yml:3",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "HOST-6": {
+      "hash": "a120de9dbd485708c563ef30b3d01c23a075437f4b3e5fa96c9f03e5b9cbc0a7",
+      "verdict": "supported",
+      "reason": "vercel.json has an installCommand, netlify.toml:5 uses @netlify/plugin-nextjs, app.json:7 adds heroku-postgresql, and podman/ holds podman-compose.yml and a systemd unit.",
+      "decided_by": "app.json:7",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "ACT-001.1": {
+      "hash": "6e291f25470e947afb3721f523729f2ad210af918452d913b6417049e2888006",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:511-519 POSTs {type, payload} to endpoint, the collect API (line 325), with the x-umami-website-id header and the x-umami-cache token.",
+      "decided_by": "src/tracker/index.ts:514",
+      "at": "2026-12-18T01:06:09.080Z"
+    },
+    "ACT-001.2": {
+      "hash": "e6786d343b7c16cf28d9a055e9ada7bdc484f36ba894e07e24a66008cdb53a33",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:25 calls parseRequest with skipAuth: true; src/lib/request.ts validates the body with the schema and only calls checkAuth when skipAuth is not set.",
+      "decided_by": "src/app/api/send/route.ts:25",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.3": {
+      "hash": "cfc5e289c5062cc9cea86bd707c6e7f8356a88aa00f4abc0ef2cb4e75970ee51",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:70-73 accepts the parsed x-umami-cache token only if it is the cache type and matches the website id; otherwise lines 78-83 call fetchWebsite and reject unknown websites.",
+      "decided_by": "src/app/api/send/route.ts:78",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.4": {
+      "hash": "d4cb783f921f32b10d1a32121e055fbf3194e5f3b29da5570d8c43279e33d98b",
+      "verdict": "supported",
+      "reason": "src/lib/load.ts:10 uses redis.client.fetch with an 86400 s TTL when Redis is enabled (src/lib/redis.ts fetch/set honour the TTL); otherwise line 12 reads from the database.",
+      "decided_by": "src/lib/load.ts:10",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.5": {
+      "hash": "59cb3f7651bde5a1733040aa47b33db8cc1b6a7a0604907c5f03f47ebd229acd",
+      "verdict": "supported",
+      "reason": "src/lib/detect.ts:138-139 take userAgent and ip from the payload first and fall back to headers; lines 140-146 work out location, browser, OS and device.",
+      "decided_by": "src/lib/detect.ts:138",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.6": {
+      "hash": "29e6f47dc0ac7968cd507a328dccbbe63596a18a32aaec50222006be4b816046",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:97 returns early for bots unless DISABLE_BOT_CHECK is set, and line 102 returns forbidden for IPs matched by hasBlockedIp (IGNORE_IP/IGNORE_ASN, src/lib/detect.ts:151).",
+      "decided_by": "src/app/api/send/route.ts:97",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.7": {
+      "hash": "19ec07f884b1a19fdaf9b609fd2facf77d09e0e6bfd7987ff25e2c842f0f1206",
+      "verdict": "supported",
+      "reason": "src/lib/collection-session.ts:111 hashes the source id, IP, user agent, salt and distinct id; src/app/api/send/route.ts:61 sets the source id to the website, pixel or link. Lines 113 and 115 make a new visit id from the hour salt when none is cached, on session drift, or after 1800 seconds for non-historical events. Lines 52-62 keep the anonymous session for an identified visitor.",
+      "decided_by": "src/lib/collection-session.ts:115",
+      "at": "2026-12-18T01:19:10.421Z"
+    },
+    "ACT-001.8": {
+      "hash": "8c592e57288d30d1c3d1e334a701ecb1fedfb0e4729a2dfaab9a2943d75af422",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:125 calls createSession when ClickHouse is off and no cached session exists (or on drift), and src/queries/sql/sessions/createSession.ts:53 makes the insert a no-op if the row already exists.",
+      "decided_by": "src/app/api/send/route.ts:125",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.9": {
+      "hash": "8ff9a462abc25dcced123ee462939ce777dc70030ba678627f68e2b6ef2007d2",
+      "verdict": "supported",
+      "reason": "src/queries/sql/events/saveEvent.ts:67 dispatches through runQuery. src/lib/db.ts:27-38 picks ClickHouse when CLICKHOUSE_URL is set (saveEvent has no KAFKA entry) and Prisma for PostgreSQL otherwise.",
+      "decided_by": "src/lib/db.ts:27",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.10": {
+      "hash": "c41b3726d15ee56f5db42ce2e45957afe8cf43f4b53075d24ad1577eda823faf",
+      "verdict": "supported",
+      "reason": "src/queries/sql/events/saveEvent.ts:141 creates the website_event row. Lines 143-152 then save event_data when eventData is present, and lines 158-172 save revenue when a positive revenue and a currency are given.",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:141",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.11": {
+      "hash": "e7dbfc550707f9d41c3a7ee3058c0aced91172694d73a8e9ace1f3fd55c375d8",
+      "verdict": "supported",
+      "reason": "src/queries/sql/events/saveEvent.ts:269-270 sends to Kafka topic 'event' when kafka.enabled, else inserts directly. A search of the repo found no Kafka consumer; only producer code is in src/lib/kafka.ts.",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:270",
+      "at": "2026-12-18T01:06:09.142Z"
+    },
+    "ACT-001.12": {
+      "hash": "fb0bd0791af07bdee780a78f6aec6ff70a842a96b195652ab29fd7e6625eebfe",
+      "verdict": "supported",
+      "reason": "src/queries/sql/events/saveEvent.ts:269-273 sends to Kafka when enabled and otherwise calls clickhouse insert('website_event', [message]) in the ClickHouse query path (line 69, 177).",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:272",
+      "at": "2026-12-18T01:06:09.210Z"
+    },
+    "ACT-001.13": {
+      "hash": "f94b6f3b581ee364008e6847c72795db0671331f5b290ea124eba94cfe42cf3b",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:320-325 signs a new JWT (createToken) with websiteId, sessionId, visitId, iat, sessionLinkId and type cache, and returns it with sessionId and visitId.",
+      "decided_by": "src/app/api/send/route.ts:325",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.1": {
+      "hash": "a13bc1b7b3a7b4ae747d10775125432c9bc4555c9457a3a7814abf0b57421226",
+      "verdict": "supported",
+      "reason": "src/app/login/LoginForm.tsx:22 posts via useUpdateQuery (post, src/components/hooks/queries/useUpdateQuery.ts:9), and src/lib/api-url.ts maps '/auth/login' to '/api/auth/login' (app routes always use the /api base).",
+      "decided_by": "src/app/login/LoginForm.tsx:22",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.2": {
+      "hash": "1d0f68e31cf5229c5cde29f3d4ae8adbe83b76c5ea2409348715f116c3d16eae",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:25-27 loads the user with password and calls checkPassword, which is bcrypt.compareSync in src/lib/password.ts:12.",
+      "decided_by": "src/app/api/auth/login/route.ts:27",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.3": {
+      "hash": "354b180756754e515e615db73a2d25ff40b3bfec0d034f00805d5b7919722102",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:40-52 returns requiresTwoFactor with a partial token expiring in '5m' when 2FA is enabled (outside cloud mode; 503 if 2FA is not configured).",
+      "decided_by": "src/app/api/auth/login/route.ts:49",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.4": {
+      "hash": "02f43c552f173d8027785157315e905f2320e68f27351fea7a399fbcf7a10cb4",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:59-60 builds {userId, role, pwd: hash(user.password)}, plus twoFactorSetup when 2FA setup is pending; hash is a digest in src/lib/crypto.ts:49.",
+      "decided_by": "src/app/api/auth/login/route.ts:60",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.5": {
+      "hash": "a64c25fae60d1d8d54a62b9ee9ad57ead6a864d879f7cc52e9a2c5d065410b3b",
+      "verdict": "supported",
+      "reason": "src/lib/auth.ts:179-189 stores the session at auth:{random 16-byte hex key} with AUTH_SESSION_TTL (30 days, src/lib/constants.ts:19) and returns createSecureToken({ authKey }); login calls saveAuth(session) at route.ts:65.",
+      "decided_by": "src/lib/auth.ts:186",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.6": {
+      "hash": "0e2949bc9a3764b3be3258ed6e256129fbc831395b7063db158ecdaa5d78c82a",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:67 calls createSecureToken(session, secret()) with no options, which signs then encrypts (src/lib/jwt.ts:17).",
+      "decided_by": "src/app/api/auth/login/route.ts:67",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.7": {
+      "hash": "d2df9e7a00a5251429ad9cb91d6c11368fb09f4e8b39e973fc2272c3564da6e7",
+      "verdict": "supported",
+      "reason": "setClientAuthToken calls setItem(AUTH_TOKEN, token) without the session flag (src/lib/client.ts:9), so src/lib/storage.ts:3 writes to localStorage under 'umami.auth'.",
+      "decided_by": "src/lib/client.ts:9",
+      "at": "2026-12-18T01:06:09.211Z"
+    },
+    "ACT-002.8": {
+      "hash": "10bc9feea58ee9802c59d544256e49efdb382c27c3c169667fe1795668e83446",
+      "verdict": "supported",
+      "reason": "src/components/hooks/useApi.ts:31 sends Bearer getClientAuthToken() on every useApi call. useAdsConnectionsQuery.ts:29, useSearchConsoleQuery.ts:57 and useGoogleAdsQuery.ts:100 call httpGet on cloudUrl (or the window origin) without any auth header, and src/lib/fetch.ts:24-31 adds none by default.",
+      "decided_by": "src/components/hooks/useApi.ts:31",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "ACT-002.9": {
+      "hash": "b631e86290318039e399652f94af0c9149d772168e55155174e02a58b1ddf865",
+      "verdict": "supported",
+      "reason": "src/lib/auth.ts:84 decrypts the token, line 89 rejects partial tokens, line 106 rejects a password fingerprint that no longer matches but accepts tokens without one, and line 165 sets isAdmin from role. The Redis-session path (lines 117-119) applies the same fingerprint rule.",
+      "decided_by": "src/lib/auth.ts:106",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "ACT-002.10": {
+      "hash": "7531ba97fd76252f668f0d3450474796514a34629cd190c8bbb575d6623c0ca4",
+      "verdict": "supported",
+      "reason": "The permission helpers check role permissions with hasPermission (src/lib/auth.ts:200) and check ownership (src/permissions/website.ts:172). They also check team membership and billing access, which the claim does not deny.",
+      "decided_by": "src/permissions/website.ts:172",
+      "at": "2026-12-18T01:14:22.556Z"
+    },
+    "ACT-003.1": {
+      "hash": "667176ad64f975b9203232086165bb68c61fd2dbb140f668be42012b1c1fc418",
+      "verdict": "supported",
+      "reason": "WebsiteAddForm.tsx has only name and domain fields and line 17 passes teamId to useUpdateQuery, which merges params into the POST body (src/components/hooks/queries/useUpdateQuery.ts:9) to /websites.",
+      "decided_by": "src/app/(main)/websites/WebsiteAddForm.tsx:17",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-003.2": {
+      "hash": "63af443f3fd78f46de4b5394c1ac45cf1d9f0f89a647b186b4ddabda1e45951d",
+      "verdict": "supported",
+      "reason": "src/lib/request.ts:36 runs schema.safeParse on the body (POST) and line 58 calls checkAuth, which (src/lib/auth.ts:77-127) validates the bearer token (session token, Redis auth key or API key).",
+      "decided_by": "src/lib/request.ts:58",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "ACT-003.3": {
+      "hash": "5479a9255b64ab8e477db500dd1a891b68de52bf369fe44148fe9b5b74078dc3",
+      "verdict": "supported",
+      "reason": "src/app/api/websites/route.ts:40-51 under CLOUD_MODE gets the plan limit via getCloudWebsiteLimit and rejects when count >= limit.",
+      "decided_by": "src/app/api/websites/route.ts:42",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-003.4": {
+      "hash": "95e4a94bea5b55804546bfcac41e3acb0bc27a5f3a06db62750df7c5c79c50bb",
+      "verdict": "supported",
+      "reason": "src/app/api/websites/route.ts:55-57 picks canCreateTeamWebsite for a team website and canCreateWebsite otherwise. permissions/website.ts:141-147 lets admins through and otherwise needs not-past-due plus role permission; permissions/team.ts:124-139 lets admins through and otherwise needs global role, membership, team billing and team role permission.",
+      "decided_by": "src/app/api/websites/route.ts:55",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "ACT-003.5": {
+      "hash": "3bfef23861c32ff36daba57181ad77df00a8ed266b7dfb2d90de02911af4a8bb",
+      "verdict": "supported",
+      "reason": "src/app/api/websites/route.ts:64-65 returns 'ID already in use.' via isEntityIdInUse, then lines 68-78 build the row data with id ?? uuid().",
+      "decided_by": "src/app/api/websites/route.ts:64",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-003.6": {
+      "hash": "b42166f962f13bee267a8edd252a3dc577ef2d9b781b828cea58be6ad7a3661d",
+      "verdict": "supported",
+      "reason": "createWebsite calls prisma.client.website.create at src/queries/prisma/website.ts:201, the only website.create in non-test code.",
+      "decided_by": "src/queries/prisma/website.ts:201",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-003.7": {
+      "hash": "464f548cb46226cd3b1860366d1b7b4ddc5476978209e1a3b1e3dafd6405a410",
+      "verdict": "supported",
+      "reason": "model Website (prisma/schema.prisma:98) is mapped to table website at line 130.",
+      "decided_by": "prisma/schema.prisma:130",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-003.8": {
+      "hash": "4bc3a33f8a825578ac6e1cace11cf656d3cf57b422d691b69e3020ffa53b640d",
+      "verdict": "supported",
+      "reason": "src/app/api/websites/route.ts:82-91 creates a share only when shareId is given, and lines 93-96 return the website with shareId.",
+      "decided_by": "src/app/api/websites/route.ts:83",
+      "at": "2026-12-18T01:06:09.285Z"
+    },
+    "ACT-004.1": {
+      "hash": "3e418876132c759053e51f146f39b157d0892c1e53f82e2f5a4b6d5f18ff41f5",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:326-327 sends uncaught errors to serverError, which logs with console.log and returns 500 (src/lib/response.ts:69-80); the session-link write catches its own error at route.ts:275-277.",
+      "decided_by": "src/app/api/send/route.ts:327",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "ACT-004.2": {
+      "hash": "29cec85495c44d6b2a4375c7844d2d50b22005c6484a14eb5d498285b8e207ba",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:510-529 makes one fetch with no retry; any exception is swallowed by the empty catch, and an error JSON body without cache sets cache to undefined at line 527.",
+      "decided_by": "src/tracker/index.ts:529",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "ACT-004.3": {
+      "hash": "b8810010ed9224470d7cc977056b55e90b2d4ea2c6ca75ebe848b55569f49103",
+      "verdict": "supported",
+      "reason": "sendMessage wraps connect and send in a try and on error logs 'KAFKA ERROR' and returns [] (src/lib/kafka.ts:138-142). Callers such as saveEvent just await it (src/queries/sql/events/saveEvent.ts:270), so the route still returns json 200.",
+      "decided_by": "src/lib/kafka.ts:142",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "ACT-004.4": {
+      "hash": "bb089b8b97ffbd596c8a650811c47ec5ff8aecce4e486e79144a27a036e5e105",
+      "verdict": "supported",
+      "reason": "Messages larger than maxMessageBytes are skipped with `continue` and only reported through the debug('umami:kafka') logger (src/lib/kafka.ts:7, 104-106).",
+      "decided_by": "src/lib/kafka.ts:105",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "ACT-004.5": {
+      "hash": "52d59ff948c4b000e2413671c60b7ba7cc88ee1a1a276b2377d6b2b429652b84",
+      "verdict": "supported",
+      "reason": "On identify, saveSessionLink/updateSession failures are caught, logged with console.error, and the route carries on to saveSessionData (src/app/api/send/route.ts:259-290).",
+      "decided_by": "src/app/api/send/route.ts:277",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "ACT-004.6": {
+      "hash": "4179c759f09f8c58b6d7e9efc3086232e622d7fc0fa0b63f5712c30a1c0391fd",
+      "verdict": "supported",
+      "reason": "The heartbeat route returns { ok: true } unconditionally, and no middleware or other health route exists. The docker and podman healthchecks use this endpoint (docker-compose.yml:19).",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "WFABS-background_job": {
+      "hash": "4dea80ac69752c44f3c0ed82089601c4eb7ebb8b82a763c7530ff7ca1be52bde",
+      "verdict": "supported",
+      "reason": "Search found no queue consumer, scheduler or worker: kafkajs is used only as a producer (src/lib/kafka.ts:78), there are no Kafka-engine tables in db/clickhouse, stale-issues.yml is the only workflow with a schedule, instrumentation.ts only checks secrets, and start-docker.sh runs one-off check-db/update-tracker scripts before exec node server.js. The only setInterval is client-side in src/recorder/index.js:449.",
+      "decided_by": "scripts/start-docker.sh:14",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "TOPIC-main_jobs": {
+      "hash": "84ca52c57782ac4d7c6fdfb9de6709ebeca892c4bc9352756ae30e06b0c345a3",
+      "verdict": "supported",
+      "reason": "Website creation with an optional share (src/app/api/websites/route.ts:80-91), the tracker posting to /api/send (src/tracker/index.ts:511-514) and the dashboard pages for realtime, sessions, events, replays, funnels, journeys, retention, goals, revenue and heatmaps under src/app/(main)/websites/[websiteId] all match the claim.",
+      "decided_by": "src/app/(main)/websites/[websiteId]/(reports)",
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "TOPIC-private_data": {
+      "hash": "8e92889f79e08507bea4abb525f008be19fc75dba7b91334adff4539e36adc98",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma shows the User, ApiKey (keyHash), TwoFactorAuth, Session, WebsiteEvent, HeatmapEvent, ErrorEvent and SessionReplay fields as described; the IP is only used in the session uuid at src/lib/collection-session.ts:111, and no ip column exists in the Prisma or ClickHouse schemas. (The 2FA secret is stored AES-encrypted per src/lib/two-factor/crypto.ts:28.)",
+      "decided_by": "src/lib/collection-session.ts:111",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "TOPIC-users_now_and_in_3_years": {
+      "hash": "3b62f16132607c505dff5519a3b5573353941258dd7d9a1bdecbaa43c9f8e827",
+      "verdict": "supported",
+      "reason": "The owner's answer ANS-001 gives these figures word for word: Cloud only, about 50,000 websites, 3-4 billion events a month mostly from bigger customers, 10x (30-40 billion) in 3 years, account count unknown, self-hosted not tracked. The 3-year number is the owner's stated target ('I'd like').",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.353Z"
+    },
+    "TOPIC-if_it_is_down": {
+      "hash": "248c1534de9bd9ec26efd1bf4fff68ea510635b0962c242b3d6610636a1a1df5",
+      "verdict": "supported",
+      "reason": "ANS-002 says each point: collection outages lose visits for good, a few minutes okay, an hour bad, permanent loss is the real problem; dashboard under about an hour is fine; no written SLA, aim is basically always up.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "TOPIC-must_feel_instant": {
+      "hash": "2f7f3320238572cd71f506ba2222978d737d2dbe4527a27b2ac08b4c3c9cfcc8",
+      "verdict": "supported",
+      "reason": "ANS-003 gives under 2 seconds for a normal range, about 5 seconds for a large range, 10 to 30 seconds for realtime, and no number for recording an event, as the claim says.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "TOPIC-changes_most_often": {
+      "hash": "23eac7ad978e57d8ff10303a156ea72650b5f663c2a95d8f9a5d44388192a2ec",
+      "verdict": "supported",
+      "reason": "ANS-004 says dashboard screens and reports change every couple of weeks, plans and pricing a few times a year, and the tracker hardly changes and must stay small and stable.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "TOPIC-budget_laws_and_what_must_stay": {
+      "hash": "3d81f37c9d8a129a9a7474c2ac8bdc1e052a4a6c3a44b965213d174c183348df",
+      "verdict": "supported",
+      "reason": "ANS-005 states the $20,000 budget, the 10x and 3x limits, GDPR and the no-cookie/no-IP/no cross-site tracking promises, US/EU regions with EU data kept in the EU, the must-stay items, and the public API having no formal promise but not to break without warning.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "FACT-001": {
+      "hash": "4433bb63648a729195732f8a9a12db8fff12233d27910712cbb5e29acad3960c",
+      "verdict": "supported",
+      "reason": "src/lib/db.ts:27 routes queries to ClickHouse when CLICKHOUSE_URL is set; event, event data, session data/link, replay and heatmap writers branch on kafka.enabled (e.g. saveEvent.ts:269, saveRecording.ts:78, saveHeatmapEvents.ts:105), while saveRevenue.ts:46 and errors/store.ts:69 insert directly with no Kafka branch.",
+      "decided_by": "src/lib/db.ts:27",
+      "at": "2026-12-18T01:17:47.037Z"
+    },
+    "FACT-002": {
+      "hash": "28338504766244da1db70967f23af186ce2fd8059c08370c42d9af9588657e84",
+      "verdict": "supported",
+      "reason": "docker-compose.yml defines only the umami service (ghcr.io/umami-software/umami:latest, line 4) and db (postgres:15-alpine, line 24); ClickHouse appears only in docker-compose.test.yml under a test profile.",
+      "decided_by": "docker-compose.yml:24",
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "FACT-003": {
+      "hash": "5fc1b36415ec07e2ce47f423c9597d74f2a4b49953742b7e8be727ef3c4e3477",
+      "verdict": "supported",
+      "reason": "The owner states plainly that PostgreSQL holds accounts, websites and settings and that the Kafka-to-ClickHouse consumer is a separate program in a private repository; the hedges in the answer apply to other points (US/EU sameness, Redis).",
+      "decided_by": null,
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "FACT-004": {
+      "hash": "9b0c8dd02e3dcb364d2e2e98eff1fd7df179f4a7765fc2cea6eff33aa29ea767",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:25 passes skipAuth: true, and src/lib/request.ts:57 runs checkAuth only when skipAuth is not set; the route only checks the website exists (line 79).",
+      "decided_by": "src/lib/request.ts:57",
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "FACT-005": {
+      "hash": "7f97f7effd115f0835cc10cbe39cf09ed8d3db3db7cdeffcceff766eb3060a7c",
+      "verdict": "supported",
+      "reason": "src/lib/detect.ts:138-139 prefers payload.userAgent and payload.ip over headers, the send schema accepts ip and userAgent (src/app/api/send/request-schema.ts:97-98), and route.ts:91 passes the payload to getClientInfo.",
+      "decided_by": "src/lib/detect.ts:139",
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "FACT-006": {
+      "hash": "281cbed4b63572fe1aed4f40dec42a71fbeac9162ce571322ee1dfffa81b16a9",
+      "verdict": "supported",
+      "reason": "src/lib/collection-session.ts:111 hashes sourceId, ip, userAgent, salt and optional distinctId; the Session model (prisma/schema.prisma:55-67) has device, language and location fields and no IP column, and db/clickhouse/schema.sql has no ip column either.",
+      "decided_by": "src/lib/collection-session.ts:111",
+      "at": "2026-12-18T01:06:09.419Z"
+    },
+    "FACT-007": {
+      "hash": "f4fbd99930fd44a32e29a7df00c36925837295b33fa2411da37d3e14317175d5",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:310/337 strip the search only when exclude-search is 'true', payload sends url (line 366), and src/app/api/send/route.ts:148 extracts the query, which saveEvent.ts:114/234 store as urlQuery/url_query.",
+      "decided_by": "src/app/api/send/route.ts:148",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-008": {
+      "hash": "dc710a72b29b2063e65898b1573e237b73ebc4e5696c59856490609096007718",
+      "verdict": "supported",
+      "reason": "runQuery (src/lib/db.ts:27-32) routes to clickhouseQuery when CLICKHOUSE_URL is set, and saveEvent.ts:269-273 sends to topic 'event' when kafka.enabled, else inserts into website_event.",
+      "decided_by": "src/queries/sql/events/saveEvent.ts:269",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-009": {
+      "hash": "33b511a7e3bd709b9c1114393c0cb50ec43013de2462c4cd67f9b7360ddec994",
+      "verdict": "supported",
+      "reason": "src/lib/kafka.ts:94-143 wraps connect and sends in try/catch that logs and returns []; oversized messages are skipped with the debug('umami:kafka') logger at line 105 (defined line 7).",
+      "decided_by": "src/lib/kafka.ts:138",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-010": {
+      "hash": "9963df06476eb2731aaabf836f49b0af7462f6ff3e71408d40a6edd50b974f26",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:510-529 performs a single fetch inside try with an empty catch; no retry logic exists anywhere in the tracker.",
+      "decided_by": "src/tracker/index.ts:529",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-011": {
+      "hash": "bf16958e6b492980a17afe3f8bb8fa2e0813e0b49d3e049618a33e0f32b1a7be",
+      "verdict": "supported",
+      "reason": "src/app/api/heartbeat/route.ts:2 returns {ok:true} unconditionally, and docker-compose.yml:19 curls it as the health check.",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-012": {
+      "hash": "d5a3f831837aaebac73facd0dd679148c61ba91a6ddd08412c18d4197a8a6a4d",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/login/route.ts:27 calls checkPassword (bcrypt.compareSync, src/lib/password.ts:12); lines 64-68 save to Redis with AUTH_SESSION_TTL (30 days) or create a self-contained secure token otherwise.",
+      "decided_by": "src/app/api/auth/login/route.ts:64",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-013": {
+      "hash": "d9f042ece492a91a28cb4354e34ee033b7487775a8d466ae29473773a88cfccb",
+      "verdict": "supported",
+      "reason": "src/lib/client.ts:9 stores the token with setItem without the session flag, so localStorage (src/lib/storage.ts:3), and src/components/hooks/useApi.ts:31 sends it as a Bearer header; all sign-in paths (LoginForm, SSOPage, two-factor) use setClientAuthToken.",
+      "decided_by": "src/lib/client.ts:9",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "FACT-014": {
+      "hash": "6bdbac36bc8a43987b9dcad40e863ab75ffe6ac14f20760bb5959f6fb7ae9688",
+      "verdict": "supported",
+      "reason": "src/app/sso/SSOPage.tsx:16-27 reads token and url from the query string and calls setClientAuthToken when url is a safe relative path; nothing in src links to /sso, so it is entered from outside.",
+      "decided_by": "src/app/sso/SSOPage.tsx:26",
+      "at": "2026-12-18T01:06:09.488Z"
+    },
+    "FACT-015": {
+      "hash": "1ebb59dcdca492ace5ada1cf03d1b69d3a1d4b8cf44cee8b83ef022708b8c86e",
+      "verdict": "supported",
+      "reason": "send/route.ts:77 carries the gateway comment and no collection-block check exists in that route; load.ts:43, 49 and 126 read account:, team: and user:block: keys, and record/route.ts:173 checks blocks in Cloud mode (the only caller of isWebsiteCollectionBlocked).",
+      "decided_by": "src/app/api/record/route.ts:173",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "FACT-016": {
+      "hash": "a44050b4b7b3d1cef0b3fb13409aa5c0e245ffc78758a212ce5132a9d81aebcf",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:3 outputs to src/generated/prisma, .gitignore:29 excludes it, the build and build:docker scripts run build:db (package.json:18,20; Dockerfile:45), and Dockerfile:80 installs @prisma/client; src/lib/prisma.ts imports the generated client.",
+      "decided_by": "prisma/schema.prisma:3",
+      "at": "2026-12-18T01:14:22.636Z"
+    },
+    "FACT-017": {
+      "hash": "04d12926201c16181465bd954ed2144bc90785de3a327fa44785b4d24cf65971",
+      "verdict": "supported",
+      "reason": "deleteWebsite (src/queries/prisma/website.ts:292-331) runs deleteWebsiteDependentData (lines 20-84: replays, heatmaps, revenue, errors, event/session data, events, sessions) plus reports, segments, annotations and shares in one Prisma transaction, and in CLOUD_MODE only sets deletedAt on the website (line 316-322). No other website-keyed table in prisma/schema.prisma is left out.",
+      "decided_by": "src/queries/prisma/website.ts:316",
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-018": {
+      "hash": "293811d97832cb947b9fb4594e75eea577037bc9618eae77ed133a08eb05ff4f",
+      "verdict": "supported",
+      "reason": "next.config.ts:88-91 applies apiHeaders (allow-origin *, allow-headers *) to /api/:path* unconditionally and lines 119-123 to the collect endpoint; docker/proxy.ts:15-21,39 (copied in by Dockerfile:34) does the same; record, recorder and collectError add their own via src/lib/cors.ts.",
+      "decided_by": "next.config.ts:90",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "FACT-019": {
+      "hash": "a0e62d758b79bf131138bf46cbb8d429832d0b51d51d0c17fb0f161eec266374",
+      "verdict": "supported",
+      "reason": ".github/workflows/cd.yml:6 builds on v*.*.* tags and pushes to GHCR and umamisoftware/umami. .github/workflows/cd-cloud.yml:6-7 builds on pushes to analytics and cloud and pushes cloud-* tags (line 24).",
+      "decided_by": ".github/workflows/cd-cloud.yml:6",
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-020": {
+      "hash": "8e6c0f4de43c9cdfa049fc057a02f9f26a27460c19a91c1d9ce6f5338ad78dee",
+      "verdict": "supported",
+      "reason": ".github/workflows/ci.yml:3,15,32-39 runs lint:i18n, openapi:generate/check, tests and build on push and pull_request in umami-software/umami; scripts/generate-openapi.ts builds public/openapi.json from route code and contracts, and a search found only README/CONTRIBUTING-type markdown, with no design docs, ADRs or diagrams.",
+      "decided_by": ".github/workflows/ci.yml:32",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "FACT-021": {
+      "hash": "ecfc379164bf988d694fabc70c63006a63f4eec0ff68edfa72180d8f74ea3778",
+      "verdict": "supported",
+      "reason": "src/lib/redis.ts:4 and 9 send Redis client errors (line 17) and connect messages to debug('umami:redis-client'), which stays silent unless DEBUG is set. No DEBUG is set in the Dockerfile or docker-compose.yml, and no Redis code uses console logging.",
+      "decided_by": "src/lib/redis.ts:9",
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-022": {
+      "hash": "8b45bc6233ddedb72d67bfd456aa0328f45ad608b20a3033d8d909f054597103",
+      "verdict": "supported",
+      "reason": "The owner gives these rough Cloud figures (ANS-001): about 50,000 websites and 3 to 4 billion events a month, mostly from a small group of bigger customers. The claim's 'about' keeps the same hedge.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-023": {
+      "hash": "05f21c3322514bc5c7ffe7098626aae3e58aa8278cb06fde7586ddc2f78d90e4",
+      "verdict": "supported",
+      "reason": "The owner says in ANS-005 that customers pick a US or EU region, and EU data has to stay in the EU.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-024": {
+      "hash": "29d2b8ab517357f414e5cccfcef0019416a9b0cb214d64bf322e11e07e1863a3",
+      "verdict": "supported",
+      "reason": "In ANS-007 the owner says they find out mostly from customer emails and from the engineer watching logs, and that no alert tells them events are being lost.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-025": {
+      "hash": "0afb6ad5e36ee0b1fdd1ebff535edd8674accfd64190f3cb28780bb33c4c2813",
+      "verdict": "supported",
+      "reason": "The owner's ANS-008 says no time limit was ever set, that they assume data is kept while the website exists, and that customers asked for 13/25-month limits they want possible; db/clickhouse/schema.sql:51 and the migrations have no TTL, and no retention clean-up code exists (the 'retention' hits are only the retention report).",
+      "decided_by": "db/clickhouse/schema.sql:51",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "FACT-026": {
+      "hash": "5860c27356a84150e408082616564f3d13533f121558df4a09ce573df8c0e785",
+      "verdict": "supported",
+      "reason": "In ANS-009 the owner lists all four: the private Cloud gateway that drops traffic for accounts over their limit or unpaid, the private Kafka consumer, Cloudflare, and automatic GitHub builds that deploy Cloud.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.553Z"
+    },
+    "FACT-027": {
+      "hash": "6f1ef4ef426e50223fb47432e5443ed7b588184efd8e1c632bc349c27815bb4a",
+      "verdict": "supported",
+      "reason": "The owner says plainly in ANS-011 that anyone with a website ID can send events, that they rely on the Cloud gateway and Cloudflare to drop abuse, and that they want the faked IP and browser problem listed.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "FACT-028": {
+      "hash": "6cb6fd78882f88853bec76b7594a944d4776445b6a6fe4ec46e170c64b5faddb",
+      "verdict": "supported",
+      "reason": "In ANS-012 the owner says they can't reach their engineer right now and will only tell what they know themselves.",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "FACT-029": {
+      "hash": "ca81f6e5ef6c0165403afb008179699db979da26383ee6316246d8e602671193",
+      "verdict": "supported",
+      "reason": "src/lib/two-factor/rate-limit.ts:4 sets MAX_ATTEMPTS = 5, and only the 2fa routes call reserveAttempt. src/app/api/auth/login/route.ts:27 checks the password with no attempt limit before it, and src/lib/request.ts has no rate limiting either.",
+      "decided_by": "src/app/api/auth/login/route.ts:27",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "FACT-030": {
+      "hash": "9eca85903a06447a94ab47046ac83e9a2180961a4d21455ddcdf173e6f792e97",
+      "verdict": "supported",
+      "reason": "src/app/api/send/request-schema.ts:99 accepts an optional unix timestamp, and src/app/api/send/route.ts:106 turns it into createdAt, which is passed on to the event saves (lines 138, 212, 288, 316).",
+      "decided_by": "src/app/api/send/route.ts:106",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "FACT-031": {
+      "hash": "1dcea91683ba3dad04f50de8ddaae5919aaa5c61096bcf431572e4c1abaada79",
+      "verdict": "supported",
+      "reason": "Dockerfile:108 runs scripts/start-docker.sh, which runs check-db.js (line 14) before exec node server.js. check-db.js:87 runs the connection and version checks and then prisma migrate deploy. By default this happens; it is skipped only if SKIP_DB_CHECK (check-db.js:11) or SKIP_DB_MIGRATION (line 73) is set, and neither is set by default.",
+      "decided_by": "scripts/start-docker.sh:14",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "Q-001": {
+      "hash": "4f51740be7870f15897af1a7c16327c40a2a7b5815842ddf436546ef0f8cfa13",
+      "verdict": "supported",
+      "reason": "The owner states without hedging in ANS-006 that a separate consumer in a private repository reads Kafka and writes into ClickHouse. The repo has only a Kafka producer (src/lib/kafka.ts:77), and a search found no consumer.",
+      "decided_by": "src/lib/kafka.ts:77",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "Q-002": {
+      "hash": "a3c1f178448f2dd300a56e80dcf9e2d003232ed03334e4308f258c12f02305e5",
+      "verdict": "supported",
+      "reason": "The comment at src/app/api/send/route.ts:77 says account collection blocks are enforced by the cloud gateway. In ANS-009 the owner confirms the private gateway drops traffic for accounts that are over their limit or unpaid.",
+      "decided_by": "src/app/api/send/route.ts:77",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "Q-003": {
+      "hash": "495fdda3668f0b53b0328abb6ae28ba9da70d26219da7efb3babbadf7fc5b6d3",
+      "verdict": "supported",
+      "reason": "No /api/integrations route exists in the repo (only client hooks calling cloudUrl, useGoogleAdsQuery.ts:55-61), nothing in the repo links to /sso, src/app/api/auth/sso/route.ts:20 mints the token, and the owner said in ANS-009 and ANS-013 that they do not know how it is set up.",
+      "decided_by": "src/components/hooks/queries/useGoogleAdsQuery.ts:59",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "Q-004": {
+      "hash": "aa1753b24a7ecc43142a953a862f8e95cf249c27f2bef0f1e99a104f4492e9d9",
+      "verdict": "supported",
+      "reason": "docker-compose.yml:8 and 23-24 define only the umami app and a postgres:15-alpine db, with no ClickHouse, Redis or Kafka; the owner (ANS-001) says self-hosted installs are not tracked, so whether most self-hosters keep this setup is rightly left unknown.",
+      "decided_by": "docker-compose.yml:8",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "Q-005": {
+      "hash": "8df38c8e314b5c57848319b0d23a2063ac700bad76e5b270285b0cae9eb970ee",
+      "verdict": "supported",
+      "reason": "The code has both modes. With Redis, login/route.ts:64-65 calls saveAuth with AUTH_SESSION_TTL of 30 days (constants.ts:19), and logout deletes the key (logout/route.ts:12-13). Without Redis, line 67 makes a token with no expiry option. In ANS-006 and ANS-013 the owner says they don't know which mode Cloud uses.",
+      "decided_by": "src/app/api/auth/login/route.ts:64",
+      "at": "2026-12-18T01:06:09.618Z"
+    },
+    "Q-006": {
+      "hash": "81be79d0bb5f64995ad6e9fc2e79ab20e54a58c528e4d19de5fe4c6269998c8e",
+      "verdict": "supported",
+      "reason": "The owner's ANS-006 ('As far as I know... fairly sure') and ANS-013 ('fairly sure... but not certain. Please keep it as not confirmed') match a not-confirmed belief.",
+      "decided_by": null,
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "Q-007": {
+      "hash": "e9a59ae035b9869267233620743fdbeef8a511b4bacf9e30d3a8d3889a924195",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:310 sets excludeSearch only when data-exclude-search is 'true', so by default line 337 keeps the query. src/app/api/send/route.ts (urlQuery = currentUrl.search) stores it as url_query (src/queries/sql/events/saveEvent.ts:234). The owner confirms in ANS-010 that this conflicts with 'no personal data by default'.",
+      "decided_by": "src/tracker/index.ts:310",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "Q-008": {
+      "hash": "cc28ce2ab12af307bc58d0e332f7e63e688eac62f571bf7d4820530374279a63",
+      "verdict": "supported",
+      "reason": "request-schema.ts:97-98 accepts ip and userAgent, the unauthenticated /api/send (route.ts:25) passes the payload to getClientInfo (route.ts:91-94), and detect.ts:138-139 prefers them over the headers; the owner (ANS-011) does not know whether this is intended.",
+      "decided_by": "src/lib/detect.ts:139",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "Q-009": {
+      "hash": "f308dd635ff9507ea466df16ad55d7ea06ecf478af2916b16f564947f99eb8a9",
+      "verdict": "supported",
+      "reason": "This open question is well founded and still unanswered. src/queries/prisma/website.ts:316-319 only sets deletedAt in CLOUD_MODE, and no ClickHouse delete exists anywhere in src/queries. The owner (ANS-008, ANS-013) is not sure whether the data is removed or hidden. Note: the PostgreSQL dependent rows are still deleted at line 298.",
+      "decided_by": "src/queries/prisma/website.ts:319",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "Q-010": {
+      "hash": "143247db85a6a8d44e35a25743fcb0bc068a1aa283a20753e9610c6d88b62177",
+      "verdict": "supported",
+      "reason": ".github/workflows/cd-cloud.yml:5-7 builds the cloud-* images on pushes to the branches analytics and cloud. The owner's hedged belief that Cloud runs the same code, maybe slightly ahead, with the branch unknown, is in his own words (ANS-009, ANS-013), and the claim keeps it as unknown.",
+      "decided_by": ".github/workflows/cd-cloud.yml:6",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "PROB-001": {
+      "hash": "028bbe67d6d70189c8f5039cef004b479bd4b647d39056bee2bde74a76f522e0",
+      "verdict": "supported",
+      "reason": "src/lib/kafka.ts:138-142 catches every send error, logs it and returns []. Callers such as src/queries/sql/events/saveEvent.ts:270 just await it, so the request succeeds and the event is lost. The owner names permanent loss as the real problem (ANS-002).",
+      "decided_by": "src/lib/kafka.ts:142",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "PROB-002": {
+      "hash": "630b2d8b0685a8553d652db8a1a3419b778145a72476c5e679c3df7e14e206d0",
+      "verdict": "supported",
+      "reason": "src/lib/kafka.ts:104-106 skips messages larger than maxMessageBytes and only calls the debug logger defined at line 7; no DEBUG default is set in the Dockerfile, compose or env files, and only the catch at line 139 uses console.log.",
+      "decided_by": "src/lib/kafka.ts:105",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "PROB-003": {
+      "hash": "dd2a8e719ba51f2dcd5dfe4280b93666c9e18b6d7c8e7faaab03b521fb5617f2",
+      "verdict": "supported",
+      "reason": "src/tracker/index.ts:510-529 sends with one fetch and an empty catch. There is no retry, queue or sendBeacon fallback anywhere in the tracker (grep found none). The owner confirms such visits are lost for good (ANS-002).",
+      "decided_by": "src/tracker/index.ts:529",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "PROB-004": {
+      "hash": "d6d775f010506757d9833a5ae4a9a6d2d0c2f077750ef22d0f19ca09cbe9751a",
+      "verdict": "supported",
+      "reason": "src/app/api/heartbeat/route.ts:2 always returns { ok: true } without checking any store, and docker-compose.yml:19 uses this endpoint as the container healthcheck. No other health route exists under src/app/api.",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "PROB-005": {
+      "hash": "dd34e221cf8cf5fab9aaccf6a740b73095a68ce4e2eb8f0f9a66ab5396ff485e",
+      "verdict": "supported",
+      "reason": "The owner says in ANS-007 that losses are found mostly from customer emails and log watching, with no alert. The code has no alerting or monitoring integration (grep for sentry, prometheus and pagerduty found nothing in src).",
+      "decided_by": null,
+      "at": "2026-12-18T01:06:09.687Z"
+    },
+    "PROB-006": {
+      "hash": "db3ab3401a69bd95a248645857bf7948915a7fdadb340612cfe75be3841293d5",
+      "verdict": "supported",
+      "reason": "src/lib/redis.ts:17 sends the client's 'error' events to logError (line 9), which uses debug('umami:redis-client') (line 4), and kafka.ts:105 uses debug for drops; no DEBUG default is set anywhere in the project.",
+      "decided_by": "src/lib/redis.ts:9",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "PROB-007": {
+      "hash": "10578a620d2e21b7a3d325968004e5c928382ea67f4feac7c0cf01d19f16973e",
+      "verdict": "supported",
+      "reason": "src/lib/detect.ts:138-139 take userAgent and ip from the unauthenticated payload (schema allows ip/userAgent/browser/os/device, src/app/api/send/request-schema.ts:97-104), and send/route.ts:91-102 uses them for location, bot check and IP block; the owner asked for it to be listed. Only the error route ignores overrides (src/lib/errors/collect.ts:69).",
+      "decided_by": "src/lib/detect.ts:139",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-008": {
+      "hash": "4b235060931b41d2e6ff81875f7c9cd2c3f4ba02cdcf0f0646b563f13eff6f13",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:106 uses the sender's timestamp, and unixTimestampParam (src/lib/schema.ts:184) only bounds it to 0..2147483647, so any past time is accepted on the skipAuth route.",
+      "decided_by": "src/app/api/send/route.ts:106",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-009": {
+      "hash": "9be43f0366240f7c22999a454fb61cd8f8e58003f87aa364f68f3fae5327c79d",
+      "verdict": "supported",
+      "reason": "src/app/api/send/route.ts:25 uses skipAuth, and the only collection throttle is consumeErrorQuota for error events (src/lib/errors/collect.ts:73, src/queries/sql/errors/store.ts:7). redis.rateLimit is never called, and /api/batch (route.ts:7,11) takes 500 unauthenticated events per request, so nothing limits ordinary events.",
+      "decided_by": "src/app/api/send/route.ts:25",
+      "at": "2026-12-18T01:14:22.721Z"
+    },
+    "PROB-010": {
+      "hash": "a741103fbb727ddf7b0a70c2c2d0c5001329e0754aa4d4393d92082b85f9652f",
+      "verdict": "supported",
+      "reason": "Search is stripped only when data-exclude-search is 'true' (src/tracker/index.ts:310, 337), the server stores currentUrl.search as urlQuery (src/app/api/send/route.ts:148), and the owner says recording it by default does not fit 'no personal data by default'.",
+      "decided_by": "src/tracker/index.ts:310",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-011": {
+      "hash": "f590612773a69c953ce5e4ebf361e82c0c0db63a4accd085b78fe03303c105ed",
+      "verdict": "supported",
+      "reason": "src/queries/prisma/website.ts:20-85 and 292-325 delete only Prisma (PostgreSQL) rows, with a soft delete (deletedAt) in Cloud mode. A search of src/ and db/clickhouse found no ClickHouse DELETE or TTL. The owner (ANS-008) said they believed the data was gone.",
+      "decided_by": "src/queries/prisma/website.ts:316",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "PROB-012": {
+      "hash": "837d1822b0a20d98e5ea7a337c5c93bddb1ec00a92c5f1320c78b0a345279644",
+      "verdict": "supported",
+      "reason": "db/clickhouse/schema.sql:51-55 defines MergeTree tables with no TTL (no TTL anywhere in db/clickhouse), no clean-up or retention job was found in src, and the owner confirms no limit exists and customers ask for 13/25-month limits.",
+      "decided_by": "db/clickhouse/schema.sql:51",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-013": {
+      "hash": "26fdfb3f21cc3e9c2b72cdea34c4473efedadb731a4132235c9e06061fef9d81",
+      "verdict": "supported",
+      "reason": "Without Redis, login calls createSecureToken with no expiresIn (src/app/api/auth/login/route.ts:67; src/lib/jwt.ts:16), and checkAuth only rejects it on a password-hash mismatch (src/lib/auth.ts:104); the owner said he does not know whether Cloud runs Redis.",
+      "decided_by": "src/app/api/auth/login/route.ts:67",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-014": {
+      "hash": "9ae92d33dc9e6e9fd6e5f04b55be62bf20e6a14745b0e5fa3cd9366a2c0f04f0",
+      "verdict": "supported",
+      "reason": "src/app/api/auth/logout/route.ts:12 deletes the session only when Redis is enabled and an authKey exists; a stateless token is still accepted by checkAuth (src/lib/auth.ts:80-104).",
+      "decided_by": "src/app/api/auth/logout/route.ts:12",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-015": {
+      "hash": "fd17dec0b762d340e70af8e3faba1ebb1aad574e3b1d7a6234d64345b32d165e",
+      "verdict": "supported",
+      "reason": "The login route (src/app/api/auth/login/route.ts:27) checks the password with no attempt counter or rate limit, while reserveAttempt with MAX_ATTEMPTS = 5 (src/lib/two-factor/rate-limit.ts:4) is used only by the 2FA routes.",
+      "decided_by": "src/app/api/auth/login/route.ts:27",
+      "at": "2026-12-18T01:06:09.753Z"
+    },
+    "PROB-016": {
+      "hash": "473e6a8839d1f2c69f38637fd4e691f5cef0eb6a3bc9ec892d184a15f3027d09",
+      "verdict": "supported",
+      "reason": "src/lib/client.ts:9 calls setItem without the session flag, so src/lib/storage.ts:3 writes the token to localStorage. The token is set at login (src/app/login/LoginForm.tsx:32) and on SSO (src/app/sso/SSOPage.tsx:26). The CSP in src/lib/csp.ts:20 even allows 'unsafe-inline' scripts.",
+      "decided_by": "src/lib/storage.ts:3",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "PROB-017": {
+      "hash": "10a51e69ceab8a3001deb55a06dbb370d2d46faa1fe56ef335a19889651dc1d4",
+      "verdict": "supported",
+      "reason": "src/app/sso/SSOPage.tsx:17 reads the token from the query string and line 26 stores it; nothing found that moves it out of the URL.",
+      "decided_by": "src/app/sso/SSOPage.tsx:17",
+      "at": "2026-12-18T01:06:09.820Z"
+    },
+    "PROB-018": {
+      "hash": "7a6b73a8c34f3625fde2c8a2ac5cf9434860ad39a20440dda10edf06adfde69d",
+      "verdict": "supported",
+      "reason": "createToken at src/app/api/send/route.ts:320 passes no options and src/lib/jwt.ts:4-5 signs without expiry; a valid cache skips fetchWebsite (route.ts:78), the iat check in src/lib/collection-session.ts:115 only rotates the visit, and WebsiteEvent has no relation to Website in prisma/schema.prisma, so events are still accepted.",
+      "decided_by": "src/app/api/send/route.ts:78",
+      "at": "2026-12-18T01:06:09.820Z"
+    },
+    "PROB-019": {
+      "hash": "d637af3a4fabb6c9bb5010fe2c52eb0fce56f901a48d3a680f558709e414258f",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma has no audit model, and the DELETE handler (src/app/api/websites/[websiteId]/route.ts:125) and deleteWebsite (src/queries/prisma/website.ts:292-327) write no actor record; cloud mode only sets deletedAt.",
+      "decided_by": "src/queries/prisma/website.ts:292",
+      "at": "2026-12-18T01:06:09.820Z"
+    },
+    "PROB-020": {
+      "hash": "baf3667d177d9b054e737bc3a194995ca6d2edf119527fd75a598b0cb8e31b87",
+      "verdict": "supported",
+      "reason": "The owner (ANS-009) names the gateway and the Kafka consumer as private and outside this repo, and says they don't know the branch or the ads/Search Console setup. ANS-012 says the engineer can't be reached. No src/app/api/integrations route exists; the hooks only call the Cloud URL (useAdsConnectionsQuery.ts:21).",
+      "decided_by": null,
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "PROB-021": {
+      "hash": "39452d697faffa4004c89138a99fe1c48b9cbf32fefda89f872530d409c8e99c",
+      "verdict": "supported",
+      "reason": "next.config.ts:65-73 and 88-91 send Access-Control-Allow-Origin * and Allow-Headers * on /api/:path*. docker/proxy.ts:15-21 does the same, and nothing narrows it. Auth is a Bearer header, not a cookie (useApi.ts:31), so a token is needed.",
+      "decided_by": "next.config.ts:90",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "CAT-repository": {
+      "hash": "05a3bf7e3011fff9c4851c7d61ce7b0cb8717b6614e4d1ccbc078b18a36279a8",
+      "verdict": "supported",
+      "reason": "pnpm-workspace.yaml:2 includes all packages, packages/ holds @umami/mcp and @umami/api-client, LICENSE:1 is MIT, and the owner (ANS-009) says the gateway and Kafka consumer are private.",
+      "decided_by": "pnpm-workspace.yaml:2",
+      "at": "2026-12-18T01:06:09.820Z"
+    },
+    "CAT-surfaces": {
+      "hash": "633350e1c3d30338271d8de95bcfb45bf2db78adb9adbe1392931ec1cd01eec8",
+      "verdict": "supported",
+      "reason": "Collect route (src/app/api/send/route.ts:25), optional MCP (src/app/mcp/route.ts:44), /sso, share pages (src/app/share), tracker/recorder scripts (next.config.ts:8-9) all exist; owner (ANS-005) says the script tag must keep working and the API shouldn't break without warning.",
+      "decided_by": "src/app/mcp/route.ts:44",
+      "at": "2026-12-18T01:06:09.820Z"
+    },
+    "CAT-frontend": {
+      "hash": "666600311c6489afed8b89f9caaffd0de6f559952db32016b78e738771a7d93d",
+      "verdict": "supported",
+      "reason": "src/components/hooks/useApi.ts:31 sends a Bearer token read via src/lib/client.ts:5 from localStorage (src/lib/storage.ts:3, no session flag). The pages are React under the Next.js src/app.",
+      "decided_by": "src/components/hooks/useApi.ts:31",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "CAT-backend": {
+      "hash": "dc066f231618bea8d77c52fe8a143e332711c8b16baf4e3fa5b461a0660a50fe",
+      "verdict": "supported",
+      "reason": "Route handlers live under src/app/api, parseRequest/checkAuth are in src/lib/request.ts:58 and src/lib/auth.ts:77, permission checks in src/permissions/*.ts and queries in src/queries/{prisma,sql}.",
+      "decided_by": "src/lib/request.ts:58",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "CAT-data_systems": {
+      "hash": "1d96b823fd31b23b9d07e863a3cf2fa4d461aec190a30a41768f5d3f98a8e57d",
+      "verdict": "supported",
+      "reason": "prisma/schema.prisma:8 is postgresql, and scripts/check-env.js:22 requires DATABASE_URL. ClickHouse, Redis and Kafka turn on from env vars (clickhouse.ts:38, redis.ts:106, kafka.ts:15). Kafka is used only inside the ClickHouse path (src/lib/db.ts:26-30, saveEvent.ts:269). The owner (ANS-006) states plainly that PostgreSQL holds accounts, websites and settings.",
+      "decided_by": "src/lib/db.ts:26",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "CAT-messaging_async": {
+      "hash": "f114df1e6a2846754584fde5d715b5f74dc75b9a7f0d3f695c922b405e11829d",
+      "verdict": "supported",
+      "reason": "src/lib/kafka.ts:78 only creates a producer, and searching src, scripts and packages found no consumer, cron or worker. ANS-009 says plainly that the consumer is in a separate private repository.",
+      "decided_by": "src/lib/kafka.ts:78",
+      "at": "2026-12-18T01:06:09.889Z"
+    },
+    "CAT-identity_security": {
+      "hash": "27d7955cdae2bcd952ba90980c49b09b32780dc70fc383dfb379af9614af00f9",
+      "verdict": "supported",
+      "reason": "bcrypt is used in password.ts:12, and Redis or stateless tokens in auth.ts:196. Every 2FA route returns notFound in CLOUD_MODE (e.g. 2fa/verify/route.ts:24), and login skips 2FA (auth/login/route.ts:36). API keys are off via api-key.ts:91, used in auth.ts:80. /api/auth/sso exists, and CORS * is set in next.config.ts:67.",
+      "decided_by": "src/lib/api-key.ts:91",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "CAT-external_integrations": {
+      "hash": "353336ba65d00ee9e3d176d6c727cac2cf2bba35a24819aa14a1b57ac6048a02",
+      "verdict": "supported",
+      "reason": "scripts/build-geo.js:23-33 (run by the build and build:docker scripts) picks GEO_DATABASE_URL, MaxMind or the GitHub mirror; constants.ts:23-25 hold the update, telemetry and DuckDuckGo favicon URLs (favicon overridable by FAVICON_URL); the Google hooks call cloudUrl; Cloudflare in front comes from the owner's ANS-009.",
+      "decided_by": "scripts/build-geo.js:23",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "CAT-infrastructure": {
+      "hash": "d20c8bc14268b6a0a9716a8b24474aa628feac7f9619472d4284b4a366e884be",
+      "verdict": "supported",
+      "reason": "The Dockerfile is present, and docker-compose.yml:4 and 24 pair the image with postgres:15-alpine. The podman/ folder holds compose and systemd files, and app.json (Heroku), netlify.toml and vercel.json exist. The owner says customers pick a US or EU region (ANS-005) and Cloudflare sits in front (ANS-009).",
+      "decided_by": "docker-compose.yml:24",
+      "at": "2026-12-18T01:14:22.797Z"
+    },
+    "CAT-ci_cd": {
+      "hash": "ed103cfd89d3f796817dcb303711ab3f02de2a3c9ffe28d84d160e45ccc0baa7",
+      "verdict": "supported",
+      "reason": "ci.yml:3 runs CI on push and pull_request (the job only runs in umami-software/umami, line 15). cd.yml:5-6 builds images on v*.*.* tags, cd-cloud.yml:6-7 builds cloud images, and ANS-013 confirms the branch is not known.",
+      "decided_by": ".github/workflows/cd-cloud.yml:6",
+      "at": "2026-12-18T01:06:09.889Z"
+    },
+    "CAT-observability": {
+      "hash": "11e513a4236ca111c961813ebca156219c578f8456d47a9639685a3c29031dbf",
+      "verdict": "supported",
+      "reason": "src/app/api/heartbeat/route.ts:2 always returns ok, and errors are only console-logged (src/lib/response.ts:69). No monitoring library was found, and ANS-007 says plainly that there is no alert for lost events.",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:06:09.889Z"
+    },
+    "CAT-reliability": {
+      "hash": "17262218218d07f20bf855f9af56fe2ea6a8b0c785ffc435f859ad90510c84f3",
+      "verdict": "supported",
+      "reason": "kafka.ts:9 sets the 3s send timeout and kafka.ts:138-142 logs and returns [] on error; website.ts:281 and 330 use 30s transaction timeouts; rate-limit.ts:4 caps 2FA attempts; tracker/errors.ts:59 retries 3 times while tracker/index.ts:529 swallows the event send failure without retry.",
+      "decided_by": "src/lib/kafka.ts:140",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "CAT-testing": {
+      "hash": "081b4c2e947e98ec79baf376818deaa5c32a4241e7c97823c7efbda66ed31f26",
+      "verdict": "supported",
+      "reason": "ci.yml:37-38 runs vitest (src tests plus tests/api/coverage per vitest.config.ts:21) and the package tests. Playwright e2e and API configs exist (package.json:59-65), but no workflow in .github/workflows runs playwright or test:api.",
+      "decided_by": ".github/workflows/ci.yml:37",
+      "at": "2026-12-18T01:14:22.881Z"
+    },
+    "CAT-configuration": {
+      "hash": "7ad96832b6012789b22f3764f5a8db847ec9cfa0bf5d411922fd8f8154aac539",
+      "verdict": "supported",
+      "reason": "src/lib/app-secret.ts:4 throws when APP_SECRET is missing, and src/instrumentation.ts:7 calls it at runtime. src/lib/db.ts:27 and the other env checks pick the stores. Nothing in the code shows where Cloud secrets are kept.",
+      "decided_by": "src/lib/app-secret.ts:4",
+      "at": "2026-12-18T01:06:09.889Z"
+    },
+    "CAT-data_operations": {
+      "hash": "5a552289ea33cfc9ffa49425de8080d921eda5d4fab9e994f7381bed55157aa5",
+      "verdict": "supported",
+      "reason": "Dockerfile:108 runs start-docker.sh, which runs check-db.js (skips at line 11, migrate deploy unless SKIP_DB_MIGRATION at line 73); website.ts:298 deletes dependent rows and line 316-322 soft-deletes on Cloud; a search found no ClickHouse delete, TTL or retention clean-up in src, db or scripts.",
+      "decided_by": "src/queries/prisma/website.ts:316",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "CAT-architecture_docs": {
+      "hash": "cdcf81e8314a4aac3e51b2e57de00785f9eb7b51564a610faf0fbd24ac9da7f4",
+      "verdict": "supported",
+      "reason": "The only markdown files are READMEs, CONTRIBUTING.md and packages/api-client/MIGRATION.md, with no ADR, diagram or mermaid files found; .gitignore:24 ignores public/openapi.json and .github/workflows/ci.yml:33-34 generates and checks it.",
+      "decided_by": ".github/workflows/ci.yml:34",
+      "at": "2026-12-18T01:17:47.038Z"
+    },
+    "COV-data_lifecycle": {
+      "hash": "a33a3ddb38e1046d8b57202e7377a6845d960dcbc64ca55a6a8d194eb11943f2",
+      "verdict": "supported",
+      "reason": "No TTL or delete exists in db/clickhouse and no clean-up job was found. deleteWebsite removes the PostgreSQL rows and only soft-deletes the website on Cloud (src/queries/prisma/website.ts:298,316-325). The owner (ANS-008) says there is no time limit and that the engineer knows what happens in practice.",
+      "decided_by": "src/queries/prisma/website.ts:316",
+      "at": "2026-12-18T01:14:22.881Z"
+    },
+    "COV-trust_boundaries": {
+      "hash": "e8cbcdcd1a482a564f01aa4402da5bfe1634860a01cf9ff372d37a1bedee1d63",
+      "verdict": "supported",
+      "reason": "/api/send skips auth (route.ts:25) and only checks that the website exists (route.ts:77-83). The payload's ip, browser and timestamp override server values (detect.ts:139,144; route.ts:106), and the URL query comes from the payload url (route.ts:148). The owner (ANS-011) and the route.ts:77 comment say abuse is left to the gateway and Cloudflare.",
+      "decided_by": "src/lib/detect.ts:139",
+      "at": "2026-12-18T01:14:22.881Z"
+    },
+    "COV-failure_observability": {
+      "hash": "49dbc06299355d2e3ec0c4d79ea28655b4112713b96acb3535eef55e694814d1",
+      "verdict": "supported",
+      "reason": "src/lib/kafka.ts:140 logs and returns [] so saveEvent (src/queries/sql/events/saveEvent.ts:270) and /api/send still return success; line 105 drops oversized messages with a debug log; the tracker's send (src/tracker/index.ts:529) swallows errors with no retry while only src/tracker/errors.ts:59 retries; heartbeat route returns ok unconditionally; the owner's ANS-007 states detection is via customer emails and log watching.",
+      "decided_by": "src/lib/kafka.ts:140",
+      "at": "2026-12-18T01:17:47.116Z"
+    },
+    "COV-deployment_reality": {
+      "hash": "663457931a11a0aa4d738bb0e4347c8c90331d665248cda49e7e058da2d5ffdd",
+      "verdict": "supported",
+      "reason": "docker-compose.yml:4,24 runs the public image with postgres. cd-cloud.yml:6-7 builds cloud-tagged images on pushes to analytics and cloud. The owner's answers say the branch is unknown (ANS-013), name Cloudflare, the private gateway and the Kafka consumer (ANS-009), mention the US/EU regions (ANS-005), and say the two setups are not confirmed to be the same (ANS-013).",
+      "decided_by": ".github/workflows/cd-cloud.yml:6",
+      "at": "2026-12-18T01:14:22.881Z"
+    },
+    "COV-stride_spoofing": {
+      "hash": "431deaa2a01ad271b0be7b719151c9f48318c066db9795d2094a2bb3c6a0e130",
+      "verdict": "supported",
+      "reason": "src/app/api/send/request-schema.ts:97-104 accepts client-supplied ip/userAgent/browser that src/lib/detect.ts:138-146 prefer; login (src/app/api/auth/login/route.ts:27) has no rate limit (only the 2FA routes use rate-limit, and redis.rateLimit is unused); passwords are min(8), 2FA is skipped in Cloud mode (line 36), and tokens are stored in localStorage (src/lib/storage.ts:3) and taken from the /sso query (src/app/sso/SSOPage.tsx:17).",
+      "decided_by": "src/app/api/auth/login/route.ts:27",
+      "at": "2026-12-18T01:17:47.116Z"
+    },
+    "COV-stride_tampering": {
+      "hash": "e13dad78b31166adad1bde335c3399e6f2de98075866b406c33b44e3f6126465",
+      "verdict": "supported",
+      "reason": "/api/send needs only a website ID. The payload timestamp sets createdAt (route.ts:106), limited only to 1970-2038 (schema.ts:184), and the payload ip and browser override the detected values (detect.ts:139,144).",
+      "decided_by": "src/app/api/send/route.ts:106",
+      "at": "2026-12-18T01:14:22.881Z"
+    },
+    "COV-stride_repudiation": {
+      "hash": "9e654a12c3fdddef52be8902cf8dbad5f17164b35a9b3422ce804172b0a92fde",
+      "verdict": "supported",
+      "reason": "A search of src, prisma and db for audit or activity-log code found nothing. src/app/api/auth/logout/route.ts:12-13 deletes the session only when Redis is on and the token has an authKey; otherwise src/lib/auth.ts:196 issues a stateless token that logout never invalidates.",
+      "decided_by": "src/app/api/auth/logout/route.ts:12",
+      "at": "2026-12-18T01:14:22.972Z"
+    },
+    "COV-stride_information_disclosure": {
+      "hash": "ef4e0bf4136e30b34b0c0cb0cb2b34cae3000a4d34f9251b139ac0be6fb2868d",
+      "verdict": "supported",
+      "reason": "exclude-search defaults to off (src/tracker/index.ts:310), and src/app/api/send/route.ts:148/218 stores urlQuery without redaction. Cloud mode only soft-deletes the website row (src/queries/prisma/website.ts:316-319). src/lib/storage.ts writes the auth token to localStorage, and src/app/sso/SSOPage.tsx:17 reads it from the URL.",
+      "decided_by": "src/tracker/index.ts:310",
+      "at": "2026-12-18T01:14:22.972Z"
+    },
+    "COV-stride_denial_of_service": {
+      "hash": "5dc6f13a64294b184dda7b1c0eb84b11f808a7aca86ba90f1f6bb08c10a22c58",
+      "verdict": "supported",
+      "reason": "The only quota is consumeErrorQuota (src/queries/sql/errors/store.ts:7), called only from src/lib/errors/collect.ts:73; redis.rateLimit (src/lib/redis.ts:72) is never called, and no middleware exists. /api/heartbeat (route.ts:2), the target of the docker-compose healthcheck, returns ok without checking any store.",
+      "decided_by": "src/app/api/heartbeat/route.ts:2",
+      "at": "2026-12-18T01:14:22.972Z"
+    },
+    "COV-stride_elevation_of_privilege": {
+      "hash": "0f1823000e5733afc21719a7c1bc8e3b7a07b315a45838ab30af5dc7d8848676",
+      "verdict": "supported",
+      "reason": "checkAuth loads the user, and so their role, from the database (src/lib/auth.ts:101), and per-route checks in src/permissions call hasPermission. Stateless tokens are signed with no expiresIn (auth.ts:196, login/route.ts:67, 2fa/verify/route.ts:143) and are rejected only on a password-hash mismatch (auth.ts:106). Legacy tokens that have no pwd field survive even a password change.",
+      "decided_by": "src/lib/auth.ts:106",
+      "at": "2026-12-18T01:14:22.972Z"
+    },
+    "CONN-PART-analytics-queries-PART-postgres#2": {
+      "hash": "caaff00a394ff911add7003821de18cd2055105897d37714fc14b22efa27cf3e",
+      "verdict": "supported",
+      "reason": "src/lib/db.ts:27-38 runs the PRISMA query only when CLICKHOUSE_URL is unset and the database is PostgreSQL. No non-test query under src/queries/sql uses a KAFKA read branch.",
+      "decided_by": "src/lib/db.ts:38",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "CONN-PART-analytics-queries-PART-clickhouse#2": {
+      "hash": "5b22f47e19487f6788979fac45e7b5e486919e8ab729c7b8e123bbb3d2467825",
+      "verdict": "supported",
+      "reason": "src/lib/db.ts:27-32 sends every runQuery call to the CLICKHOUSE branch when CLICKHOUSE_URL is set. No read query in src/queries defines a KAFKA branch that would take priority.",
+      "decided_by": "src/lib/db.ts:27",
+      "at": "2026-12-18T01:17:46.954Z"
+    },
+    "SUMMARY": {
+      "hash": "effb3bd1aac55062dacfbd947e7474d50c592dcb7fa5f53cc8412177ab29f03f",
+      "verdict": "supported",
+      "reason": "The code matches the summary and covers the listed serious problems. Kafka errors are only logged (src/lib/kafka.ts:142); the tracker swallows a failed send without retrying (src/tracker/index.ts:529); the heartbeat just returns ok (src/app/api/heartbeat/route.ts:2); the request body's ip and userAgent override the headers (src/lib/detect.ts:138-139) and the timestamp sets createdAt (src/app/api/send/route.ts:107); urlQuery is saved as is; there is no TTL in db/clickhouse; Cloud deletes are soft and touch only Prisma (src/queries/prisma/website.ts:316); without Redis, login issues a token with no expiry (src/app/api/auth/login/route.ts:67) that logout cannot revoke; there is no rate limit on login; the token is kept in localStorage (src/lib/storage.ts:3). The package is version 3.5.1, the licence is MIT, and cd-cloud.yml builds from the analytics and cloud branches.",
+      "decided_by": "src/lib/kafka.ts:142",
+      "at": "2026-12-18T01:23:02.082Z"
+    }
+  }
+}

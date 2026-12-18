@@ -1,0 +1,12 @@
+[
+  {"id":"DATA-session","verdict":"supported","reason":"prisma/schema.prisma:55-67 lists exactly these fields, mapped to \"session\" at line 84; visitor device, geo (country/region/city) and distinctId are private data. Migrations show no later change.","decided_by":"prisma/schema.prisma:55"},
+  {"id":"DATA-session_link","verdict":"supported","reason":"prisma/schema.prisma:87-95 defines websiteId, sessionId, distinctId, createdAt mapped to \"session_link\"; distinctId links a visitor identity to sessions, which is private data.","decided_by":"prisma/schema.prisma:87"},
+  {"id":"DATA-website","verdict":"supported","reason":"prisma/schema.prisma:98-111 lists exactly these fields (recorderEnabled, replayConfig at 110-111), mapped to \"website\" at line 130.","decided_by":"prisma/schema.prisma:98"},
+  {"id":"DATA-website_event","verdict":"supported","reason":"prisma/schema.prisma:133-164 lists all 31 fields as claimed (lifatid maps to li_fat_id), mapped to \"website_event\" at line 183; URL queries, click IDs and per-session browsing are private data.","decided_by":"prisma/schema.prisma:133"},
+  {"id":"DATA-event_data","verdict":"supported","reason":"prisma/schema.prisma:186-195 lists exactly these fields, mapped to \"event_data\" at line 205; it stores arbitrary custom values tied to visitor events.","decided_by":"prisma/schema.prisma:186"},
+  {"id":"DATA-session_data","verdict":"supported","reason":"prisma/schema.prisma:208-218 lists exactly these fields including distinctId, mapped to \"session_data\" at line 229; custom per-visitor values are private data.","decided_by":"prisma/schema.prisma:208"},
+  {"id":"DATA-team","verdict":"supported","reason":"prisma/schema.prisma:232-240 lists exactly these fields, mapped to \"team\" at line 249; two_factor_required is added to team in prisma/migrations/22_add_2fa/migration.sql:2.","decided_by":"prisma/schema.prisma:232"},
+  {"id":"DATA-team_user","verdict":"supported","reason":"prisma/schema.prisma:252-258 lists id, teamId, userId, role, createdAt, updatedAt, mapped to \"team_user\" at line 265.","decided_by":"prisma/schema.prisma:252"},
+  {"id":"DATA-report","verdict":"supported","reason":"prisma/schema.prisma:268-277 lists exactly these fields, mapped to \"report\" at line 286.","decided_by":"prisma/schema.prisma:268"},
+  {"id":"DATA-annotation","verdict":"supported","reason":"prisma/schema.prisma:289-297 lists exactly these fields, mapped to \"annotation\" at line 302, matching prisma/migrations/25_add_annotation.","decided_by":"prisma/schema.prisma:289"}
+]

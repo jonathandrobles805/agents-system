@@ -1,0 +1,12 @@
+[
+  {"id":"DATA-segment","verdict":"supported","reason":"prisma/schema.prisma:305-317 defines Segment mapped to \"segment\" with exactly id, websiteId, type, name, parameters, createdAt, updatedAt; no other schema file or later migration contradicts it.","decided_by":"prisma/schema.prisma:305"},
+  {"id":"DATA-revenue","verdict":"supported","reason":"prisma/schema.prisma:320-337 lists exactly these fields mapped to \"revenue\"; rows tie per-visitor sessionId to purchase amounts and currency, which is private business/visitor data.","decided_by":"prisma/schema.prisma:320"},
+  {"id":"DATA-link","verdict":"supported","reason":"prisma/schema.prisma:340-358 defines Link mapped to \"link\" with exactly the listed fields.","decided_by":"prisma/schema.prisma:340"},
+  {"id":"DATA-pixel","verdict":"supported","reason":"prisma/schema.prisma:361-378 defines Pixel mapped to \"pixel\" with exactly the listed fields.","decided_by":"prisma/schema.prisma:361"},
+  {"id":"DATA-board","verdict":"supported","reason":"prisma/schema.prisma:381-398 defines Board mapped to \"board\" with exactly the listed fields.","decided_by":"prisma/schema.prisma:381"},
+  {"id":"DATA-share","verdict":"supported","reason":"prisma/schema.prisma:401-412 defines Share mapped to \"share\" with exactly the listed fields.","decided_by":"prisma/schema.prisma:401"},
+  {"id":"DATA-session_replay","verdict":"supported","reason":"prisma/schema.prisma:415-436 lists exactly these fields (ClickHouse db/clickhouse/schema.sql:292 matches); events holds recorded visitor sessions per sessionId, which is private data.","decided_by":"prisma/schema.prisma:415"},
+  {"id":"DATA-session_replay_saved","verdict":"supported","reason":"prisma/schema.prisma:439-453 defines SessionReplaySaved mapped to \"session_replay_saved\" with exactly the listed fields.","decided_by":"prisma/schema.prisma:439"},
+  {"id":"DATA-heatmap_event","verdict":"supported","reason":"prisma/schema.prisma:456-480 lists exactly these 16 fields (ClickHouse db/clickhouse/schema.sql:394 matches); per-session/visit click and scroll positions are private visitor behaviour data.","decided_by":"prisma/schema.prisma:456"},
+  {"id":"DATA-two_factor_auth","verdict":"supported","reason":"prisma/schema.prisma:483-492 lists exactly these fields; secret holds the user's TOTP secret (stored encrypted per src/app/api/2fa/setup/initiate/route.ts:49), which is private.","decided_by":"prisma/schema.prisma:483"}
+]

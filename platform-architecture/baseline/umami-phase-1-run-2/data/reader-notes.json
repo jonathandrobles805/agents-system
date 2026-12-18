@@ -1,0 +1,171 @@
+{
+  "guesses": [
+    {
+      "statement": "A separate consumer (not in this repository) reads the Kafka topics and writes them into ClickHouse.",
+      "why": "The app only produces to Kafka, ClickHouse tables carry a job_id column the app never sets, and no Kafka engine table or consumer exists in the code."
+    },
+    {
+      "statement": "The Umami Cloud deployment (branches analytics/cloud, CLOUD_MODE) runs behind a gateway that enforces collection blocks and writes account:, team: and user:block: keys into Redis.",
+      "why": "The send route comment says blocks are enforced by the cloud gateway, and load.ts only reads those Redis keys; nothing in this repository writes them."
+    },
+    {
+      "statement": "Google Ads and Search Console data come from the Cloud app's own API on the same origin.",
+      "why": "useGoogleAdsQuery.ts builds its URL from cloudUrl or window.location.origin and no matching route exists under src/app/api."
+    },
+    {
+      "statement": "@prisma/client is used at runtime even though the map found no import of it.",
+      "why": "The code imports the generated client from src/generated/prisma, and the Dockerfile installs @prisma/client in the runner image (Dockerfile:80)."
+    },
+    {
+      "statement": "Self-hosters mostly run the Docker image with PostgreSQL only (no ClickHouse, Redis or Kafka).",
+      "why": "docker-compose.yml sets only DATABASE_URL, APP_SECRET and TWO_FACTOR_ENCRYPTION_KEY; the other stores are optional env switches."
+    }
+  ],
+  "conflicts": [
+    {
+      "statement": "Line numbers in map.json for some packages",
+      "sides": [
+        "map.json puts vitest at package.json:58 and tsup at packages/api-client/package.json:22 and packages/mcp/package.json:28",
+        "the dependency entries are really at package.json:172, packages/api-client/package.json:28 and packages/mcp/package.json:42 (today.json cites the real lines)"
+      ]
+    },
+    {
+      "statement": "Session handling: stateless token vs Redis session",
+      "sides": [
+        "src/app/api/auth/login/route.ts:67 returns a self-contained encrypted token when Redis is off",
+        "src/lib/auth.ts:186 stores a 30-day session in Redis when Redis is on; which mode production uses is not in the code"
+      ]
+    }
+  ],
+  "breaks": [
+    {
+      "workflow": "ACT-001 (main_action)",
+      "where": "src/queries/sql/events/saveEvent.ts:270",
+      "statement": "With Kafka enabled the event leaves the repository on topic 'event'; where and how it reaches ClickHouse cannot be traced here."
+    },
+    {
+      "workflow": "Cloud collection blocks",
+      "where": "src/app/api/send/route.ts:77",
+      "statement": "Account collection blocks are said to be enforced by a cloud gateway that is not in this repository."
+    }
+  ],
+  "problems_seen": [
+    {
+      "title": "Collect endpoint lets the client set the IP and user agent used for the session id, location and IP blocking",
+      "file": "src/lib/detect.ts",
+      "line": 139,
+      "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+    },
+    {
+      "title": "Client-supplied user agent overrides the header",
+      "file": "src/lib/detect.ts",
+      "line": 138,
+      "quote": "const userAgent = payload?.userAgent || request.headers.get('user-agent');"
+    },
+    {
+      "title": "Client may send a timestamp that becomes the event time",
+      "file": "src/app/api/send/route.ts",
+      "line": 106,
+      "quote": "const createdAt = timestamp !== undefined ? new Date(timestamp * 1000) : new Date();"
+    },
+    {
+      "title": "Kafka send errors are swallowed and the request still succeeds, so events can be lost silently",
+      "file": "src/lib/kafka.ts",
+      "line": 140,
+      "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+    },
+    {
+      "title": "Oversized Kafka messages are dropped and only logged at debug level",
+      "file": "src/lib/kafka.ts",
+      "line": 105,
+      "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+    },
+    {
+      "title": "Health check tests no store",
+      "file": "src/app/api/heartbeat/route.ts",
+      "line": 2,
+      "quote": "return Response.json({ ok: true });"
+    },
+    {
+      "title": "Tracker drops failed sends without retry",
+      "file": "src/tracker/index.ts",
+      "line": 529,
+      "quote": "} catch {}"
+    },
+    {
+      "title": "Without Redis the login token is created with no expiry option",
+      "file": "src/app/api/auth/login/route.ts",
+      "line": 67,
+      "quote": "token = createSecureToken(session, secret());"
+    },
+    {
+      "title": "Logout only revokes Redis sessions; stateless tokens stay valid until the password changes",
+      "file": "src/app/api/auth/logout/route.ts",
+      "line": 12,
+      "quote": "if (redis.enabled && auth?.authKey) {"
+    },
+    {
+      "title": "No attempt limit seen on the password step of login (2FA verify has one)",
+      "file": "src/app/api/auth/login/route.ts",
+      "line": 27,
+      "quote": "if (!user || !checkPassword(password, user.password)) {"
+    },
+    {
+      "title": "Session token kept in localStorage, readable by any script on the dashboard origin",
+      "file": "src/lib/storage.ts",
+      "line": 3,
+      "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+    },
+    {
+      "title": "Collect cache token is signed with no expiry; while it verifies, the website lookup is skipped",
+      "file": "src/app/api/send/route.ts",
+      "line": 78,
+      "quote": "if (!cache?.websiteId) {"
+    },
+    {
+      "title": "Website delete removes PostgreSQL rows only; no ClickHouse delete was found in src",
+      "file": "src/queries/prisma/website.ts",
+      "line": 292,
+      "quote": "export async function deleteWebsite(websiteId: string) {"
+    },
+    {
+      "title": "In CLOUD_MODE a deleted website is only soft-deleted",
+      "file": "src/queries/prisma/website.ts",
+      "line": 319,
+      "quote": "deletedAt: new Date(),"
+    },
+    {
+      "title": "API and collect rewrites answer with CORS allow-origin * and allow-headers *",
+      "file": "docker/proxy.ts",
+      "line": 16,
+      "quote": "'Access-Control-Allow-Origin': '*',"
+    },
+    {
+      "title": "No retention or TTL on analytics tables was found (ClickHouse schema has no TTL; no purge job)",
+      "file": "db/clickhouse/schema.sql",
+      "line": 51,
+      "quote": "ENGINE = MergeTree"
+    },
+    {
+      "title": "Most server logging is via the debug package, which is silent unless DEBUG is set",
+      "file": "src/lib/redis.ts",
+      "line": 9,
+      "quote": "const logError = (err: unknown) => log(err);"
+    }
+  ],
+  "tool_issues": [
+    {
+      "statement": "runner.js check cannot pass today_valid: its validator compares schema.type to a single type name, so the schema's dependency field \"imported\": {\"type\": [\"boolean\", \"null\"]} rejects every boolean and null value (\"must be a boolean,null, not boolean\"). All other today_valid checks passed, and check_proof.js passes. Try 1 of 3 was used; it was not rerun so as not to spend tries on a problem the Reader cannot fix without editing the skill.",
+      "file": "/tmp/zi-run2/skill/scripts/runner.js",
+      "line": 104
+    }
+  ],
+  "ask_owner": [
+    "Which stores does production use: PostgreSQL only, or ClickHouse, Redis and Kafka too? If Kafka, what consumes the topics and writes ClickHouse?",
+    "How long should analytics data, session replays, heatmaps and error events be kept, and should deleting a website also delete its ClickHouse data?",
+    "Where do the docker images run (self-hosted only, Umami Cloud from the analytics/cloud branches, Vercel/Netlify/Heroku)? What runs outside the repository (gateway, Cloud app, Kafka consumer, backups)?",
+    "How are failures noticed in production: is DEBUG set, are logs collected, are there alerts or metrics beyond /api/heartbeat?",
+    "Is TRUSTED_PROXIES / CLIENT_IP_HEADER set in production, and is the client-supplied ip/userAgent in the collect payload meant to be accepted from anyone?",
+    "Is Redis always on in production (so login sessions expire after 30 days and logout revokes them)?"
+  ]
+}

@@ -1,0 +1,3019 @@
+{
+  "project": "umami",
+  "owner_answers": [
+    {
+      "id": "ANS-001",
+      "round": 1,
+      "question": "How many websites, users and page views a month does it handle now, and how many do you expect in 3 years?",
+      "answer": "Rough numbers, Cloud only: about 50,000 websites, many of them small hobby sites on the free tier. Around 3 to 4 billion events a month, but most of that comes from a small group of bigger customers. I don't have an exact count of user accounts in my head; my engineer can pull it. In 3 years I'd like about 10x, so 30 to 40 billion events a month. I can't count self-hosted, because we don't track those installs."
+    },
+    {
+      "id": "ANS-002",
+      "round": 1,
+      "question": "If it is down, what happens to you and your customers, and for how long is that acceptable? Please give a number, such as \"10 minutes\" or \"a day\".",
+      "answer": "Depends which part is down.\n   - Collection (receiving page views): customers' sites keep working, because the script fails quietly, but those visits are lost for good and their numbers have a hole. That's where the angry emails come from. A few minutes now and then is okay. An hour is bad. Losing data for good is the real problem, so queuing events and catching up later is much better than dropping them.\n   - Dashboard only: people are annoyed but nothing is lost. Under an hour or so is fine.\n   - We have no written SLA. The aim is \"basically always up\"."
+    },
+    {
+      "id": "ANS-003",
+      "round": 1,
+      "question": "What must feel instant, and how many seconds is instant? For example: loading the dashboard, the realtime view, or recording an event from a website.",
+      "answer": "- Dashboard: a normal date range should load in under 2 seconds. A big range, like a full year on a large site, can take up to about 5 seconds, not much more.\n   - Realtime view: a new visit should show up within about 10 to 30 seconds. People test it by opening their own site and watching.\n   - Recording an event: it should never slow down the customer's site. I don't have a number in seconds for that; my engineer would know what it takes today."
+    },
+    {
+      "id": "ANS-004",
+      "round": 2,
+      "question": "What changes most often? For example new reports in the dashboard, the tracker script, plans and pricing on Cloud, or something else.",
+      "answer": "The dashboard screens and reports change the most. Every couple of weeks we add a new report or rework a screen, because that's what customers ask for. Plans and pricing change a few times a year. The tracker script hardly changes at all, and we like it that way: it has to stay small and stable."
+    },
+    {
+      "id": "ANS-005",
+      "round": 2,
+      "question": "What is the budget for running Cloud, which laws must it follow (for example GDPR), and what must stay as it is? For example the self-hosted version, the public API or the tracker script that customers embed.",
+      "answer": "- Budget: about $20,000 a month on Cloud servers and databases today. No hard ceiling. But if traffic grows 10x, the bill can't grow 10x with it; ideally cost per event goes down as we grow. Going past 3x what we spend now would need a really good reason.\n   - Laws and promises: GDPR. No cookies, no IP addresses kept, no tracking people across sites, so customers don't need a cookie banner for us. Umami doesn't collect personal data by default; anything extra is opt-in and the customer is responsible for it. Customers pick a US or EU region, and EU data has to stay in the EU.\n   - Must stay:\n     - Self-hosted, free and simple to run. A small user should be able to run it on one server with just PostgreSQL.\n     - The script tag customers already have on their sites must keep working.\n     - MIT license, open source.\n     - PostgreSQL support for self-hosted. For Cloud I care less which database, as long as the numbers are right.\n   - Public API: I haven't made a formal promise about it. People do build on it, so I wouldn't want it broken without warning, but my engineer would know how much of it people actually use."
+    },
+    {
+      "id": "ANS-006",
+      "round": 2,
+      "question": "Which stores does Cloud use in production: PostgreSQL only, or also ClickHouse, Redis and Kafka? The code only sends events to Kafka; if Kafka is used, what reads those topics and writes them into ClickHouse?",
+      "answer": "As far as I know, both Cloud setups (US and EU) send events through Kafka into ClickHouse. PostgreSQL holds accounts, websites and settings. I'm fairly sure the two setups are the same, but my engineer would know for certain. The thing that reads Kafka and writes into ClickHouse is a separate consumer in a private repository, not in the open-source code. Redis I don't know about; ask my engineer who handles the Cloud servers."
+    },
+    {
+      "id": "ANS-007",
+      "round": 3,
+      "question": "How would you find out today that events are being lost, or that a part such as Kafka or ClickHouse has stopped? In the code, the health check always answers \"ok\", and a failed send to Kafka is only written to the log.",
+      "answer": "Honestly, mostly from customer emails, and from my engineer watching the logs. There's no alert that tells us events are being lost. I knew there was a basic health check but not what it checks; if it always says \"ok\", that's worse than I thought. This is exactly what worries me: losing events without anyone knowing is what I said I don't want."
+    },
+    {
+      "id": "ANS-008",
+      "round": 3,
+      "question": "How long must each kind of data be kept (visits and events, session replays, heatmaps, error events), and what must be removed when a customer deletes a website or asks for their data to be deleted? I found no automatic clean-up of old data and no delete in ClickHouse in this code.",
+      "answer": "- How long: I've never set a time limit. I assume visits and events are kept as long as the customer keeps the website, and I didn't know of any limit in the code, so that matches. I haven't thought separately about replays, heatmaps or error events; same assumption. Some customers have asked for a 13-month or 25-month limit for GDPR reasons, and I'd like that to be possible.\n   - Deleting: when a customer deletes a website or their account on Cloud, I believed the data was gone. I wasn't sure whether it's really removed or only hidden. If there's no delete in ClickHouse, then it's probably only hidden, and that's something I need to know about. My engineer would know what happens in practice."
+    },
+    {
+      "id": "ANS-009",
+      "round": 3,
+      "question": "Besides the Kafka consumer, which parts of Cloud run outside this repository? The code points to a gateway that blocks collection for some accounts, and a Cloud app that provides the Google Ads and Search Console data and sends people to the sign-in hand-over page (/sso).",
+      "answer": "What I know of:\n   - The Cloud gateway in front of collection. It's ours, private, and drops traffic for accounts over their limit or unpaid.\n   - The Kafka consumer, in a separate private repository.\n   - Cloudflare in front of Cloud.\n   - Automatic builds on GitHub that deploy Cloud. I believe Cloud runs the same code as the open-source release, maybe slightly ahead, but I don't know which branch it's built from.\n   The Google Ads, Search Console and sign-in hand-over part: I don't know the details of how that's set up. My engineer who handles the Cloud servers would know."
+    },
+    {
+      "id": "ANS-010",
+      "round": 4,
+      "question": "You said Umami collects no personal data by default. In the code, the tracker records the full address of each page including the part after \"?\" (the query string), unless the site turns this off. Query strings can hold things like email addresses. Is recording them by default what you intend?",
+      "answer": "No, not really. I hadn't thought about the \"?\" part much. Some sites put emails or tokens in there, which isn't great, and recording it by default doesn't fit \"no personal data by default\". I'd lean toward giving customers a way to strip it, maybe stripping by default, but I want to see the options before deciding."
+    },
+    {
+      "id": "ANS-011",
+      "round": 4,
+      "question": "The collect endpoint accepts an IP address and browser name sent in the request itself, from anyone, and uses them for location, the visitor count and IP blocking. Is that meant to be allowed, for example for customers who send events from their own servers?",
+      "answer": "I've never thought about it. Anyone with a website's ID can send events, that's how a tracking script works, and we rely on the Cloud gateway and Cloudflare to drop abuse. But I didn't know a sender could pass in their own IP and browser. If anyone can fake those, the location, visitor counts and IP blocking can't be trusted, and that's a problem I want listed. Whether it was added on purpose for customers sending events from their own servers, I don't know; my engineer would."
+    },
+    {
+      "id": "ANS-012",
+      "round": 4,
+      "question": "Are there up to three products you like and would like Umami to learn from? Please give a link and what you like about each. It is fine to name none.",
+      "answer": "Three:\n   - Plausible, https://plausible.io. Close to what we do. Everything on one simple page, and it loads fast.\n   - Linear, https://linear.app. Everything feels instant. That's how I'd like our dashboard to feel.\n   - Stripe, https://stripe.com. The API and docs are very clear, and things just work. I'd like our API and tracker to feel that dependable.\n\nOn the next round: I can't reach my engineer right now, so I'll only be able to tell you what I know myself."
+    },
+    {
+      "id": "ANS-013",
+      "round": 5,
+      "question": "These five points are still not known. From your earlier answers, you don't know them yourself. Shall I record each as \"not known yet\", to be answered by your engineer later? If you do know any of them, please say.\n   - Whether Cloud uses Redis, which decides whether sign-ins expire after 30 days and whether logging out really ends them.\n   - What really happens to the data when a customer deletes a website or account on Cloud: removed, or only hidden.\n   - How the Google Ads, Search Console and sign-in hand-over (/sso) parts are set up.\n   - Whether the US and EU setups are exactly the same (you said you are fairly sure they are).\n   - Which branch Cloud is built from (the code builds Cloud images from the branches \"analytics\" and \"cloud\").",
+      "answer": "Yes, record all five as \"not known yet\", for my engineer to answer later. What little I can add:\n   - Redis: I don't know.\n   - Deletes: I believed the data was gone, but I'm not sure whether it's removed or only hidden.\n   - Google Ads, Search Console and /sso: I don't know how they're set up.\n   - US and EU: I'm fairly sure they're the same, but not certain. Please keep it as not confirmed.\n   - Branch: I don't know which one. I believe Cloud runs the same code as the open-source release, maybe slightly ahead, but that's all I know."
+    }
+  ],
+  "topics": {
+    "main_jobs": {
+      "status": "from_code",
+      "answer": "Website owners add a website, put the tracker script on their pages, and the script sends page views and events to the collect endpoint. Signed-in users then read the analytics in the dashboard (realtime, sessions, events, reports such as funnels, journeys, retention, goals, revenue, heatmaps and session replays) and can share a public view of a website.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "README.md",
+          "line": 8,
+          "quote": "Umami is an open-source web and product analytics platform."
+        },
+        {
+          "type": "code",
+          "file": "src/app/(main)/websites/WebsiteAddForm.tsx",
+          "line": 17,
+          "quote": "useUpdateQuery('/websites', { teamId })"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 514,
+          "quote": "body: JSON.stringify({ type, payload }),"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/route.ts",
+          "line": 83,
+          "quote": "? await createShare({"
+        }
+      ]
+    },
+    "private_data": {
+      "status": "from_code",
+      "answer": "Account data: usernames, bcrypt password hashes, two-factor secrets and hashes of API keys. Visitor data per website: a session row with browser, OS, device, screen, language, country, region, city and an optional distinct id set by the customer; the pages and referrers visited; custom event and session data; heatmap events; error events with their messages and page paths; and session replay recordings. The raw visitor IP is not stored in the session table: it is hashed with the user agent and a salt into the session id.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 15,
+          "quote": "password          String    @db.VarChar(60)"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 486,
+          "quote": "secret    String"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 65,
+          "quote": "city       String?   @db.VarChar(50)"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 66,
+          "quote": "distinctId String?   @map(\"distinct_id\") @db.VarChar(50)"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 139,
+          "quote": "urlPath        String    @map(\"url_path\") @db.VarChar(500)"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 421,
+          "quote": "events     Bytes     @map(\"events\")"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/collection-session.ts",
+          "line": 111,
+          "quote": "const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 44,
+          "quote": "keyHash    String    @unique @map(\"key_hash\") @db.VarChar(128)"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 456,
+          "quote": "model HeatmapEvent {"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 551,
+          "quote": "model ErrorEvent {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/password.ts",
+          "line": 8,
+          "quote": "return bcrypt.hashSync(password, rounds);"
+        }
+      ]
+    },
+    "users_now_and_in_3_years": {
+      "status": "answered",
+      "answer": "Umami Cloud today: about 50,000 websites (many small free-tier hobby sites) and around 3 to 4 billion events a month, most of them from a small group of bigger customers. In 3 years about 10 times that: 30 to 40 billion events a month. The number of user accounts is not known offhand (the engineer can pull it), and self-hosted installs are not counted.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "about 50,000 websites"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "Around 3 to 4 billion events a month"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "In 3 years I'd like about 10x, so 30 to 40 billion events a month."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "I can't count self-hosted, because we don't track those installs."
+        }
+      ]
+    },
+    "if_it_is_down": {
+      "status": "answered",
+      "answer": "Collection down: customers' sites keep working but those visits are lost for good; a few minutes now and then is okay, an hour is bad, and permanent data loss is the real problem. Dashboard down: annoying but nothing is lost; under about an hour is fine. There is no written SLA; the aim is basically always up.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "those visits are lost for good and their numbers have a hole"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "A few minutes now and then is okay. An hour is bad."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Losing data for good is the real problem"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Under an hour or so is fine."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "We have no written SLA."
+        }
+      ]
+    },
+    "must_feel_instant": {
+      "status": "answered",
+      "answer": "Dashboard: a normal date range in under 2 seconds; a big range (a full year on a large site) up to about 5 seconds. Realtime view: a new visit shows within about 10 to 30 seconds. Recording an event must never slow down the customer's site; the owner has no number in seconds for it.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "a normal date range should load in under 2 seconds"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "can take up to about 5 seconds, not much more"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "a new visit should show up within about 10 to 30 seconds"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-003",
+          "quote": "it should never slow down the customer's site"
+        }
+      ]
+    },
+    "changes_most_often": {
+      "status": "answered",
+      "answer": "The dashboard screens and reports change most: a new report or a reworked screen every couple of weeks. Plans and pricing change a few times a year. The tracker script hardly changes, and should stay small and stable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "The dashboard screens and reports change the most."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Every couple of weeks we add a new report or rework a screen"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "Plans and pricing change a few times a year."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-004",
+          "quote": "it has to stay small and stable"
+        }
+      ]
+    },
+    "budget_laws_and_what_must_stay": {
+      "status": "answered",
+      "answer": "Budget: about $20,000 a month for Cloud servers and databases, no hard ceiling, but cost must not grow 10x with traffic; ideally cost per event falls, and more than 3x today's spend needs a really good reason. Laws and promises: GDPR; no cookies, no IP addresses kept, no tracking across sites, no personal data by default (extras are opt-in and the customer's responsibility); customers pick a US or EU region and EU data must stay in the EU. Must stay: free, simple self-hosting on one server with just PostgreSQL; existing script tags keep working; MIT licence and open source; PostgreSQL support for self-hosted. The public API has no formal promise, but should not break without warning.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "about $20,000 a month on Cloud servers and databases today"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "if traffic grows 10x, the bill can't grow 10x with it"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "Going past 3x what we spend now would need a really good reason."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "No cookies, no IP addresses kept, no tracking people across sites"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "EU data has to stay in the EU"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "A small user should be able to run it on one server with just PostgreSQL."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "The script tag customers already have on their sites must keep working."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "MIT license, open source."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "I wouldn't want it broken without warning"
+        }
+      ]
+    }
+  },
+  "reference_platforms": [
+    {
+      "name": "Plausible",
+      "url": "https://plausible.io",
+      "liked": "Close to what Umami does; everything on one simple page, and it loads fast.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "Everything on one simple page, and it loads fast."
+        }
+      ]
+    },
+    {
+      "name": "Linear",
+      "url": "https://linear.app",
+      "liked": "Everything feels instant; that is how the owner would like the dashboard to feel.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "Everything feels instant. That's how I'd like our dashboard to feel."
+        }
+      ]
+    },
+    {
+      "name": "Stripe",
+      "url": "https://stripe.com",
+      "liked": "The API and docs are very clear and things just work; the owner wants the API and tracker to feel that dependable.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "The API and docs are very clear, and things just work."
+        }
+      ]
+    }
+  ],
+  "wishes": [
+    {
+      "id": "WISH-001",
+      "statement": "Queue events and catch up later rather than drop them when collection has trouble. Recorded as a wish, to be weighed in Phase 3.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "queuing events and catching up later is much better than dropping them"
+        }
+      ]
+    },
+    {
+      "id": "WISH-002",
+      "statement": "Give customers a way to strip the URL query string, maybe stripping it by default; the owner wants to see the options before deciding. To be weighed in Phase 3.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "I'd lean toward giving customers a way to strip it, maybe stripping by default, but I want to see the options before deciding."
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "id": "FACT-001",
+      "statement": "PostgreSQL (through Prisma) is the main database. When CLICKHOUSE_URL is set, analytics queries go to ClickHouse instead; inside that path, event, session, replay and heatmap writes go to Kafka when KAFKA_URL and KAFKA_BROKER are set, while revenue and error events are always inserted directly.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 8,
+          "quote": "provider     = \"postgresql\""
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 27,
+          "quote": "if (process.env.CLICKHOUSE_URL) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 15,
+          "quote": "const enabled = Boolean(process.env.KAFKA_URL && process.env.KAFKA_BROKER);"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 269,
+          "quote": "if (kafka.enabled) {"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveRevenue.ts",
+          "line": 46,
+          "quote": "await insert('website_revenue', ["
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/errors/store.ts",
+          "line": 69,
+          "quote": "await insert('error_event', ["
+        }
+      ]
+    },
+    {
+      "id": "FACT-002",
+      "statement": "The self-hosted docker-compose runs the published Umami image with only PostgreSQL 15.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 4,
+          "quote": "image: ghcr.io/umami-software/umami:latest"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 24,
+          "quote": "image: postgres:15-alpine"
+        }
+      ]
+    },
+    {
+      "id": "FACT-003",
+      "statement": "On Cloud, PostgreSQL holds accounts, websites and settings, and the program that reads Kafka and writes ClickHouse is a separate consumer in a private repository.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "PostgreSQL holds accounts, websites and settings."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "a separate consumer in a private repository"
+        }
+      ]
+    },
+    {
+      "id": "FACT-004",
+      "statement": "The collect endpoint /api/send accepts events with no sign-in.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        }
+      ]
+    },
+    {
+      "id": "FACT-005",
+      "statement": "The collect endpoint uses an IP address and user agent sent in the request body when present, and only otherwise the request headers.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 138,
+          "quote": "const userAgent = payload?.userAgent || request.headers.get('user-agent');"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-006",
+      "statement": "The visitor session id is a hash of the website, IP address, user agent, a salt and an optional distinct id; the session table stores device, language and location fields, not the IP.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/collection-session.ts",
+          "line": 111,
+          "quote": "const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 65,
+          "quote": "city       String?   @db.VarChar(50)"
+        }
+      ]
+    },
+    {
+      "id": "FACT-007",
+      "statement": "The tracker sends the URL query string with each page view unless the site sets data-exclude-search, and the query is stored in url_query.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 310,
+          "quote": "const excludeSearch = config('exclude-search') === _true;"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 337,
+          "quote": "if (excludeSearch) u.search = '';"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 140,
+          "quote": "urlQuery       String?   @map(\"url_query\") @db.VarChar(500)"
+        }
+      ]
+    },
+    {
+      "id": "FACT-008",
+      "statement": "With ClickHouse and Kafka on, an event is sent to the Kafka topic 'event'; with Kafka off it is inserted into ClickHouse directly.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 270,
+          "quote": "await sendMessage('event', message);"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 272,
+          "quote": "await insert('website_event', [message]);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-009",
+      "statement": "A failed Kafka send is logged and an empty result is returned, so the error does not reach the caller; messages over the size limit are skipped with a debug log.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 140,
+          "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 142,
+          "quote": "return [];"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 105,
+          "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-010",
+      "statement": "The tracker script ignores errors when sending an event and does not retry.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 529,
+          "quote": "} catch {}"
+        }
+      ]
+    },
+    {
+      "id": "FACT-011",
+      "statement": "The health check /api/heartbeat always answers ok without testing any store, and the docker-compose health check calls it.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/heartbeat/route.ts",
+          "line": 2,
+          "quote": "return Response.json({ ok: true });"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 19,
+          "quote": "curl http://localhost:3000/api/heartbeat"
+        }
+      ]
+    },
+    {
+      "id": "FACT-012",
+      "statement": "Sign-in checks a bcrypt password hash. With Redis on, the session is stored in Redis for 30 days; without Redis the token itself holds the session.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/password.ts",
+          "line": 12,
+          "quote": "return bcrypt.compareSync(password, passwordHash);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 186,
+          "quote": "await redis.client.set(authKey, { ...data, ttl: expire }, expire);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/constants.ts",
+          "line": 19,
+          "quote": "export const AUTH_SESSION_TTL = 60 * 60 * 24 * 30;"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 67,
+          "quote": "token = createSecureToken(session, secret());"
+        }
+      ]
+    },
+    {
+      "id": "FACT-013",
+      "statement": "The dashboard keeps the sign-in token in browser localStorage and sends it as a Bearer header.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/storage.ts",
+          "line": 3,
+          "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/useApi.ts",
+          "line": 31,
+          "quote": "authorization: `Bearer ${getClientAuthToken()}`"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/client.ts",
+          "line": 9,
+          "quote": "setItem(AUTH_TOKEN, token);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-014",
+      "statement": "The /sso page takes a sign-in token from the page address and stores it as the dashboard token, so something outside this code can sign users in.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 17,
+          "quote": "const token = search.get('token');"
+        },
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 26,
+          "quote": "setClientAuthToken(token);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-015",
+      "statement": "The collect route says account collection blocks are enforced by a cloud gateway; the app reads account, team and user:block keys from Redis, and in Cloud mode the record route also checks collection blocks itself.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 77,
+          "quote": "Account collection blocks are enforced by the cloud gateway."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/load.ts",
+          "line": 126,
+          "quote": "return redis.client.get(`user:block:${accountId}`);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 173,
+          "quote": "if (process.env.CLOUD_MODE && (await isWebsiteCollectionBlocked(website))) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/load.ts",
+          "line": 43,
+          "quote": "const account = await redis.client.get(`account:${userId}`);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/load.ts",
+          "line": 49,
+          "quote": "const team = await redis.client.get(`team:${teamId}`);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-016",
+      "statement": "The Prisma client is generated at build time into src/generated/prisma, which is not in the repository, and the Docker image installs @prisma/client; the map's 'not found in imports' for @prisma/client does not mean it is unused.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 3,
+          "quote": "output     = \"../src/generated/prisma\""
+        },
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 80,
+          "quote": "@prisma/client@${PRISMA_VERSION}"
+        },
+        {
+          "type": "code",
+          "file": "package.json",
+          "line": 37,
+          "quote": "\"build:db\": \"npm-run-all generate:db:client build:prisma:client\","
+        },
+        {
+          "type": "code",
+          "file": "package.json",
+          "line": 39,
+          "quote": "\"generate:db:client\": \"prisma generate\","
+        },
+        {
+          "type": "code",
+          "file": ".gitignore",
+          "line": 29,
+          "quote": "/src/generated"
+        }
+      ]
+    },
+    {
+      "id": "FACT-017",
+      "statement": "Deleting a website removes its rows from PostgreSQL tables in one transaction; in CLOUD_MODE the website row itself is only marked deleted.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 292,
+          "quote": "export async function deleteWebsite(websiteId: string) {"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        }
+      ]
+    },
+    {
+      "id": "FACT-018",
+      "statement": "All /api/ responses match a Next.js rule that adds CORS allow-origin * and allow-headers *; the same headers are added to a custom collect path by the Next.js config and by the Docker image's middleware. The record route, the recorder route and error reports sent to /api/send also set CORS headers of their own.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 90,
+          "quote": "source: '/api/:path*',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 67,
+          "quote": "key: 'Access-Control-Allow-Origin',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 71,
+          "quote": "key: 'Access-Control-Allow-Headers',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 72,
+          "quote": "value: '*',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 121,
+          "quote": "source: collectApiEndpoint,"
+        },
+        {
+          "type": "code",
+          "file": "docker/proxy.ts",
+          "line": 39,
+          "quote": "return NextResponse.rewrite(url, { headers: apiHeaders });"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/record/route.ts",
+          "line": 112,
+          "quote": "return withCorsHeaders("
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/recorder/route.ts",
+          "line": 24,
+          "quote": "...getApiCorsHeaders(),"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/errors/collect.ts",
+          "line": 29,
+          "quote": "return withCorsHeaders(response, { 'Access-Control-Expose-Headers': 'Retry-After' });"
+        }
+      ]
+    },
+    {
+      "id": "FACT-019",
+      "statement": "Version tags build and push the public images; pushes to the branches analytics and cloud build the Cloud images.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".github/workflows/cd.yml",
+          "line": 6,
+          "quote": "- \"v*.*.*\""
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 6,
+          "quote": "- analytics"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 7,
+          "quote": "- cloud"
+        }
+      ]
+    },
+    {
+      "id": "FACT-020",
+      "statement": "In the umami-software/umami repository, every push and pull request runs the i18n lint, OpenAPI generation and checks, tests and a full build. The OpenAPI specification is generated from the code; no design documents, decision records or diagrams were found.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 3,
+          "quote": "on: [push, pull_request]"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 34,
+          "quote": "- run: pnpm openapi:check --explicit"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 37,
+          "quote": "- run: pnpm test"
+        },
+        {
+          "type": "code",
+          "file": "package.json",
+          "line": 47,
+          "quote": "\"openapi:generate\": \"tsx scripts/generate-openapi.ts\","
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 15,
+          "quote": "if: github.repository == 'umami-software/umami'"
+        }
+      ]
+    },
+    {
+      "id": "FACT-021",
+      "statement": "Most server-side error logging for Redis goes through the debug package, which prints nothing unless DEBUG is set.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 4,
+          "quote": "const log = debug('umami:redis-client');"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 9,
+          "quote": "const logError = (err: unknown) => log(err);"
+        }
+      ]
+    },
+    {
+      "id": "FACT-022",
+      "statement": "Umami Cloud has about 50,000 websites and about 3 to 4 billion events a month, mostly from a small group of bigger customers.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "about 50,000 websites"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-001",
+          "quote": "most of that comes from a small group of bigger customers"
+        }
+      ]
+    },
+    {
+      "id": "FACT-023",
+      "statement": "Cloud customers choose a US or EU region, and EU data has to stay in the EU.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "Customers pick a US or EU region, and EU data has to stay in the EU."
+        }
+      ]
+    },
+    {
+      "id": "FACT-024",
+      "statement": "Lost events or a stopped part are noticed today mostly from customer emails and the engineer watching logs; there is no alert for lost events.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "mostly from customer emails, and from my engineer watching the logs"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "There's no alert that tells us events are being lost."
+        }
+      ]
+    },
+    {
+      "id": "FACT-025",
+      "statement": "No retention limit has been set, and the ClickHouse tables have no expiry; the owner assumes visits and events are kept as long as the customer keeps the website. Some customers have asked for a 13-month or 25-month limit for GDPR reasons, and the owner wants that to be possible.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I've never set a time limit."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I assume visits and events are kept as long as the customer keeps the website"
+        },
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 51,
+          "quote": "ENGINE = MergeTree"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "Some customers have asked for a 13-month or 25-month limit for GDPR reasons, and I'd like that to be possible."
+        }
+      ]
+    },
+    {
+      "id": "FACT-026",
+      "statement": "Outside this repository, Cloud has a private gateway in front of collection that drops traffic for accounts over their limit or unpaid, the private Kafka consumer, Cloudflare in front of Cloud, and automatic GitHub builds that deploy Cloud.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "It's ours, private, and drops traffic for accounts over their limit or unpaid."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "The Kafka consumer, in a separate private repository."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Cloudflare in front of Cloud."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Automatic builds on GitHub that deploy Cloud."
+        }
+      ]
+    },
+    {
+      "id": "FACT-027",
+      "statement": "Anyone with a website's ID can send events; abuse is meant to be dropped by the Cloud gateway and Cloudflare. The owner wants the faked IP and browser problem listed.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "Anyone with a website's ID can send events"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "we rely on the Cloud gateway and Cloudflare to drop abuse"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "that's a problem I want listed"
+        }
+      ]
+    },
+    {
+      "id": "FACT-028",
+      "statement": "The owner's engineer cannot be reached during this phase, so questions only the engineer can answer stay with what the owner knows.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "I can't reach my engineer right now, so I'll only be able to tell you what I know myself."
+        }
+      ]
+    },
+    {
+      "id": "FACT-029",
+      "statement": "Two-factor verification has an attempt limit of 5; the password step of login calls no attempt limit before checking the password.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/rate-limit.ts",
+          "line": 4,
+          "quote": "const MAX_ATTEMPTS = 5;"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 27,
+          "quote": "if (!user || !checkPassword(password, user.password)) {"
+        }
+      ]
+    },
+    {
+      "id": "FACT-030",
+      "statement": "The collect request may carry its own Unix timestamp, which becomes the event time.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 99,
+          "quote": "timestamp: unixTimestampParam.optional(),"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 106,
+          "quote": "const createdAt = timestamp !== undefined ? new Date(timestamp * 1000) : new Date();"
+        }
+      ]
+    },
+    {
+      "id": "FACT-031",
+      "statement": "Each container start checks the database and runs prisma migrate deploy before starting the server.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/start-docker.sh",
+          "line": 14,
+          "quote": "node scripts/check-db.js"
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 76,
+          "quote": "execSync('prisma migrate deploy', {"
+        }
+      ]
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q-001",
+      "kind": "guess",
+      "statement": "A separate consumer, not in this repository, reads the Kafka topics and writes them into ClickHouse.",
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/sql/events/saveEvent.ts",
+          "line": 270,
+          "quote": "await sendMessage('event', message);"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-006",
+        "quote": "The thing that reads Kafka and writes into ClickHouse is a separate consumer in a private repository"
+      }
+    },
+    {
+      "id": "Q-002",
+      "kind": "guess",
+      "statement": "Cloud runs behind a gateway that enforces collection blocks for some accounts.",
+      "status": "resolved",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 77,
+          "quote": "Account collection blocks are enforced by the cloud gateway."
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-009",
+        "quote": "The Cloud gateway in front of collection. It's ours, private, and drops traffic for accounts over their limit or unpaid."
+      }
+    },
+    {
+      "id": "Q-003",
+      "kind": "guess",
+      "statement": "Guess: Google Ads and Search Console data come from the Cloud app outside this repository, and so does whatever sends people to /sso with a token (the token itself is made by this repository's POST /api/auth/sso). The owner does not know how this is set up.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useGoogleAdsQuery.ts",
+          "line": 59,
+          "quote": "process.env.cloudUrl || (typeof window !== 'undefined' ? window.location.origin : '');"
+        },
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 26,
+          "quote": "setClientAuthToken(token);"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "My engineer who handles the Cloud servers would know."
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/sso/route.ts",
+          "line": 20,
+          "quote": "const token = await saveAuth({ userId: auth.user.id, pwd: hash(user.password) }, 86400);"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useSearchConsoleQuery.ts",
+          "line": 31,
+          "quote": "return `${base.replace(/\\/+$/, '')}/api/integrations/google-search-console/query`;"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-013",
+        "quote": "Google Ads, Search Console and /sso: I don't know how they're set up."
+      }
+    },
+    {
+      "id": "Q-004",
+      "kind": "guess",
+      "statement": "Guess: most self-hosters keep the default setup with PostgreSQL only. The default docker-compose uses PostgreSQL alone; how many self-hosters keep that default is not known.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 8,
+          "quote": "DATABASE_URL: postgresql://umami:umami@db:5432/umami"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-001",
+        "quote": "I can't count self-hosted, because we don't track those installs."
+      }
+    },
+    {
+      "id": "Q-005",
+      "kind": "conflict",
+      "statement": "Which sign-in session mode does Cloud use: Redis sessions that expire after 30 days and can be revoked at logout, or stateless tokens with no expiry?",
+      "status": "unknown",
+      "sides": [
+        "Code, src/app/api/auth/login/route.ts:67: without Redis a self-contained token is returned",
+        "Code, src/lib/auth.ts:186: with Redis a 30-day session is stored and logout revokes it; the owner does not know whether Cloud runs Redis (ANS-006)"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 67,
+          "quote": "token = createSecureToken(session, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 186,
+          "quote": "await redis.client.set(authKey, { ...data, ttl: expire }, expire);"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "Redis I don't know about; ask my engineer who handles the Cloud servers."
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-013",
+        "quote": "Redis: I don't know."
+      }
+    },
+    {
+      "id": "Q-006",
+      "kind": "guess",
+      "statement": "Not confirmed: the owner believes, but is not certain, that the US and EU Cloud setups are the same and that both send events through Kafka into ClickHouse.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "I'm fairly sure the two setups are the same, but my engineer would know for certain."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "As far as I know, both Cloud setups (US and EU) send events through Kafka into ClickHouse."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "US and EU: I'm fairly sure they're the same, but not certain."
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-013",
+        "quote": "Please keep it as not confirmed."
+      }
+    },
+    {
+      "id": "Q-007",
+      "kind": "conflict",
+      "statement": "Does Umami collect personal data by default? The full URL query string is recorded unless the site opts out.",
+      "status": "resolved",
+      "sides": [
+        "Owner, ANS-005: Umami doesn't collect personal data by default; anything extra is opt-in",
+        "Code, src/tracker/index.ts:337 and prisma/schema.prisma:140: the query string of every page URL is sent and stored unless data-exclude-search is set, and query strings can hold personal data such as email addresses"
+      ],
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "Umami doesn't collect personal data by default"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 337,
+          "quote": "if (excludeSearch) u.search = '';"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-010",
+        "quote": "recording it by default doesn't fit \"no personal data by default\""
+      }
+    },
+    {
+      "id": "Q-008",
+      "kind": "guess",
+      "statement": "The collect endpoint accepts an IP address and user agent in the request body from anyone. Whether that is intended (for example for sending events from a server) is not known.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 97,
+          "quote": "ip: z.string().optional(),"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 98,
+          "quote": "userAgent: z.string().optional(),"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-011",
+        "quote": "Whether it was added on purpose for customers sending events from their own servers, I don't know; my engineer would."
+      }
+    },
+    {
+      "id": "Q-009",
+      "kind": "conflict",
+      "statement": "When a customer deletes a website or account on Cloud, is the data really removed or only hidden?",
+      "sides": [
+        "Owner, ANS-008: when a customer deletes a website or their account on Cloud, the owner believed the data was gone",
+        "Code, src/queries/prisma/website.ts:319: in CLOUD_MODE the website row is only marked deleted, and no delete of ClickHouse data was found in this code"
+      ],
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I believed the data was gone"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-013",
+        "quote": "I'm not sure whether it's removed or only hidden."
+      }
+    },
+    {
+      "id": "Q-010",
+      "kind": "guess",
+      "statement": "Cloud is built from the same code as the open-source release, maybe slightly ahead; which branch it is built from is not known. The code builds Cloud images from the branches analytics and cloud.",
+      "status": "unknown",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "I believe Cloud runs the same code as the open-source release, maybe slightly ahead, but I don't know which branch it's built from."
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 6,
+          "quote": "- analytics"
+        }
+      ],
+      "resolution": {
+        "type": "owner",
+        "answer": "ANS-013",
+        "quote": "Branch: I don't know which one."
+      }
+    }
+  ],
+  "problems": [
+    {
+      "id": "PROB-001",
+      "title": "Events are lost silently when sending to Kafka fails",
+      "where": {
+        "file": "src/lib/kafka.ts",
+        "line": 140
+      },
+      "effect": "On Cloud, where events go through Kafka, a Kafka error is only written to the log and the request still succeeds, so visits are lost for good and nobody is told. The owner named losing data for good as the real problem.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 140,
+          "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 142,
+          "quote": "return [];"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "Losing data for good is the real problem"
+        }
+      ]
+    },
+    {
+      "id": "PROB-002",
+      "title": "Oversized events are dropped with only a debug log",
+      "where": {
+        "file": "src/lib/kafka.ts",
+        "line": 105
+      },
+      "effect": "An event larger than the Kafka size limit is skipped and only logged when DEBUG is set, so it disappears with no trace in normal logs.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 105,
+          "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 7,
+          "quote": "const log = debug('umami:kafka');"
+        }
+      ]
+    },
+    {
+      "id": "PROB-003",
+      "title": "The tracker does not retry a failed send",
+      "where": {
+        "file": "src/tracker/index.ts",
+        "line": 529
+      },
+      "effect": "Any time collection is down or answers with an error, the visits from customers' sites in that time are lost for good and their numbers have a hole.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 529,
+          "quote": "} catch {}"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "those visits are lost for good and their numbers have a hole"
+        }
+      ]
+    },
+    {
+      "id": "PROB-004",
+      "title": "The health check tests nothing",
+      "where": {
+        "file": "src/app/api/heartbeat/route.ts",
+        "line": 2
+      },
+      "effect": "The health check says ok even when PostgreSQL, ClickHouse, Redis or Kafka is down, so monitoring and container restarts that rely on it do not notice a broken part.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/heartbeat/route.ts",
+          "line": 2,
+          "quote": "return Response.json({ ok: true });"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 19,
+          "quote": "curl http://localhost:3000/api/heartbeat"
+        }
+      ]
+    },
+    {
+      "id": "PROB-005",
+      "title": "No alert when events are lost or a part stops",
+      "where": {
+        "area": "Monitoring of Cloud"
+      },
+      "effect": "Lost events or a stopped part are found only from customer emails or by watching logs, so data can be lost for hours before anyone knows.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "There's no alert that tells us events are being lost."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "mostly from customer emails, and from my engineer watching the logs"
+        }
+      ]
+    },
+    {
+      "id": "PROB-006",
+      "title": "Some server errors are silent unless DEBUG is set",
+      "where": {
+        "file": "src/lib/redis.ts",
+        "line": 9
+      },
+      "effect": "Redis client errors and dropped oversized Kafka messages go only through the debug package, which prints nothing by default, so the logs the engineer watches miss them.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 9,
+          "quote": "const logError = (err: unknown) => log(err);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 4,
+          "quote": "const log = debug('umami:redis-client');"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 105,
+          "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 7,
+          "quote": "const log = debug('umami:kafka');"
+        }
+      ]
+    },
+    {
+      "id": "PROB-007",
+      "title": "Anyone can fake the visitor IP address and browser",
+      "where": {
+        "file": "src/lib/detect.ts",
+        "line": 139
+      },
+      "effect": "A sender can pass any IP address and user agent in the request body, so location, visitor counts, bot filtering and IP blocking can be faked and cannot be trusted. The owner asked for this to be listed.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 138,
+          "quote": "const userAgent = payload?.userAgent || request.headers.get('user-agent');"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "that's a problem I want listed"
+        }
+      ]
+    },
+    {
+      "id": "PROB-008",
+      "title": "Anyone can set the time of an event",
+      "where": {
+        "file": "src/app/api/send/route.ts",
+        "line": 106
+      },
+      "effect": "A sender can give any timestamp, so fake or back-dated events can change past reports that customers rely on.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 106,
+          "quote": "const createdAt = timestamp !== undefined ? new Date(timestamp * 1000) : new Date();"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 99,
+          "quote": "timestamp: unixTimestampParam.optional(),"
+        }
+      ]
+    },
+    {
+      "id": "PROB-009",
+      "title": "No limit on ordinary events per sender inside the app",
+      "where": {
+        "file": "src/app/api/send/route.ts",
+        "line": 25
+      },
+      "effect": "The collect endpoint needs no sign-in and, apart from a per-website quota on error events, has no rate limit in this code; on Cloud the gateway and Cloudflare are relied on, but a self-hosted install can be flooded with fake events.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "we rely on the Cloud gateway and Cloudflare to drop abuse"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/errors/collect.ts",
+          "line": 73,
+          "quote": "if (!(await consumeErrorQuota(payload.website))) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-010",
+      "title": "URL query strings are recorded by default",
+      "where": {
+        "file": "src/tracker/index.ts",
+        "line": 337
+      },
+      "effect": "Emails or tokens that some sites put after the \"?\" are stored unless the site opts out, which does not fit the promise of no personal data by default.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 337,
+          "quote": "if (excludeSearch) u.search = '';"
+        },
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 140,
+          "quote": "urlQuery       String?   @map(\"url_query\") @db.VarChar(500)"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-010",
+          "quote": "Some sites put emails or tokens in there"
+        }
+      ]
+    },
+    {
+      "id": "PROB-011",
+      "title": "Deleted websites may keep their data",
+      "where": {
+        "file": "src/queries/prisma/website.ts",
+        "line": 319
+      },
+      "effect": "Deleting a website removes its PostgreSQL rows (on Cloud the website row itself is only marked deleted), but no delete of ClickHouse data was found in this code, so on setups using ClickHouse the analytics data customers believe is gone may still be stored. The owner believed it was gone.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 292,
+          "quote": "export async function deleteWebsite(websiteId: string) {"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I believed the data was gone"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 298,
+          "quote": "await deleteWebsiteDependentData(tx, websiteId);"
+        }
+      ]
+    },
+    {
+      "id": "PROB-012",
+      "title": "Data is kept forever, with no way to set a time limit",
+      "where": {
+        "file": "db/clickhouse/schema.sql",
+        "line": 51
+      },
+      "effect": "Analytics tables have no expiry and no clean-up job, so storage and cost grow with every event, and the 13-month or 25-month limits customers ask for under GDPR cannot be offered.",
+      "confidence": "high",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 51,
+          "quote": "ENGINE = MergeTree"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I've never set a time limit."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "Some customers have asked for a 13-month or 25-month limit for GDPR reasons"
+        }
+      ]
+    },
+    {
+      "id": "PROB-013",
+      "title": "Without Redis, sign-in tokens never expire",
+      "where": {
+        "file": "src/app/api/auth/login/route.ts",
+        "line": 67
+      },
+      "effect": "Where Redis is off, a stolen sign-in token works until the user changes their password. Whether Cloud runs Redis is not known.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 67,
+          "quote": "token = createSecureToken(session, secret());"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Redis: I don't know."
+        }
+      ]
+    },
+    {
+      "id": "PROB-014",
+      "title": "Logging out does not end a session without Redis",
+      "where": {
+        "file": "src/app/api/auth/logout/route.ts",
+        "line": 12
+      },
+      "effect": "Without Redis, logging out only forgets the token in the browser; a copied token keeps working.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/logout/route.ts",
+          "line": 12,
+          "quote": "if (redis.enabled && auth?.authKey) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-015",
+      "title": "No attempt limit on password login",
+      "where": {
+        "file": "src/app/api/auth/login/route.ts",
+        "line": 27
+      },
+      "effect": "Passwords can be guessed again and again on the login form; only the two-factor step has a limit of 5 tries.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 27,
+          "quote": "if (!user || !checkPassword(password, user.password)) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/rate-limit.ts",
+          "line": 4,
+          "quote": "const MAX_ATTEMPTS = 5;"
+        }
+      ]
+    },
+    {
+      "id": "PROB-016",
+      "title": "Sign-in token kept where page scripts can read it",
+      "where": {
+        "file": "src/lib/storage.ts",
+        "line": 3
+      },
+      "effect": "The dashboard token sits in localStorage, so any script that runs on the dashboard page could read it and act as the user.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/storage.ts",
+          "line": 3,
+          "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/client.ts",
+          "line": 9,
+          "quote": "setItem(AUTH_TOKEN, token);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/constants.ts",
+          "line": 2,
+          "quote": "export const AUTH_TOKEN = 'umami.auth';"
+        }
+      ]
+    },
+    {
+      "id": "PROB-017",
+      "title": "Sign-in token passed in the page address",
+      "where": {
+        "file": "src/app/sso/SSOPage.tsx",
+        "line": 17
+      },
+      "effect": "The /sso page reads the sign-in token from the address, which can end up in browser history and server or proxy logs where others may read it.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 17,
+          "quote": "const token = search.get('token');"
+        }
+      ]
+    },
+    {
+      "id": "PROB-018",
+      "title": "Collect cache token never expires",
+      "where": {
+        "file": "src/app/api/send/route.ts",
+        "line": 320
+      },
+      "effect": "The cache token is signed with no expiry, and while it verifies the website lookup is skipped, so events for a website that was deleted can still be accepted by the app.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 320,
+          "quote": "const token = createToken("
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 78,
+          "quote": "if (!cache?.websiteId) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-019",
+      "title": "No record of who did what",
+      "where": {
+        "file": "src/queries/prisma/website.ts",
+        "line": 292
+      },
+      "effect": "No audit table was found in the database schema, and deleting a website writes no record of who did it, so a harmful change cannot be traced to a person.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 292,
+          "quote": "export async function deleteWebsite(websiteId: string) {"
+        }
+      ]
+    },
+    {
+      "id": "PROB-020",
+      "title": "Important parts of Cloud are outside this repository and unknown",
+      "where": {
+        "area": "Cloud deployment"
+      },
+      "effect": "The gateway, the Kafka consumer and the Cloud app that serves the Google Ads, Search Console and ads-connection data are not in this code; how they are set up and which branch Cloud is built from are not known, and the engineer who knows cannot be asked now, so problems in them cannot be seen in this review.",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "The Kafka consumer, in a separate private repository."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "I don't know which branch it's built from"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-012",
+          "quote": "I can't reach my engineer right now"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useAdsConnectionsQuery.ts",
+          "line": 16,
+          "quote": "// Like the reports, the connections are read from the Cloud app on the dashboard's origin."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "I don't know the details of how that's set up."
+        }
+      ]
+    },
+    {
+      "id": "PROB-021",
+      "title": "API answers any website's browser requests",
+      "where": {
+        "file": "next.config.ts",
+        "line": 90
+      },
+      "effect": "Most /api/ responses allow any origin and any header, so any website can call the API from a visitor's browser; harm is limited because a token is needed.",
+      "confidence": "low",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 90,
+          "quote": "source: '/api/:path*',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 67,
+          "quote": "key: 'Access-Control-Allow-Origin',"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 72,
+          "quote": "value: '*',"
+        }
+      ]
+    }
+  ],
+  "catalog": {
+    "repository": {
+      "status": "present",
+      "summary": "One pnpm workspace with the Next.js app at the root and packages for the MCP server and API client; MIT licence. The Kafka consumer and Cloud gateway live in private repositories.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "pnpm-workspace.yaml",
+          "line": 2,
+          "quote": "- '**'"
+        },
+        {
+          "type": "code",
+          "file": "LICENSE",
+          "line": 1,
+          "quote": "MIT License"
+        },
+        {
+          "type": "code",
+          "file": "packages/api-client/src/client.ts",
+          "line": 49,
+          "quote": "export class UmamiClient extends GeneratedUmamiClient {"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "The Kafka consumer, in a separate private repository."
+        }
+      ]
+    },
+    "surfaces": {
+      "status": "present",
+      "summary": "The tracker and recorder scripts customers embed, the collect endpoint, the dashboard, public share pages, the REST API, the /sso hand-over page and an optional MCP endpoint. Existing script tags must keep working; the public API should not break without warning.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        },
+        {
+          "type": "code",
+          "file": "src/app/mcp/route.ts",
+          "line": 44,
+          "quote": "if (process.env.MCP_ENABLED !== '1') {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 26,
+          "quote": "setClientAuthToken(token);"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "The script tag customers already have on their sites must keep working."
+        }
+      ]
+    },
+    "frontend": {
+      "status": "present",
+      "summary": "React pages in the Next.js app; the dashboard calls the API with a Bearer token kept in localStorage.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/storage.ts",
+          "line": 3,
+          "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/useApi.ts",
+          "line": 31,
+          "quote": "authorization: `Bearer ${getClientAuthToken()}`"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/client.ts",
+          "line": 9,
+          "quote": "setItem(AUTH_TOKEN, token);"
+        }
+      ]
+    },
+    "backend": {
+      "status": "present",
+      "summary": "Next.js route handlers under src/app/api, with shared request parsing and auth in src/lib, permission checks in src/permissions and queries in src/queries.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/request.ts",
+          "line": 58,
+          "quote": "auth = await checkAuth(request);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 200,
+          "quote": "return ensureArray(permission).some(e => ROLE_PERMISSIONS[role]?.includes(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/permissions/website.ts",
+          "line": 188,
+          "quote": "export async function canDeleteWebsite({ user }: Auth, websiteId: string) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/route.ts",
+          "line": 109,
+          "quote": "export async function DELETE("
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/route.ts",
+          "line": 11,
+          "quote": "deleteWebsite,"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/websites/[websiteId]/route.ts",
+          "line": 5,
+          "quote": "import { parseRequest } from '@/lib/request';"
+        }
+      ]
+    },
+    "data_systems": {
+      "status": "present",
+      "summary": "PostgreSQL through Prisma always; ClickHouse, Redis and Kafka when their settings are present. On Cloud, PostgreSQL holds accounts, websites and settings.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "prisma/schema.prisma",
+          "line": 8,
+          "quote": "provider     = \"postgresql\""
+        },
+        {
+          "type": "code",
+          "file": "src/lib/clickhouse.ts",
+          "line": 38,
+          "quote": "const enabled = Boolean(process.env.CLICKHOUSE_URL);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/redis.ts",
+          "line": 106,
+          "quote": "const enabled = !!process.env.REDIS_URL;"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-006",
+          "quote": "PostgreSQL holds accounts, websites and settings."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 15,
+          "quote": "const enabled = Boolean(process.env.KAFKA_URL && process.env.KAFKA_BROKER);"
+        }
+      ]
+    },
+    "messaging_async": {
+      "status": "present",
+      "summary": "The app produces events to Kafka; the consumer that writes ClickHouse is in a private repository. No worker or scheduler runs in this code.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 78,
+          "quote": "const producer = kafka.producer();"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "The Kafka consumer, in a separate private repository."
+        }
+      ]
+    },
+    "identity_security": {
+      "status": "present",
+      "summary": "Username and bcrypt password, two-factor sign-in (off in Cloud mode), tokens kept in Redis or stateless, roles with permission lists, API keys (off in Cloud mode), an /sso token hand-over, and CORS * on most of the API.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/password.ts",
+          "line": 12,
+          "quote": "return bcrypt.compareSync(password, passwordHash);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 165,
+          "quote": "user.isAdmin = user.role === ROLES.admin;"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 90,
+          "quote": "source: '/api/:path*',"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 196,
+          "quote": "return redis.enabled ? saveAuth(session) : createSecureToken(session, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 38,
+          "quote": "export async function checkApiKeyAuth(request: Request, token: string) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/api-key.ts",
+          "line": 91,
+          "quote": "return !process.env.CLOUD_MODE;"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/2fa/verify/route.ts",
+          "line": 24,
+          "quote": "if (process.env.CLOUD_MODE) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/sso/route.ts",
+          "line": 8,
+          "quote": "export async function POST(request: Request) {"
+        },
+        {
+          "type": "code",
+          "file": "next.config.ts",
+          "line": 67,
+          "quote": "key: 'Access-Control-Allow-Origin',"
+        }
+      ]
+    },
+    "external_integrations": {
+      "status": "present",
+      "summary": "GeoLite2 databases downloaded at build time from GEO_DATABASE_URL, MaxMind (with a licence key) or a GitHub mirror; the update check at api.umami.is and the telemetry pixel at i.umami.is; website icons from icons.duckduckgo.com by default; on Cloud, Cloudflare in front, and the dashboard reads Google Ads and Search Console data from the Cloud URL.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/build-geo.js",
+          "line": 29,
+          "quote": "`https://download.maxmind.com/app/geoip_download` +"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/constants.ts",
+          "line": 23,
+          "quote": "export const UPDATES_URL = 'https://api.umami.is/v1/updates';"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Cloudflare in front of Cloud."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/constants.ts",
+          "line": 24,
+          "quote": "export const TELEMETRY_PIXEL = 'https://i.umami.is/a.png';"
+        },
+        {
+          "type": "code",
+          "file": "scripts/build-geo.js",
+          "line": 32,
+          "quote": "https://raw.githubusercontent.com/GitSquared/node-geolite2-redist/master/redist/${db}.tar.gz"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useGoogleAdsQuery.ts",
+          "line": 59,
+          "quote": "process.env.cloudUrl"
+        },
+        {
+          "type": "code",
+          "file": "scripts/build-geo.js",
+          "line": 23,
+          "quote": "let url = process.env.GEO_DATABASE_URL;"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/constants.ts",
+          "line": 25,
+          "quote": "export const FAVICON_URL = 'https://icons.duckduckgo.com/ip3/{{domain}}.ico';"
+        },
+        {
+          "type": "code",
+          "file": "src/components/hooks/queries/useSearchConsoleQuery.ts",
+          "line": 31,
+          "quote": "/api/integrations/google-search-console/query"
+        }
+      ]
+    },
+    "infrastructure": {
+      "status": "present",
+      "summary": "A Docker image, a docker-compose with PostgreSQL, Podman files and one-click configs for Vercel, Netlify and Heroku. Cloud runs in a US and an EU region behind Cloudflare; how many copies and where exactly is not known.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 7,
+          "quote": "FROM node:${NODE_IMAGE_VERSION} AS deps"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 4,
+          "quote": "image: ghcr.io/umami-software/umami:latest"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "Customers pick a US or EU region"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Cloudflare in front of Cloud."
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 24,
+          "quote": "image: postgres:15-alpine"
+        },
+        {
+          "type": "code",
+          "file": "podman/podman-compose.yml",
+          "line": 3,
+          "quote": "services:"
+        },
+        {
+          "type": "code",
+          "file": "app.json",
+          "line": 7,
+          "quote": "\"addons\": [\"heroku-postgresql\"],"
+        },
+        {
+          "type": "code",
+          "file": "netlify.toml",
+          "line": 5,
+          "quote": "package = \"@netlify/plugin-nextjs\""
+        },
+        {
+          "type": "code",
+          "file": "vercel.json",
+          "line": 3,
+          "quote": "\"installCommand\""
+        }
+      ]
+    },
+    "ci_cd": {
+      "status": "present",
+      "summary": "GitHub Actions: CI on every push and pull request; version tags build public images; pushes to analytics and cloud build Cloud images. Which branch Cloud is really built from is not known.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 3,
+          "quote": "on: [push, pull_request]"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 6,
+          "quote": "- analytics"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Branch: I don't know which one."
+        }
+      ]
+    },
+    "observability": {
+      "status": "present",
+      "summary": "A health check that tests nothing, console.log on errors and the debug package; no alert for lost events.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/heartbeat/route.ts",
+          "line": 2,
+          "quote": "return Response.json({ ok: true });"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/response.ts",
+          "line": 69,
+          "quote": "console.log(serializeError(error));"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "There's no alert that tells us events are being lost."
+        }
+      ]
+    },
+    "reliability": {
+      "status": "present",
+      "summary": "A 3-second Kafka send timeout, database transactions with timeouts and a two-factor attempt limit. The tracker's error reports are retried up to 3 times, but the tracker's event send is not retried, and Kafka errors are swallowed.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 9,
+          "quote": "const SEND_TIMEOUT = 3000;"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 330,
+          "quote": "timeout: 30000,"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/two-factor/rate-limit.ts",
+          "line": 4,
+          "quote": "const MAX_ATTEMPTS = 5;"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 529,
+          "quote": "} catch {}"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 140,
+          "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 142,
+          "quote": "return [];"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/errors.ts",
+          "line": 59,
+          "quote": "for (let attempt = 0; attempt < 3; attempt++) {"
+        }
+      ]
+    },
+    "testing": {
+      "status": "present",
+      "summary": "Vitest unit tests in src and the packages run in CI; Playwright end-to-end and API test setups exist, but no workflow runs them.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "vitest.config.ts",
+          "line": 21,
+          "quote": "include: ['src/**/*.test.{ts,tsx}', 'tests/api/coverage/**/*.test.ts'],"
+        },
+        {
+          "type": "code",
+          "file": "playwright.config.ts",
+          "line": 8,
+          "quote": "testDir: './tests/e2e',"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 37,
+          "quote": "- run: pnpm test"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 38,
+          "quote": "- run: pnpm test:packages"
+        }
+      ]
+    },
+    "configuration": {
+      "status": "present",
+      "summary": "Environment variables choose the stores and features; APP_SECRET is required. Where Cloud production secrets are kept is not known.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/app-secret.ts",
+          "line": 2,
+          "quote": "const value = process.env.APP_SECRET;"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/db.ts",
+          "line": 27,
+          "quote": "if (process.env.CLICKHOUSE_URL) {"
+        }
+      ]
+    },
+    "data_operations": {
+      "status": "present",
+      "summary": "Prisma migrations run at each container start unless SKIP_DB_CHECK or SKIP_DB_MIGRATION is set. Deleting a website removes its dependent PostgreSQL rows, and on Cloud the website row itself is only marked deleted. No ClickHouse delete, retention limit or clean-up of old data was found.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 76,
+          "quote": "execSync('prisma migrate deploy', {"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I've never set a time limit."
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 11,
+          "quote": "if (process.env.SKIP_DB_CHECK) {"
+        },
+        {
+          "type": "code",
+          "file": "scripts/check-db.js",
+          "line": 73,
+          "quote": "if (!process.env.SKIP_DB_MIGRATION) {"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 298,
+          "quote": "await deleteWebsiteDependentData(tx, websiteId);"
+        },
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 51,
+          "quote": "ENGINE = MergeTree"
+        },
+        {
+          "type": "code",
+          "file": "scripts/start-docker.sh",
+          "line": 14,
+          "quote": "node scripts/check-db.js"
+        },
+        {
+          "type": "code",
+          "file": "Dockerfile",
+          "line": 108,
+          "quote": "CMD [\"sh\", \"scripts/start-docker.sh\"]"
+        }
+      ]
+    },
+    "architecture_docs": {
+      "status": "present",
+      "summary": "Design notes exist only as READMEs and similar notes, such as src/openapi/README.md on the API contract and packages/api-client/MIGRATION.md on the API client. The OpenAPI document is generated at build time (an ignored artifact) and checked in CI. No decision records or diagrams were found.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/openapi/README.md",
+          "line": 8,
+          "quote": "`public/openapi.json` is an ignored build artifact and must not be committed."
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/ci.yml",
+          "line": 34,
+          "quote": "- run: pnpm openapi:check --explicit"
+        },
+        {
+          "type": "code",
+          "file": "package.json",
+          "line": 47,
+          "quote": "\"openapi:generate\": \"tsx scripts/generate-openapi.ts\","
+        },
+        {
+          "type": "scan",
+          "category": "architecture_docs"
+        },
+        {
+          "type": "code",
+          "file": "packages/api-client/MIGRATION.md",
+          "line": 1,
+          "quote": "# Migrating from the hand-written `@umami/api-client`"
+        },
+        {
+          "type": "code",
+          "file": ".gitignore",
+          "line": 24,
+          "quote": "/public/openapi.json"
+        }
+      ]
+    }
+  },
+  "coverage": {
+    "data_lifecycle": {
+      "status": "covered",
+      "summary": "Data is kept with no time limit; deleting a website removes its PostgreSQL rows (on Cloud the website row is only marked deleted), and no ClickHouse delete was found; what happens in practice is not known.",
+      "refs": [
+        "PROB-011",
+        "PROB-012",
+        "Q-009",
+        "FACT-025"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "db/clickhouse/schema.sql",
+          "line": 51,
+          "quote": "ENGINE = MergeTree"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-008",
+          "quote": "I've never set a time limit."
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 298,
+          "quote": "await deleteWebsiteDependentData(tx, websiteId);"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        }
+      ]
+    },
+    "trust_boundaries": {
+      "status": "covered",
+      "summary": "The collect endpoint takes data from anyone with a website ID; the sender controls IP, browser, time and the URL query; abuse is left to the Cloud gateway and Cloudflare.",
+      "refs": [
+        "PROB-007",
+        "PROB-008",
+        "PROB-009",
+        "PROB-010",
+        "Q-008",
+        "FACT-004"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "Anyone with a website's ID can send events"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 97,
+          "quote": "ip: z.string().optional(),"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 98,
+          "quote": "userAgent: z.string().optional(),"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/request-schema.ts",
+          "line": 99,
+          "quote": "timestamp: unixTimestampParam.optional(),"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 144,
+          "quote": "const browser = payload?.browser ?? browserName(userAgent);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 148,
+          "quote": "const urlQuery = currentUrl.search.substring(1);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 77,
+          "quote": "Account collection blocks are enforced by the cloud gateway."
+        }
+      ]
+    },
+    "failure_observability": {
+      "status": "covered",
+      "summary": "A failed Kafka send is only logged with console.log while the request still succeeds, oversized events are dropped with a debug log, the tracker does not retry a failed event send (only its error reports are retried), the health check tests nothing, and loss is noticed mostly from customer emails and the engineer watching logs.",
+      "refs": [
+        "PROB-001",
+        "PROB-002",
+        "PROB-003",
+        "PROB-004",
+        "PROB-005",
+        "PROB-006"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 140,
+          "quote": "console.log('KAFKA ERROR:', serializeError(e));"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "There's no alert that tells us events are being lost."
+        },
+        {
+          "type": "code",
+          "file": "src/lib/kafka.ts",
+          "line": 105,
+          "quote": "log('Kafka message dropped: topic=%s size=%d max=%d', topic, size, maxMessageBytes);"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 529,
+          "quote": "} catch {}"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/heartbeat/route.ts",
+          "line": 2,
+          "quote": "return Response.json({ ok: true });"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-007",
+          "quote": "mostly from customer emails, and from my engineer watching the logs"
+        }
+      ]
+    },
+    "deployment_reality": {
+      "status": "covered",
+      "summary": "Self-hosted runs the public image with PostgreSQL. Cloud images are built on pushes to the branches analytics and cloud, but the owner does not know which branch Cloud is built from. Cloud runs behind Cloudflare with a private gateway and Kafka consumer; customers pick a US or EU region, and whether the two setups are the same is not confirmed.",
+      "refs": [
+        "PROB-020",
+        "Q-006",
+        "Q-010",
+        "FACT-026",
+        "FACT-019"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 4,
+          "quote": "image: ghcr.io/umami-software/umami:latest"
+        },
+        {
+          "type": "code",
+          "file": "docker-compose.yml",
+          "line": 24,
+          "quote": "image: postgres:15-alpine"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 6,
+          "quote": "- analytics"
+        },
+        {
+          "type": "code",
+          "file": ".github/workflows/cd-cloud.yml",
+          "line": 7,
+          "quote": "- cloud"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Branch: I don't know which one."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-009",
+          "quote": "Cloudflare in front of Cloud."
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-005",
+          "quote": "Customers pick a US or EU region"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-013",
+          "quote": "Please keep it as not confirmed."
+        }
+      ]
+    },
+    "stride_spoofing": {
+      "status": "covered",
+      "summary": "A sender can fake the visitor IP and browser; the password step of login has no attempt limit (passwords need at least 8 characters, and two-factor exists outside Cloud); and bearer tokens kept in localStorage or passed in the /sso address can be copied and reused.",
+      "refs": [
+        "PROB-007",
+        "PROB-013",
+        "PROB-015",
+        "PROB-016",
+        "PROB-017"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 27,
+          "quote": "if (!user || !checkPassword(password, user.password)) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 144,
+          "quote": "const browser = payload?.browser ?? browserName(userAgent);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/users/route.ts",
+          "line": 15,
+          "quote": "password: z.string().min(8).max(255),"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/client.ts",
+          "line": 9,
+          "quote": "setItem(AUTH_TOKEN, token);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 17,
+          "quote": "const token = search.get('token');"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 84,
+          "quote": "const payload = parseSecureToken(token, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/storage.ts",
+          "line": 3,
+          "quote": "return (session ? sessionStorage : localStorage).setItem(key, JSON.stringify(data));"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/login/route.ts",
+          "line": 36,
+          "quote": "const twoFactor = !cloudMode"
+        }
+      ]
+    },
+    "stride_tampering": {
+      "status": "covered",
+      "summary": "Anyone with a website ID can add false events with their own time, IP and browser, so the stored analytics can be skewed.",
+      "refs": [
+        "PROB-007",
+        "PROB-008",
+        "PROB-018"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 106,
+          "quote": "const createdAt = timestamp !== undefined ? new Date(timestamp * 1000) : new Date();"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/schema.ts",
+          "line": 184,
+          "quote": "export const unixTimestampParam = z.coerce.number().int().min(0).max(2147483647);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 139,
+          "quote": "const ip = payload?.ip || getIpAddress(request.headers);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/detect.ts",
+          "line": 144,
+          "quote": "const browser = payload?.browser ?? browserName(userAgent);"
+        }
+      ]
+    },
+    "stride_repudiation": {
+      "status": "covered",
+      "summary": "No audit record of account actions was found. With Redis, sessions can be revoked at logout; without Redis, tokens are stateless and logout cannot end them.",
+      "refs": [
+        "PROB-019",
+        "PROB-014"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 292,
+          "quote": "export async function deleteWebsite(websiteId: string) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 196,
+          "quote": "return redis.enabled ? saveAuth(session) : createSecureToken(session, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/logout/route.ts",
+          "line": 12,
+          "quote": "if (redis.enabled && auth?.authKey) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/auth/logout/route.ts",
+          "line": 13,
+          "quote": "await redis.client.del(auth.authKey);"
+        }
+      ]
+    },
+    "stride_information_disclosure": {
+      "status": "covered",
+      "summary": "Query strings with emails or tokens are stored by default, deleted data may remain, and sign-in tokens sit in localStorage and in the /sso address.",
+      "refs": [
+        "PROB-010",
+        "PROB-011",
+        "PROB-016",
+        "PROB-017",
+        "PROB-021"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 337,
+          "quote": "if (excludeSearch) u.search = '';"
+        },
+        {
+          "type": "code",
+          "file": "src/tracker/index.ts",
+          "line": 310,
+          "quote": "const excludeSearch = config('exclude-search') === _true;"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 148,
+          "quote": "const urlQuery = currentUrl.search.substring(1);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/client.ts",
+          "line": 9,
+          "quote": "setItem(AUTH_TOKEN, token);"
+        },
+        {
+          "type": "code",
+          "file": "src/app/sso/SSOPage.tsx",
+          "line": 17,
+          "quote": "const token = search.get('token');"
+        },
+        {
+          "type": "code",
+          "file": "src/queries/prisma/website.ts",
+          "line": 319,
+          "quote": "deletedAt: new Date(),"
+        }
+      ]
+    },
+    "stride_denial_of_service": {
+      "status": "covered",
+      "summary": "Ordinary event collection has no in-app rate limit (only error events have a per-website quota), and the health check does not notice broken stores.",
+      "refs": [
+        "PROB-009",
+        "PROB-004"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/app/api/send/route.ts",
+          "line": 25,
+          "quote": "parseRequest(request, collectionSchema, { skipAuth: true })"
+        },
+        {
+          "type": "owner",
+          "answer": "ANS-011",
+          "quote": "we rely on the Cloud gateway and Cloudflare to drop abuse"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/errors/collect.ts",
+          "line": 73,
+          "quote": "if (!(await consumeErrorQuota(payload.website))) {"
+        },
+        {
+          "type": "code",
+          "file": "src/app/api/heartbeat/route.ts",
+          "line": 2,
+          "quote": "return Response.json({ ok: true });"
+        }
+      ]
+    },
+    "stride_elevation_of_privilege": {
+      "status": "covered",
+      "summary": "Permissions come from the user's role in the database, checked per route. A stolen stateless token has no expiry and gives the user's rights until the password changes.",
+      "refs": [
+        "PROB-013",
+        "PROB-016",
+        "FACT-012"
+      ],
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 165,
+          "quote": "user.isAdmin = user.role === ROLES.admin;"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 200,
+          "quote": "return ensureArray(permission).some(e => ROLE_PERMISSIONS[role]?.includes(e));"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 100,
+          "quote": "if (userId) {"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 196,
+          "quote": "return redis.enabled ? saveAuth(session) : createSecureToken(session, secret());"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/jwt.ts",
+          "line": 17,
+          "quote": "return encrypt(createToken(payload, secret, options), secret);"
+        },
+        {
+          "type": "code",
+          "file": "src/lib/auth.ts",
+          "line": 106,
+          "quote": "if (user && payload.pwd && hash(user.password) !== payload.pwd) {"
+        }
+      ]
+    }
+  },
+  "summary": "What exists: Umami 3.5.1 is one Next.js app that serves the dashboard, the API and the tracker script customers embed. PostgreSQL is always used; ClickHouse, Redis and Kafka switch on through settings. Self-hosted installs can run on one server with just PostgreSQL. On Cloud, PostgreSQL holds accounts, websites and settings, and events go through Kafka into ClickHouse through a private consumer. A private gateway and Cloudflare sit in front of collection.\n\nWhat you want: about 50,000 Cloud websites and 3 to 4 billion events a month today, about 10 times that in 3 years, without the bill growing 10 times; ideally cost per event falls, and more than 3 times today's $20,000 a month needs a really good reason. A normal dashboard range should load in under 2 seconds, a full year in about 5, and realtime should show a visit within 10 to 30 seconds. Recording must never slow down customers' sites. Losing events for good is the worst outcome; a few minutes of collection outage is acceptable, an hour is not. GDPR applies, EU data stays in the EU, and these must stay: free simple self-hosting with PostgreSQL, existing script tags, and the MIT licence. Your wishes (to be weighed in Phase 3): queue events instead of dropping them, and a way to strip URL query strings. You like Plausible, Linear and Stripe.\n\nStill unknown, for your engineer: whether Cloud uses Redis (this decides whether sign-ins expire), what a delete really removes on Cloud, how Google Ads, Search Console and the sign-in hand-over are set up, whether the US and EU setups match, which branch Cloud is built from, whether accepting a sender's own IP address is intended, and how most self-hosters run Umami.\n\nMost serious problems: events can be lost silently, because a Kafka failure is only logged, the tracker never resends, the health check tests nothing and there is no alert. Anyone can fake the visitor IP, browser and event time, so locations, counts and IP blocking cannot be trusted. URL query strings, which can hold emails or tokens, are stored by default. Data is kept forever, deleted websites may keep their ClickHouse data, and 13- or 25-month limits cannot be offered. Without Redis, sign-in tokens never expire and logout does not end them; password login has no attempt limit; and the token sits where page scripts can read it."
+}

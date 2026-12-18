@@ -1,0 +1,4 @@
+[
+  { "id": "PART-2fa-api", "verdict": "supported", "reason": "All /api/2fa/* routes (setup initiate/confirm/cancel, verify, disable) and /api/admin/2fa/global, /api/admin/teams/[teamId]/2fa and /api/admin/users/[userId]/2fa (GET, POST, DELETE reset) return notFound under CLOUD_MODE, while src/app/api/2fa/status/route.ts:14-21 returns isEnabled false; verify swaps the partial token for a full token at src/app/api/2fa/verify/route.ts:39-143.", "decided_by": "src/app/api/2fa/status/route.ts:14" },
+  { "id": "PART-permissions", "verdict": "supported", "reason": "src/permissions/*.ts holds view/update/delete checks for websites, teams, users, boards, links, pixels, reports and entities, create/transfer/2FA-enforce checks, and share.ts has only view functions; billing past-due applies only when CLOUD_MODE and Redis are on (src/lib/load.ts:89). Nothing found that contradicts it.", "decided_by": "src/lib/load.ts:89" }
+]
