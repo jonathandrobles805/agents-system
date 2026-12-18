@@ -453,7 +453,7 @@ export function buildAll(root, { packs = PACKS } = {}) {
   const rewrites = new Map(); // app folder -> [[source prefix, destination prefix]]
   const within = (x, base) => base === '' || x === base || x.startsWith(`${base}/`);
   const underFolder = (file, path) => {
-    const m = /^(?:(.*)\/)?(?:src\/)?app\/((?:[^/]+\/)*?)\[\[?\.\.\.[^\]/]+\]\]?\/route\.[cm]?[jt]sx?$/.exec(file);
+    const m = /^(?:(.*?)\/)?(?:src\/)?app\/((?:[^/]+\/)*?)\[\[?\.\.\.[^\]/]+\]\]?\/route\.[cm]?[jt]sx?$/.exec(file);
     if (!m) return path;
     const folder = m[2].split('/').filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => (/^\[.*\]$/.test(s) ? '/:param' : `/${s}`)).join('');
     if (!rewrites.has(m[1])) {

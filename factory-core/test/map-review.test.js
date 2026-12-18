@@ -53,13 +53,13 @@ test('routes: a router in a Next.js catch-all handler answers under its folder, 
     'web/next.config.ts': "export default { async rewrites() { return [{ source: '/v1/:path*', destination: '/api/v1/:path*' }]; } };\n",
     'web/app/api/jobs/[...r]/route.ts': "const app = new Hono();\napp.post('/run', h);\nexport const POST = handle(app);\n",
     'web/app/api/event/[...r]/route.ts': "const app = new Hono().basePath('/api/event');\napp.get('/ping', h);\nexport const GET = handle(app);\n",
-    'web/app/api/v1/[...route]/route.ts': "const app = new Hono().basePath('/v1');\napp.get('/polls', h);\nexport const GET = handle(app);\n",
+    'web/src/app/api/v1/[...route]/route.ts': "const app = new Hono().basePath('/v1');\napp.get('/polls', h);\nexport const GET = handle(app);\n",
     'docs/openapi.json': { openapi: '3.0.0', servers: [{ url: 'https://api.example.com' }], paths: { '/v1/polls': { get: {} } } },
   });
   const m = buildMap(root, { packs: [pack('nextjs'), pack('openapi')] });
   assert.ok(defs(m, 'web/app/api/jobs/[...r]/route.ts').includes('POST route:/api/jobs/run'));
   assert.ok(defs(m, 'web/app/api/event/[...r]/route.ts').includes('GET route:/api/event/ping'));
-  assert.deepEqual(links(m, 'route:/v1/polls'), ['calls docs/openapi.json', 'defines web/app/api/v1/[...route]/route.ts']);
+  assert.deepEqual(links(m, 'route:/v1/polls'), ['calls docs/openapi.json', 'defines web/src/app/api/v1/[...route]/route.ts']);
 });
 
 test('routes: a UI page and an API route with the same path stay separate nodes', (t) => {
@@ -131,7 +131,7 @@ test('tables: SQL words outside table position, function arguments, CTEs and tem
 
 test('tables: Prisma @@map merges a model with its table', (t) => {
   const root = fixture(t, {
-    'db/schema.prisma': 'model SpaceMember {\n  id String @id @map("member_id")\n  @@map("space_members")\n}\nmodel Vote {\n  id String @id\n}\n',
+    'db/schema.prisma': 'model SpaceMember {\n  id String @id @map("member_id")\n  prefs Json @default("{}")\n  @@map("space_members")\n}\nmodel Vote {\n  id String @id\n}\n',
     'db/migration.sql': 'CREATE TABLE "space_members" (id text);\n',
     'server/q.ts': 'export const all = () => prisma.spaceMember.findMany();\n',
   });

@@ -866,7 +866,7 @@ export function findEnv(code, lineOf) {
 // A model is its table: `@@map("space_members")` names the table, else the model's name.
 export function findPrismaModels(schemaText, lineOf) {
   const found = [];
-  for (const m of schemaText.matchAll(/^[ \t]*model\s+([A-Za-z_]\w*)\s*\{([^}]*)\}/gm)) {
+  for (const m of schemaText.matchAll(/^[ \t]*model\s+([A-Za-z_]\w*)\s*\{([\s\S]*?)^[ \t]*\}/gm)) {
     const mapped = /@@map\(\s*(?:name\s*:\s*)?"([^"]+)"/.exec(m[2])?.[1];
     found.push({ table: (mapped || m[1]).toLowerCase(), model: m[1].toLowerCase(), line: lineOf(m.index) });
   }
