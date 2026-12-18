@@ -5,6 +5,7 @@
 // (rpc:trpc:polls.get), and callers name it (api.polls.get.useQuery()).
 import { posix } from 'node:path';
 import { joinPath, matchParen, splitArgs } from '../extract.js';
+import { stringLiterals } from '../source.js';
 import { once, packageRoots, routeOutput } from './routes-engine.js';
 
 const NAME = '[A-Za-z][\\w-]*(?:\\.[A-Za-z][\\w-]*)+';
@@ -134,7 +135,8 @@ export default {
       if (!code) continue;
       for (const m of code.matchAll(CALL)) {
         const name = m[3].split('/').pop();
-        if (ROUTER.test(m[1]) || !WHOLE_NAME.test(plain(name)) || FILE_NAME.test(name)) continue;
+        // A /trpc/ URL names a tRPC procedure: linkTrpc joins it.
+        if (ROUTER.test(m[1]) || !WHOLE_NAME.test(plain(name)) || FILE_NAME.test(name) || m[3].includes('/trpc/')) continue;
         clients.add(m[1]);
         const re = pattern(name);
         const hits = [...byName].filter(([n, e]) => re.test(plain(n)) || e.re.test(plain(name))).flatMap(([, e]) => [...e.ids]);
@@ -174,13 +176,19 @@ function linkTrpc(ctx, out) {
   for (const [id, r] of routers) if (!named.has(id)) walk(r.file, r.entries, '', new Set([id]));
   if (!paths.size) return;
   const under = (path) => [...paths].some((p) => p.startsWith(`${path}.`));
+  const link = (f, path, offset) => {
+    const at = `${f}:${ctx.lineOf(f)(offset)}`;
+    if (paths.has(path)) out.edges.push({ from: f, to: `rpc:trpc:${path}`, type: 'calls', at, confidence: 0.8 });
+    else if (!under(path) && under(path.split('.')[0])) out.unresolved.push({ from: f, kind: 'unresolved-call', at, detail: `dangling: no tRPC procedure ${path}` });
+  };
   for (const f of ctx.files) {
     const code = ctx.code(f);
-    for (const m of code?.matchAll(TRPC_CALL) || []) {
-      const path = m[1].replace(/\s/g, '').slice(1);
-      const at = `${f}:${ctx.lineOf(f)(m.index)}`;
-      if (paths.has(path)) out.edges.push({ from: f, to: `rpc:trpc:${path}`, type: 'calls', at, confidence: 0.8 });
-      else if (!under(path) && under(path.split('.')[0])) out.unresolved.push({ from: f, kind: 'unresolved-call', at, detail: `dangling: no tRPC procedure ${path}` });
+    if (!code) continue;
+    for (const m of code.matchAll(TRPC_CALL)) link(f, m[1].replace(/\s/g, '').slice(1), m.index);
+    // The URL form, batched or not: '/api/trpc/polls.get,polls.list?batch=1'.
+    for (const lit of code.includes('/trpc/') ? stringLiterals(code) : []) {
+      const names = /\/trpc\/([\w$.,]+)/.exec(lit.value)?.[1].split(',') || [];
+      for (const path of names.filter((n) => n.includes('.'))) link(f, path, lit.offset);
     }
   }
 }
