@@ -118,7 +118,7 @@ test('15: monorepo packages from package.json workspaces get whole-folder sectio
   assert.equal(r.owner('packages/widgets-x/src/Thing.tsx'), 'ui');
   // Unknown name and contents: platform by default, proposed for a person to check.
   assert.equal(r.owner('packages/odd/index.ts'), 'platform');
-  assert.ok(r.log.some((l) => l.includes('proposed: packages/odd/ (2 files) -> platform')), r.log.join('\n'));
+  assert.ok(r.log.some((l) => /^ {2}proposed: platform: .*packages\/odd\/\*\* \(a package with no evidence/.test(l)), r.log.join('\n'));
   assert.ok(r.log.some((l) => /Found \d+ workspace package/.test(l)));
 });
 
@@ -215,8 +215,8 @@ test('risk: init proposes risk tags in any section from whole words of path segm
   assert.deepEqual(tags('src/services/user-migration.ts'), ['migrations']);
   for (const f of ['src/services/authority.ts', 'src/services/tokens.ts', 'src/services/sessions/store.test.ts', 'src/services/__tests__/login.ts']) assert.deepEqual(tags(f), [], f);
   assert.ok(card.risk.every((r) => r.status !== 'proposed' || r.evidence), 'each proposal says why');
-  assert.ok(!log.some((l) => /proposed risk: .* in knowledge|loginBackground/.test(l)), 'only code files are tagged');
-  assert.ok(log.some((l) => /proposed risk: auth in backend: 2 path\(s\)/.test(l)), log.join('\n'));
+  assert.ok(!log.some((l) => /proposed risk: .* in .*knowledge|loginBackground/.test(l)), 'only code files are tagged');
+  assert.ok(log.some((l) => /proposed risk: auth: 2 path\(s\) in backend/.test(l)), log.join('\n'));
 });
 
 // ---------- review of the setup run on Rallly (rows 1, 2, 4-7, 12) ----------
@@ -261,8 +261,8 @@ test('row 1: route handlers, server-only files and auth files inside a ui app go
   // A folder whose code files all agree moves whole.
   assert.ok(r.sections.api.paths.includes('apps/web/src/app/api/**'), r.sections.api.paths.join(' '));
   const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
-  assert.equal(prov.entries.find((e) => e.pattern === 'apps/web/src/proxy.ts').status, 'proposed');
-  assert.ok(r.log.some((l) => l.startsWith('  proposed: security: 2 files by auth file under apps/web/src/') && l.includes('proxy.ts')), r.log.join('\n'));
+  assert.equal(prov.entries.find((e) => e.section === 'security' && matchesAny('apps/web/src/proxy.ts', [e.pattern])).status, 'proposed');
+  assert.ok(r.log.some((l) => l.startsWith('  proposed: security: ') && l.includes('proxy.ts')), r.log.join('\n'));
 });
 
 test('row 2: packages, dot and tool folders, translations and root config files all get a section', () => {
@@ -303,7 +303,7 @@ test('rows 4-6: auth and payment imports and crypto, signature and env files are
   const { root } = run({
     'package.json': { name: 'app' },
     'src/services/checkout.ts': "import Stripe from 'stripe';\n",
-    'src/services/tokens.ts': "import { jwtVerify } from 'jose';\n",
+    'src/services/tokens.ts': "import { jwtVerify } from 'jose';\nexport const check = (t, k) => jwtVerify(t, k);\n",
     'src/services/signature.ts': 'export const s = 1;\n',
     'src/services/encryption.ts': 'export const e = 1;\n',
     'src/services/env.ts': 'export const env = {};\n',
@@ -349,34 +349,121 @@ test('row 12: the review list shows every item: empty sections, unplaced, propos
   assert.equal(Number(/\((\d+) item/.exec(r.log[i])[1]), lines.length);
 });
 
-test('review list: proposed placements are grouped by rule and folder; the provenance keeps each one', () => {
+test('N2: placements inside an app are globs by file name under their shared folder, so a new file lands the same way', () => {
   const files = { ...webApp };
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     files[`apps/web/src/features/f${i}/actions.ts`] = '"use server";\n';
     files[`apps/web/src/features/f${i}/view.tsx`] = 'export const V = 1;\n';
   }
   const r = run(files);
-  const lines = r.log.filter((l) => /^ {2}proposed: /.test(l));
-  assert.ok(!lines.some((l) => l.includes('f0/actions.ts (1 file)')), lines.join('\n'));
-  assert.ok(lines.some((l) => /proposed: backend: 7 files by "use server" under apps\/web\/src\/features\/, e\.g\. /.test(l)), lines.join('\n'));
-  const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
-  for (let i = 0; i < 6; i++) assert.ok(prov.entries.some((e) => e.pattern === `apps/web/src/features/f${i}/actions.ts` && e.status === 'proposed'));
+  noOverlap(r.check);
+  assert.ok(r.sections.backend.paths.includes('apps/web/src/features/**/actions.ts'), r.sections.backend.paths.join(' '));
+  mkdirSync(join(r.root, 'apps/web/src/features/f0/new'));
+  writeFileSync(join(r.root, 'apps/web/src/features/f0/new/actions.ts'), '"use server";\n');
+  assert.equal(checkSections(r.root).owners.get('apps/web/src/features/f0/new/actions.ts'), 'backend');
+  // A client file of the same name keeps its own glob from forming.
+  const c = run({ ...files, 'apps/web/src/components/data.ts': "import { useState } from 'react';\n" });
+  noOverlap(c.check);
+  assert.equal(c.owner('apps/web/src/components/data.ts'), 'ui');
+  assert.equal(c.owner('apps/web/src/features/poll/data.ts'), 'backend');
 });
 
-test('auth through local imports: one hop from a security file, never tests', () => {
+test('row 1: loaders and services are server files, router index and context files api, env schema files platform with secrets', () => {
+  const r = run({
+    ...webApp,
+    'apps/web/src/features/poll/loaders.ts': 'export const load = 1;\n',
+    // "server-only" proves a file runs on the server, even when it imports react's cache.
+    'apps/web/src/features/poll/limits/data.ts': "import 'server-only';\nimport { cache } from 'react';\n",
+    'apps/web/src/features/poll/service.ts': 'export const svc = 1;\n',
+    'apps/web/src/trpc/routers/index.ts': "export { polls } from './polls';\n",
+    'apps/web/src/trpc/context.ts': 'export const createContext = 1;\n',
+    'apps/web/src/env.ts': "import { createEnv } from '@t3-oss/env-nextjs';\n",
+  });
+  noOverlap(r.check);
+  for (const [f, s] of [['features/poll/loaders.ts', 'backend'], ['features/poll/limits/data.ts', 'backend'], ['features/poll/service.ts', 'backend'], ['trpc/routers/index.ts', 'api'], ['trpc/context.ts', 'api'], ['env.ts', 'platform']]) assert.equal(r.owner(`apps/web/src/${f}`), s, f);
+  const card = JSON.parse(readFileSync(join(r.root, 'factory/cards/platform.json'), 'utf8'));
+  assert.ok(card.risk.some((x) => x.tags.includes('secrets') && matchesAny('apps/web/src/env.ts', x.paths)));
+});
+
+test('N3, row 4: auth is tagged on files that define or enforce it, never on their users', () => {
   const { root } = run({
     ...webApp,
-    'apps/web/tsconfig.json': { compilerOptions: { paths: { '@/*': ['./src/*'] } } },
-    'apps/web/src/trpc/trpc.ts': "import { initTRPC } from '@trpc/server';\nimport { auth } from '@/lib/auth';\n",
-    'apps/web/src/features/keys/list.ts': "import { auth } from '../../lib/auth';\n",
-    'apps/web/src/features/keys/far.ts': "import { list } from './list';\n",
-    'apps/web/src/features/keys/list.test.ts': "import { auth } from '../../lib/auth';\n",
+    'apps/web/src/trpc/trpc.ts': "import { TRPCError } from '@trpc/server';\nexport const privateProcedure = t.procedure.use(({ ctx }) => { if (!ctx.user) throw new TRPCError({ code: 'UNAUTHORIZED' }); });\n",
+    'apps/web/src/lib/safe-action.ts': "export const authActionClient = client.use(({ ctx }) => { if (!ctx.user) throw new Error('UNAUTHORIZED'); });\n",
+    'apps/web/src/features/poll/rename.ts': "import { authActionClient } from '../../lib/safe-action';\nexport const rename = authActionClient.action(() => 1);\n",
+    'apps/web/src/app/error.tsx': "import { signOut } from '../lib/auth';\nexport default function E() { return null; }\n",
+    'apps/web/src/app/api/middleware/api-key.ts': "import { bearerAuth } from 'hono/bearer-auth';\nexport const apiKeyAuth = bearerAuth({ verifyToken: async (key) => check(key) });\n",
   });
-  const tags = (id, f) => JSON.parse(readFileSync(join(root, `factory/cards/${id}.json`), 'utf8')).risk.filter((x) => matchesAny(f, x.paths)).flatMap((x) => x.tags);
-  assert.deepEqual(tags('api', 'apps/web/src/trpc/trpc.ts'), ['auth']);
-  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/list.ts'), ['auth']);
-  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/far.ts'), []);
-  assert.deepEqual(tags('ui', 'apps/web/src/features/keys/list.test.ts'), []);
+  const rules = ['ui', 'api', 'backend'].flatMap((id) => JSON.parse(readFileSync(join(root, `factory/cards/${id}.json`), 'utf8')).risk.filter((x) => x.tags.includes('auth')));
+  const auth = (f) => rules.some((x) => matchesAny(f, x.paths));
+  for (const f of ['app/api/middleware/api-key.ts', 'lib/safe-action.ts', 'trpc/trpc.ts']) assert.ok(auth(`apps/web/src/${f}`), f);
+  for (const f of ['features/poll/rename.ts', 'app/error.tsx']) assert.ok(!auth(`apps/web/src/${f}`), f);
+});
+
+test('row 5, user.prisma: plan, license and billing-package code is payments; auth tables are auth', () => {
+  const { root } = run({
+    'package.json': { name: 'mono', workspaces: ['packages/*', 'apps/*'] },
+    'packages/billing/package.json': { name: '@acme/billing', dependencies: { stripe: '1' } },
+    'packages/billing/src/index.ts': '',
+    'packages/db/package.json': { name: '@acme/db', dependencies: { '@prisma/client': '6' } },
+    'packages/db/prisma/user.prisma': 'model User {\n  id String @id\n}\nmodel Session {\n  id String @id\n}\n',
+    'packages/db/prisma/licensing.prisma': 'model License {\n  id String @id\n}\n',
+    'packages/db/prisma/poll.prisma': 'model Poll {\n  id String @id\n}\n',
+    'apps/api/package.json': { name: 'api', dependencies: { express: '4' } },
+    'apps/api/src/features/licensing/data.ts': 'export const l = 1;\n',
+    'apps/api/src/polls/limit.ts': 'export const ok = (s) => isSubscriptionActive(s);\n',
+    'apps/api/src/polls/checkout.ts': "import { prices } from '@acme/billing';\n",
+    'apps/api/src/polls/list.ts': 'export const list = (s) => resolveSpaceTier(s);\n',
+  });
+  const tags = (id, f) => [...new Set(JSON.parse(readFileSync(join(root, `factory/cards/${id}.json`), 'utf8')).risk.filter((x) => matchesAny(f, x.paths)).flatMap((x) => x.tags))].sort();
+  for (const f of ['features/licensing/data.ts', 'polls/limit.ts', 'polls/checkout.ts']) assert.deepEqual(tags('backend', `apps/api/src/${f}`), ['payments'], f);
+  assert.deepEqual(tags('backend', 'apps/api/src/polls/list.ts'), []);
+  assert.deepEqual(tags('data', 'packages/db/prisma/licensing.prisma'), ['payments']);
+  assert.deepEqual(tags('data', 'packages/db/prisma/user.prisma'), ['auth']);
+  assert.deepEqual(tags('data', 'packages/db/prisma/poll.prisma'), []);
+});
+
+test('row 7: each card verifies its own packages; the whole repo only when none has a test; knowledge runs a docs check or says why not', () => {
+  const r = run({
+    ...webApp,
+    'pnpm-lock.yaml': '',
+    'package.json': { name: 'mono', workspaces: ['apps/*', 'packages/*'], scripts: { 'test:unit': 'turbo test:unit' } },
+    'apps/web/package.json': { name: 'web', dependencies: { next: '15', react: '19' }, scripts: { 'test:unit': 'vitest' } },
+    'packages/db/package.json': { name: '@acme/db', dependencies: { '@prisma/client': '6' }, scripts: { test: 'vitest' } },
+    'packages/db/src/index.ts': '',
+    'apps/docs/package.json': { name: 'docs', scripts: { validate: 'mint validate' } },
+    'apps/docs/intro.md': '',
+  });
+  const verify = (id) => JSON.parse(readFileSync(join(r.root, `factory/cards/${id}.json`), 'utf8')).verify;
+  assert.deepEqual(verify('ui'), ['pnpm --filter web run test:unit']);
+  assert.deepEqual(verify('backend'), ['pnpm --filter web run test:unit']);
+  assert.deepEqual(verify('data'), ['pnpm --filter @acme/db run test']);
+  assert.deepEqual(verify('platform'), ['pnpm run test:unit']);
+  assert.deepEqual(verify('knowledge'), ['pnpm --filter docs run validate']);
+  const none = run({ 'package.json': { scripts: { test: 'x' } }, 'src/components/A.tsx': '', 'docs/a.md': '' });
+  assert.match(JSON.parse(readFileSync(join(none.root, 'factory/cards/knowledge.json'), 'utf8')).verify[0], /^echo "no docs check/);
+});
+
+test('row 10: Dockerfiles, compose files and shell scripts are platform wherever they sit', () => {
+  const r = run({ ...webApp, 'apps/web/Dockerfile': 'FROM node', 'apps/web/scripts/start.sh': 'echo', 'docs/run.sh': 'echo', 'apps/web/docker-compose.yml': 'x: 1', 'install.sh': 'echo' });
+  assert.deepEqual(r.check.errors, []);
+  for (const f of ['apps/web/Dockerfile', 'apps/web/scripts/start.sh', 'docs/run.sh', 'apps/web/docker-compose.yml', 'install.sh']) assert.equal(r.owner(f), 'platform', f);
+});
+
+test('N4: a file inside an auth folder stays security, whatever weaker evidence says', () => {
+  const r = run({ ...webApp, 'apps/web/src/lib/oauth/server.ts': "import { Hono } from 'hono';\n", 'apps/web/src/lib/oauth/types.ts': 'export type T = 1;\n' });
+  assert.equal(r.owner('apps/web/src/lib/oauth/server.ts'), 'security');
+});
+
+test('row 12: proposed placements are one line per section and risk tags one line per tag; each pattern is in the provenance', () => {
+  const r = run({ ...webApp, 'apps/web/src/features/poll/loaders.ts': '', 'apps/web/src/lib/session.ts': '' });
+  const lines = r.log.filter((l) => /^ {2}proposed( risk)?: /.test(l));
+  const per = (re) => lines.filter((l) => re.test(l)).length;
+  for (const s of ['api', 'backend', 'security']) assert.equal(per(new RegExp(`^ {2}proposed: ${s}: `)), 1, lines.join('\n'));
+  assert.equal(per(/^ {2}proposed risk: auth: /), 1, lines.join('\n'));
+  assert.ok(lines.some((l) => /proposed: backend: \d+ files in \d+ patterns?, e\.g\. /.test(l)), lines.join('\n'));
+  const prov = JSON.parse(readFileSync(join(r.root, 'factory/init-provenance.json'), 'utf8'));
+  assert.ok(prov.entries.some((e) => e.pattern === 'apps/web/src/features/poll/**/loaders.ts' && e.status === 'proposed'), prov.entries.map((e) => e.pattern).join(' '));
 });
 
 test('middleware and proxy files are security only when they touch auth', () => {

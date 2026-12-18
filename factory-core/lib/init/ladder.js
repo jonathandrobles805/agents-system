@@ -147,7 +147,7 @@ export function packageNameSection(dir, pkgName) {
 // tier 2: the file is itself a build manifest, tool config or documentation;
 // tier 4: only its file type says what it is.
 const ROOT_FILE_RULES = [
-  { section: 'platform', tier: 2, note: 'container, build or ownership file', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS)$/.test(f) },
+  { section: 'platform', tier: 2, note: 'container, build or ownership file', test: (f) => /^(Dockerfile.*|.*\.Dockerfile|docker-compose.*\.ya?ml|compose\.ya?ml|Makefile|Procfile|CODEOWNERS|.*\.sh)$/.test(f) },
   { section: 'platform', tier: 2, note: 'build manifest', test: (f) => /^(package\.json|tsconfig.*\.json|jsconfig\.json|nx\.json|project\.json|lerna\.json|turbo\.json|pnpm-workspace\.yaml|knip\.jsonc?|Cargo\.toml|go\.mod|go\.work|go\.sum|pyproject\.toml|setup\.py|setup\.cfg|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|gradle\.properties|gradlew(\.bat)?|foundry\.toml|remappings\.txt)$/.test(f) },
   { section: 'platform', tier: 2, note: 'tool config file', test: (f) => /\.(config|workspace)\.[cm]?[jt]s$/.test(f) || /^jest\.preset\.[cm]?js$/.test(f) || /^\.env\.(example|sample|template)$/.test(f) },
   // Root dotfiles are tool configuration: .eslintrc, .prettierrc, .nvmrc, .yarnrc.yml, .gitignore, ...
@@ -163,6 +163,8 @@ export const SECTION_ORDER = ['ui', 'api', 'backend', 'data', 'security', 'platf
 const CONFIRMED_MAX_TIER = 2;
 const MAX_DEPTH = 6;
 const TEST_PATTERNS = ['**/*.test.*', '**/*.spec.*', '**/*.e2e-spec.*'];
+// Container and shell files: platform wherever they sit.
+const PLATFORM_FILES = ['**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '**/docker-compose*.yml', '**/docker-compose*.yaml', '**/compose.yml', '**/compose.yaml', '**/*.sh'];
 const ASSET_FILE = /\.(png|jpe?g|gif|svg|webp|ico|pdf|txt|csv|drawio|excalidraw)$/i;
 const SQL_FILE = /\.sql$/i;
 
@@ -414,7 +416,10 @@ export function propose(files, opts = {}) {
   }
 
   // Inside folders placed as ui, files whose own evidence says otherwise
-  // (fileSection), proposed. A folder whose code files all agree moves whole.
+  // (fileSection), proposed. A folder of two or more code files that all agree
+  // moves whole; the rest move by file name under the folder their name shares
+  // (apps/web/src/features/**/actions.ts), so a new file there lands the same
+  // way. A name glob is written only where every file of that name agrees.
   const nearestFolderEntry = (f) => entryAt.get(parentsOf(f).findLast((p) => entryAt.has(p))) ?? null;
   if (fileSection) {
     const ownerOf = new Map(files.filter((f) => !isCovered(f) && !entryAt.has(f)).map((f) => [f, nearestFolderEntry(f)]));
@@ -430,19 +435,58 @@ export function propose(files, opts = {}) {
       walkFiles(nodeAt(dir), (f) => (ok &&= isCovered(f) || (hits.get(f)?.section === section && ownerOf.get(f) === owner)));
       return ok;
     };
-    const moves = new Map(); // pattern -> { section, owner, evidence }
+    const codeIn = (dir) => {
+      const out = [];
+      walkFiles(nodeAt(dir), (f) => isCovered(f) || out.push(f));
+      return out;
+    };
+    const moves = new Map(); // pattern -> { section, owner, evidence, files }
+    const move = (pattern, list) => {
+      const c = hits.get(list[0]);
+      if (!moves.has(pattern)) moves.set(pattern, { section: c.section, owner: ownerOf.get(list[0]), evidence: c.evidence, files: [] });
+      moves.get(pattern).files.push(...list);
+    };
+    const left = [];
     for (const [f, c] of hits) {
       const owner = ownerOf.get(f);
-      const top = parentsOf(f).find((d) => d.length > owner.pattern.length - 3 && agree(d, c.section, owner));
-      const pattern = top ? `${top}/**` : f;
-      if (suppressed.has(top ?? f)) continue;
-      if (!moves.has(pattern)) moves.set(pattern, { section: c.section, owner, evidence: c.evidence });
+      const top = parentsOf(f).find((d) => d.length > owner.pattern.length - 3 && codeIn(d).length >= 2 && agree(d, c.section, owner));
+      if (top) move(`${top}/**`, [f]);
+      else left.push(f);
     }
+    const base = (f) => f.slice(f.lastIndexOf('/') + 1);
+    const byName = (list) => {
+      const dir = parentsOf(list[0]).findLast((d) => list.every((f) => f.startsWith(`${d}/`)));
+      const { section } = hits.get(list[0]);
+      const same = codeIn(dir).filter((f) => base(f) === base(list[0]));
+      if (same.every((f) => hits.get(f)?.section === section && ownerOf.get(f) === ownerOf.get(list[0]))) return move(`${dir}/**/${base(list[0])}`, list);
+      if (list.length === 1) return move(list[0], list);
+      // Split by the next folder down; a file directly in dir is tried on its own.
+      for (const part of Object.values(Object.groupBy(list, (f) => (f.slice(dir.length + 1).includes('/') ? f.slice(dir.length + 1).split('/')[0] : f)))) byName(part);
+    };
+    for (const list of Object.values(Object.groupBy(left, (f) => `${ownerOf.get(f).pattern}\0${hits.get(f).section}\0${base(f)}`))) byName(list);
     for (const [pattern, m] of [...moves].sort((a, b) => cmp(a[0], b[0]))) {
-      entryAt.set(pattern.replace(/\/\*\*$/, ''), addEntry(m.section, pattern, 4, m.evidence));
+      if (suppressed.has(pattern.replace(/\/\*\*$/, ''))) continue;
       paths[m.owner.section].push(`!${pattern}`);
+      if (kept[m.section]?.includes(pattern)) continue;
+      const e = addEntry(m.section, pattern, 4, m.evidence);
+      if (pattern.endsWith('/**')) entryAt.set(pattern.slice(0, -3), e);
+      else for (const f of m.files) entryAt.set(f, e);
     }
   }
+
+  // Container and shell files go to platform, as a pattern under the folder that placed them, so a
+  // new one there lands the same way. A folder a person placed keeps its own.
+  const platformDirs = new Set();
+  for (const f of files) {
+    const p = !isTestFile(f) && !entryAt.has(f) && PLATFORM_FILES.find((q) => matchesAny(f, [q]));
+    const o = p && nearestFolderEntry(f);
+    if (!o || o.section === 'platform' || o.tier === 0) continue;
+    const dir = o.pattern.slice(0, -3);
+    paths[o.section].push(`!${dir}/${p}`);
+    entryAt.set(f, addEntry('platform', `${dir}/${p}`, 2, [{ file: f, note: 'container or shell file' }]));
+    platformDirs.add(dir);
+  }
+  for (const [d, e] of entryAt) if (e.tier === 0 && e.section !== 'platform' && [...platformDirs].some((x) => d.startsWith(`${x}/`))) paths.platform.push(`!${d}/**`);
 
   // The factory's own config and the agents' definitions are platform files.
   // (scope-guard still blocks section agents from writing them.)
@@ -460,6 +504,7 @@ export function propose(files, opts = {}) {
 
   // Tests live with quality wherever they are; everyone else excludes them.
   for (const p of TEST_PATTERNS) addEntry('quality', p, 2, [{ file: p, note: 'test file name' }]);
+
 
   // ---------- documentation at any depth ----------
   const docFiles = files.filter((f) => !isTestFile(f) && isDoc(f));

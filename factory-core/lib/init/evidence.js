@@ -69,7 +69,15 @@ const PACKAGE_DEPS = {
 };
 const SCRIPT_BINS = { quality: ['playwright', 'cypress'], data: ['prisma', 'drizzle-kit'], ui: ['next', 'vite', 'astro', 'storybook', 'expo'], knowledge: ['docusaurus', 'mintlify', 'vitepress'] };
 const AUTH_LIBS = ['next-auth', '@auth/', 'better-auth', 'lucia', 'jose', 'bcrypt', 'bcryptjs', '@casl/', 'iron-session'];
-const RISK_IMPORTS = { auth: AUTH_LIBS, payments: ['stripe', '@stripe/', '@paddle/', '@lemonsqueezy/', 'braintree'] };
+const PAYMENT_LIBS = ['stripe', '@stripe/', '@paddle/', '@lemonsqueezy/', 'braintree'];
+// Code that defines or enforces auth: it exports a guard, middleware, procedure or action client that
+// rejects a request, or it verifies a session, key or token. Code that only uses such a client does not.
+const GUARD = /\bexport\s+(?:async\s+)?(?:const|let|function)\s+\w*(?:guard|middleware|procedure|actionclient)\b/i;
+const REJECTS = /\bunauthori[sz]ed\b|\bforbidden\b|\b40[13]\b/i;
+const VERIFIES = /\bverify\w*(?:session|key|token|jwt|password)|\bbearer\w*\s*\(|\bjwtVerify\s*\(/i;
+// A check of a plan, license, entitlement or subscription is billing logic (a plain read such as getPlan is not).
+const PLAN_CHECK = /\b(?:has|is|check|require|assert|can|ensure)\w*(?:plan|licen[cs]e|entitle|subscri|tier)\w*\s*\(/i;
+const AUTH_TABLE = /\b(?:model|pgTable|sqliteTable|mysqlTable|create\s+table)\s*\(?\s*["'`]?(?:sessions?|accounts?|verifications?|verification_?tokens?|credentials?|authenticators?)\b/i;
 const ROUTER_LIBS = ['@trpc/server', 'hono', 'express'];
 // Client-side libraries: a data.ts or queries.ts that imports one runs in the browser.
 const CLIENT_LIBS = ['react', 'react-dom', 'vue', 'svelte', 'solid-js', 'preact', '@tanstack/', 'swr'];
@@ -671,18 +679,28 @@ function createFileReader(read) {
       const code = CODE_EXT.test(file) && !isTestFile(file) ? stripComments((read(file) || '').slice(0, 16384)) : '';
       const found = findImports(code, lineIndex(code));
       const imports = found.filter((im) => !im.spec.startsWith('.')).map((im) => ({ spec: bare(im.spec), line: im.line }));
-      cache.set(file, { specs: found.map((im) => im.spec), imports, useServer: /^\s*['"]use server['"]/.test(code), authWords: /auth|session|token/i.test(code) });
+      cache.set(file, {
+        imports,
+        useServer: /^\s*['"]use server['"]/.test(code),
+        authWords: /auth|session|token/i.test(code),
+        enforcesAuth: (GUARD.test(code) && REJECTS.test(code)) || VERIFIES.test(code),
+        checksPlan: PLAN_CHECK.test(code),
+      });
     }
     return cache.get(file);
   };
 }
 
-// What one file is, highest first: a route handler or router, server-only
-// code, auth code. Frontend files are left out: a component that calls the
-// auth client is still UI.
+// What one file is, highest first: inside an auth folder, a route handler or
+// router, an env schema, server-only code, auth code. Frontend files are left
+// out: a component that calls the auth client is still UI.
 const FILE_RULES = [
-  { section: 'api', libs: ROUTER_LIBS, test: (f) => /(^|\/)app\/(.+\/)?route\.[cm]?[jt]s$|(^|\/)pages\/api\//.test(f), note: 'route handler' },
-  { section: 'backend', libs: [], test: (f, x, ui) => x.useServer || (!ui && /\.server\.[cm]?[jt]s$|(^|\/)server\/|(^|\/)(actions|data|mutations|queries)\.[cm]?[jt]s$/.test(f)), note: 'server-only file' },
+  // Every file of an auth folder is auth code, whatever it imports (lib/oauth/server.ts imports hono).
+  { section: 'security', libs: [], test: (f) => /(^|\/)oauth\/|(^|\/)lib\/auth[^/]*\//.test(f), note: 'auth folder' },
+  { section: 'api', libs: ROUTER_LIBS, test: (f) => /(^|\/)app\/(.+\/)?route\.[cm]?[jt]s$|(^|\/)pages\/api\/|(^|\/)routers?\/index\.[cm]?[jt]s$|(^|\/)(trpc|graphql|api)\/context\.[cm]?[jt]s$/.test(f), note: 'route handler or router' },
+  // An env schema is configuration; its path word "env" proposes the secrets tag.
+  { section: 'platform', libs: ['@t3-oss/'], test: (f) => /(^|\/)env(\.[a-z]+)?\.[cm]?[jt]s$/.test(f), note: 'env schema' },
+  { section: 'backend', libs: [], test: (f, x, ui) => x.useServer || (!ui && /\.(server|service)\.[cm]?[jt]s$|(^|\/)server\/|(^|\/)(actions|data|mutations|queries|loaders?|services?)\.[cm]?[jt]s$/.test(f)), note: 'server-only file' },
   // A middleware or proxy is auth only when its code names auth, a session or a token: an i18n-only one is not.
   { section: 'security', libs: AUTH_LIBS, test: (f, x) => /(^|\/)ability\.[cm]?[jt]s$|(^|\/)lib\/auth[^/]*|(^|\/)oauth\//.test(f) || (x.authWords && /(^|\/)(middleware|proxy)\.[cm]?[jt]s$/.test(f)), note: 'auth file' },
 ];
@@ -738,7 +756,7 @@ export function gatherEvidence(files, read) {
   const fileSection = (f, base = '') => {
     if (FRONTEND_FILE.test(f)) return null;
     const x = facts(f);
-    const ui = x.imports.some((i) => matches(i.spec, CLIENT_LIBS));
+    const ui = x.imports.some((i) => matches(i.spec, CLIENT_LIBS)) && !x.imports.some((i) => i.spec === 'server-only');
     const rel = base ? f.slice(base.length + 1) : f;
     for (const r of FILE_RULES) {
       const im = x.imports.find((i) => matches(i.spec, r.libs));
@@ -747,7 +765,17 @@ export function gatherEvidence(files, read) {
     }
     return null;
   };
-  const riskOf = (f) => Object.entries(RISK_IMPORTS).flatMap(([tag, libs]) => facts(f).imports.filter((i) => matches(i.spec, libs)).map((i) => [tag, i.spec]));
+  // Risk from what a file says, as [tag, kind, what]. A billing package is a workspace package that depends on a payment SDK.
+  const billing = [...PAYMENT_LIBS, ...units.filter((u) => u.name && u.deps.some((d) => matches(d, PAYMENT_LIBS))).map((u) => u.name)];
+  const riskOf = (f) => {
+    const x = facts(f);
+    return [
+      ...x.imports.filter((i) => matches(i.spec, billing)).map((i) => ['payments', 'imports', i.spec]),
+      ...(x.enforcesAuth ? [['auth', 'content', 'defines or enforces auth']] : []),
+      ...(x.checksPlan ? [['payments', 'content', 'checks a plan or license']] : []),
+      ...(/\.(prisma|sql)$/.test(f) && AUTH_TABLE.test(read(f) || '') ? [['auth', 'content', 'declares auth tables']] : []),
+    ];
+  };
   return {
     dirs,
     units,
@@ -757,7 +785,6 @@ export function gatherEvidence(files, read) {
     importOf,
     fileSection,
     riskOf,
-    specsOf: (f) => facts(f).specs,
     configRefs: configRefs(files, read),
     unread: [...unitUnread, ...declared.unread, ...(owners?.unread || []), ...attrs.unread].sort((a, b) => cmp(a.file, b.file) || (a.line || 0) - (b.line || 0) || cmp(a.reason, b.reason)),
   };

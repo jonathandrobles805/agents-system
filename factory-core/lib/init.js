@@ -25,12 +25,11 @@ import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './in
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
 import { isTest } from './impact.js';
 import { isCode } from './map/coverage.js';
-import { createResolver } from './map/packages.js';
 
 // Risk words, matched against whole words of a path segment ("auth-guard", "RbacGuard", "sessions/"; never "authority" or "tokens").
 const RISK_WORDS = [
   ['auth', /^(?:auth|sessions?|login|logout|passwords?|permissions?|rbac|roles?|oauth|jwt)$/],
-  ['payments', /^(?:payments?|billing|invoices?|charges?|stripe|refunds?)$/],
+  ['payments', /^(?:payments?|billing|invoices?|charges?|stripe|refunds?|licen[cs]es?|licensing|entitlements?|subscriptions?)$/],
   ['secrets', /^(?:secrets?|credentials?|vault|kms|env|crypto|encrypt(?:ion)?|decrypt(?:ion)?|signatures?)$/],
   ['migrations', /^migrations?$/],
 ];
@@ -40,7 +39,7 @@ const NOT_TESTS = ['!**/__tests__/**', '!**/__mocks__/**', '!**/e2e/**', '!**/te
 const wordsOf = (seg) => seg.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').toLowerCase().split(/[^a-z0-9]+/);
 
 // Proposed risk rules for a section's code files (not tests, docs or images), by path words and by
-// the auth and payment libraries a file imports (riskOf): a person reviews them, like the other proposals.
+// what a file says (riskOf): a person reviews them, like the other proposals.
 function riskProposals(files, given, riskOf) {
   const found = new Map();
   const add = (tag, f, pattern, why) => {
@@ -58,7 +57,7 @@ function riskProposals(files, given, riskOf) {
         if (word && (!migration || tag === 'migrations')) add(tag, f, i < segs.length - 1 ? `${segs.slice(0, i + 1).join('/')}/**` : f, ['path words', word]);
       }
     });
-    if (!migration) for (const [tag, spec] of riskOf(f)) add(tag, f, f, ['imports', spec]);
+    if (!migration) for (const [tag, kind, what] of riskOf(f)) add(tag, f, f, [kind, what]);
   }
   return [...found].sort(([a], [b]) => cmp(a, b)).map(([tag, m]) => {
     const dirs = [...m.keys()].filter((p) => p.endsWith('/**')).map((p) => p.slice(0, -2));
@@ -68,15 +67,31 @@ function riskProposals(files, given, riskOf) {
   });
 }
 
-// The test command the repository really has: its lockfile's package
-// manager, and the first test script its root package.json defines.
+// The commands that prove a section works, with the lockfile's package
+// manager: the test script of each package holding the section's files, run
+// in that package; the root script only when none of them has one. Knowledge
+// runs a docs check (validate, check, lint) or says there is none.
 const LOCKFILES = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'], ['package-lock.json', 'npm']];
 const NO_VERIFY = 'echo "no test script found: write the command that proves this section works" && exit 1';
-function verifyCommand(root) {
+const NO_DOCS_CHECK = 'echo "no docs check found (no validate, check or lint script): knowledge has nothing to run"';
+const RUN_IN = {
+  pnpm: (u, s) => `pnpm --filter ${u.name || `./${u.root}`} run ${s}`,
+  yarn: (u, s) => (u.name ? `yarn workspace ${u.name} run ${s}` : `yarn --cwd ${u.root} run ${s}`),
+  bun: (u, s) => `bun run --filter ${u.name || `./${u.root}`} ${s}`,
+  npm: (u, s) => `npm run ${s} --workspace ${u.root}`,
+};
+function verifier(root, units) {
   const pm = LOCKFILES.find(([f]) => existsSync(join(root, f)))?.[1] ?? 'npm';
-  const scripts = readJsonFile(join(root, 'package.json')).value?.scripts || {};
-  const name = ['test:unit', 'test'].find((n) => typeof scripts[n] === 'string');
-  return name ? `${pm} run ${name}` : NO_VERIFY;
+  const scriptsIn = (dir) => readJsonFile(join(root, dir, 'package.json')).value?.scripts || {};
+  const pick = (scripts, names) => names.find((n) => typeof scripts[n] === 'string');
+  const packages = units.map((u) => ({ ...u, scripts: scriptsIn(u.root) }));
+  return (id, owned) => {
+    const names = id === 'knowledge' ? ['validate', 'check', 'lint'] : ['test:unit', 'test'];
+    const own = packages.filter((u) => pick(u.scripts, names) && owned.some((f) => f.startsWith(`${u.root}/`)));
+    if (own.length) return [...new Set(own.map((u) => RUN_IN[pm](u, pick(u.scripts, names))))].sort(cmp);
+    const top = pick(scriptsIn(''), id === 'knowledge' ? ['docs:check', 'check:docs', 'docs:validate', 'lint:docs'] : names);
+    return [top ? `${pm} run ${top}` : id === 'knowledge' ? NO_DOCS_CHECK : NO_VERIFY];
+  };
 }
 
 // Proposed contracts: ORM model files are data's, route handlers, routers and API specs are api's.
@@ -265,8 +280,7 @@ function keptFromExisting(existing, provenance) {
   for (const e of removed) {
     const still = existing.sections[e.section]?.paths;
     if (Array.isArray(still) && still.includes(e.pattern)) continue;
-    const target = keptFolder(e.pattern) ?? (!/[*?]/.test(e.pattern) ? e.pattern : null);
-    if (!target) continue;
+    const target = keptFolder(e.pattern) ?? e.pattern;
     out.suppressed.add(target);
     if (!out.dropped.some((d) => d.pattern === e.pattern && d.section === e.section)) out.dropped.push({ pattern: e.pattern, section: e.section });
   }
@@ -325,30 +339,18 @@ function reviewList({ entries, conflicts, unread, risks = [], empty = [] }) {
     const note = c.note ? `; ${c.note}` : '';
     items.push({ rank: 3, files: c.files, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${note}` });
   }
-  const rootProposed = [];
-  const groups = new Map(); // section and rule -> entries
-  for (const e of entries) {
-    if (e.status !== 'proposed' || !e.files || conflictPaths.has(e.pattern.replace(/\/\*\*$/, ''))) continue;
-    if (!e.pattern.includes('/')) rootProposed.push(e);
-    else groups.set(`${e.section}\0${e.evidence[0].note}`, [...(groups.get(`${e.section}\0${e.evidence[0].note}`) || []), e]);
+  // One line per section for its proposed placements and one per tag for proposed risk: the
+  // detail of each pattern is in the provenance file, of each risk rule in the section's card.
+  const proposed = entries.filter((e) => e.status === 'proposed' && e.files && !conflictPaths.has(e.pattern.replace(/\/\*\*$/, '')));
+  for (const [section, list] of Object.entries(Object.groupBy(proposed, (e) => e.section))) {
+    const files = list.reduce((n, e) => n + e.files, 0);
+    const top = [...list].sort((a, b) => b.files - a.files || cmp(a.pattern, b.pattern)).slice(0, 3).map((e) => `${e.pattern} (${e.evidence[0].note})`);
+    items.push({ rank: 3, files, text: `proposed: ${section}: ${fileCount(files)} in ${list.length} pattern${list.length === 1 ? '' : 's'}, e.g. ${top.join(', ')}; each in ${PROVENANCE_FILE}` });
   }
-  // One line per rule and section, under the folder its patterns share: each pattern is in the provenance file.
-  for (const list of groups.values()) {
-    const [e] = list;
-    const files = list.reduce((n, x) => n + x.files, 0);
-    if (list.length === 1) {
-      items.push({ rank: 3, files, text: `proposed: ${e.pattern.replace(/\*\*$/, '')} (${fileCount(files)}) -> ${e.section}: ${where(e.evidence[0])}` });
-      continue;
-    }
-    const shown = list.map((x) => x.pattern.replace(/\*\*$/, ''));
-    const dir = parentsOf(shown[0]).findLast((d) => shown.every((p) => p.startsWith(`${d}/`))) ?? '';
-    const rel = (p) => (dir ? p.slice(dir.length + 1) : p);
-    items.push({ rank: 3, files, text: `proposed: ${e.section}: ${fileCount(files)} by ${e.evidence[0].note} under ${dir ? `${dir}/` : 'the repository'}, e.g. ${shown.slice(0, 3).map(rel).join(', ')} (${list.length} patterns in ${PROVENANCE_FILE})` });
-  }
-  if (rootProposed.length) items.push({ rank: 3, files: rootProposed.length, text: `proposed: ${rootProposed.length} root file(s) by file type: ${rootProposed.map((e) => `${e.pattern} -> ${e.section}`).join(', ')}` });
-  for (const { section, rule } of risks) {
-    const paths = rule.paths.filter((p) => !p.startsWith('!'));
-    items.push({ rank: rule.tags.includes('migrations') ? 5 : 4, files: paths.length, text: `proposed risk: ${rule.tags[0]} in ${section}: ${paths.length} path(s), e.g. ${paths.slice(0, 3).join(', ')} (${rule.evidence})` });
+  for (const [tag, list] of Object.entries(Object.groupBy(risks, ({ rule }) => rule.tags[0]))) {
+    const paths = list.flatMap(({ rule }) => rule.paths.filter((p) => !p.startsWith('!')));
+    const sections = [...new Set(list.map((r) => r.section))];
+    items.push({ rank: tag === 'migrations' ? 5 : 4, files: paths.length, text: `proposed risk: ${tag}: ${paths.length} path(s) in ${sections.join(', ')}, e.g. ${paths.slice(0, 3).join(', ')}; why each one is in the card's "evidence" (factory/cards/<section>.json)` });
   }
   items.sort((a, b) => a.rank - b.rank || b.files - a.files || cmp(a.text, b.text));
   return items.map((i) => i.text);
@@ -356,7 +358,8 @@ function reviewList({ entries, conflicts, unread, risks = [], empty = [] }) {
 
 // ---------- the files init writes ----------
 
-function card(id, sectionPaths, files, ev, verify) {
+function card(id, sectionPaths, files, ev, verifyOf) {
+  const owned = files.filter((f) => matchesAny(f, sectionPaths));
   const risk = [];
   const plain = sectionPaths.filter((p) => !p.startsWith('!'));
   if (id === 'security' && plain.length) risk.push({ paths: plain, tags: ['auth'] });
@@ -367,13 +370,13 @@ function card(id, sectionPaths, files, ev, verify) {
     risk.push({ paths: ['**/.env*'], tags: ['secrets'] });
   }
   // Docs describe risky code without being it (MDX even counts as code).
-  if (id !== 'knowledge') risk.push(...riskProposals(files.filter((f) => matchesAny(f, sectionPaths)), risk, ev.riskOf));
+  if (id !== 'knowledge') risk.push(...riskProposals(owned, risk, ev.riskOf));
   return {
     section: id,
     owner_agent: `${id}-agent`,
     purpose: PURPOSES[id],
     skills: [SKILLS[id]],
-    verify: [verify],
+    verify: verifyOf(id, owned),
     contracts: contractsOf(id, files, ev),
     consumes: CONSUMES[id] || [],
     co_change: [],
@@ -448,12 +451,8 @@ export function init(root, { force = false, check = false } = {}) {
   const result = placeAll(files, ev, keep);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
   const provDoc = provenanceDocument(result, ev.unread, keep.dropped, vendored);
-  const verify = verifyCommand(root);
-  const resolve = createResolver(root, listed, sectionsDoc.aliases);
-  const security = new Set(files.filter((f) => matchesAny(f, result.paths.security)));
-  // Every security file carries auth, so a file that imports one handles auth too (one hop only).
-  const riskOf = (f) => [...ev.riskOf(f), ...ev.specsOf(f).flatMap((spec) => resolve(f, spec)).filter((t) => security.has(t)).slice(0, 1).map((t) => ['auth', t])];
-  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, { ...ev, riskOf }, verify)]));
+  const verifyOf = verifier(root, ev.units);
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, card(s, result.paths[s], files, ev, verifyOf)]));
   // Written by people after the first run: created when missing, never replaced.
   const peopleFiles = [
     ...SECTION_ORDER.map((s) => [`factory/cards/${s}.json`, json(cards[s])]),
@@ -516,7 +515,7 @@ export function init(root, { force = false, check = false } = {}) {
   log.push('');
   log.push(`Placed: ${counts.confirmed} confirmed, ${counts.proposed} proposed, ${counts.unplaced} unplaced. Why each one: ${PROVENANCE_FILE}.`);
   const empty = [
-    ...(verify === NO_VERIFY ? ['verify: no test script in package.json; write each card\'s "verify" command'] : []),
+    ...(SECTION_ORDER.some((s) => cards[s].verify.includes(NO_VERIFY)) ? ['verify: no test script in package.json; write each card\'s "verify" command'] : []),
     ...result.sectionIds.filter((s) => !result.entries.some((e) => e.section === s && e.files)).map((s) => `empty: ${s} owns no files yet`),
   ];
   // A card on disk is a person's: its risk rules, once confirmed or dropped there, are not listed again.
