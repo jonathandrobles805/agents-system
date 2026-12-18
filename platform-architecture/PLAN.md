@@ -1,8 +1,8 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 1.3
+Version: 1.4
 Status: Approved
-Approved by: Robles ("keep goign keeo wrkign do phase 1 and overcome any challenge")
+Approved by: Robles ("Change of direction. ... Update the plan to match, then start building.")
 Approved on: 2026-12-17
 
 ## Contents
@@ -210,7 +210,7 @@ The checker proves that the answers exist. The owner and the separate agent judg
 | D4 | Data is JSON. `render.js` turns it into the `.md` files people read. Nobody edits those `.md` files by hand. |
 | D5 | Every item has an ID, such as `REQ-012`, `RULE-004` or `ADR-0007`, so scripts can trace it. |
 | D6 | `flow.json` holds every arrow, loop and approval. `runner.js` follows it and saves the current step in the project. |
-| D7 | The owner approves by running the approve command. The edit guard blocks Claude from running it. |
+| D7 | The owner approves by typing "yes" in the chat. Claude records it with `runner.js approve`, quoting the owner's words. Approval security (keys, signatures) is out of scope by the owner's decision. |
 | D8 | An approval is tied to the exact contents of the files. If an approved file changes, its approval no longer counts. |
 | D9 | After three failed tries at a step, the runner stops and asks the owner. |
 | D10 | Scanning a project is read-only. Secret values are never copied into any output. |
@@ -237,7 +237,7 @@ The checker proves that the answers exist. The owner and the separate agent judg
 
 ## 6. The skill's files
 
-33 files.
+36 files.
 
 ```text
 zi-platform/
@@ -246,9 +246,11 @@ zi-platform/
 ├── package.json
 ├── agents/
 │   ├── reader.md
+│   ├── verifier.md
 │   └── challenger.md
 ├── references/
 │   ├── design-rules.md
+│   ├── discovery-catalog.md
 │   ├── phase-1-discover.md
 │   ├── phase-2-define.md
 │   ├── phase-3-design.md
@@ -263,6 +265,7 @@ zi-platform/
 │   ├── runner.js
 │   ├── inspect_project.js
 │   ├── check_proof.js
+│   ├── verify_claims.js
 │   ├── check_trace.js
 │   ├── check_design.js
 │   ├── validate.js
@@ -287,7 +290,10 @@ zi-platform/
 | `SKILL.md` | Explains the loop: get the step, do it, check it, stop for approval |
 | `flow.json` | Every step, what comes next, and where a failure goes |
 | `package.json` | Tells Node the scripts use `import`, wherever the skill is installed. It lists no packages |
-| `agents/reader.md` | Reads what the map and scans cannot tell us |
+| `agents/reader.md` | Reads what the map and scans cannot tell us, fills the catalog and coverage, and traces at least 3 workflows |
+| `agents/verifier.md` | Judges whether each claim is true, using read-only search of the project |
+| `references/discovery-catalog.md` | The 16 categories to discover: what to find, the code signals, and the owner questions |
+| `verify_claims.js` | Builds one packet per claim and records the Verifier's verdicts |
 | `agents/challenger.md` | Tries to prove the design wrong, without seeing the designer's chat |
 | `references/design-rules.md` | The six questions, the seven dimensions and the three validation levels |
 | `references/phase-*.md` | What the AI does at each step |
@@ -307,7 +313,7 @@ zi-platform/
 | `templates/migration-plan.md` | The five topics every database migration must cover |
 | `templates/limits.json` | The owner's shared limits, each with a reason |
 | `templates/architecture-check.yml` | The check that runs before code merges |
-| `templates/edit-guard.js` | The Claude Code hook that blocks approvals by Claude and edits that break a guardrail |
+| `templates/edit-guard.js` | The Claude Code hook that stops edits to project files in Phase 1 and edits that break a guardrail |
 | `evals/*.json` | The three tests that show whether the skill works |
 
 Kept outside the skill: `PLAN.md`, `CLAUDE.md`, `tools/check_skill.js`, `tools/build-record.json`, `test-projects/` (with `planted-mistakes.md`) and `baseline/`, which holds the runs without the skill.
@@ -486,7 +492,7 @@ Also build `tools/check_skill.js`, `tools/build-record.json` and the sample proj
 - [x] The first two tests have been run without the skill, and the results are saved as the baseline. This runs alongside Stage 2, because it uses no Stage 2 file. Stage 2 is not ticked done until it is saved
 - [x] `check_skill.js` fails a deliberately bad skill
 
-### Stage 2: The engine and Phase 1 (12 files)
+### Stage 2: The engine and Phase 1 (15 files)
 
 - [ ] `flow.json`
 - [ ] `package.json`
@@ -500,14 +506,31 @@ Also build `tools/check_skill.js`, `tools/build-record.json` and the sample proj
 - [ ] `references/phase-1-discover.md`
 - [ ] `templates/edit-guard.js`
 - [ ] `SKILL.md`
+- [ ] `agents/verifier.md`
+- [ ] `scripts/verify_claims.js`
+- [ ] `references/discovery-catalog.md`
 
 **Done when:**
 - [ ] The idea-only and existing-project tests pass through step 1.11
 - [ ] The planted mistakes for R25, R26, R30 and R31 are caught
-- [ ] Claude is blocked when it tries to approve (R24)
+- [ ] Phase 1 is approved only by the owner's typed "yes" (R24)
 - [ ] Work can stop and resume in a new chat
 - [ ] The scan changes nothing in the project's own files and outputs no secret values
 - [ ] The owner has tried it on one real project
+
+**Plan 1.4: making Phase 1 understand projects correctly.** Built in this order, each with its cases in `tools/regression/CASES.md`:
+1. The Verifier, with read-only search of the project, judges every claim. Each Verifier case runs 3 times and must agree.
+2. The discovery catalog (16 categories, each present, absent or unknown with evidence) and at least 3 traced workflows.
+3. The five coverage checks: retention, trust boundaries, failure and observability, deployment reality, STRIDE.
+4. Readable files regenerated from the data after every step and before the owner reviews.
+5. A scanner that does not guess: real `.env` parsing, gitleaks, and "unknown" instead of guesses.
+
+Test levels: `node tools/regression/run.js scripts` after every change, `run.js verifier` when the Verifier changes, a fresh review at the end.
+
+**Also done when:**
+- [ ] All five are built and `run.js scripts` and `run.js verifier` pass
+- [ ] A fresh Umami run, checked by a fresh auditor on at least 30 random claims against the real code, is at least 95% correct (with 30 claims, at most one wrong; partly correct counts as wrong)
+- [ ] That run finds the 4 items missed last time: no retention, client-set IP and time, the silent Kafka failure, and Cloud built from other branches
 
 ### Stage 3: Phase 2 (4 files)
 
@@ -604,3 +627,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.1 | 2026-12-17 | Added the owner's rules and second-order thinking. Added the Reader, Challenger, map check, three architecture files, limits, migration plans and change checks. Python and YAML became JavaScript and JSON. Renamed to `zi-platform` | The owner's notes are the rules the build must follow | |
 | 1.2 | 2026-12-17 | This skill makes the project map for now, so `check_map.js` was removed (32 files). Phase 1 is named Discover. Added the build record and the one-file-at-a-time check | The map skill does not exist yet. The owner asked how the rules are enforced while building | Robles |
 | 1.3 | 2026-12-17 | The owner can give a standing yes for a stage. Added `package.json` (33 files). The edit guard runs from `SKILL.md` in Phases 1 to 3. Planted mistakes listed in one file. The baseline runs alongside Stage 2 | The owner asked to keep building Phase 1 without stopping. Node needs to know the scripts use `import`. Phase 1 must not change project files. Eight rules need formats from later stages | Robles |
+| 1.4 | 2026-12-17 | Approval security dropped; a typed "yes" approves. Phase 1 gains the Verifier, the discovery catalog and workflows, the five coverage checks, always-regenerated readable files and a scanner that does not guess (36 files) | The owner chose to focus Phase 1 on understanding projects correctly | Robles |

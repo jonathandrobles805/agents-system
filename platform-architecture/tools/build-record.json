@@ -1,7 +1,7 @@
 {
   "plan": {
-    "version": "1.3",
-    "fingerprint": "702a18c5cd62adf946f60df0004df38423bcca9fcdecb319d661c38e68090053"
+    "version": "1.4",
+    "fingerprint": "2ba6ce92354cdf3ec23860cf09b2547105baa0ebc9297d16accb835100ef21f5"
   },
   "files": {
     "evals/idea-only.json": {
