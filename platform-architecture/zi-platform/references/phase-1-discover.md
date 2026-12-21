@@ -183,6 +183,8 @@ When it passes, `gaps.js estimate` gives the overlap estimate of important probl
 
 ## Step 1.9: Is every claim proven?
 
+A claim counts as proven only when **two independent Verifier passes** both judge it "supported" for its exact current wording. `verify_claims.js prepare` writes batch-A files (unjudged claims) and batch-B files (claims already supported once, needing confirmation): each batch goes to a fresh Verifier, and no Verifier ever judges two batches that share a claim. This is not ceremony — claims verified only once audit at about three quarters correct, while claims ground through repeated judgment converge to the truth.
+
 Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and every quoted owner answer, and makes sure no secret value was copied into `architecture/`. If anything fails, the runner sends you back: to step 1.4c for an existing project, to step 1.5 for an idea.
 
 ## Step 1.10: One-page summary

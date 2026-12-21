@@ -235,6 +235,30 @@ function loadVerdicts(project) {
   return readJson(arch(project).verdicts) ?? { verdicts: {} };
 }
 
+// A claim closes when two independent Verifier passes both say "supported" for its exact current wording. The
+// flaskbb audit showed why: claims verified once audited at 73% correct; claims ground through repeated rounds
+// at 100%. The two verdicts must come from different passes, so prepare sends unjudged claims and once-supported
+// claims in separate batches — never the same batch, never the same Verifier.
+export const REQUIRED_CONFIRMATIONS = 2;
+
+// Verdicts are kept as a list of independent entries. A store written before this change holds one object per
+// claim; it reads as a single entry.
+export function entriesOf(record) {
+  if (!record) return [];
+  if (Array.isArray(record.entries)) return record.entries;
+  return [record];
+}
+
+// The entries that decide a claim now: those judged on its exact current wording and evidence.
+const current = (entries, hash) => entries.filter((e) => e.hash === hash);
+
+export function claimState(c, record) {
+  const entries = current(entriesOf(record), c.hash);
+  const supported = entries.filter((e) => e.verdict === 'supported');
+  const dispute = entries.find((e) => e.verdict !== 'supported');
+  return { entries, supported: supported.length, dispute, closed: supported.length >= REQUIRED_CONFIRMATIONS && !dispute };
+}
+
 export function verificationProblems(project) {
   const store = loadVerdicts(project).verdicts;
   const map = readJson(arch(project).map);
@@ -252,10 +276,11 @@ export function verificationProblems(project) {
         continue;
       }
     }
-    const v = store[c.id];
-    if (!v || v.hash !== c.hash) problems.push(`${c.id}: not verified for its current wording and evidence. Run: verify_claims.js prepare`);
-    else if (v.verdict !== 'supported' && v.model === 'fast') problems.push(`${c.id}: the fast Verifier said ${v.verdict.replace('_', ' ')}; a disputed claim goes to the strongest model. Run: verify_claims.js prepare --model strong`);
-    else if (v.verdict !== 'supported') problems.push(`${c.id}: the Verifier said ${v.verdict.replace('_', ' ')}: ${v.reason}`);
+    const state = claimState(c, store[c.id]);
+    if (!state.entries.length) problems.push(`${c.id}: not verified for its current wording and evidence. Run: verify_claims.js prepare`);
+    else if (state.dispute && state.dispute.model === 'fast') problems.push(`${c.id}: the fast Verifier said ${state.dispute.verdict.replace('_', ' ')}; a disputed claim goes to the strongest model. Run: verify_claims.js prepare --model strong`);
+    else if (state.dispute) problems.push(`${c.id}: the Verifier said ${state.dispute.verdict.replace('_', ' ')}: ${state.dispute.reason}`);
+    else if (!state.closed) problems.push(`${c.id}: one Verifier supports it; a second independent pass must confirm. Run: verify_claims.js prepare`);
   }
   return problems;
 }
@@ -266,22 +291,36 @@ function prepare(project, { area = null, model = 'fast' } = {}) {
   const claims = collectClaims(project).filter((c) => !isScriptClaim(c) && (!area || c.area === area));
   // fast: every claim with no verdict for its current wording. strong: what the fast pass disputed, plus anything
   // never judged, so a strong pass alone is also complete.
-  const pending = claims.filter((c) => {
-    const v = store[c.id];
-    if (!v || v.hash !== c.hash) return true;
-    return model === 'strong' && v.model === 'fast' && v.verdict !== 'supported';
-  }).map(({ raw, fields, area: _a, ...packet }) => packet);
+  // Two passes, always in separate batch files so no Verifier ever judges a claim it or its batchmates saw:
+  // pass A holds claims with no verdict for their current wording, pass B claims one Verifier already supports —
+  // they need a second, independent confirmation before they count as closed.
+  const need = claims.filter((c) => {
+    const state = claimState(c, store[c.id]);
+    if (state.closed) return false;
+    if (state.dispute) return model === 'strong' && state.dispute.model === 'fast';
+    return true;
+  });
+  const passOf = (c) => (claimState(c, store[c.id]).supported === 1 && !claimState(c, store[c.id]).dispute ? 'B' : 'A');
+  const pending = need.map((c) => ({ ...c, pass: passOf(c) }));
   const sub = area ? `${area}-` : '';
   if (!area) fs.rmSync(p.dir, { recursive: true, force: true });
   else if (fs.existsSync(p.dir)) for (const f of fs.readdirSync(p.dir).filter((x) => x.startsWith(sub))) fs.rmSync(path.join(p.dir, f));
   const batches = [];
-  for (let i = 0; i < pending.length; i += BATCH_SIZE) batches.push(pending.slice(i, i + BATCH_SIZE));
-  batches.forEach((b, i) => writeJson(path.join(p.dir, `${sub}batch-${String(i + 1).padStart(2, '0')}.json`), { project: path.resolve(project), model, packets: b }));
+  for (const pass of ['A', 'B']) {
+    const items = pending.filter((x) => x.pass === pass).map(({ raw, fields, area: _a, pass: _p, ...packet }) => packet);
+    for (let i = 0; i < items.length; i += BATCH_SIZE) batches.push({ pass, items: items.slice(i, i + BATCH_SIZE) });
+  }
+  const counts = { A: 0, B: 0 };
+  batches.forEach((b) => {
+    counts[b.pass] += 1;
+    writeJson(path.join(p.dir, `${sub}batch-${b.pass}-${String(counts[b.pass]).padStart(2, '0')}.json`), { project: path.resolve(project), model, pass: b.pass, packets: b.items });
+  });
   if (!batches.length) {
     console.log('Every claim already has a verdict for its current wording and evidence.');
     return 0;
   }
   console.log(`${pending.length} claims need a verdict (${model} model${area ? `, ${area} only` : ''}), in ${batches.length} batches in architecture/verify/. Structural claims are checked by script and are not in them.`);
+  console.log('batch-A files hold unjudged claims; batch-B files hold claims one Verifier already supports. A claim closes only when two independent passes both say supported, so every batch must go to a fresh Verifier that judged no other batch of the same claim.');
   console.log(`For each batch, start one fresh agent with the instructions in ${path.join(SKILL_DIR, 'agents', 'verifier.md')}, the batch file and the project folder.`);
   console.log('Save its JSON answer to a file, then run: verify_claims.js record FILE');
   console.log('Or, where the claude command is signed in, run: verify_claims.js run-cli');
@@ -337,7 +376,14 @@ function record(project, file, { model = 'strong' } = {}) {
     else {
       const fix = citationFix(project, item, map);
       if (fix) pendingFixes.push({ id: item.id, fix, item });
-      store.verdicts[item.id] = { hash: item.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, model, at: new Date().toISOString() };
+      const entry = { hash: item.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, model, at: new Date().toISOString() };
+      const entries = entriesOf(store.verdicts[item.id]);
+      // Recording the same answer twice by accident must not count as a second independent pass.
+      if (entries.some((e) => e.hash === entry.hash && e.verdict === entry.verdict && e.reason === entry.reason && e.decided_by === entry.decided_by)) {
+        console.log(`SKIPPED  ${item.id}: this exact verdict is already recorded; a second pass must be an independent judgment.`);
+        continue;
+      }
+      store.verdicts[item.id] = { entries: [...entries, entry] };
       if (item.hash !== c.hash) console.log(`NOTE  ${item.id}: judged an older wording than the claim has now; it will be verified again for its current wording.`);
       stored += 1;
     }
@@ -352,7 +398,11 @@ function record(project, file, { model = 'strong' } = {}) {
     claims = new Map(collectClaims(project).map((c) => [c.id, c]));
     for (const { id, fix, item } of pendingFixes) {
       if (item.hash === preFix.get(id)) {
-        store.verdicts[id] = { hash: claims.get(id).hash, verdict: 'supported', reason: `Citation corrected automatically to ${fix.file}:${fix.line}, where the quote was found. The Verifier said: ${item.reason}`, decided_by: item.decided_by, model, citation_fixed: true, at: new Date().toISOString() };
+        // The upgrade replaces the "partly" entry it subsumes (same judgment, citation repaired); any independent
+        // verdicts from other passes are kept.
+        const entries = entriesOf(store.verdicts[id]).filter((e) => !(e.hash === item.hash && e.verdict === item.verdict && e.decided_by === (item.decided_by ?? null)));
+        entries.push({ hash: claims.get(id).hash, verdict: 'supported', reason: `Citation corrected automatically to ${fix.file}:${fix.line}, where the quote was found. The Verifier said: ${item.reason}`, decided_by: item.decided_by, model, citation_fixed: true, at: new Date().toISOString() });
+        store.verdicts[id] = { entries };
         fixed += 1;
       }
     }

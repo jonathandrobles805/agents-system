@@ -106,7 +106,8 @@ export async function gapProblems(project, { verificationProblems } = {}) {
   for (const [id, r] of Object.entries(decisions.rejected ?? {})) {
     if (!ids.has(id)) problems.push(`decisions.json: rejects ${id}, which no Hunter reported.`);
     if (!String(r.why ?? '').trim()) problems.push(`decisions.json: the rejection of ${id} has no reason.`);
-    if (r.by === 'verifier' && verdicts[id]?.verdict !== 'not_supported') problems.push(`decisions.json: ${id} is rejected "by verifier", but the Verifier did not say not supported.`);
+    const entries = Array.isArray(verdicts[id]?.entries) ? verdicts[id].entries : verdicts[id] ? [verdicts[id]] : [];
+    if (r.by === 'verifier' && !entries.some((e) => e.verdict === 'not_supported')) problems.push(`decisions.json: ${id} is rejected "by verifier", but the Verifier did not say not supported.`);
     if (r.by === 'already_covered' && !String(r.covered_by ?? '').trim()) problems.push(`decisions.json: ${id} is "already covered", but covered_by names no claim.`);
     if (!['verifier', 'already_covered'].includes(r.by)) problems.push(`decisions.json: ${id} must be rejected by "verifier" or "already_covered".`);
   }

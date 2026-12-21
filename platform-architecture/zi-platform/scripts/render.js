@@ -34,7 +34,7 @@ let verdicts = {};
 // Citations the Verifier corrected (data/citation-fixes.json), shown with the claim they prove.
 let fixes = {};
 const withFixes = (id, list) => [...(list ?? []), ...(fixes[id] ?? [])];
-const verified = (id) => VERDICT_WORDS[verdicts[id]?.verdict] ?? 'not yet';
+const verified = (id) => { const v = verdicts[id]; const entries = Array.isArray(v?.entries) ? v.entries : v ? [v] : []; const last = entries[entries.length - 1]; return VERDICT_WORDS[last?.verdict] ?? 'not yet'; };
 
 const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 const proof = (list) => (list ?? []).map((e) => (e.type === 'code' ? `\`${e.file}:${e.line}\`` : e.type === 'scan' ? `scan of ${e.category}` : e.type === 'web' ? `<${e.url}>` : e.type === 'registry' ? `npm ${e.field}` : `owner ${e.answer}`)).join(', ') || 'none';
