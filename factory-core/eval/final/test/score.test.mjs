@@ -154,8 +154,8 @@ function run(edit = () => {}, { beforeScore, repair, archive = !!repair } = {}) 
   }
   const score = (...args) => spawnSync(process.execPath, [join(code, 'score.mjs'), ...args], { encoding: 'utf8' });
   const hashes = JSON.parse(score('--hashes').stdout);
-  const seed = createHash('sha256').update(hashes.gates_sha256 + hashes.scorer_sha256 + hashes.prompts_sha256 + HEADREV.head).digest('hex');
-  put(join(F, 'frozen.json'), w.frozen({ ...hashes, seed, at: '2026-12-21T09:00:00Z', ...(repair && { refrozen_from: frozenFrom }) }));
+  const beacon = 'b'.repeat(40), seed = createHash('sha256').update(beacon).digest('hex');
+  put(join(F, 'frozen.json'), w.frozen({ ...hashes, beacon, seed, at: '2026-12-21T09:00:00Z', ...(repair && { refrozen_from: frozenFrom }) }));
   beforeScore?.(code);
   const p = score('--final', F);
   const r = p.status === 2 ? null : JSON.parse(readFileSync(join(F, 'results.json'), 'utf8'));
@@ -443,15 +443,22 @@ test('the seed leaves out at; a wrong seed, project URL or head is refused', () 
   }
 });
 
-test('the budget counts agent time, not the gaps between agents, and calls', () => {
-  const log = (agent, from, to) => [{ agent, event: 'start', at: `2026-12-21T${from}:00Z` }, { agent, event: 'end', at: `2026-12-21T${to}:00Z` }];
-  const gap = run((w) => { w.runlog = [...log('a', '01:00', '02:00'), ...log('b', '20:00', '21:00')]; });
-  assert.deepEqual([gap.r.budget.agent_hours, gap.r.budget.verdict], [2, 'pass']);
-  const long = run((w) => { w.runlog = [...log('a', '10:00', '12:00'), ...log('b', '10:00', '12:00')]; });
-  assert.equal(long.r.budget.verdict, 'fail');
-  assert.equal(long.r.verdict, 'fail');
-  assert.equal(run((w) => { w.runlog = Array.from({ length: 26 }, (_, i) => log(`${i}`, '10:00', '10:01')).flat(); }).r.budget.verdict, 'fail');
-  assert.equal(run((w) => { w.runlog.pop(); }).r.verdict, 'void');
+test('the budget is the union of agent intervals and the number of starts', () => {
+  const at = (t) => `2026-12-21T${t}:00Z`;
+  const log = (agent, from, to) => [{ agent, event: 'start', at: at(from) }, { agent, event: 'end', at: at(to) }];
+  const spent = (...runs) => run((w) => { w.runlog = runs.flat(); }).r.budget;
+  const hours = (...runs) => { const b = spent(...runs); return [b.agent_hours, b.verdict]; };
+  assert.deepEqual(hours(log('a', '01:00', '04:00'), log('b', '02:00', '05:00')), [4, 'pass']); // overlap
+  assert.deepEqual(hours(log('a', '01:00', '05:00'), log('b', '02:00', '03:00'), log('c', '03:30', '04:00')), [4, 'pass']); // nested
+  assert.deepEqual(hours(log('a', '01:00', '03:00'), log('b', '20:00', '21:00')), [3, 'pass']); // gaps do not count
+  assert.deepEqual(hours(log('a', '01:00', '04:00'), log('b', '10:00', '13:00')), [6, 'fail']);
+  const many = (n) => spent(...Array.from({ length: n }, (_, i) => log(`${i}`, '10:00', '10:01')));
+  assert.deepEqual([many(35).agent_calls, many(35).verdict, many(36).verdict], [35, 'pass', 'fail']);
+  for (const runlog of [log('a', '01:00', '02:00').slice(0, 1), [...log('a', '01:00', '05:00'), ...log('b', '02:00', '03:00').slice(0, 1)]]) {
+    const { r } = run((w) => { w.runlog = runlog; });
+    assert.equal(r.verdict, 'void');
+    assert.match(r.void.join(), /start without an end/);
+  }
 });
 
 test('11 items, 6 and 5, with 4 and 4 scored after the control sources', () => {
@@ -470,11 +477,12 @@ test('void: a missing artifact', () => {
 });
 
 // ---- v4 ----
-test("the seed is the three hashes and the pinned head: not the commit, not the time", () => {
-  const p = run((w) => { w.frozen = (f) => ({ ...f, at: '2030-01-01T00:00:00Z', note: 'x' }); });
-  assert.equal(p.status, 0, p.stderr);
-  const old = run((w) => { w.frozen = ({ seed, at, ...rest }) => ({ ...rest, at, seed: createHash('sha256').update(JSON.stringify(rest)).digest('hex') }); });
-  assert.match(old.stderr, /not frozen: seed/);
+test('the seed is sha256 of the recorded beacon', () => {
+  const sha = (x) => createHash('sha256').update(x).digest('hex');
+  assert.equal(run((w) => { w.frozen = (f) => ({ ...f, beacon: 'c'.repeat(40), seed: sha('c'.repeat(40)) }); }).status, 0);
+  for (const change of [{ beacon: 'c'.repeat(40) }, { beacon: undefined, seed: sha('undefined') }, { seed: sha('x') }]) {
+    assert.match(run((w) => { w.frozen = (f) => ({ ...f, ...change }); }).stderr, /not frozen: seed/);
+  }
   assert.match(run((w) => { w.frozen = (f) => ({ ...f, code_commit: '0'.repeat(40) }); }).stderr, /code_commit/);
 });
 

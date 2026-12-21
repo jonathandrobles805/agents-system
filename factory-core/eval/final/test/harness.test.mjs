@@ -4,7 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,23 +121,18 @@ const reviews = () => {
 test('the harness on a fixture, in run order', async (t) => {
   fixture();
 
-  await t.test('freeze first; the seed ignores the time', () => {
+  const beacon = 'a'.repeat(40);
+  await t.test('freeze first; the seed is the beacon and nothing else', () => {
     refused(/frozen\.json is missing/, 'pick.mjs', 'items');
-    ok('run.mjs', 'freeze');
-    const first = get('frozen.json');
-    rmSync(join(F, 'frozen.json'));
-    ok('run.mjs', 'freeze');
-    assert.equal(get('frozen.json').seed, first.seed);
-    refused(/already exists/, 'run.mjs', 'freeze');
-    // The scorer's formula: the hashes and the pinned head, not the commit.
-    const h = JSON.parse(spawnSync(process.execPath, [join(HERE, 'score.mjs'), '--hashes'], { env, encoding: 'utf8' }).stdout);
-    const pin = JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8')).project.head;
-    assert.equal(get('frozen.json').seed, createHash('sha256').update(h.gates_sha256 + h.scorer_sha256 + h.prompts_sha256 + pin).digest('hex'));
-    rmSync(join(F, 'frozen.json'));
-    git(CO, 'commit', '-q', '--allow-empty', '-m', 'empty');
-    ok('run.mjs', 'freeze');
-    assert.equal(get('frozen.json').seed, first.seed);
-    assert.notEqual(get('frozen.json').code_commit, first.code_commit);
+    const offline = spawnSync(process.execPath, [join(HERE, 'run.mjs'), 'freeze', '--final', F], { env: { ...env, GIT_ALLOW_PROTOCOL: 'file' }, encoding: 'utf8' });
+    assert.notEqual(offline.status, 0);
+    assert.match(offline.stderr, /beacon fetch failed/);
+    assert.ok(!existsSync(join(F, 'frozen.json')));
+    refused(/40 hex/, 'run.mjs', 'freeze', '--beacon', 'xyz');
+    ok('run.mjs', 'freeze', '--beacon', beacon);
+    assert.equal(get('frozen.json').beacon, beacon);
+    assert.equal(get('frozen.json').seed, createHash('sha256').update(beacon).digest('hex'));
+    refused(/already exists/, 'run.mjs', 'freeze', '--beacon', beacon);
   });
 
   await t.test('the pinned project, its head and the Node mismatch', () => {
@@ -168,6 +163,13 @@ test('the harness on a fixture, in run order', async (t) => {
 
   await t.test('setup, then the labeller, then packed worktrees', () => {
     writeKey();
+    const key = get('private/items.json');
+    put(join(F, 'private/items.json'), { ...key, items: key.items.filter((i) => i.kind === 'vague') });
+    refused(/needs 2 vague and 1 clear items; the key has 6 and 0/, 'run.mjs', 'pick-controls');
+    put(join(F, 'private/items.json'), key);
+    ok('run.mjs', 'pick-controls');
+    assert.deepEqual(get('private/control-sources.json').map((c) => `${c.kind}:${c.step}`), ['vague:intake', 'vague:plan', 'clear:triage']);
+    refused(/already picked/, 'run.mjs', 'pick-controls');
     for (const { id, base, commit: c } of get('private/items.json').items) fileOf[id] = git(join(F, 'project'), 'diff', '--name-only', base, c).split('\n').find((f) => /m\d+\.ts$/.test(f));
     refused(/F\/setup\/source/, 'run.mjs', 'labeller-input');
     refused(/finalize-setup/, 'pick.mjs', 'sample');
@@ -196,8 +198,12 @@ test('the harness on a fixture, in run order', async (t) => {
     ok('run.mjs', 'intake-open', id);
     assert.deepEqual(readdirSync(join(F, 'work')), [id]);
     assert.deepEqual(readdirSync(join(F, 'owner')), [`${id}.json`]);
+    assert.ok(!existsSync(join(F, 'queue', id, 'DONE')));
     runner(id, fileOf[id]);
     ok('run.mjs', 'intake-close', id);
+    assert.ok(existsSync(join(F, 'queue', id, 'DONE')));
+    const logged = readFileSync(join(F, 'runlog.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(logged.filter((l) => l.agent === `owner-${id}`).slice(-2).map((l) => `${l.prompt} ${l.event}`), ['OWNER start', 'OWNER end']);
   };
 
   await t.test('intake, one at a time; a hit voids at once and is repaired once', () => {
@@ -228,17 +234,11 @@ test('the harness on a fixture, in run order', async (t) => {
     assert.deepEqual(get('tripwire.json').intake, { read: [], items: [] });
   });
 
-  await t.test('steps once, then controls from plantable items only', () => {
-    refused(/after `run\.mjs steps`/, 'run.mjs', 'pick-controls');
+  await t.test('steps once, with the controls picked first', () => {
     ok('run.mjs', 'steps');
     refused(/run once/, 'run.mjs', 'steps');
+    refused(/already picked/, 'run.mjs', 'pick-controls');
     for (const id of ids) assert.ok(!existsSync(join(F, 'work', id, 'docs/goals')), id);
-    const goals = ids.slice(0, 6).map((id) => [join(F, 'out', id, 'goal.md'), readFileSync(join(F, 'out', id, 'goal.md'), 'utf8')]);
-    for (const [path, text] of goals) writeFileSync(path, text.replace(/^- D1:.*$/m, '- None asked.'));
-    refused(/too few plantable items: intake none/, 'run.mjs', 'pick-controls');
-    for (const [path, text] of goals) writeFileSync(path, text);
-    ok('run.mjs', 'pick-controls');
-    assert.deepEqual(get('private/control-sources.json').map((c) => `${c.kind}:${c.step}`), ['vague:intake', 'vague:plan', 'clear:triage']);
   });
 
   await t.test('plant: recomputed exits, 11 shuffled items, the planter record kept', () => {
@@ -254,6 +254,12 @@ test('the harness on a fixture, in run order', async (t) => {
     assert.equal(new Set(Object.values(map)).size, 11);
     assert.equal(get('private/review-key.json').items.length, 11);
     assert.ok(!existsSync(join(F, 'work/item-1/docs/goals')));
+    for (const [view, real] of Object.entries(get('private/controls.json').map)) {
+      const copy = join(F, 'review-view/work', view);
+      assert.ok(lstatSync(copy).isDirectory(), `${view} is a link`);
+      assert.ok(!existsSync(join(copy, 'factory')) && existsSync(join(F, 'work', real, 'factory')), view);
+      assert.equal(readFileSync(join(copy, 'src/api/routes.ts'), 'utf8'), readFileSync(join(F, 'work', real, 'src/api/routes.ts'), 'utf8'));
+    }
     const [step0] = controls.filter((c) => c.step === 'map');
     assert.ok(get('sample.json').files.includes(step0.file));
     const view = readFileSync(join(F, 'review-view/map/sections.json'), 'utf8');

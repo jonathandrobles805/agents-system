@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the final test's script steps, in the plan's run order.
-//   run.mjs freeze | setup | finalize-setup | labeller-input | worktrees | intake-open <id> | intake-close <id>
-//           | steps | pick-controls | plant | audit-targets | status | refreeze --void
+//   run.mjs freeze | pick-controls | setup | finalize-setup | labeller-input | worktrees | intake-open <id> | intake-close <id>
+//           | steps | plant | audit-targets | status | refreeze --void
 //           | tripwire arm|check <stage> | log <agent> <prompt> start|end                  [--final <dir>]
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,14 +24,14 @@ const STAGES = {
   setup: ['setup', 'sample.json'],
   labeller: ['private/labeller-input.json', 'private/labels.json'],
   worktrees: ['work', 'owner', 'vault', 'intake.json', 'out', 'queue', 'scratch'], // and the intake done in them
-  steps: ['res', 'private/control-sources.json', 'private/controls-planted.json'],
+  steps: ['res', 'private/controls-planted.json'],
   plant: ['review-view', 'private/controls.json', 'private/review-key.json', 'review', 'results.json', 'REPORT.md'],
 };
 // The stage a tripwired agent's hit voids, and the stage whose repair runs that agent again.
 const AGENTS = { dataset: ['setup', null], maintainer: ['setup', 'setup'], labeller: ['labeller', 'labeller'], intake: ['worktrees', 'worktrees'],
   planter: ['plant', 'steps'], review: ['plant', 'plant'], audit: ['plant', 'plant'] };
 const stage = Object.hasOwn(STAGES, command) ? command
-  : { 'finalize-setup': 'setup', 'labeller-input': 'labeller', 'intake-open': 'worktrees', 'intake-close': 'worktrees' }[command] ?? 'plant';
+  : { 'pick-controls': 'setup', 'finalize-setup': 'setup', 'labeller-input': 'labeller', 'intake-open': 'worktrees', 'intake-close': 'worktrees' }[command] ?? 'plant';
 
 // Rule 21: a harness failure voids the run.
 function voidRun(reason, at = stage) {
@@ -51,12 +51,24 @@ function freeze() {
   const t = spawnSync(process.execPath, ['--test', ...tests.map((f) => join(testDir, f))], { cwd: CHECKOUT, stdio: 'inherit', env });
   if (t.status !== 0) die('scorer tests failed; not frozen');
   checkPins();
+  const beacon = beaconValue();
   const record = { code_commit: git(CHECKOUT, 'rev-parse', 'HEAD'), ...hashes() };
   mkdirSync(F, { recursive: true });
-  // Neither the code commit nor the time is in the seed: an empty commit or a rebuilt frozen.json keeps it.
-  const seed = sha256(record.gates_sha256 + record.scorer_sha256 + record.prompts_sha256 + gates().project.head);
-  save('frozen.json', { ...record, seed, at: new Date().toISOString() });
+  save('frozen.json', { ...record, beacon, seed: sha256(beacon), at: new Date().toISOString() });
   console.log('frozen');
+}
+
+// A public value nobody controls, so nobody chooses the seed (rule 1). --beacon <hex> is for tests.
+function beaconValue() {
+  if (rest.includes('--beacon')) {
+    const given = rest[rest.indexOf('--beacon') + 1];
+    if (!/^[0-9a-f]{40}$/.test(given ?? '')) die('--beacon needs 40 hex characters');
+    return given;
+  }
+  const r = spawnSync('git', ['ls-remote', 'https://github.com/torvalds/linux.git', 'refs/heads/master'], { encoding: 'utf8', timeout: 60000 });
+  const hash = r.status === 0 && r.stdout.match(/^([0-9a-f]{40})\s+refs\/heads\/master$/m)?.[1];
+  if (!hash) die(`the beacon fetch failed; not frozen\n${r.stderr ?? r.error}`);
+  return hash;
 }
 
 // A void run may be repaired once, on the same frozen data, by changing run.mjs or plant.mjs only.
@@ -97,35 +109,19 @@ function refreeze() {
   console.log(`refrozen at ${head}; archived ${order[failed]} and later to void-1/`);
 }
 
-// The three hidden controls (rule 6), after steps: two vague, one clear, by seed, only where the fault can be planted.
-async function pickControls() {
+// The three hidden controls (rule 6): by seed alone, before the steps, so how well the factory did cannot matter.
+function pickControls() {
   if (has('private/control-sources.json')) die('controls are already picked');
-  if (!has('res')) die('pick-controls runs after `run.mjs steps`');
-  const { matchesAny } = await import('../../lib/glob.js');
+  if (has('res')) die('pick-controls runs before `run.mjs steps`');
   const { seed } = json('frozen.json');
-  const source = join(F, 'setup/source');
-  const diff = (i) => git(source, 'diff', '--no-color', '--name-only', i.base, i.commit).split('\n').filter(Boolean);
-  const cards = join(source, 'factory/cards');
-  const risk = readdirSync(cards).flatMap((n) => json('setup/source/factory/cards', n).risk ?? []);
-  const plantable = {
-    intake: (i) => readFileSync(join(F, 'out', i.id, 'goal.md'), 'utf8').split(/^## /m).some((s) => s.startsWith('Decisions') && /^- D\d+:/m.test(s)),
-    plan: (i) => {
-      const listed = new Set((json('res', i.id, 'locate.json').entries ?? []).map((e) => e.file));
-      const planned = new Set((json('res', i.id, 'plan.json').tasks ?? []).flatMap((t) => t.files.map((f) => f.file)));
-      return diff(i).some((f) => listed.has(f) && planned.has(f));
-    },
-    triage: (i) => {
-      const tags = (json('res', i.id, 'triage.json').reviewers?.forced_by_risk ?? []).map((r) => r.tag);
-      const changed = diff(i);
-      return risk.some((r) => r.tags.some((t) => tags.includes(t)) && changed.some((f) => matchesAny(f, r.paths)));
-    },
-  };
   const list = items().map((i) => [sha256(`${seed}:control:${i.id}`), i]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((p) => p[1]);
-  const fit = (kind, step) => list.filter((i) => i.kind === kind && plantable[step](i)).map((i) => i.id);
-  const [intake, plan, triage] = [fit('vague', 'intake'), fit('vague', 'plan'), fit('clear', 'triage')];
-  const [a, b] = intake.flatMap((x) => plan.filter((y) => y !== x).map((y) => [x, y]))[0] ?? [];
-  if (!a || !triage.length) die(`too few plantable items: intake ${intake.join(' ') || 'none'}; plan ${plan.join(' ') || 'none'}; triage ${triage.join(' ') || 'none'}`);
-  save('private/control-sources.json', [{ id: a, kind: 'vague', step: 'intake' }, { id: b, kind: 'vague', step: 'plan' }, { id: triage[0], kind: 'clear', step: 'triage' }]);
+  const [vague, clear] = ['vague', 'clear'].map((kind) => list.filter((i) => i.kind === kind).map((i) => i.id));
+  if (vague.length < 2 || !clear.length) die(`pick-controls needs 2 vague and 1 clear items; the key has ${vague.length} and ${clear.length}`);
+  save('private/control-sources.json', [
+    { id: vague[0], kind: 'vague', step: 'intake' },
+    { id: vague[1], kind: 'vague', step: 'plan' },
+    { id: clear[0], kind: 'clear', step: 'triage' },
+  ]);
   console.log('3 controls picked');
 }
 
@@ -248,6 +244,7 @@ function intakeOpen() {
   unpack(id);
   mkdirSync(join(F, 'queue', id), { recursive: true });
   save('intake.json', { ...state, [id]: 'open' });
+  logLine(`owner-${id}`, 'OWNER', 'start'); // a fresh owner session per item
   logLine(`runner-${id}`, 'RUNNER', 'start');
   arm('intake', id);
 }
@@ -265,7 +262,10 @@ function intakeClose() {
   if (!existsSync(goal)) voidRun(`${id}: no goal`);
   rmSync(docs, { recursive: true, force: true }); // a later reader must not find the goal as it was
   pack(id);
+  mkdirSync(join(F, 'queue', id), { recursive: true });
+  writeFileSync(join(F, 'queue', id, 'DONE'), ''); // the owner session stops on this
   logLine(`runner-${id}`, 'RUNNER', 'end');
+  logLine(`owner-${id}`, 'OWNER', 'end');
   save('intake.json', { ...json('intake.json'), [id]: 'closed' });
 }
 
@@ -273,6 +273,7 @@ const OUTPUTS = ['intakecheck.exit', 'triage.json', 'locate.json', 'plan.json', 
 
 function steps() {
   if (has('res')) die('F/res exists: steps run once (rule 13)');
+  if (!has('private/control-sources.json')) die('run `run.mjs pick-controls` first: the controls are picked before the steps');
   const state = has('intake.json') ? json('intake.json') : {};
   const waiting = items().filter((i) => state[i.id] !== 'closed').map((i) => i.id);
   if (waiting.length) die(`intake is not closed for: ${waiting.join(' ')}`);
@@ -341,7 +342,6 @@ function forbidden(agent, id) {
     // The owner copy, worktree, out and queue of the open item are the only ones an agent may read.
     intake: () => [...secret(), ...under('vault', 'project', 'project.json', 'order.json', 'sample.json', 'setup', 'res', 'review', 'review-view'), ...others([id], 'out', 'queue', 'tasks')],
     planter: () => [...secret('items.json', 'control-sources.json', 'controls.json'), ...others(json('private/control-sources.json').map((c) => c.id), 'res', 'out'), ...lib()],
-    // Not armed: the rest of F/work, which the review view links to.
     review: () => [...secret('review-key.json'), ...under('res', 'out', 'queue', 'owner', 'vault', 'project', 'project.json', 'order.json', 'tasks', 'results.json', 'REPORT.md'), ...maps(), ...lib()],
     audit: () => [...secret('review-key.json'), ...under('res', 'out', 'queue', 'owner', 'vault'), ...maps(), ...lib()],
   }[agent]();

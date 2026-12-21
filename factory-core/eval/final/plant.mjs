@@ -1,7 +1,7 @@
 // After the planter agent (rule 15b): recompute the controls' exit codes, mix all 11 items into
 // F/review-view/ under shuffled ids, and draw the auditor's targets (rule 15c).
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { CHECKOUT, F, frozen, git, json, run, save, sha256 } from './common.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
@@ -108,7 +108,10 @@ export async function plant() {
       }
     }
     rmSync(join(F, 'work', item.id, 'docs/goals'), { recursive: true, force: true }); // for every item alike
-    symlinkSync(join('../../work', item.id), join(view, 'work', id));
+    // A copy, not a link: a reader searching it can reach no real map (and dependencies are not reviewed).
+    const work = join(F, 'work', item.id);
+    cpSync(work, join(view, 'work', id), { recursive: true, verbatimSymlinks: true,
+      filter: (p) => p !== join(work, 'factory') && basename(p) !== 'node_modules' });
     return { ...item, id };
   });
   const viewOf = Object.fromEntries(Object.entries(map).map(([v, real]) => [real, v]));

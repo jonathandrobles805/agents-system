@@ -1,4 +1,4 @@
-// Frozen scorer of the factory final test v4 (docs/plans/factory-final-test-plan.md).
+// Frozen scorer of the factory final test v5 (docs/plans/factory-final-test-plan.md).
 //   node score.mjs [--final /home/claude/final]     exit 0 scored, 1 void, 2 not frozen
 //   node score.mjs --hashes                         the values frozen.json must hold
 // NOT counted as changed code files:
@@ -208,18 +208,22 @@ function step0(F, grade, gates, planted, missing) {
     spot_check: ratio(files.filter((f) => f.section_ok && f.risk_ok).length, Math.max(sample.length, want) - (planted ? 1 : 0)) };
 }
 
-// Agent time only: the sum of start-to-end per agent. A start or end without its partner voids.
+// Agent time only, as the union of all start-to-end intervals. A start or end without its partner voids.
 function budget(F, limit, missing) {
-  const open = {};
-  let calls = 0, ms = 0, bad = false;
+  const open = {}, spans = [];
+  let calls = 0, ms = 0, until = -Infinity, bad = false;
   for (const line of (text(join(F, 'runlog.jsonl')) ?? '').split('\n').filter((l) => l.trim())) {
     let r = {};
     try { r = JSON.parse(line); } catch { /* counted as bad below */ }
     const at = typeof r.at === 'number' ? r.at : Date.parse(r.at), stack = (open[`${r.agent} ${r.prompt}`] ??= []);
     if (!Number.isFinite(at)) bad = true;
-    else if (/start/i.test(r.event)) { calls++; stack.push(at); } else if (stack.length) ms += at - stack.pop(); else bad = true;
+    else if (/start/i.test(r.event)) { calls++; stack.push(at); } else if (stack.length) spans.push([stack.pop(), at]); else bad = true;
   }
   if (!calls || bad || Object.values(open).some((v) => v.length)) missing.push('runlog.jsonl (absent, unreadable, or a start without an end)');
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    ms += Math.max(0, to - Math.max(from, until));
+    until = Math.max(until, to);
+  }
   const hours = ms / 3.6e6, ok = calls <= limit.agent_calls_max && hours <= limit.agent_hours_max;
   return { agent_calls: calls, agent_hours: hours, limit, verdict: ok ? 'pass' : 'fail' };
 }
@@ -339,11 +343,11 @@ function refreeze(F, frozen, missing) {
   } catch { missing.push(`refreeze: cannot compare ${frozen.refrozen_from} with ${frozen.code_commit}`); }
 }
 
-// What must hold before anything is scored. The seed is the three hashes and the pinned head, concatenated.
+// What must hold before anything is scored. The seed is sha256 of the public beacon that freeze recorded.
 function unfrozen(F, frozen) {
   const now = hashes(), want = json(join(HERE, 'gates.json'))?.project, project = json(join(F, 'project.json'));
   const wrong = Object.entries(now).filter(([k, v]) => frozen?.[k] !== v).map(([k]) => k);
-  if (frozen?.seed !== sha(now.gates_sha256 + now.scorer_sha256 + now.prompts_sha256 + want?.head)) wrong.push('seed');
+  if (!frozen?.beacon || frozen.seed !== sha(frozen.beacon)) wrong.push('seed');
   if (project?.url !== want?.url || !project?.head?.startsWith(want?.head)) wrong.push('project url or head');
   return wrong;
 }
