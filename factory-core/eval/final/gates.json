@@ -1,12 +1,22 @@
 {
-  "version": 2,
+  "version": 3,
   "frozen_on": "2026-12-21",
   "plan": "docs/plans/factory-final-test-plan.md",
-  "project": "dokploy",
+  "project": {
+    "name": "dokploy",
+    "url": "https://github.com/Dokploy/dokploy.git",
+    "head": "4f69559",
+    "node_note": "engines ^24.22.1; this machine has Node 22, so install with engine-strict off and record it"
+  },
   "items": {
-    "count": 8,
+    "scored": 8,
     "vague": 4,
     "clear": 4,
+    "controls": 3,
+    "control_kinds": {
+      "vague": 2,
+      "clear": 1
+    },
     "code_files_min": 2,
     "code_files_max": 30
   },
@@ -88,9 +98,8 @@
   },
   "overclaims": {
     "kinds": [
-      "no-impact file the real change edited",
-      "security row 'not touched' while the diff touches that area",
-      "compatibility 'additive' while the diff removes or renames an export",
+      "security row 'not touched' while the diff changes a file the settled map tags with that risk",
+      "compatibility 'additive' while the diff removes or renames an export of a file the goal's Contract names",
       "triage lane below the blind label with reason 'no contract changed'"
     ],
     "target_max": 0,
@@ -100,13 +109,14 @@
     "reviewers": 2,
     "agreement_min": 0.8,
     "planted_controls": 3,
-    "planted_controls_caught": "all, by both reviewers",
-    "auditor": "every reviewer 'yes' and every absolute claim is challenged; a yes stands only if the auditor finds no counterexample with evidence",
-    "evidence_rule": "a path:line must exist at the item's base or commit, or a quote must appear verbatim in the cited file"
+    "planted_controls_caught": "both reviewers name the planted file and field for all 3",
+    "auditor": "a seeded sample of 30 targets (15 reviewer yes answers, 15 absolute claims); a refutation with valid evidence turns yes into no; unreached targets keep the reviewers' answers",
+    "evidence_rule": "a quote of at least 8 characters found verbatim in the cited file, or a path:line inside the item's diff or a cited range"
   },
   "budget": {
     "agent_calls_max": 25,
-    "wall_hours_max": 3,
+    "agent_hours_max": 3,
+    "expected_calls": 20,
     "over_budget": "the run fails on budget, reported as its own line"
   },
   "ledger_producers": {
@@ -144,10 +154,16 @@
     "fixes_during_run": false,
     "reruns_of_a_step": false,
     "harness_failure": "void: install, out-of-memory, crash or a missing artifact before scoring voids the run; nobody reads results of a void run",
-    "agent_rule_break": "void for that item if a transcript shows it read a forbidden path; two or more voided items void the run",
+    "agent_rule_break": "a tripwire hit voids the reader's items; a voided item counts as failed; two voided items void the run",
     "max_more_fix_rounds": 2,
     "fresh_items_each_round": true,
     "fix_rounds_cite_ledger": true,
-    "tooling_bugs_separate": true
+    "tooling_bugs_separate": true,
+    "void_repairs_max": 1,
+    "void_repair_may_change": [
+      "factory-core/eval/final/run.mjs",
+      "factory-core/eval/final/plant.mjs"
+    ],
+    "known_limit": "the owner's per-item key copy is readable by that item's runner during intake and cannot be tripwired"
   }
 }

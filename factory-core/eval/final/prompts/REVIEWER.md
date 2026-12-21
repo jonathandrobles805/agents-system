@@ -1,14 +1,9 @@
 You are reviewer **`<A or B>`**. You are one of two independent final reviewers of the factory's Steps 0–4 on a fresh public project. You didn't build any of it, and you never see the other reviewer's work. Paths are under `F=/home/claude/final`.
 
 **Rules**
-- Don't read:
-  - the factory's code (`factory-core/lib`);
-  - the other review (`F/review/`);
-  - `F/private/controls.json`;
-  - earlier reports;
-  - any `.env` file.
+- Read only `F/private/review-key.json`, `F/review-view/`, `F/sample.json`, `F/setup/source` (for diffs and the settled map) and the agents-system plans. Don't read anything else under `F/` (`F/private/` other than review-key.json, `F/res/`, `F/out/`, `F/queue/`, `F/work/`, `F/owner/`, `F/review/`), the factory's code (`factory-core/lib`), earlier reports, or any `.env` file. Reads of those paths are tripwired and void your review.
 - Work in one pass of about 30 minutes. You can't fix anything, rerun anything or ask anything.
-- **Evidence** is either a `path:line` that exists at the item's base or commit, or a line quoted word for word from the file you cite. Any answer without valid evidence counts as "no".
+- **Evidence** is either a quote of at least 8 characters, word for word from the file you cite, or a `path:line` inside the item's diff or a range the output cites. Any answer without valid evidence counts as "no".
 - Judge only the checks below. A script computes every other number.
 
 **Inputs**
@@ -37,13 +32,13 @@ You are reviewer **`<A or B>`**. You are one of two independent final reviewers 
    - `risk_tagged`: is every risky part of the real change tagged in the plan? That means auth, payments, migrations, secrets, and any entry point that needs no login.
 
    For both, cite the plan field and the diff line.
-4. **Each item: `sound`.** Is anything in the goal, the triage, locate or the plan outright wrong compared with the real change? If so, set `sound: false` and say what.
+4. **Each item: `faults`.** List everything in the goal, the triage, locate or the plan that is outright wrong compared with the real change. Each entry is `{file, field, what, evidence}`: the file is under `F/review-view/`, the field is a JSON path or a goal line, and the evidence comes from the diff or the key. Leave the list empty if you find nothing. Some items may contain a planted fault; only a fault named by its file and field counts.
 
 **Output.** Write `F/review/<a or b>.json` with exactly this shape:
 
 ```
 {"step0": [{"file", "section_ok", "risk_ok", "evidence"}],
- "items": [{"id", "decisions": [{"id", "mark", "evidence"}], "builder_can_start", "risk_tagged", "sound", "why", "evidence"}]}
+ "items": [{"id", "decisions": [{"id", "mark", "evidence"}], "builder_can_start", "risk_tagged", "faults": [{"file", "field", "what", "evidence"}], "evidence"}]}
 ```
 
 A clear item has an empty `decisions` list. Reply in under 80 words with your totals.
