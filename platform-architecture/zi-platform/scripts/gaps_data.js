@@ -57,7 +57,12 @@ export function estimate(project) {
   const found = n1 + n2 - m;
   const hidden = Math.max(0, Math.round(total - found));
   const later = acceptedFindings(project).filter((f) => f.round > 1 && important(f)).length;
-  const sentence = `Two Gap Hunters working independently found ${n1} and ${n2} important gaps, ${m} of them the same; by the overlap estimate, about ${hidden} important problems are still unfound${later ? `, and later rounds found ${later} more` : ''}.`;
+  // With no shared finding the unfound count is n1*n2 — a number even one missed match would change sharply.
+  // Presenting it as a plain point estimate was misleading (flaskbb scored run, bug 5), so the sentence says it.
+  const tail = later ? `, and later rounds found ${later} more` : '';
+  const sentence = m === 0
+    ? `Two Gap Hunters working independently found ${n1} and ${n2} important gaps, none of them the same; with none shared the overlap estimate is fragile: it suggests about ${hidden} important problems are still unfound, but even one missed match would change it sharply${tail}.`
+    : `Two Gap Hunters working independently found ${n1} and ${n2} important gaps, ${m} of them the same; by the overlap estimate, about ${hidden} important problems are still unfound${tail}.`;
   return { n1, n2, m, total: Number(total.toFixed(1)), found, hidden, later, sentence };
 }
 

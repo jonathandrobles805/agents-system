@@ -713,6 +713,18 @@ add('G-5', 'The overlap estimate follows Chapman\'s formula and counts only acce
   return { ok: e.n1 === 4 && e.n2 === 3 && e.m === 2 && e.hidden === 1 && zero.hidden === 4 && e.sentence.includes('about 1 important'), detail: `${e.sentence} | ${zero.sentence}` };
 });
 
+add('G-9', 'With no shared finding the estimate sentence says it is fragile; with overlap it stays plain', async () => {
+  // flaskbb bug 5: with m = 0 the unfound count is n1*n2 — a number even one missed match would halve. Presenting
+  // it as a plain point estimate was misleading. The sentence must carry the fragility when there is no overlap.
+  const gaps = await load('gaps.js');
+  const zero = gaps.estimate(huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high'), finding('GAP-1A-2', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'high'), finding('GAP-1B-2', 'high')] }));
+  const some = gaps.estimate(huntedShop(
+    { 'round-1-A.json': [finding('GAP-1A-1', 'high'), finding('GAP-1A-2', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'high'), finding('GAP-1B-2', 'high')] },
+    { matches: [{ a: 'GAP-1A-1', b: 'GAP-1B-1', why: 'same' }], rejected: {} },
+  ));
+  return { ok: zero.m === 0 && zero.sentence.includes('fragile') && some.m === 1 && !some.sentence.includes('fragile'), detail: `${zero.sentence} || ${some.sentence}` };
+});
+
 add('G-6', 'Accepted findings are claims; rejected ones are not', async () => {
   const project = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'low')] }, { matches: [], rejected: { 'GAP-1B-1': { by: 'already_covered', why: 'said', covered_by: 'FACT-001' } } });
   const ids = (await load('verify_claims.js')).collectClaims(project).map((c) => c.id);
