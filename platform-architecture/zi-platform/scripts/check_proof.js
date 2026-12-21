@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isEnvFile, listFiles, readEnv, runGitleaks } from './inspect_project.js';
+import { isEnvFile, isEnvTemplate, listFiles, readEnv, runGitleaks } from './inspect_project.js';
 
 // A statement can move a line or two when it wraps or a comment is added above it. More than that would let a
 // quote from a different part of the file pass.
@@ -69,7 +69,7 @@ function checkCode(project, { label, evidence }, cache, guard) {
   // "./architecture/x" and "architecture//x" name the same folder as "architecture/x".
   const file = path.posix.normalize(raw.replaceAll('\\', '/'));
   if (file === 'architecture' || file.startsWith('architecture/')) return `${label}: cites ${raw}, which the skill wrote. Cite the project's own code.`;
-  if (isEnvFile(file)) return `${label}: cites ${raw}. Never quote a .env file; cite the code that reads the variable instead.`;
+  if (isEnvFile(file) && !isEnvTemplate(file)) return `${label}: cites ${raw}. Never quote a .env file; cite the code that reads the variable instead. (A template such as .env.example may be quoted: it is committed documentation.)`;
   if (guard.notRead.has(file)) return `${label}: cites ${raw}, which is not citable (${guard.notRead.get(file)}).`;
   if (guard.withheld.has(`${file}:${evidence.line}`)) return `${label}: cites ${raw}:${evidence.line}, which holds a secret and is withheld. Cite the code that reads the value instead.`;
   const full = path.join(project, file);
@@ -164,7 +164,7 @@ function committedText(project) {
 
 function secretValues(project) {
   const values = [];
-  for (const file of listFiles(project).filter(isEnvFile)) {
+  for (const file of listFiles(project).filter((x) => isEnvFile(x) && !isEnvTemplate(x))) {
     for (const [name, value] of Object.entries(readEnv(project, file))) {
       for (const line of String(value).split(/\r?\n/)) {
         const v = line.trim();

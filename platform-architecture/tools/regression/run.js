@@ -971,6 +971,27 @@ add('SP-5', 'A test run with a simulated owner may ask every question in one rou
   return { ok: real.some((x) => x.includes('per message')) && !test.some((x) => x.includes('per message')), detail: real.filter((x) => x.includes('per message')).join(' | ') };
 });
 
+add('S-16', 'An env template (.env.example) may be quoted; a real .env file may not', async () => {
+  // Template env files are committed documentation: placeholders by design. In the flaskbb run the Verifier
+  // demanded docker/.env.example:36 as decisive evidence while the proof checker forbade the citation — a
+  // contradiction. Real env files stay forbidden, and every env-family file (templates included) is still
+  // scanned for leaked values, so a real secret pasted into a template is caught anyway.
+  const project = copyProject('shop-api');
+  fs.writeFileSync(path.join(project, '.env.example'), '# copy to .env and fill in\nPROXY_FIX_ENABLED=true\nSECRET_KEY=changeme-placeholder\n');
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), {
+    project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [],
+    facts: [
+      { id: 'FACT-001', statement: 'Proxy handling is documented as configurable.', evidence: [{ type: 'code', file: '.env.example', line: 2, quote: 'PROXY_FIX_ENABLED=true' }] },
+      { id: 'FACT-003', statement: 'The key placeholder is documented.', evidence: [{ type: 'code', file: '.env.example', line: 3, quote: 'SECRET_KEY=changeme-placeholder' }] },
+      { id: 'FACT-002', statement: 'The secret key is set.', evidence: [{ type: 'code', file: '.env', line: 1, quote: 'SECRET_KEY' }] },
+    ],
+  });
+  const proof = (await load('check_proof.js')).checkProof(project, { only: ['phase-1.json'] });
+  const template = proof.problems.filter((x) => x.includes('FACT-001') || x.includes('FACT-003'));
+  const real = proof.problems.filter((x) => x.includes('FACT-002') && x.includes('Never quote'));
+  return { ok: template.length === 0 && real.length === 1, detail: `template: ${template.join(' | ') || 'clean'} // real: ${real.join(' | ') || 'NOT CAUGHT'}` };
+});
+
 add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', async () => {
   const project = copyProject('shop-api');
   const env = { ...process.env, ZI_GITLEAKS: '/nonexistent/gitleaks', PATH: '/usr/bin:/bin' };

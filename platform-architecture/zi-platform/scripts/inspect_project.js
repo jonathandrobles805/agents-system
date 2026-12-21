@@ -120,6 +120,11 @@ export function runGitleaks(folder) {
 // Every name an environment file goes by: .env, .env.production.local, .envrc, app.env.
 export const isEnvFile = (file) => /(^|\/)(\.env(\.[\w.-]+)?|\.envrc|[\w.-]+\.env)$/.test(file);
 
+// Template env files (.env.example, .env.sample, .env.template, .env.dist) are committed documentation, not secret
+// stores: they are read and cited like any other file, and their placeholder values are not scanned as secrets.
+// A real secret pasted into one is still caught by gitleaks and by the map's per-line withholding.
+export const isEnvTemplate = (file) => /(^|\/)\.env\.(example|sample|template|dist)$/.test(file);
+
 // Node's own dotenv parser: quotes, comments after values and values over several lines are read correctly.
 export function readEnv(project, file) {
   try {
@@ -325,7 +330,7 @@ export function buildMap(project) {
   for (const file of fileList) {
     const ext = path.posix.extname(file);
     const entry = { path: file, language: LANGUAGES[ext] ?? (path.posix.basename(file) === 'Dockerfile' ? 'docker' : 'other') };
-    if (isEnvFile(file)) {
+    if (isEnvFile(file) && !isEnvTemplate(file)) {
       entry.language = 'env';
       const text = readText(project, file) ?? '';
       entry.secret_names = Object.keys(readEnv(project, file));

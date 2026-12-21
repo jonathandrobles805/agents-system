@@ -22,6 +22,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { acceptedFindings } from './gaps_data.js';
+import { isEnvFile, isEnvTemplate } from './inspect_project.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Fifteen lines either side shows the surrounding function or block, which is usually what decides a claim.
@@ -284,7 +285,7 @@ export function citationFix(project, item, map) {
   if (!m || quote.length < 6) return null;
   const [, file, lineText] = m;
   const line = Number(lineText);
-  if (path.isAbsolute(file) || file.split('/').includes('..') || file.startsWith('architecture/') || /(^|\/)\.env/.test(file)) return null;
+  if (path.isAbsolute(file) || file.split('/').includes('..') || file.startsWith('architecture/') || (isEnvFile(file) && !isEnvTemplate(file))) return null;
   if (withheldLines(map).has(`${file}:${line}`)) return null;
   const text = lines(project, file);
   if (!text || !String(text[line - 1] ?? '').includes(quote)) return null;
