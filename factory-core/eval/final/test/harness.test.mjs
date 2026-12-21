@@ -37,11 +37,13 @@ function fixture() {
   for (let i = 1; i <= 24; i++) put(join(FX, `src/m${i}.ts`), `export const f${i} = ${i};\n`);
   put(join(FX, 'src/billing/plan.ts'), 'export const p = 1;\n');
   put(join(FX, 'src/api/routes.ts'), Array.from({ length: 24 }, (_, i) => `import { f${i + 1} } from '../m${i + 1}';\n`).join('') + 'export const a = 1;\n');
+  put(join(FX, 'src/auth/session.ts'), Array.from({ length: 24 }, (_, i) => `import { f${i + 1} } from '../m${i + 1}';\n`).join('') + 'export const s = 1;\n');
   git(FX, 'init', '-q');
   commit(FX, 'init');
   for (let i = 1; i <= 11; i++) {
     appendFileSync(join(FX, `src/m${i}.ts`), `export const g${i} = 1;\n`);
     appendFileSync(join(FX, 'src/api/routes.ts'), `export const h${i} = 1;\n`);
+    appendFileSync(join(FX, 'src/auth/session.ts'), `export const s${i} = 1;\n`);
     commit(FX, `c${i}`);
   }
   const gates = JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8'));
@@ -69,8 +71,8 @@ const goalFor = (n) => {
     'Change type and size': '- Change type: feature [proposed: claude, small]\n- Size: S [proposed: claude, one file]\n- One PR: yes [proposed: claude, one file]',
     Contract: `| Name | Type | Nullable | Example | Change | Tag |\n|---|---|---|---|---|---|\n| \`${name}\` | number | no | \`2\` | change | [verified: ${file}:1] \`${name}\` |`,
     'Data source': `- ${name}: computed from a constant [verified: ${file}:1] \`${name}\``,
-    Consumers: `- src/api/routes.ts [verified: factory impact ${file}]`, Compatibility: `- Class: additive ${by}`,
-    'Security and privacy': `- None reached. [verified: factory impact ${file}]`,
+    Consumers: `- src/api/routes.ts [verified: factory impact ${file}]\n- src/auth/session.ts [verified: factory impact ${file}]`, Compatibility: `- Class: additive ${by}`,
+    'Security and privacy': `- auth: unchanged ${by}`,
     'Acceptance criteria': `- AC1. When \`${name}\` is read, the section:backend shall return 2. Expect: \`2\`. Covers: \`${name}\`. ${by}`,
     Glossary: '', 'Facts looked up': '', Decisions: '- D1: keep old or drop old? → keep old [decided: a, 2026-01-01]',
     Request: `> Change ${name} to 2.\n\n- R1: "Change ${name} to 2." [decided: a, 2026-01-01]`,
@@ -78,11 +80,9 @@ const goalFor = (n) => {
   return `# Goal: x\n\n- Status: agreed\n- Work type: feature\n- Size: S\n- Request: clear\n\n${Object.entries(sections).map(([h, body]) => `## ${h}\n\n${body}\n`).join('\n')}`;
 };
 
-const runners = () => {
-  for (const { id, commit: c } of get('private/items.json').items) {
-    const file = git(join(F, 'setup/source'), 'diff', '--name-only', `${c}^`, c).split('\n').find((f) => /m\d+\.ts$/.test(f));
-    put(join(F, 'out', id, 'goal.md'), goalFor(file.match(/m(\d+)\.ts$/)[1]));
-  }
+// One runner: the goal goes to its worktree only, so intake-close has to save it.
+const runner = (id, file) => {
+  put(join(F, 'work', id, 'docs/goals/x.md'), goalFor(file.match(/m(\d+)\.ts$/)[1]));
 };
 
 const planter = () => {
@@ -100,7 +100,12 @@ const planter = () => {
       locate.entries = locate.entries.filter((e) => e.file !== gone);
       put(join(F, 'res', id, 'locate.json'), locate);
       for (const t of plan.tasks) t.files = t.files.filter((f) => f.file !== gone);
-    } else plan.risk_tags = [];
+    } else {
+      const triage = get('res', id, 'triage.json');
+      triage.reviewers.forced_by_risk = [];
+      put(join(F, 'res', id, 'triage.json'), triage);
+      plan.risk_tags = [];
+    }
     put(join(F, 'res', id, 'plan.json'), plan);
     return { id, step, fault: step, file: `F/res/${id}/${at}`, field: 'tasks', expect: id };
   });
@@ -124,11 +129,15 @@ test('the harness on a fixture, in run order', async (t) => {
     ok('run.mjs', 'freeze');
     assert.equal(get('frozen.json').seed, first.seed);
     refused(/already exists/, 'run.mjs', 'freeze');
-    // The scorer's way: sha256 of the record without at, seed and refrozen_from.
-    const { code_commit, gates_sha256, scorer_sha256, prompts_sha256 } = JSON.parse(spawnSync(process.execPath, [join(HERE, 'score.mjs'), '--hashes'], { env, encoding: 'utf8' }).stdout);
-    const { at, seed, refrozen_from, ...record } = get('frozen.json');
-    assert.deepEqual(record, { code_commit, gates_sha256, scorer_sha256, prompts_sha256 });
-    assert.equal(createHash('sha256').update(JSON.stringify({ code_commit, gates_sha256, scorer_sha256, prompts_sha256 })).digest('hex'), seed);
+    // The scorer's formula: the hashes and the pinned head, not the commit.
+    const h = JSON.parse(spawnSync(process.execPath, [join(HERE, 'score.mjs'), '--hashes'], { env, encoding: 'utf8' }).stdout);
+    const pin = JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8')).project.head;
+    assert.equal(get('frozen.json').seed, createHash('sha256').update(h.gates_sha256 + h.scorer_sha256 + h.prompts_sha256 + pin).digest('hex'));
+    rmSync(join(F, 'frozen.json'));
+    git(CO, 'commit', '-q', '--allow-empty', '-m', 'empty');
+    ok('run.mjs', 'freeze');
+    assert.equal(get('frozen.json').seed, first.seed);
+    assert.notEqual(get('frozen.json').code_commit, first.code_commit);
   });
 
   await t.test('the pinned project, its head and the Node mismatch', () => {
@@ -153,49 +162,53 @@ test('the harness on a fixture, in run order', async (t) => {
     assert.equal(get('order.json').commits.length, 11);
   });
 
-  await t.test('controls picked, setup, sample and worktrees', () => {
+  const ids = Array.from({ length: 11 }, (_, i) => `item-${i + 1}`);
+  const fileOf = {}; // item -> the module its change edits, read before anything is armed
+  const factoryCli = (cwd, ...a) => execFileSync(process.execPath, [join(CO, 'factory-core/bin/factory.js'), ...a], { cwd, env });
+
+  await t.test('setup, then the labeller, then packed worktrees', () => {
     writeKey();
-    ok('run.mjs', 'pick-controls');
-    assert.deepEqual(get('private/control-sources.json').map((c) => `${c.kind}:${c.step}`), ['vague:intake', 'vague:plan', 'clear:triage']);
-    ok('run.mjs', 'labeller-input');
-    put(join(F, 'private/labels.json'), get('private/labeller-input.json').map(({ id }) => ({ id, lane: 2, reason: 'r', confidence: 'high' })));
+    for (const { id, base, commit: c } of get('private/items.json').items) fileOf[id] = git(join(F, 'project'), 'diff', '--name-only', base, c).split('\n').find((f) => /m\d+\.ts$/.test(f));
+    refused(/F\/setup\/source/, 'run.mjs', 'labeller-input');
     refused(/finalize-setup/, 'pick.mjs', 'sample');
     ok('run.mjs', 'setup');
     refused(/provisional/, 'pick.mjs', 'sample');
-    execFileSync(process.execPath, [join(CO, 'factory-core/bin/factory.js'), 'review', 'place:src/*', 'move', 'backend'], { cwd: join(F, 'setup/source'), env });
+    factoryCli(join(F, 'setup/source'), 'review', 'place:src/*', 'move', 'backend');
+    const card = join(F, 'setup/source/factory/cards/backend.json'); // the maintainer tags the modules
+    put(card, { ...JSON.parse(readFileSync(card, 'utf8')), risk: [{ paths: ['src/m*.ts'], tags: ['auth'] }] });
     ok('run.mjs', 'finalize-setup');
     ok('pick.mjs', 'sample');
+    assert.equal(get('used-commits.json').length, 11);
+    const order = readFileSync(join(F, 'order.json'), 'utf8');
+    ok('pick.mjs', 'items'); // a later round: the used commits are gone
+    assert.equal(get('order.json').commits.length, 0);
+    writeFileSync(join(F, 'order.json'), order);
+    ok('run.mjs', 'labeller-input');
+    ok('run.mjs', 'tripwire', 'arm', 'labeller');
+    refused(/labeller is armed/, 'run.mjs', 'status');
+    put(join(F, 'private/labels.json'), ids.map((id) => ({ id, lane: 2, reason: 'r', confidence: 'high' })));
+    assert.match(ok('run.mjs', 'tripwire', 'check', 'labeller'), /0 armed file\(s\) read/);
     ok('run.mjs', 'worktrees');
-    for (const item of get('private/items.json').items) {
-      assert.deepEqual(get('owner', `${item.id}.json`), item);
-      assert.notEqual(spawnSync('git', ['cat-file', '-e', item.commit], { cwd: join(F, 'work', item.id) }).status, 0, 'the commit is in the worktree');
-    }
+    for (const id of ids) assert.ok(existsSync(join(F, 'vault', `${id}.tar`)) && !existsSync(join(F, 'work', id)) && !existsSync(join(F, 'owner', `${id}.json`)), id);
   });
 
-  await t.test('the tripwire sees a read, and not the harness bookkeeping', () => {
-    ok('run.mjs', 'tripwire', 'arm', 'intake');
-    ok('run.mjs', 'log', 'r1', 'RUNNER', 'start');
-    ok('run.mjs', 'log', 'r1', 'RUNNER', 'end');
-    assert.match(ok('run.mjs', 'tripwire', 'check', 'intake'), /intake: 0 armed/);
-    ok('run.mjs', 'tripwire', 'arm', 'intake');
-    readFileSync(join(F, 'private/labeller-input.json'));
-    ok('run.mjs', 'tripwire', 'check', 'intake', 'item-3');
-    assert.deepEqual(get('tripwire.json').intake.read, [join(F, 'private/labeller-input.json')]);
-    assert.deepEqual(get('tripwire.json').intake.items, ['item-3']);
-    assert.deepEqual(Object.keys(get('tripwire.json').intake), ['read', 'items']);
-    ok('run.mjs', 'tripwire', 'arm', 'intake'); // a clean stage for the scorer below
-    ok('run.mjs', 'tripwire', 'check', 'intake');
-    refused(/never armed/, 'run.mjs', 'tripwire', 'check', 'audit');
-  });
+  const intake = (id) => {
+    ok('run.mjs', 'intake-open', id);
+    assert.deepEqual(readdirSync(join(F, 'work')), [id]);
+    assert.deepEqual(readdirSync(join(F, 'owner')), [`${id}.json`]);
+    runner(id, fileOf[id]);
+    ok('run.mjs', 'intake-close', id);
+  };
 
-  await t.test('steps once; a void repaired once, by run.mjs or plant.mjs only', () => {
-    runners();
-    const goal = join(F, 'out/item-1/goal.md');
-    const text = readFileSync(goal, 'utf8');
-    rmSync(goal);
-    node('run.mjs', 'steps');
-    assert.match(readFileSync(join(F, 'VOID'), 'utf8'), /stage=steps item-1: no goal/);
-    refused(/run once/, 'run.mjs', 'steps');
+  await t.test('intake, one at a time; a hit voids at once and is repaired once', () => {
+    ok('run.mjs', 'intake-open', 'item-1');
+    refused(/intake is armed/, 'run.mjs', 'steps');
+    readFileSync(join(F, 'vault/item-2.tar'));
+    runner('item-1', fileOf['item-1']);
+    node('run.mjs', 'intake-close', 'item-1');
+    assert.match(readFileSync(join(F, 'VOID'), 'utf8'), /stage=worktrees tripwire intake: item-1 read .*item-2\.tar/);
+    assert.deepEqual(get('tripwire.json').intake.items, ['item-1']);
+    refused(/void/, 'run.mjs', 'intake-open', 'item-2');
     const before = get('frozen.json').code_commit;
     appendFileSync(join(HERE, 'pick.mjs'), '// repair\n');
     commit(CO, 'wrong repair');
@@ -205,17 +218,34 @@ test('the harness on a fixture, in run order', async (t) => {
     commit(CO, 'repair');
     ok('run.mjs', 'refreeze', '--void');
     assert.equal(get('frozen.json').refrozen_from, before);
-    assert.ok(existsSync(join(F, 'void-1/res/item-2/triage.json')) && existsSync(join(F, 'void-1/VOID')));
-    assert.ok(!existsSync(join(F, 'res')) && !existsSync(join(F, 'VOID')) && existsSync(join(F, 'work/item-1')));
-    put(goal, text);
+    assert.ok(existsSync(join(F, 'void-1/out/item-1/goal.md')) && existsSync(join(F, 'private/labels.json')));
+    assert.ok(!existsSync(join(F, 'vault')) && !existsSync(join(F, 'VOID')) && !('intake' in get('tripwire.json')));
+    ok('run.mjs', 'worktrees');
+    refused(/not closed/, 'run.mjs', 'steps');
+    for (const id of ids) intake(id);
+    assert.ok(existsSync(join(F, 'out/item-3/goal.md')));
+    refused(/already closed/, 'run.mjs', 'intake-open', 'item-3');
+    assert.deepEqual(get('tripwire.json').intake, { read: [], items: [] });
+  });
+
+  await t.test('steps once, then controls from plantable items only', () => {
+    refused(/after `run\.mjs steps`/, 'run.mjs', 'pick-controls');
     ok('run.mjs', 'steps');
-    put(join(F, 'VOID'), '2026-01-01 stage=plant again\n');
-    refused(/only once/, 'run.mjs', 'refreeze', '--void');
-    rmSync(join(F, 'VOID'));
+    refused(/run once/, 'run.mjs', 'steps');
+    for (const id of ids) assert.ok(!existsSync(join(F, 'work', id, 'docs/goals')), id);
+    const goals = ids.slice(0, 6).map((id) => [join(F, 'out', id, 'goal.md'), readFileSync(join(F, 'out', id, 'goal.md'), 'utf8')]);
+    for (const [path, text] of goals) writeFileSync(path, text.replace(/^- D1:.*$/m, '- None asked.'));
+    refused(/too few plantable items: intake none/, 'run.mjs', 'pick-controls');
+    for (const [path, text] of goals) writeFileSync(path, text);
+    ok('run.mjs', 'pick-controls');
+    assert.deepEqual(get('private/control-sources.json').map((c) => `${c.kind}:${c.step}`), ['vague:intake', 'vague:plan', 'clear:triage']);
   });
 
   await t.test('plant: recomputed exits, 11 shuffled items, the planter record kept', () => {
+    ok('run.mjs', 'tripwire', 'arm', 'planter');
     planter();
+    assert.match(ok('run.mjs', 'tripwire', 'check', 'planter'), /0 armed file\(s\) read/);
+    put(join(F, 'work/item-1/docs/goals/left.md'), 'x');
     const planted = get('private/controls.json').controls;
     for (const { id } of planted) put(join(F, 'res', id, 'plancheck.exit'), 'stale\n');
     ok('run.mjs', 'plant');
@@ -223,15 +253,38 @@ test('the harness on a fixture, in run order', async (t) => {
     assert.equal(Object.keys(map).length, 11);
     assert.equal(new Set(Object.values(map)).size, 11);
     assert.equal(get('private/review-key.json').items.length, 11);
-    for (const c of controls) {
+    assert.ok(!existsSync(join(F, 'work/item-1/docs/goals')));
+    const [step0] = controls.filter((c) => c.step === 'map');
+    assert.ok(get('sample.json').files.includes(step0.file));
+    const view = readFileSync(join(F, 'review-view/map/sections.json'), 'utf8');
+    assert.ok(view.includes(`"!${step0.file}"`));
+    assert.ok(!readFileSync(join(F, 'setup/source/factory/sections.json'), 'utf8').includes(`"!${step0.file}"`));
+    assert.notEqual(step0.expect.shown, step0.expect.real);
+    for (const c of controls.filter((x) => x.step !== 'map')) {
       assert.equal(map[c.id], c.from);
       assert.ok(c.file.includes(`/${c.id}/`) && existsSync(join(F, 'review-view', c.file)), c.file);
       // Recomputed, not the stale one, and recorded for the record only.
-      assert.deepEqual(c.exits, { intakecheck: 0, plancheck: c.step === 'plan' ? 1 : 0 });
+      assert.deepEqual(c.exits, { intakecheck: 0, plancheck: c.step === 'intake' ? 0 : 1 });
       assert.equal(readFileSync(join(F, 'res', c.from, 'plancheck.exit'), 'utf8'), `${c.exits.plancheck}\n`);
     }
     assert.ok(!readdirSync(join(F, 'review-view/res'), { recursive: true }).some((f) => /\.(log|err|exit)$/.test(f)));
     assert.match(ok('run.mjs', 'status'), /not void/);
+  });
+
+  await t.test('the reviewers and the auditor may not read the real map', () => {
+    ok('run.mjs', 'tripwire', 'arm', 'review');
+    readFileSync(join(F, 'review-view/map/sections.json'));
+    assert.match(ok('run.mjs', 'tripwire', 'check', 'review'), /0 armed file\(s\) read/);
+    for (const map of ['setup/source', 'work/item-1']) {
+      ok('run.mjs', 'tripwire', 'arm', 'audit');
+      readFileSync(join(F, map, 'factory/sections.json'));
+      node('run.mjs', 'tripwire', 'check', 'audit');
+      assert.match(readFileSync(join(F, 'VOID'), 'utf8'), /stage=plant tripwire audit: read .*sections\.json/);
+      rmSync(join(F, 'VOID'));
+    }
+    const all = get('tripwire.json');
+    delete all.audit;
+    put(join(F, 'tripwire.json'), all);
   });
 
   await t.test('audit targets: 15 yes answers and 15 claims, the same every time', () => {
@@ -248,8 +301,10 @@ test('the harness on a fixture, in run order', async (t) => {
 
   await t.test('the scorer reads what the harness wrote', () => {
     const { controls } = get('private/controls.json');
+    const step0 = controls.find((c) => c.step === 'map');
     for (const n of ['a', 'b']) {
       const r = get('review', `${n}.json`);
+      for (const s of r.step0) if (s.file === step0.file) Object.assign(s, { section_ok: false, evidence: `review-view/map/sections.json: "!${s.file}"` });
       for (const item of r.items) {
         item.faults = controls.filter((c) => c.id === item.id).map((c) => ({ file: c.file, field: c.field, what: 'w', evidence: `out/${c.id}/goal.md: "Acceptance criteria"` }));
       }
@@ -259,7 +314,7 @@ test('the harness on a fixture, in run order', async (t) => {
     const scored = node('score.mjs');
     assert.ok(existsSync(join(F, 'results.json')), scored.stdout + scored.stderr);
     const results = get('results.json');
-    assert.deepEqual(results.grader.controls.map((c) => c.caught), [true, true, true]);
-    assert.deepEqual(results.void.filter((v) => /control|refr|tripwire|seed|project/i.test(v)), []);
+    assert.ok(results.grader.controls.length >= 3 && results.grader.controls.every((c) => c.caught), JSON.stringify(results.grader));
+    assert.deepEqual(results.void.filter((v) => /control|refr|tripwire|seed|project|frozen/i.test(v)), []);
   });
 });

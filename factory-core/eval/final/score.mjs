@@ -1,4 +1,4 @@
-// Frozen scorer of the factory final test v3 (docs/plans/factory-final-test-plan.md).
+// Frozen scorer of the factory final test v4 (docs/plans/factory-final-test-plan.md).
 //   node score.mjs [--final /home/claude/final]     exit 0 scored, 1 void, 2 not frozen
 //   node score.mjs --hashes                         the values frozen.json must hold
 // NOT counted as changed code files:
@@ -20,7 +20,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha, git, text, json, has, ratio, amount, median, pooled, realChange, evidenceChecker, riskRules, overclaims, report } from './score-helpers.mjs';
 
-const HELPERS_SHA256 = '0b5ca575e901586d2cf5f4eba58b851bfc60547e8e223f145fcd78a3c7b52c7e';
+const HELPERS_SHA256 = 'bc5abf18d12bc600f8bf8d3b3d83d314d8f89a4c0f25a5f823043d95dd18ea41';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const hashes = () => ({
   code_commit: git(HERE, 'rev-parse', 'HEAD').trim(),
@@ -34,13 +34,16 @@ function graders(F, views, valid, missing) {
   const load = (p) => json(join(F, p)) ?? (missing.push(p), null);
   const reviews = { a: load('review/a.json'), b: load('review/b.json') };
   const sampled = new Set((load('review/audit-targets.json') ?? []).map((t) => t.target ?? t));
+  const audit = load('review/audit.json') ?? [];
   // whose evidence an audit target is about: [real id, view id]
   const about = (target) => {
     const entry = target.match(/^([ab]):items\[(\d+)\]/);
     const view = entry ? reviews[entry[1]]?.items?.[entry[2]]?.id : target.match(/^claim:([^:]+):/)?.[1];
     return [views[view], view];
   };
-  const refutations = (load('review/audit.json') ?? []).filter((x) => sampled.has(x.target) && x.upheld === false && valid([x.evidence, x.counterexample], ...about(x.target)));
+  const answers = audit.filter((x) => sampled.has(x.target) && typeof x.upheld === 'boolean' && valid([x.evidence, x.counterexample], ...about(x.target)));
+  const refutations = answers.filter((x) => x.upheld === false);
+  const coverage = { answered: new Set(answers.map((x) => x.target)).size, targets: sampled.size };
   const stands = (...targets) => !refutations.some((x) => targets.includes(x.target));
   const item = (who, view, real) => {
     const i = reviews[who]?.items?.findIndex((r) => r.id === view) ?? -1;
@@ -66,7 +69,9 @@ function graders(F, views, valid, missing) {
       return [k, { raw, ok: raw && stands(at, `${at}.${k}`) }];
     }));
   };
-  return { item, file, refutations, about };
+  // the Step 0 control: a plain, evidenced "wrong section"
+  const flagged = (who, name) => !!reviews[who]?.step0?.some((r) => r.file === name && r.section_ok === false && valid(r.evidence));
+  return { item, file, flagged, refutations, about, coverage };
 }
 
 // A control is caught only when both reviewers name its planted file and field in faults[].
@@ -81,7 +86,7 @@ function names(fault, control) {
   return got === want || got.startsWith(`${want}.`) || goalLine;
 }
 function controlResults(plant, grade, valid, want, voided, missing) {
-  const list = plant?.controls ?? [];
+  const list = (plant?.controls ?? []).filter((c) => c.step !== 'map');
   if (list.length !== want) missing.push(`controls.json: ${list.length} of ${want} controls`);
   return list.map((c) => {
     if (plant.map?.[c.id] !== c.from) missing.push(`controls.json: ${c.id} is not mapped to ${c.from}`);
@@ -142,7 +147,7 @@ function scoreItem(F, { clone, item, label, view, grade, valid, rules }, missing
   const questions = [...new Set(names.map((n) => n.match(/^(.+)\.(q\.txt|meta\.json)$/)?.[1]).filter(Boolean))]
     .map((n) => {
       const meta = json(join(queue, `${n}.meta.json`)) ?? (miss(`queue ${n}.meta.json`), {});
-      return { n, kind: meta.kind === 'code' && !valid(meta.evidence, id) ? 'code, no valid evidence' : meta.kind };
+      return { n, kind: meta.kind, unevidenced: meta.kind === 'code' && !valid(meta.evidence, id) }; // still counts as code
     });
   const a = grade.item('a', view, id), b = grade.item('b', view, id), answers = [];
   const both = (name) => { const x = a.field(name), y = b.field(name); answers.push([x.raw, y.raw]); return x.ok && y.ok; };
@@ -160,7 +165,7 @@ function scoreItem(F, { clone, item, label, view, grade, valid, rules }, missing
     intake: {
       recall: ratio(decisions.filter((d) => d.as_key).length, decisions.length), decisions,
       code_answerable: ratio(questions.filter((q) => q.kind === 'code').length, questions.length),
-      questions: questions.map((q) => ({ n: q.n, kind: q.kind })), check_passes: goal !== null && intakeExit,
+      questions, check_passes: goal !== null && intakeExit,
     },
     triage: { label: label ?? null, lane: triage?.lane ?? null },
     locate: {
@@ -176,24 +181,31 @@ function scoreItem(F, { clone, item, label, view, grade, valid, rules }, missing
       builder_can_start: builder, risk_tagged: risk, risk_tags: planTags, triage_tags: triageTags,
       tags_equal: !!plan?.risk_tags && !!triage?.reviewers && String(planTags) === String(triageTags), // reported, not gated
     },
-    overclaims: overclaims({ clone, item, real, goal, triage, label, rules }),
+    overclaims: overclaims({ clone, item, real, planned: real.filter((f) => cls(f) <= 1), goal, triage, label, rules }),
     findings: ['a', 'b'].flatMap((who) => (grade.item(who, view, id).entry?.faults ?? []).map((f) => ({ who, ...f }))),
   };
 }
 
-function step0(F, grade, gates, missing) {
+function mapControl(plant, grade, sample, missing) {
+  const found = (plant?.controls ?? []).filter((c) => c.step === 'map');
+  if (found.length !== 1 || !sample.includes(found[0].file)) { missing.push('controls.json: needs one map control on a sampled file'); return null; }
+  const by = { a: grade.flagged('a', found[0].file), b: grade.flagged('b', found[0].file) };
+  return { id: 'map', from: found[0].file, step: '0_map', caught: by.a && by.b, by };
+}
+
+function step0(F, grade, gates, planted, missing) {
   const sample = json(join(F, 'sample.json'))?.files ?? [], want = gates.steps['0_map'].target.spot_check_files;
   if (sample.length !== want) missing.push(`sample.json: ${sample.length} of ${want} files`);
   const answers = [];
-  const files = sample.map((file) => {
+  const files = sample.filter((file) => file !== planted).map((file) => {
     const a = grade.file('a', file), b = grade.file('b', file);
     for (const k of ['section_ok', 'risk_ok']) answers.push([a[k].raw, b[k].raw]);
     return { file, section_ok: a.section_ok.ok && b.section_ok.ok, risk_ok: a.risk_ok.ok && b.risk_ok.ok };
   });
   const s = json(join(F, 'setup', 'summary.json')) ?? {};
   for (const k of ['first_review_items', 'unowned_files', 'exit']) if (!Number.isInteger(s[k])) missing.push(`setup/summary.json ${k}`);
-  return { unowned_files: s.unowned_files ?? null, first_review_items: s.first_review_items ?? null, setup_exit: s.exit ?? null, files, answers,
-    spot_check: ratio(files.filter((f) => f.section_ok && f.risk_ok).length, Math.max(sample.length, want)) };
+  return { unowned_files: s.unowned_files ?? null, first_review_items: s.first_review_items ?? null, setup_exit: s.exit ?? null, files, answers, sampled: sample.length,
+    spot_check: ratio(files.filter((f) => f.section_ok && f.risk_ok).length, Math.max(sample.length, want) - (planted ? 1 : 0)) };
 }
 
 // Agent time only: the sum of start-to-end per agent. A start or end without its partner voids.
@@ -282,7 +294,10 @@ function ledger(gates, items, map, claims, grade) {
   const focus = gates.steps['3_locate'].target.focus_median_max;
   for (const i of items) {
     for (const d of i.intake.decisions) if (!d.as_key) add('1_intake', i.id, 'outcome_recall', `${d.id}: a=${d.a}, b=${d.b}`);
-    for (const q of i.intake.questions) if (q.kind === 'code') add('1_intake', i.id, 'code_answerable', `queue/${i.id}/${q.n}.q.txt`);
+    for (const q of i.intake.questions) {
+      if (q.kind === 'code') add('1_intake', i.id, 'code_answerable', `queue/${i.id}/${q.n}.q.txt`);
+      if (q.unevidenced) add('1_intake', i.id, 'code_answer_evidence', `queue/${i.id}/${q.n}.meta.json: no valid evidence`);
+    }
     if (i.kind === 'clear' && i.intake.questions.length > gates.steps['1_intake'].target.clear_item_questions_max) add('1_intake', i.id, 'clear_item_questions', `${i.intake.questions.length} questions`);
     if (!i.intake.check_passes) add('1_intake', i.id, 'goal_check', `res/${i.id}/intakecheck.exit`);
     if (i.triage.lane !== i.triage.label) add('2_triage', i.id, 'agreement', `lane ${i.triage.lane}, label ${i.triage.label}`);
@@ -324,13 +339,11 @@ function refreeze(F, frozen, missing) {
   } catch { missing.push(`refreeze: cannot compare ${frozen.refrozen_from} with ${frozen.code_commit}`); }
 }
 
-// What must hold before anything is scored. The seed leaves out `at`; a refreeze keeps the first freeze's seed.
+// What must hold before anything is scored. The seed is the three hashes and the pinned head, concatenated.
 function unfrozen(F, frozen) {
-  const wrong = Object.entries(hashes()).filter(([k, v]) => frozen?.[k] !== v).map(([k]) => k);
-  const { at, seed, refrozen_from: from, ...record } = frozen ?? {};
-  if (from) record.code_commit = from;
-  if (seed !== sha(JSON.stringify(record))) wrong.push('seed');
-  const want = json(join(HERE, 'gates.json'))?.project, project = json(join(F, 'project.json'));
+  const now = hashes(), want = json(join(HERE, 'gates.json'))?.project, project = json(join(F, 'project.json'));
+  const wrong = Object.entries(now).filter(([k, v]) => frozen?.[k] !== v).map(([k]) => k);
+  if (frozen?.seed !== sha(now.gates_sha256 + now.scorer_sha256 + now.prompts_sha256 + want?.head)) wrong.push('seed');
   if (project?.url !== want?.url || !project?.head?.startsWith(want?.head)) wrong.push('project url or head');
   return wrong;
 }
@@ -352,18 +365,21 @@ export function score(F) {
   const all = truth.map((item) => scoreItem(F, { clone, item, label: labels?.find((l) => l.id === item.id)?.lane, view: viewOf(item.id), grade, valid, rules }, missing));
   const clearMax = gates.steps['1_intake'].target.clear_item_questions_max;
   const items = all.filter((i) => !sources.includes(i.id)).map((i) => (voided.has(i.id) ? failed(i, clearMax) : i));
-  const map = step0(F, grade, gates, missing);
-  const controls = controlResults(plant, grade, valid, gates.grader.planted_controls, voided, missing);
+  const onMap = mapControl(plant, grade, json(join(F, 'sample.json'))?.files ?? [], missing);
+  const map = step0(F, grade, gates, onMap?.from, missing);
+  const controls = [...controlResults(plant, grade, valid, gates.grader.planted_controls, voided, missing), ...(onMap ? [onMap] : [])];
   const answers = [...map.answers, ...items.flatMap((i) => i.answers)];
   const agreement = ratio(answers.filter(([a, b]) => a === b).length, answers.length);
   const agreed = atLeast(agreement.value, gates.grader.agreement_min);
-  const blocked = new Set(!agreed ? AI_STEPS : controls.filter((c) => !c.caught).map((c) => c.step));
+  const audit = { ...grade.coverage, answered_min: gates.grader.auditor_answered_min };
+  const audited = audit.answered >= audit.answered_min;
+  const blocked = new Set(!agreed || !audited ? AI_STEPS : controls.filter((c) => !c.caught).map((c) => c.step));
 
   const count = (test) => ratio(items.filter(test).length, items.length);
   const per = (step, key) => pooled(items.map((i) => i[step][key]));
   const totals = {
     unowned_files: amount(map.unowned_files), setup_exit: amount(map.setup_exit), first_review_items: amount(map.first_review_items),
-    spot_check: map.spot_check, spot_check_files: amount(map.files.length),
+    spot_check: map.spot_check, spot_check_files: amount(map.sampled),
     outcome_recall: per('intake', 'recall'), code_answerable: per('intake', 'code_answerable'),
     clear_item_questions: amount(Math.max(0, ...items.filter((i) => i.kind === 'clear').map((i) => i.intake.questions.length))),
     goals_passing: count((i) => i.intake.check_passes),
@@ -398,7 +414,7 @@ export function score(F) {
   const verdict = voids.length ? 'void' : verdicts.includes('fail') ? 'fail' : verdicts.includes('ready with limits') ? 'ready with limits' : 'pass';
   return {
     verdict, void: voids, voided: [...voided.values()], steps, overclaims: claimed, budget: spent,
-    grader: { agreement, agreement_min: gates.grader.agreement_min, controls, barred_steps: [...blocked] },
+    grader: { agreement, agreement_min: gates.grader.agreement_min, auditor: audit, controls, barred_steps: [...blocked].sort() },
     totals, step0: map, items, ledger: ledger(gates, items, map, claims, grade), tooling_bugs: json(join(F, 'tooling-bugs.json')) ?? [],
   };
 }

@@ -116,10 +116,10 @@ export function riskRules(dir) {
   return names.flatMap((n) => json(join(dir, n))?.risk ?? []).flatMap((r) => r.tags.flatMap((tag) => r.paths.map((p) => ({ tag, re: globRe(p) }))));
 }
 const UNTOUCHED = /not touched|untouched|unchanged|no change|not affected|touches no|leaves? [^.]*alone|^\s*none\b/i;
-export function overclaims({ clone, item, real, goal, triage, label, rules }) {
+export function overclaims({ clone, item, real, planned, goal, triage, label, rules }) {
   const found = [], add = (step, kind, evidence) => found.push({ step, item: item.id, kind, evidence });
   const section = (name) => goal?.split(/^## /m).find((s) => s.startsWith(name)) ?? '';
-  const touched = (tag) => real.flatMap((f) => [f.file, f.old]).find((p) => rules.some((r) => r.tag === tag && r.re.test(p)));
+  const touched = (tag, files) => files.flatMap((f) => [f.file, f.old]).find((p) => rules.some((r) => r.tag === tag && r.re.test(p)));
   const claimed = new Map(); // tag -> [step, where it was claimed]
   const forced = (triage?.reviewers?.forced_by_risk ?? []).map((r) => r.tag);
   for (const r of triage?.reasons ?? []) {
@@ -130,7 +130,11 @@ export function overclaims({ clone, item, real, goal, triage, label, rules }) {
     const tag = ['auth', 'payments', 'migrations', 'secrets'].find((t) => row.toLowerCase().startsWith(t.slice(0, 4)));
     if (tag && UNTOUCHED.test(value)) claimed.set(tag, ['1_intake', 'goal']);
   }
-  for (const [tag, [step, who]] of claimed) if (touched(tag)) add(step, `${who} says ${tag} is not touched`, touched(tag));
+  for (const [tag, [step, who]] of claimed) {
+    // triage speaks of the files it planned to touch (Must/Should), so a locate miss is not counted twice
+    const hit = touched(tag, who === 'triage' ? planned : real);
+    if (hit) add(step, `${who} says ${tag} is not touched`, hit);
+  }
   if (/^- Class: *additive/m.test(section('Compatibility'))) {
     const named = section('Contract').match(/[\w@.\-[\]()/]+\.[cm]?[jt]sx?\b/g) ?? [];
     const gone = removedExports(clone, item, real.filter((f) => named.includes(f.old) || named.includes(f.file)));
@@ -163,6 +167,7 @@ export function report(r) {
     `- overclaims: ${r.overclaims.verdict} (${r.overclaims.count}; target ${r.overclaims.target_max}, baseline ${r.overclaims.baseline_max})`,
     `- budget: ${r.budget.verdict} (${r.budget.agent_calls} agent calls, ${num(r.budget.agent_hours)} agent hours)`,
     `- grader: agreement ${raw(g.agreement)}, controls caught ${g.controls.filter((c) => c.caught).length}/${g.controls.length}, AI-graded gates barred in: ${list(g.barred_steps)}`];
+  if (g.auditor.answered < g.auditor.answered_min) out.push(`- the auditor answered only ${g.auditor.answered} of ${g.auditor.targets} targets with valid evidence (minimum ${g.auditor.answered_min}), so no AI-graded gate can pass`);
   if (r.void.length) out.push('', '## Void: these numbers are not a result', '', ...r.void.map((m) => `- ${m}`));
   if (r.voided.length) out.push('', '## Voided items, counted as failed', '', ...r.voided.map((v) => `- ${v.id}: ${v.reason}`));
   for (const [name, s] of Object.entries(r.steps)) {

@@ -115,11 +115,13 @@ function items() {
   // Renames count once, under the new path.
   const log = git(p.clone, 'log', p.head, '--no-color', '--first-parent', '--diff-merges=first-parent', '--find-renames', '--name-only', '--format=%x01%H%x02%P%x02%cI%x02%s');
   const commits = [];
+  // Commits an earlier round used are never picked again (rule 6).
+  const used = new Set(existsSync(join(F, 'used-commits.json')) ? json('used-commits.json') : []);
   for (const block of log.split('\x01').filter(Boolean)) {
     const [header, ...names] = block.split('\n');
     const [commit, parents, date, subject] = header.split('\x02');
     const files = names.filter((f) => f && isCode(f)).length;
-    if (parents && new Date(date) >= since && files >= min && files <= max) commits.push({ commit, base: parents.split(' ')[0], date, files, subject });
+    if (parents && !used.has(commit) && new Date(date) >= since && files >= min && files <= max) commits.push({ commit, base: parents.split(' ')[0], date, files, subject });
   }
   commits.sort((a, b) => (a.commit < b.commit ? -1 : 1));
   save('order.json', { seed, commits: shuffle(commits, (c) => c.commit) });

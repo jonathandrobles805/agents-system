@@ -78,10 +78,15 @@ const outputs = () => ({
 });
 const answer = (id, decisions) => ({ id, decisions, builder_can_start: true, risk_tagged: true, faults: [], evidence: 'src/a.ts:10' });
 const named = (c) => ({ file: `${PLANTED[c.step].file}/${view(c.id)}/${PLANTED[c.step].name}`, field: PLANTED[c.step].field, what: 'wrong', evidence: 'src/a.ts:10' });
+const PLANTED_FILE = SAMPLE[0];
+function audited() {
+  const targets = [...ALL.map((_, i) => `a:items[${i}].builder_can_start`), ...ALL.map((_, i) => `a:items[${i}].risk_tagged`), ...SAMPLE.slice(1, 9).map((_, i) => `a:step0[${i + 1}].section_ok`)];
+  return { targets, audit: targets.map((target) => ({ target, upheld: true, evidence: 'src/a.ts:10' })) };
+}
 function world() {
   const items = Object.fromEntries(ALL.map((id) => [id, { ...outputs(), questions: kindOf(id) === 'vague' ? ['decision'] : [] }]));
   const review = () => ({
-    step0: SAMPLE.map((file) => ({ file, section_ok: true, risk_ok: true, evidence: `${file} "const sampled = true;"` })),
+    step0: SAMPLE.map((file) => ({ file, section_ok: file !== PLANTED_FILE, risk_ok: true, evidence: `${file} "const sampled = true;"` })),
     items: ALL.map((id) => ({
       ...answer(view(id), kindOf(id) === 'vague' ? [{ id: 'D1', mark: 'as-key', evidence: 'goal.md: "- auth: admins only"' }] : []),
       faults: SOURCES.filter((c) => c.id === id).map(named),
@@ -93,10 +98,10 @@ function world() {
     skipped: [], order: COMMITS.slice(0, 11).map((commit) => ({ commit, base: BASE })),
     labels: ALL.map((id) => ({ id, lane: 2 })),
     reviews: { a: review(), b: review() },
-    targets: [], audit: [],
+    ...audited(),
     controls: {
       map: Object.fromEntries(ALL.map((id) => [view(id), id])),
-      controls: SOURCES.map((c) => ({ id: view(c.id), from: c.id, step: c.step, fault: 'x', file: `${PLANTED[c.step].file}/${c.id}/${PLANTED[c.step].name}`, field: PLANTED[c.step].field, expect: 'x' })),
+      controls: SOURCES.map((c) => ({ id: view(c.id), from: c.id, step: c.step, fault: 'x', file: `${PLANTED[c.step].file}/${c.id}/${PLANTED[c.step].name}`, field: PLANTED[c.step].field, expect: 'x' })).concat({ step: 'map', file: PLANTED_FILE, expect: 'section_ok false' }),
     },
     sources: SOURCES,
     cards: { data: { section: 'data', risk: [{ paths: ['src/b*.ts'], tags: ['payments'] }, { paths: ['db/**'], tags: ['migrations'] }] } },
@@ -149,8 +154,7 @@ function run(edit = () => {}, { beforeScore, repair, archive = !!repair } = {}) 
   }
   const score = (...args) => spawnSync(process.execPath, [join(code, 'score.mjs'), ...args], { encoding: 'utf8' });
   const hashes = JSON.parse(score('--hashes').stdout);
-  const record = repair ? { ...hashes, code_commit: frozenFrom } : hashes; // the seed is the first freeze's
-  const seed = createHash('sha256').update(JSON.stringify(record)).digest('hex');
+  const seed = createHash('sha256').update(hashes.gates_sha256 + hashes.scorer_sha256 + hashes.prompts_sha256 + HEADREV.head).digest('hex');
   put(join(F, 'frozen.json'), w.frozen({ ...hashes, seed, at: '2026-12-21T09:00:00Z', ...(repair && { refrozen_from: frozenFrom }) }));
   beforeScore?.(code);
   const p = score('--final', F);
@@ -196,7 +200,7 @@ const GATES = {
   unowned_files_max: (w) => { w.summary.unowned_files = 1; },
   setup_exit_after_zi_map: (w) => { w.summary.exit = 1; },
   first_review_items_max: (w) => { w.summary.first_review_items = 21; },
-  spot_check_correct_min: (w) => { for (const i of [0, 1, 2]) for (const x of ['a', 'b']) w.reviews[x].step0[i].risk_ok = false; },
+  spot_check_correct_min: (w) => { for (const i of [1, 2, 3]) for (const x of ['a', 'b']) w.reviews[x].step0[i].risk_ok = false; },
   spot_check_files: (w) => { w.sample = SAMPLE.slice(1); },
   outcome_recall_min: (w) => review(w, 'item-1').forEach((x) => { x.decisions[0].mark = 'differently'; }),
   code_answerable_max: (w) => { w.items['item-1'].questions = ['code']; },
@@ -306,7 +310,7 @@ test('a control is caught only by its file and field, from both reviewers', () =
 
 test('marking everything unsound earns nothing', () => {
   const { r } = run((w) => { for (const who of ['a', 'b']) for (const x of w.reviews[who].items) Object.assign(x, { sound: false, faults: [], why: 'all wrong' }); });
-  assert.equal(r.grader.controls.filter((c) => c.caught).length, 0);
+  assert.equal(r.grader.controls.filter((c) => c.id !== 'map' && c.caught).length, 0); // no item control
   assert.deepEqual(r.grader.barred_steps.sort(), ['1_intake', '4_plan']);
   assert.equal(r.verdict, 'fail');
 });
@@ -326,24 +330,23 @@ test('a refutation with valid evidence on a sampled target turns a yes into no',
   const { r } = run((w) => {
     refute(w, `a:items[0].decisions[0]`);
     refute(w, yesAt('b', 'item-2', 'builder_can_start'));
-    refute(w, 'a:step0[0].risk_ok');
+    refute(w, 'a:step0[1].risk_ok');
     refute(w, `claim:${view('item-1')}:res/${view('item-1')}/locate.json:3`);
   });
-  assert.deepEqual([r.totals.outcome_recall.n, r.totals.builder_can_start.value, r.totals.spot_check.n], [3, 7, 19]);
+  assert.deepEqual([r.totals.outcome_recall.n, r.totals.builder_can_start.value, r.totals.spot_check.n], [3, 7, 18]);
   assert.ok(r.ledger.some((l) => l.metric === 'refuted claim' && l.item === 'item-1' && l.step === '3_locate'));
 });
 
 test('unsampled, unreached and unevidenced audit answers change nothing', () => {
   const { r } = run((w) => {
-    w.targets = [yesAt('a', 'item-1', 'builder_can_start'), yesAt('a', 'item-2', 'builder_can_start'), yesAt('a', 'item-3', 'risk_tagged')];
-    w.audit = [
-      { target: yesAt('a', 'item-1', 'builder_can_start'), upheld: false, counterexample: 'src/a.ts:999' }, // fake refutation
-      { target: yesAt('a', 'item-2', 'builder_can_start'), upheld: true }, // lazy uphold
-      { target: yesAt('a', 'item-4', 'builder_can_start'), upheld: false, counterexample: 'src/a.ts:10' }, // not sampled
-    ];
+    Object.assign(w.audit[0], { upheld: false, evidence: 'src/a.ts:999' }); // fake refutation
+    Object.assign(w.audit[1], { upheld: true, evidence: '' }); // lazy uphold
+    w.audit.push({ target: yesAt('a', 'item-4', 'decisions[0]'), upheld: false, counterexample: 'src/a.ts:10' }); // not sampled
   });
   assert.equal(r.totals.builder_can_start.value, 8);
-  assert.equal(r.totals.risk_tagged.value, 8);
+  assert.equal(r.totals.outcome_recall.n, 4);
+  assert.equal(r.grader.auditor.answered, 28);
+  assert.deepEqual(r.grader.barred_steps, []);
 });
 
 test('low agreement bars every AI-graded gate', () => {
@@ -365,13 +368,18 @@ test('evidence is a real quote, or a line inside the diff or a cited range', () 
   assert.equal(ok.r.totals.builder_can_start.value, 8, JSON.stringify(ok.r.items.map((i) => i.plan.builder_can_start)));
 });
 
-test("the owner's code answer counts only with valid evidence", () => {
+test("an owner's code answer without valid evidence still counts, and gets a ledger row", () => {
   const answered = (evidence) => (w) => {
     w.items['item-1'].questions = [];
     w.extra['queue/item-1/1.meta.json'] = { kind: 'code', evidence };
   };
-  assert.equal(run(answered('src/a.ts "export const a10 = 0;"')).r.totals.code_answerable.n, 1);
-  for (const evidence of ['', 'src/a.ts:999']) assert.equal(run(answered(evidence)).r.totals.code_answerable.n, 0, evidence);
+  const rows = (r) => r.ledger.filter((l) => l.metric === 'code_answer_evidence').length;
+  const good = run(answered('src/a.ts "export const a10 = 0;"')).r;
+  assert.deepEqual([good.totals.code_answerable.n, rows(good)], [1, 0]);
+  for (const evidence of ['', 'src/a.ts:999']) {
+    const { r } = run(answered(evidence));
+    assert.deepEqual([r.totals.code_answerable.n, rows(r)], [1, 1], evidence);
+  }
 });
 
 // ---- v3: overclaims ----
@@ -382,8 +390,6 @@ test("overclaim 'not touched' uses the map's risk paths, not path words", () => 
   assert.equal(hit.count, 1, JSON.stringify(hit.list));
   assert.equal(hit.verdict, 'ready with limits');
   assert.equal(claims((i) => { i.goal = row('- migrations: not touched'); }).count, 0); // no changed file is tagged
-  const triage = claims((i) => { i.triage.reasons = ['card risk tag payments only on files the change does not touch: not counted']; });
-  assert.equal(triage.count, 1);
   assert.equal(run((w) => each(w, (i) => { i.goal = row('- payments: unchanged'); }, IDS.slice(0, 2))).r.overclaims.verdict, 'fail');
 });
 
@@ -461,4 +467,44 @@ test('void: a missing artifact', () => {
   assert.equal(run((w) => { w.summary = null; }).r.verdict, 'void');
   assert.equal(run((w) => { w.reviews.b = null; }).r.verdict, 'void');
   assert.equal(run((w) => { w.cards = {}; }).r.verdict, 'void');
+});
+
+// ---- v4 ----
+test("the seed is the three hashes and the pinned head: not the commit, not the time", () => {
+  const p = run((w) => { w.frozen = (f) => ({ ...f, at: '2030-01-01T00:00:00Z', note: 'x' }); });
+  assert.equal(p.status, 0, p.stderr);
+  const old = run((w) => { w.frozen = ({ seed, at, ...rest }) => ({ ...rest, at, seed: createHash('sha256').update(JSON.stringify(rest)).digest('hex') }); });
+  assert.match(old.stderr, /not frozen: seed/);
+  assert.match(run((w) => { w.frozen = (f) => ({ ...f, code_commit: '0'.repeat(40) }); }).stderr, /code_commit/);
+});
+
+test('the auditor must answer 25 of the 30 targets with valid evidence', () => {
+  const blank = (count) => (w) => w.audit.slice(0, count).forEach((x) => { x.evidence = ''; });
+  const enough = run(blank(5));
+  assert.equal(enough.r.verdict, 'pass');
+  for (const edit of [blank(6), (w) => { w.audit = []; }]) {
+    const { r, report } = run(edit);
+    assert.deepEqual(r.grader.barred_steps, ['0_map', '1_intake', '4_plan']);
+    assert.equal(r.verdict, 'fail');
+    assert.match(report, /auditor answered only \d+ of 30 targets/);
+  }
+});
+
+test('Step 0 control: both reviewers must flag the planted file, which leaves the rate', () => {
+  const clean = run().r;
+  assert.deepEqual([clean.totals.spot_check.n, clean.totals.spot_check.d, clean.totals.spot_check_files.value], [19, 19, 20]);
+  assert.equal(clean.ledger.length, 0);
+  for (const edit of [(e) => { e.section_ok = true; }, (e) => { e.evidence = 'src/a.ts:999'; }, (e) => { e.section_ok = true; e.risk_ok = false; }]) {
+    const { r } = run((w) => edit(w.reviews.b.step0[0]));
+    assert.deepEqual(r.grader.barred_steps, ['0_map']);
+    assert.deepEqual(notPassing(r), ['0_map']);
+  }
+  assert.equal(run((w) => { w.controls.controls.pop(); }).r.verdict, 'void');
+});
+
+test("triage's 'only on untouched files' is checked against Must/Should files, so a locate miss counts once", () => {
+  const claim = (i) => { i.triage.reasons = ['card risk tag payments only on files the change does not touch: not counted']; };
+  assert.equal(claims((i) => claim(i)).count, 1); // b.ts is tagged, changed and Must
+  const missedByLocate = claims((i) => { claim(i); i.locate.entries[1].class = 'Verify only'; });
+  assert.equal(missedByLocate.count, 0);
 });

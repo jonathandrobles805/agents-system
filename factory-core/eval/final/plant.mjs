@@ -1,8 +1,8 @@
 // After the planter agent (rule 15b): recompute the controls' exit codes, mix all 11 items into
 // F/review-view/ under shuffled ids, and draw the auditor's targets (rule 15c).
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { CHECKOUT, F, frozen, json, run, save, sha256 } from './common.mjs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { CHECKOUT, F, frozen, git, json, run, save, sha256 } from './common.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const shuffle = (list, salt, key = (x) => x) => {
@@ -32,7 +32,46 @@ function recheck(id) {
   return exits;
 }
 
-export function plant() {
+// The Step 0 control (rule 15d): the view's copy of the settled map gives one sampled file the section of
+// the files around its folder.
+async function mapControl(view) {
+  const { classify, loadSections } = await import('../../lib/sections.js');
+  const source = join(F, 'setup/source');
+  const copy = join(view, 'map');
+  // Not decisions.json or init-provenance.json: they would show what was settled.
+  for (const part of ['sections.json', 'cards', 'map']) cpSync(join(source, 'factory', part), join(copy, 'factory', part), { recursive: true });
+  const files = git(source, 'ls-files').split('\n');
+  const raw = read(join(copy, 'factory/sections.json'));
+  const tree = loadSections(source);
+  const top = (file) => classify(tree, file).section?.split('.')[0];
+  for (const file of shuffle(json('sample.json').files, 'map')) {
+    const real = top(file);
+    if (!real) continue;
+    const near = [];
+    for (let dir = dirname(file); !near.length && dir !== '.'; dir = dirname(dir)) {
+      const up = dirname(dir) === '.' ? '' : `${dirname(dir)}/`;
+      near.push(...files.filter((f) => f.startsWith(up) && !f.startsWith(`${dir}/`)).map(top).filter((s) => s && s !== real));
+    }
+    const count = (s) => near.filter((x) => x === s).length;
+    const wrong = near.sort((a, b) => count(b) - count(a) || a.localeCompare(b))[0] ?? Object.keys(JSON.parse(raw).sections).find((s) => s !== real);
+    const sections = JSON.parse(raw);
+    sections.sections[real].paths.push(`!${file}`);
+    sections.sections[wrong].paths.push(file);
+    writeFileSync(join(copy, 'factory/sections.json'), JSON.stringify(sections, null, 2) + '\n');
+    if (classify(loadSections(copy), file).section?.split('.')[0] !== wrong) continue; // a name the patterns read as a glob
+    const mapPath = join(copy, 'factory/map/map.json');
+    const map = JSON.parse(read(mapPath));
+    if (map.nodes[file]) map.nodes[file].section = wrong;
+    writeFileSync(mapPath, JSON.stringify(map, null, 2) + '\n');
+    // The view's map is F/review-view/map/ itself.
+    cpSync(join(copy, 'factory'), copy, { recursive: true });
+    rmSync(join(copy, 'factory'), { recursive: true });
+    return { step: 'map', file, expect: { section_ok: false, shown: wrong, real } };
+  }
+  throw new Error('no sampled file can be given a wrong section');
+}
+
+export async function plant() {
   frozen();
   // The planter's own record is kept: a repaired run plants from it again.
   if (!existsSync(join(F, 'private/controls-planted.json'))) cpSync(join(F, 'private/controls.json'), join(F, 'private/controls-planted.json'));
@@ -68,6 +107,7 @@ export function plant() {
         writeFileSync(path, read(path).replaceAll(sha256(read(goal)), sha256(renamed(read(goal)))));
       }
     }
+    rmSync(join(F, 'work', item.id, 'docs/goals'), { recursive: true, force: true }); // for every item alike
     symlinkSync(join('../../work', item.id), join(view, 'work', id));
     return { ...item, id };
   });
@@ -78,6 +118,7 @@ export function plant() {
     const file = renamed(c.file).replace(`${F}/`, '').replace(/^F\//, '').replace(/^review-view\//, '');
     return { ...c, id, from: c.id, file, field: renamed(c.field), expect: renamed(c.expect), exits: exits[c.id] };
   });
+  controls.push(await mapControl(view));
   save('private/review-key.json', { items: key });
   save('private/controls.json', { map, controls });
   console.log(`${key.length} items in review-view`);

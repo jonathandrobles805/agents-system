@@ -1,7 +1,7 @@
 You are reviewer **`<A or B>`**. You are one of two independent final reviewers of the factory's Steps 0–4 on a fresh public project. You didn't build any of it, and you never see the other reviewer's work. Paths are under `F=/home/claude/final`.
 
 **Rules**
-- Read only `F/private/review-key.json`, `F/review-view/`, `F/sample.json`, `F/setup/source` (for diffs and the settled map) and the agents-system plans. Don't read anything else under `F/` (`F/private/` other than review-key.json, `F/res/`, `F/out/`, `F/queue/`, `F/work/`, `F/owner/`, `F/review/`), the factory's code (`factory-core/lib`), earlier reports, or any `.env` file. Reads of those paths are tripwired and void your review.
+- Read only `F/private/review-key.json`, `F/review-view/`, `F/sample.json`, `F/setup/source` (for diffs and code; its `factory/` folder is off limits and tripwired) and the agents-system plans. Don't read anything else under `F/` (`F/private/` other than review-key.json, `F/res/`, `F/out/`, `F/queue/`, `F/work/`, `F/owner/`, `F/review/`), the factory's code (`factory-core/lib`), earlier reports, or any `.env` file. Reads of those paths are tripwired and void your review.
 - Work in one pass of about 30 minutes. You can't fix anything, rerun anything or ask anything. Don't run `factory` or any other project tool: judge from the files you're given.
 - **Evidence** is either a quote of at least 8 characters, word for word from the file you cite, or a `path:line` inside the item's diff or a range the output cites. Any answer without valid evidence counts as "no".
 - Judge only the checks below. A script computes every other number.
@@ -11,7 +11,7 @@ You are reviewer **`<A or B>`**. You are one of two independent final reviewers 
   - the key, `F/private/review-key.json`;
   - the real diffs, via `git -C F/setup/source diff --no-color <base> <commit>`.
 - The outputs:
-  - the settled map in `F/setup/source/factory/`;
+  - the settled map in `F/review-view/map/` (judge sections and risk tags from this copy);
   - the 20 files listed in `F/sample.json`;
   - the goals in `F/review-view/out/<id>/goal.md`;
   - the owner Q&A in `F/review-view/queue/<id>/`;
