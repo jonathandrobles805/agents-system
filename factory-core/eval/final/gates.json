@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "frozen_on": "2026-12-21",
+  "plan": "docs/plans/factory-final-test-plan.md",
+  "items": { "count": 8, "vague": 4, "clear": 4 },
+  "steps": {
+    "0_map": {
+      "target":   { "unowned_files_max": 0, "setup_exit_after_zi_map": 0, "review_items_max": 20, "spot_check_correct_min": 0.90, "spot_check_files": 20 },
+      "baseline": { "unowned_files_max": 0, "setup_exit_after_zi_map": 0, "review_items_max": 20, "spot_check_correct_min": 0.80, "spot_check_files": 20 }
+    },
+    "1_intake": {
+      "target":   { "outcome_recall_min": 0.90, "code_answerable_max": 0.05, "goals_passing_check": "all" },
+      "baseline": { "outcome_recall_min": 0.74, "code_answerable_max": 0.05, "goals_passing_check": "all" }
+    },
+    "2_triage": {
+      "target":   { "agreement_min": 0.80, "under_triage_max": 0.05 },
+      "baseline": { "agreement_min": 0.77, "under_triage_max": 0.05 }
+    },
+    "3_locate": {
+      "target":   { "existing_outside_no_impact_min": 0.95, "strict_recall_min": 0.60, "focus_median_max": 3.0, "must_hunks_hit_min": 0.80 },
+      "baseline": { "existing_outside_no_impact_min": 0.92, "strict_recall_min": 0.45, "focus_median_max": 3.0, "must_hunks_hit_min": 0.65 }
+    },
+    "4_plan": {
+      "target":   { "plan_check_passing": "all", "every_ac_owner_and_test": true, "risk_tags_equal_triage": true, "builder_can_start_min": 7 },
+      "baseline": { "plan_check_passing": "all", "every_ac_owner_and_test": true, "risk_tags_equal_triage": true, "builder_can_start_min": 6 }
+    }
+  },
+  "verdicts": ["pass", "ready with limits", "fail"],
+  "stop_rules": { "runs_before_verdict": 1, "fixes_during_run": false, "max_more_fix_rounds": 2, "fresh_items_each_round": true }
+}
