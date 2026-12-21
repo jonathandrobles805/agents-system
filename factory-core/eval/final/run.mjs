@@ -5,7 +5,7 @@
 //           | tripwire arm|check <stage> | log <agent> <prompt> start|end                  [--final <dir>]
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { CHECKOUT, F, HERE, args, checkPins, die, dirty, frozen, gates, git, hashes, json, run, save, sha256 } from './common.mjs';
 import { auditTargets, plant } from './plant.mjs';
 
@@ -54,6 +54,8 @@ function freeze() {
   const beacon = beaconValue();
   const record = { code_commit: git(CHECKOUT, 'rev-parse', 'HEAD'), ...hashes() };
   mkdirSync(F, { recursive: true });
+  // Every freeze is logged outside F, append-only: a second freeze of the same test shows as a re-roll.
+  appendFileSync(join(F, '..', `${basename(F)}-freeze-attempts.jsonl`), JSON.stringify({ at: new Date().toISOString(), beacon, code_commit: record.code_commit }) + '\n');
   save('frozen.json', { ...record, beacon, seed: sha256(beacon), at: new Date().toISOString() });
   console.log('frozen');
 }
@@ -61,6 +63,7 @@ function freeze() {
 // A public value nobody controls, so nobody chooses the seed (rule 1). --beacon <hex> is for tests.
 function beaconValue() {
   if (rest.includes('--beacon')) {
+    if (process.env.FACTORY_EVAL_TEST !== '1') die('--beacon is for tests only (FACTORY_EVAL_TEST=1)');
     const given = rest[rest.indexOf('--beacon') + 1];
     if (!/^[0-9a-f]{40}$/.test(given ?? '')) die('--beacon needs 40 hex characters');
     return given;

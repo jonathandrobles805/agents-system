@@ -15,7 +15,7 @@ after(() => rmSync(T, { recursive: true, force: true }));
 const [CO, FX, F, BIN] = ['co', 'fx', 'final', 'bin'].map((n) => join(T, n));
 const HERE = join(CO, 'factory-core/eval/final');
 const { NODE_TEST_CONTEXT, ...base } = process.env;
-const env = { ...base, PATH: `${BIN}:${base.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const env = { ...base, FACTORY_EVAL_TEST: '1', PATH: `${BIN}:${base.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 
 const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof text === 'string' ? text : JSON.stringify(text, null, 2) + '\n'); };
 const get = (...p) => JSON.parse(readFileSync(join(F, ...p), 'utf8'));
