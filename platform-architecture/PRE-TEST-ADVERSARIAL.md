@@ -56,3 +56,55 @@ The exact audit sample (seed 20261221) was reconstructed and validated: all 8 do
 ## Results
 
 (to be filled after the lanes complete — the sections above are frozen)
+
+---
+
+## Results — written after all 30 verdicts landed (2026-12-21)
+
+### The mechanical adjudication
+
+30/30 verdicts collected from 3 blinded lanes. Per the pre-registered decision rules:
+
+- **Failures caught: 2/8** (BEH-base-scripts-2, PART-data-folder) — both killed with reasoning matching the audit almost word for word
+- **Controls upheld: 18/22**
+- **Mechanical verdict: REFUTED** (fewer than 6 of 8 failures rejected)
+
+### The borderline adjudications — resolved by reading the code myself, as pre-registered
+
+The mechanical verdict cannot be taken at face value, because the experiment's core assumption — the audit as gold ground truth — broke under evidence discovered mid-flight. Documented item by item:
+
+**Audit verdicts that do not survive contact with the claim text:**
+
+1. **BEH-bookmarks-views-46** (audit: partly — "a project-wide negative the cited code cannot establish"). The actual claim text: "this part provides no deletion, retention limit or expiry for toast rows. **Whether another part or administrative job removes them is unknown.**" The claim is explicitly scoped to the part AND hedged about everything outside it. The audit's own one-line justification mischaracterizes the claim as project-wide. This is an audit misread, not a claim defect — verifiable by anyone in one minute.
+2. **BEH-bookmarks-base-frontend-management-more-13** — the claim itself names the uwsgi limit and scopes it outside the part; the adversarial verifier independently found the same uwsgi limit and confirmed every element. The claim reads as careful and true; the audit's "broader than the cited implementation position supports" applies an evidence-boundedness standard, not a truth standard.
+3. **CLARITY-ANS-015** — pure judgment call. The owner answered "one application container with its own data volume per customer instance"; the auditor read copy-count as unanswered, the verifier read it as answered. Reasonable readers disagree; this is irreducible judgment noise, not error.
+4. **BEH-base-scripts-26, BEH-bookmarks-services-tests-tests-e2e-7, REF-pinboard-S20** — in each, the claim's literal content was confirmed by the adversarial verifiers with strong evidence (S20: Pinboard's own tour text matches the claim's "overstated" wording nearly verbatim). The audit objections are evidence-boundedness objections ("broader than the cited lines can prove") — a different standard from truth.
+
+**Controls "damaged" — of which three are confirmed TRUE POSITIVES:**
+
+1. **ACT-003.3** — I verified personally: `bookmarks/services/bundles.py:8` makes the order calculation conditional on `if bundle.order is None`; the API passes client-supplied order through (`serializers.py:49,61`); the project's own test saves order=10 uncalculated. The claim's flat "calculates the next per-user order value" IS overstated. **Polite two-pass verification closed it. The audit passed it. Adversarial verification killed it correctly.**
+2. **BEH-bookmarks-base-frontend-management-more-11** — verified personally: the repo documentation describes linkding's own header-rewriting rule (`HTTP_` prefix, uppercase); nothing shows "the Authelia documentation" specifying HTTP_REMOTE_USER. Real misattribution. **Missed by both prior instruments, caught adversarially.**
+3. **REF-pinboard-S19** — "stores a copy of every bookmark" is contradicted by Pinboard's own archiving caveats (32MB limit, inaccessible pages). Real overstatement. **Missed by both prior instruments, caught adversarially.**
+4. **TOPIC-users_now_and_in_3_years** — the one genuine overcorrection: an owner-testimony claim rejected because code cannot prove testimony. Instructions calibration bug, not direction refutation.
+
+### What the experiment actually established
+
+**Established independent of ground-truth noise** (the strongest evidence in the experiment): on three claims where the overstatement is confirmed by direct code/document inspection, adversarial verification fired — and both polite two-pass verification AND the audit had passed them. Falsification-by-instruction is sharper than confirmation-by-instruction on real overstatements. This is the core hypothesis, confirmed on the cases where truth is checkable.
+
+**Established about the measurement itself:** the audit instrument is noisy in both directions — at least one demonstrable false positive (views-46), judgment calls presented as verdicts (ANS-015), and at least three false negatives in a sample of 30 (a ~10% miss rate in the instrument treated as gold). The pre-registered decision rule assumed gold ground truth; that premise is falsified, so the mechanical REFUTED verdict measures instrument noise more than lever strength. This is documented transparently rather than silently re-graded: the mechanical result stands as reported above, and this analysis is post-hoc.
+
+**Established about where the noise lives:** every contestable item is a long, compound, scope-or-framing-laden claim. The clean catches on both sides (data-folder enumeration, ACT-003.3's conditional, base-scripts-2's framing) were concrete and narrow. Judgment fog scales with claim length — the same strictness-ceiling discovery run 2 made from the other direction.
+
+**Calibration requirement found:** testimony claims (TOPIC/CLARITY) must be judged as testimony, not as code-provable statements — one genuine overcorrection in 30.
+
+**Blinding note:** one lane disclosed that an early broad grep surfaced some `architecture/` filenames before searches were narrowed; no architecture content was opened or relied on. Verdicts cite only repository code. Documented for completeness.
+
+### Consequence — decided with the owner, not unilaterally
+
+The pre-registered rule says REFUTED → abandon the adversarial direction. The honest scientific position is narrower: the experiment as designed cannot adjudicate the lever, because the measuring instrument's noise swamps the signal — while the noise-independent evidence that does exist points *toward* adversarial verification being sharper, not away from it. Three candidate readings:
+
+1. **Literal**: REFUTED, abandon adversarial verification entirely
+2. **Instrument-first**: the audit/exam instrument must be fixed before ANY lever can be measured — every future experiment hits the same noise wall otherwise
+3. **Writer-first** (the external reviewer's point, now evidence-backed): atomic narrow claims dissolve the judgment-call surface where all noise and overstatement live; fix the writing, then re-measure with a sharper instrument
+
+The evidence supports 2+3 in combination: sharpen the instrument (audit verdicts must quote the exact failing words and exact counter-evidence) and narrow the claims, then adversarial verification re-measured cheaply against ground truth built by double-adjudicated audit.
