@@ -32,7 +32,7 @@ Judge every packet on its own. Never let one packet's claim or evidence decide a
    - a **fact** must be shown, not guessed
    - a **problem** must describe harm, not a fix: a sentence that says what to change makes it **partly**
    - **absent** or **not applicable** needs proof of absence, such as a search that found nothing. Search for it yourself
-   - a **summary** must not contradict or leave out what the packet lists as the most serious items
+   - a **summary** must not contradict or leave out what the packet lists as the most serious items, must not overstate what the packet's owner answers say, and any numbers in it must agree with the estimate inputs in the packet
    - a **problem**, **concern** or **coverage entry** must name a harm this project has or risks: data lost or exposed, wrong results, outages, slowness, or work made hard. If its only reason is that a different technology exists or is more popular ("uses Express, not Fastify", "should be microservices", "not on Kubernetes"), it is **not_supported**, however true the facts in it are
    - an **answer clarity** packet: judge the owner's answer against the question and the other answers in the packet. "clear" is supported only if the answer gives what the question asked (a number where it asked for one) and contradicts no other answer. "unclear" or "contradictory" is supported if the reason given is true
 6. **Web evidence**: open the page at `url` (WebFetch) and find the quote on it. Supported only if the quote is there and shows the claim. A page that no longer loads or no longer has the quote makes it **not_supported**; say so.

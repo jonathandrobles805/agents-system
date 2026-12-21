@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { acceptedFindings } from './gaps_data.js';
+import { acceptedFindings, estimate } from './gaps_data.js';
 import { isEnvFile, isEnvTemplate } from './inspect_project.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -172,7 +172,19 @@ export function collectClaims(project) {
     if (data.summary) {
       const serious = (data.problems ?? []).map((x) => x.title);
       const unknown = (data.open_questions ?? []).filter((q) => q.status === 'unknown').map((q) => q.statement);
-      claims.push({ id: 'SUMMARY', kind: 'summary', claim: data.summary, evidence: [{ type: 'context', problems_found: serious, still_unknown: unknown }] });
+      // The summary must cover what the owner wants and carry the overlap estimate (step 1.10), so the packet must
+      // show both: the owner's own words and topic answers (the Verifier may not read architecture/), and the
+      // estimate's inputs, so the required sentence can be checked against them. Until the packet carried these,
+      // Verifiers judged required content unsupported (flaskbb scored run, bug 4).
+      const ownerWords = (data.owner_answers ?? []).map((a) => ({ id: a.id, question: a.question, answer: a.answer }));
+      const topics = Object.fromEntries(Object.entries(data.topics ?? {}).map(([name, t]) => [name, t.answer]));
+      const est = estimate(project);
+      claims.push({
+        id: 'SUMMARY',
+        kind: 'summary',
+        claim: data.summary,
+        evidence: [{ type: 'context', problems_found: serious, still_unknown: unknown, owner_answers: ownerWords, owner_topics: topics, gap_estimate: { n1: est.n1, n2: est.n2, m: est.m, hidden: est.hidden, later: est.later } }],
+      });
     }
   }
   for (const c of claims) c.hash = sha({ kind: c.kind, claim: c.claim, evidence: c.evidence });

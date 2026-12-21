@@ -138,6 +138,23 @@ add('VER-8', 'A verdict belongs to the packet it judged: echoed hash binds it; c
   };
 });
 
+add('VER-9', 'The summary packet carries the owner answers and estimate inputs its required content is judged against', async () => {
+  // flaskbb bug 4: the summary must cover what the owner wants and carry the estimate sentence, but its packet
+  // held only problems and unknowns — so Verifiers repeatedly judged required content unsupported. The packet
+  // must carry the owner's words (a Verifier may not read architecture/) and the estimate's inputs.
+  const project = huntedShop({ 'round-1-A.json': [finding('GAP-1A-1', 'high')], 'round-1-B.json': [finding('GAP-1B-1', 'high')] }, { matches: [{ a: 'GAP-1A-1', b: 'GAP-1B-1', why: 'same' }], rejected: {} });
+  const data = baseData();
+  data.owner_answers = [{ id: 'ANS-001', round: 1, question: 'Who uses it?', answer: 'Small shop owners, at most twenty of them.' }];
+  data.summary = Array.from({ length: 60 }, () => 'word').join(' ');
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  const verify = await load('verify_claims.js');
+  const summary = verify.collectClaims(project).find((c) => c.id === 'SUMMARY');
+  const ctx = (summary.evidence ?? []).filter((e) => e.type === 'context');
+  const blob = JSON.stringify(ctx);
+  const ok = blob.includes('Small shop owners') && blob.includes('"n1"') && blob.includes('"hidden"') && blob.includes('problems_found') && blob.includes('still_unknown');
+  return { ok, detail: blob.slice(0, 200) };
+});
+
 add('VER-5', 'Packets show the code around the cited line, never the architecture folder', async () => {
   const verify = await load('verify_claims.js');
   const packet = verify.makePacket(path.join(PROJECTS, 'shop-api'), { id: 'X', kind: 'fact', claim: 'c', evidence: [{ type: 'code', file: 'src/routes/checkout.js', line: 16, quote: 'await payments.charge' }] });
