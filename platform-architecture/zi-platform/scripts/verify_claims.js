@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { acceptedFindings } from './gaps.js';
+import { acceptedFindings } from './gaps_data.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Fifteen lines either side shows the surrounding function or block, which is usually what decides a claim.

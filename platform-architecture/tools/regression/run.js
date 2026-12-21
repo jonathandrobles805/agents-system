@@ -714,6 +714,18 @@ add('G-7', 'The summary must carry the overlap estimate word for word', async ()
   return { ok: without.some((x) => x.includes('word for word')) && !withIt.some((x) => x.includes('word for word')), detail: without.filter((x) => x.includes('word')).join(' | ') };
 });
 
+add('G-8', 'gaps.js list and status run as commands: the claims data layer must not deadlock on them', async () => {
+  // verify_claims.js needs accepted findings and gaps.js needs the claims list; when the two imported each other,
+  // every CLI run of list or status died on the unsettled top-level await (exit 13, no output). The data layer
+  // lives in gaps_data.js, a leaf, so neither imports a script that imports it back.
+  const project = huntedShop({ 'round-1-A.json': [], 'round-1-B.json': [] });
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), baseData());
+  const list = script('gaps.js', project, 'list');
+  const status = script('gaps.js', project, 'status');
+  const ok = list.code === 0 && list.out.includes('claims-list.md written') && !status.out.includes('unsettled') && !list.out.includes('unsettled');
+  return { ok, detail: `list exit ${list.code}: ${list.out.slice(0, 120)} | status exit ${status.code}: ${status.out.slice(0, 120)}` };
+});
+
 add('S-14', 'A .env value the code also contains may be quoted; one only in .env is still caught', async () => {
   const project = copyProject('shop-api');
   const env = (await load('inspect_project.js')).readEnv(project, '.env');
