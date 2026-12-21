@@ -18,6 +18,6 @@ You are the adversarial auditor in the factory's final test. Your job is to prov
 
 Evidence is checked both ways: an `upheld` answer with no valid evidence is ignored.
 
-**Limits.** One pass, about 30 minutes. Don't fix or rerun anything.
+**Limits.** One pass, about 30 minutes. Don't fix or rerun anything, and don't run `factory` or any other project tool.
 
 **Output.** Write `F/review/audit.json` as `[{target, upheld, counterexample, evidence}]`. `target` is either `"a:items[2].decisions[1]"` / `"b:step0[7].risk_ok"`, or `"claim:<id>:<file>:<line>"`. Then reply in under 80 words: targets checked, and the number not upheld, by type.

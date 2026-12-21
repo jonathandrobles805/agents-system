@@ -1,8 +1,8 @@
-// Helpers of score.mjs: what counts as code, the real diff, evidence checking and the report.
+// Helpers of score.mjs: what counts as code, the real diff, evidence checking, overclaims and the report.
 // score.mjs pins this file's sha256, so an edit here is refused until it is pinned again (and frozen again).
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
 const SKIP = [
@@ -50,36 +50,95 @@ function exportsOf(source) {
   for (const m of source.matchAll(/^\s*export\s+\*.*?from\s+['"]([^'"]+)/gm)) names.push(`* from ${m[1]}`);
   return names;
 }
-export const removedExports = (clone, item, real) => real.filter((f) => !f.added && /\.[cm]?[jt]sx?$/.test(f.old)).flatMap((f) => {
+const removedExports = (clone, item, real) => real.filter((f) => !f.added && /\.[cm]?[jt]sx?$/.test(f.old)).flatMap((f) => {
   const now = new Set(f.status === 'D' ? [] : exportsOf(git(clone, 'show', `${item.commit}:${f.file}`)));
   return exportsOf(git(clone, 'show', `${item.base}:${f.old}`)).filter((n) => !now.has(n)).map((n) => `${f.old} ${n}`);
 });
 
-// ---- evidence: a path:line that exists, or a quote found in the cited file ----
+// ---- evidence: a quote found in the cited file, or a path:line inside the item's diff or a cited range ----
 export function evidenceChecker(F, clone, items) {
-  const cache = new Map();
-  const read = (path, id, view) => {
-    const key = `${id}\0${view}\0${path}`;
-    if (cache.has(key)) return cache.get(key);
-    const found = [], p = path.replace(/^F\//, `${F}/`);
-    if (isAbsolute(p)) { if (resolve(p).startsWith(resolve(F))) found.push(text(p)); } else {
-      for (const item of items.filter((i) => !id || i.id === id || !items.some((x) => x.id === id))) {
-        for (const rev of [item.base, item.commit]) { try { found.push(git(clone, 'show', `${rev}:${p}`)); } catch { /* not there */ } }
+  const cache = new Map(), spans = new Map();
+  const memo = (map, key, make) => map.get(key) ?? map.set(key, make()).get(key);
+  // path -> line ranges of one item: its diff (both sides) and every range its outputs cite
+  const rangesOf = (item) => memo(spans, item.id, () => {
+    const out = {}, add = (path, a, b = a) => (out[path] ??= []).push([+a, +b]);
+    let from, to;
+    for (const line of git(clone, 'diff', '--no-color', '-M', item.base, item.commit).split('\n')) {
+      const hunk = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (line.startsWith('--- ')) from = line.slice(4).replace(/^a\//, '');
+      else if (line.startsWith('+++ ')) to = line.slice(4).replace(/^b\//, '');
+      else if (hunk) {
+        const [, a, n = 1, c, m = 1] = hunk;
+        if (+n) add(from, a, +a + +n - 1);
+        if (+m) add(to, c, +c + +m - 1);
       }
+    }
+    const res = join(F, 'res', item.id);
+    const files = [...(json(join(res, 'locate.json'))?.entries ?? []), ...(json(join(res, 'plan.json'))?.tasks ?? []).flatMap((t) => t.files ?? [])];
+    for (const f of files) for (const [a, b] of f.lines ?? []) add(f.file, a, b);
+    for (const [, path, a, b] of (text(join(F, 'out', item.id, 'goal.md')) ?? '').matchAll(/\[verified: ([^\s\]]+):(\d+)(?:-(\d+))?\]/g)) add(path, a, b ?? a);
+    return out;
+  });
+  // a repo file cited through the checkouts the readers saw is the same repo file
+  const repoPath = (p) => p.replace(`${F}/`, '').replace(`${clone}/`, '').replace(/^(F\/)?(setup\/source|(review-view\/)?work\/[^/]+)\//, '');
+  const read = (path, scope, view) => memo(cache, `${scope.map((i) => i.id)}\0${view}\0${path}`, () => {
+    const found = [], p = path.replace(/^F\//, `${F}/`);
+    for (const item of scope) for (const rev of [item.base, item.commit]) { try { found.push(git(clone, 'show', `${rev}:${repoPath(path)}`)); } catch { /* not there */ } }
+    if (isAbsolute(p)) { if (resolve(p).startsWith(resolve(F))) found.push(text(p)); } else {
       // reviewers saw F/review-view under opaque ids, and the settled map in F/setup/source
       const dirs = ['', 'setup/source', 'review-view', ...(view ? ['out', 'res', 'work', 'queue'].map((d) => `review-view/${d}/${view}`) : [])];
       found.push(...dirs.map((d) => text(join(F, d, p))));
     }
-    cache.set(key, found.filter((s) => s !== null));
-    return cache.get(key);
+    return found.filter((c) => c !== null);
+  });
+  const bare = (p) => p.replace(/^[(<*]+/, '');
+  const inRange = (path, a, b, scope) => {
+    const p = repoPath(bare(path));
+    return scope.some((item) => (rangesOf(item)[p] ?? []).some(([from, to]) => a >= from && b <= to));
   };
-  return (evidence, id, view) => [evidence].flat().some((s) => typeof s === 'string' && (
-    [...s.matchAll(/([^\s"'`,;]+\.\w+):(\d+)(?:-(\d+))?/g)].some(([, path, a, b]) =>
-      read(path.replace(/^[(<*]+/, ''), id, view).some((c) => +a >= 1 && +(b ?? a) <= c.replace(/\n$/, '').split('\n').length))
-    || [...s.matchAll(/([^\s"'`,;:]+\.\w+):?/g)].some((m) => {
-      const quotes = [...s.matchAll(/"([^"]+)"|`([^`]+)`|“([^”]+)”/g)].map((q) => q[1] ?? q[2] ?? q[3]).concat(s.slice(m.index + m[0].length));
-      return quotes.map((q) => q.trim()).filter((q) => q.length >= 8).some((q) => read(m[1].replace(/^[(<*]+/, ''), id, view).some((c) => c.includes(q)));
-    })));
+  // id = the real item (none for Step 0: any item), view = the id the reader saw
+  return (evidence, id, view) => {
+    const scope = items.some((i) => i.id === id) ? items.filter((i) => i.id === id) : items;
+    return [evidence].flat().some((s) => typeof s === 'string' && (
+      [...s.matchAll(/([^\s"'`,;]+\.\w+):(\d+)(?:-(\d+))?/g)].some(([, path, a, b]) => inRange(path, +a, +(b ?? a), scope))
+      || [...s.matchAll(/([^\s"'`,;:]+\.\w+):?/g)].some((m) => {
+        const quotes = [...s.matchAll(/"([^"]+)"|`([^`]+)`|“([^”]+)”/g)].map((q) => q[1] ?? q[2] ?? q[3]).concat(s.slice(m.index + m[0].length));
+        return quotes.map((q) => q.trim()).filter((q) => q.length >= 8).some((q) => read(bare(m[1]), scope, view).some((c) => c.includes(q)));
+      })));
+  };
+}
+
+// ---- overclaims: the factory's own claims against the diff ----
+const globRe = (glob) => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*|\*|\?/g, (m) => ({ '**/': '(.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' })[m])}$`);
+// The settled map's risk rules: [{tag, re}] from every card.
+export function riskRules(dir) {
+  const names = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
+  return names.flatMap((n) => json(join(dir, n))?.risk ?? []).flatMap((r) => r.tags.flatMap((tag) => r.paths.map((p) => ({ tag, re: globRe(p) }))));
+}
+const UNTOUCHED = /not touched|untouched|unchanged|no change|not affected|touches no|leaves? [^.]*alone|^\s*none\b/i;
+export function overclaims({ clone, item, real, goal, triage, label, rules }) {
+  const found = [], add = (step, kind, evidence) => found.push({ step, item: item.id, kind, evidence });
+  const section = (name) => goal?.split(/^## /m).find((s) => s.startsWith(name)) ?? '';
+  const touched = (tag) => real.flatMap((f) => [f.file, f.old]).find((p) => rules.some((r) => r.tag === tag && r.re.test(p)));
+  const claimed = new Map(); // tag -> [step, where it was claimed]
+  const forced = (triage?.reviewers?.forced_by_risk ?? []).map((r) => r.tag);
+  for (const r of triage?.reasons ?? []) {
+    const tag = r.match(/card risk tag (\w+) only on files the change does not touch/)?.[1];
+    if (tag && !forced.includes(tag)) claimed.set(tag, ['2_triage', 'triage']);
+  }
+  for (const [, row, value] of section('Security and privacy').matchAll(/^- ([^:\n]+):(.*)$/gm)) {
+    const tag = ['auth', 'payments', 'migrations', 'secrets'].find((t) => row.toLowerCase().startsWith(t.slice(0, 4)));
+    if (tag && UNTOUCHED.test(value)) claimed.set(tag, ['1_intake', 'goal']);
+  }
+  for (const [tag, [step, who]] of claimed) if (touched(tag)) add(step, `${who} says ${tag} is not touched`, touched(tag));
+  if (/^- Class: *additive/m.test(section('Compatibility'))) {
+    const named = section('Contract').match(/[\w@.\-[\]()/]+\.[cm]?[jt]sx?\b/g) ?? [];
+    const gone = removedExports(clone, item, real.filter((f) => named.includes(f.old) || named.includes(f.file)));
+    if (gone.length) add('1_intake', 'additive, but an export of a Contract file was removed or renamed', gone.join('; '));
+  }
+  const reason = triage?.reasons?.find((r) => /no contract|contract it does not change/i.test(r));
+  if (reason && triage.lane < label) add('2_triage', 'lane below label, no contract changed', `lane ${triage.lane} < ${label}: ${reason}`);
+  return found;
 }
 
 export function report(r) {
@@ -102,10 +161,10 @@ export function report(r) {
   const g = r.grader;
   const out = [`# Factory final test: ${r.verdict.toUpperCase()}`, '', ...Object.entries(r.steps).map(([n, s]) => `- ${n}: ${s.verdict}`),
     `- overclaims: ${r.overclaims.verdict} (${r.overclaims.count}; target ${r.overclaims.target_max}, baseline ${r.overclaims.baseline_max})`,
-    `- budget: ${r.budget.verdict} (${r.budget.agent_calls} agent calls, ${num(r.budget.wall_hours)} hours)`,
+    `- budget: ${r.budget.verdict} (${r.budget.agent_calls} agent calls, ${num(r.budget.agent_hours)} agent hours)`,
     `- grader: agreement ${raw(g.agreement)}, controls caught ${g.controls.filter((c) => c.caught).length}/${g.controls.length}, AI-graded gates barred in: ${list(g.barred_steps)}`];
   if (r.void.length) out.push('', '## Void: these numbers are not a result', '', ...r.void.map((m) => `- ${m}`));
-  if (r.voided.length) out.push('', '## Voided items, left out of the totals', '', ...r.voided.map((v) => `- ${v.id}: ${v.reason}`));
+  if (r.voided.length) out.push('', '## Voided items, counted as failed', '', ...r.voided.map((v) => `- ${v.id}: ${v.reason}`));
   for (const [name, s] of Object.entries(r.steps)) {
     out.push('', `## ${name}: ${s.verdict}`, ...(s.context ? ['', s.context] : []), ...table(['gate', 'result', 'per-item median', 'target', 'baseline', 'meets'],
       s.checks.map((c) => [c.gate, raw(c), c.median === undefined ? '-' : num(c.median), c.target, c.baseline ?? 'none',
@@ -115,7 +174,8 @@ export function report(r) {
     else out.push(...table(['file', 'section ok', 'risk ok'], r.step0.files.map((f) => [f.file, f.section_ok, f.risk_ok])));
   }
   out.push('', '## Overclaims', ...table(['item', 'kind', 'evidence'], r.overclaims.list.map((c) => [c.item, c.kind, c.evidence])));
-  out.push('', '## Planted controls', ...table(['control', 'step', 'caught by a', 'caught by b'], g.controls.map((c) => [c.id, c.step ?? 'all', c.by.a, c.by.b])));
+  out.push('', '## Reviewer findings on real items (ledger only, no gate)', '', `${r.ledger.filter((l) => l.metric === 'reviewer finding').length} listed in the ledger.`);
+  out.push('', '## Planted controls', ...table(['control (source)', 'step', 'caught by a', 'caught by b'], g.controls.map((c) => [`${c.id} (${c.from})`, c.step, c.by.a, c.by.b])));
   out.push('', '## Failure ledger', ...table(['step', 'item', 'metric', 'evidence', 'producer'], r.ledger.map((l) => [l.step, l.item ?? '-', l.metric, l.evidence, l.producer.join(', ')])));
   out.push('', '## Tooling bugs', '', ...(r.tooling_bugs.length ? r.tooling_bugs.map((b) => `- ${typeof b === 'string' ? b : JSON.stringify(b)}`) : ['None recorded.']));
   return out.join('\n') + '\n';

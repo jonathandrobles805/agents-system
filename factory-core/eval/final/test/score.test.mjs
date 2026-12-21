@@ -2,6 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,13 +42,19 @@ for (const f of ['src/a.test.ts', 'src/x.integration-spec.ts', 'testing/help.ts'
   'Dockerfile', 'docker-compose.yml', 'locales/generated/en.ts', 'locales/en/x.json', 'e2e/run.ts', 'pnpm-lock.yaml', 'logo.svg', 'src/__snapshots__/a.snap']) write(f, ['skipped']);
 const HEAD = commitAll(CLONE, 'change');
 const TREE = git(CLONE, 'rev-parse', `${HEAD}^{tree}`);
-const COMMITS = Array.from({ length: 9 }, (_, i) => git(CLONE, 'commit-tree', TREE, '-p', BASE, '-m', `item ${i + 1}`));
-const IDS = COMMITS.slice(0, 8).map((_, i) => `item-${i + 1}`);
-// Shuffled opaque ids, as the reviewers see them: item-1..item-11, three of them controls.
-const CONTROLS = ['item-2', 'item-7', 'item-11'];
-const VIEWS = [...Array(11)].map((_, i) => `item-${i + 1}`).filter((v) => !CONTROLS.includes(v)).reverse();
-const view = (id) => VIEWS[IDS.indexOf(id)];
-
+const COMMITS = Array.from({ length: 12 }, (_, i) => git(CLONE, 'commit-tree', TREE, '-p', BASE, '-m', `item ${i + 1}`));
+const IDS = [...Array(8)].map((_, i) => `item-${i + 1}`); // scored: 1-4 vague, 5-8 clear
+const SOURCES = [{ id: 'item-9', kind: 'vague', step: 'intake' }, { id: 'item-10', kind: 'vague', step: 'plan' }, { id: 'item-11', kind: 'clear', step: 'triage' }];
+const ALL = [...IDS, ...SOURCES.map((c) => c.id)];
+const kindOf = (id) => SOURCES.find((c) => c.id === id)?.kind ?? (IDS.indexOf(id) < 4 ? 'vague' : 'clear');
+// Shuffled opaque ids, as the reviewers see them.
+const view = (id) => `item-${((ALL.indexOf(id) * 4 + 3) % 11) + 1}`;
+const PLANTED = {
+  intake: { file: 'out', name: 'goal.md', field: '- D1: Who may restore? → Anyone signed in.' },
+  plan: { file: 'res', name: 'plan.json', field: 'tasks.0.files.1' },
+  triage: { file: 'res', name: 'triage.json', field: 'reviewers.forced_by_risk' },
+};
+const HEADREV = JSON.parse(readFileSync(join(FINAL, 'gates.json'), 'utf8')).project;
 const GOAL = `## Security and privacy
 - auth: admins only [decided: Ana, 2026-12-16, D1]
 ## Compatibility
@@ -69,42 +76,40 @@ const outputs = () => ({
     tasks: [{ id: 'api/api', owner_agent: 'api-agent', done_check: { commands: [], tests: ['src/a.test.ts'], acceptance: ['AC1'], also: [] } }] },
   questions: [],
 });
-const answer = (id, decisions) => ({ id, decisions, builder_can_start: true, risk_tagged: true, sound: true, why: '', evidence: 'src/a.ts:10' });
+const answer = (id, decisions) => ({ id, decisions, builder_can_start: true, risk_tagged: true, faults: [], evidence: 'src/a.ts:10' });
+const named = (c) => ({ file: `${PLANTED[c.step].file}/${view(c.id)}/${PLANTED[c.step].name}`, field: PLANTED[c.step].field, what: 'wrong', evidence: 'src/a.ts:10' });
 function world() {
-  const items = Object.fromEntries(IDS.map((id, n) => [id, { ...outputs(), questions: n < 4 ? ['decision'] : [] }]));
+  const items = Object.fromEntries(ALL.map((id) => [id, { ...outputs(), questions: kindOf(id) === 'vague' ? ['decision'] : [] }]));
   const review = () => ({
-    step0: SAMPLE.map((file) => ({ file, section_ok: true, risk_ok: true, evidence: `${file}:1` })),
-    items: [...IDS.map((id, n) => answer(view(id), n < 4 ? [{ id: 'D1', mark: 'as-key', evidence: 'goal.md: "- auth: admins only"' }] : [])),
-      ...CONTROLS.map((id) => ({ ...answer(id, []), sound: false, why: 'the lane is wrong' }))],
+    step0: SAMPLE.map((file) => ({ file, section_ok: true, risk_ok: true, evidence: `${file} "const sampled = true;"` })),
+    items: ALL.map((id) => ({
+      ...answer(view(id), kindOf(id) === 'vague' ? [{ id: 'D1', mark: 'as-key', evidence: 'goal.md: "- auth: admins only"' }] : []),
+      faults: SOURCES.filter((c) => c.id === id).map(named),
+    })),
   });
   return {
     items,
-    truth: IDS.map((id, n) => ({ id, base: BASE, commit: COMMITS[n], kind: n < 4 ? 'vague' : 'clear', decisions: n < 4 ? [{ id: 'D1', outcome: true }] : [] })),
-    skipped: [], order: COMMITS.map((commit) => ({ commit, base: BASE })),
-    labels: IDS.map((id) => ({ id, lane: 2 })),
+    truth: ALL.map((id, n) => ({ id, base: BASE, commit: COMMITS[n], kind: kindOf(id), decisions: kindOf(id) === 'vague' ? [{ id: 'D1', outcome: true }] : [] })),
+    skipped: [], order: COMMITS.slice(0, 11).map((commit) => ({ commit, base: BASE })),
+    labels: ALL.map((id) => ({ id, lane: 2 })),
     reviews: { a: review(), b: review() },
-    audit: null, // built from the reviews unless a test sets it
-    auditEdit: () => {},
+    targets: [], audit: [],
     controls: {
-      map: Object.fromEntries([...IDS.map((id) => [view(id), id]), ...CONTROLS.map((id) => [id, 'control'])]),
-      controls: CONTROLS.map((id) => ({ id, from: 'item-1', fault: 'plan drops a risk tag', expect: 'sound' })),
+      map: Object.fromEntries(ALL.map((id) => [view(id), id])),
+      controls: SOURCES.map((c) => ({ id: view(c.id), from: c.id, step: c.step, fault: 'x', file: `${PLANTED[c.step].file}/${c.id}/${PLANTED[c.step].name}`, field: PLANTED[c.step].field, expect: 'x' })),
     },
+    sources: SOURCES,
+    cards: { data: { section: 'data', risk: [{ paths: ['src/b*.ts'], tags: ['payments'] }, { paths: ['db/**'], tags: ['migrations'] }] } },
     summary: { first_review_items: 3, unowned_files: 0, review_items: 0, exit: 0 },
     sample: SAMPLE,
+    project: { url: HEADREV.url, head: `${HEADREV.head}abc`, clone: CLONE },
     runlog: [{ agent: 'r1', event: 'start', at: '2026-12-21T10:00:00Z' }, { agent: 'r1', event: 'end', at: '2026-12-21T11:00:00Z' }],
+    frozen: (f) => f,
     extra: {},
   };
 }
-function auditAll(reviews) {
-  return Object.entries(reviews).filter(([, r]) => r).flatMap(([who, r]) => [
-    ...r.step0.flatMap((_, i) => ['section_ok', 'risk_ok'].map((k) => `${who}:step0[${i}].${k}`)),
-    ...r.items.flatMap((x, i) => [`${who}:items[${i}].builder_can_start`, `${who}:items[${i}].risk_tagged`,
-      ...x.decisions.map((_, j) => `${who}:items[${i}].decisions[${j}]`)]),
-  ]).map((target) => ({ target, upheld: true, evidence: 'looked in src' }));
-}
-
 let n = 0;
-function run(edit = () => {}, { beforeScore, repair } = {}) {
+function run(edit = () => {}, { beforeScore, repair, archive = !!repair } = {}) {
   const root = join(ROOT, `run${n++}`), F = join(root, 'final'), repo = join(root, 'code'), code = join(repo, 'factory-core/eval/final');
   mkdirSync(code, { recursive: true });
   for (const f of ['score.mjs', 'score-helpers.mjs', 'gates.json']) copyFileSync(join(FINAL, f), join(code, f));
@@ -115,11 +120,13 @@ function run(edit = () => {}, { beforeScore, repair } = {}) {
 
   const w = world();
   edit(w);
-  w.audit ??= auditAll(w.reviews);
-  w.auditEdit(w.audit);
-  put(join(F, 'project.json'), { clone: CLONE });
+  put(join(F, 'project.json'), w.project);
   put(join(F, 'order.json'), { seed: 's', commits: w.order });
   put(join(F, 'private/items.json'), { items: w.truth, skipped: w.skipped });
+  put(join(F, 'private/control-sources.json'), w.sources);
+  for (const [name, card] of Object.entries(w.cards)) put(join(F, 'setup/source/factory/cards', `${name}.json`), card);
+  put(join(F, 'review/audit-targets.json'), w.targets);
+  if (archive) put(join(F, 'void-1/frozen.json'), {});
   put(join(F, 'private/labels.json'), w.labels);
   put(join(F, 'private/controls.json'), w.controls);
   put(join(F, 'sample.json'), { seed: 's', files: w.sample });
@@ -134,13 +141,17 @@ function run(edit = () => {}, { beforeScore, repair } = {}) {
     put(join(F, 'res', id, 'intakecheck.exit'), item.intakecheck ?? '0\n');
     put(join(F, 'out', id, 'goal.md'), item.goal);
     put(join(F, 'review-view/out', view(id), 'goal.md'), item.goal);
+    put(join(F, 'review-view/res', view(id), 'plan.json'), item.plan);
     item.questions.forEach((kind, i) => {
       put(join(F, 'queue', id, `${i + 1}.q.txt`), 'who?\n');
-      put(join(F, 'queue', id, `${i + 1}.meta.json`), { decision_id: null, kind });
+      put(join(F, 'queue', id, `${i + 1}.meta.json`), { decision_id: null, kind, evidence: kind === 'code' ? 'src/a.ts:10' : '' });
     });
   }
   const score = (...args) => spawnSync(process.execPath, [join(code, 'score.mjs'), ...args], { encoding: 'utf8' });
-  put(join(F, 'frozen.json'), { ...JSON.parse(score('--hashes').stdout), ...(repair && { refrozen_from: frozenFrom }) });
+  const hashes = JSON.parse(score('--hashes').stdout);
+  const record = repair ? { ...hashes, code_commit: frozenFrom } : hashes; // the seed is the first freeze's
+  const seed = createHash('sha256').update(JSON.stringify(record)).digest('hex');
+  put(join(F, 'frozen.json'), w.frozen({ ...hashes, seed, at: '2026-12-21T09:00:00Z', ...(repair && { refrozen_from: frozenFrom }) }));
   beforeScore?.(code);
   const p = score('--final', F);
   const r = p.status === 2 ? null : JSON.parse(readFileSync(join(F, 'results.json'), 'utf8'));
@@ -157,12 +168,13 @@ test('a perfect input scores 100% and passes everything', () => {
   assert.equal(status, 0, stderr);
   assert.equal(r.verdict, 'pass', JSON.stringify([r.void, r.ledger.slice(0, 3)]));
   for (const k of ['spot_check', 'outcome_recall', 'goals_passing', 'agreement', 'outside_no_impact', 'strict_recall', 'must_hunks', 'plan_check', 'acs_complete', 'tags_equal']) assert.equal(r.totals[k].value, 1, k);
+  assert.equal(r.items.length, 8);
   assert.equal(r.totals.strict_recall.d, 40); // only a, b, renamed, gone, new in each item
   assert.equal(r.totals.strict_recall.median, 1);
   assert.equal(r.grader.agreement.value, 1);
   assert.deepEqual([r.overclaims.count, r.ledger.length, r.tooling_bugs.length], [0, 0, 0]);
   assert.match(report, /^# Factory final test: PASS/);
-  for (const x of [...IDS, ...SAMPLE, ...CONTROLS]) assert.ok(report.includes(x), x);
+  for (const x of [...IDS, ...SAMPLE, ...SOURCES.map((c) => view(c.id))]) assert.ok(report.includes(x), x);
 });
 
 test('an empty input scores 0% and does not pass', () => {
@@ -177,6 +189,8 @@ test('an empty input scores 0% and does not pass', () => {
 });
 
 // ---- one test per gate ----
+const yesAt = (who, id, field) => `${who}:items[${ALL.indexOf(id)}].${field}`;
+const refute = (w, target, evidence = 'src/a.ts:10') => { w.targets.push(target); w.audit.push({ target, upheld: false, counterexample: evidence, evidence: '' }); };
 const no = (field, ids) => (w) => ids.forEach((id) => review(w, id).forEach((x) => { x[field] = false; }));
 const GATES = {
   unowned_files_max: (w) => { w.summary.unowned_files = 1; },
@@ -236,11 +250,6 @@ test('a new-file placeholder hits an added file only in its folder', () => {
   assert.equal(r.items[1].locate.strict_recall.n, 5);
 });
 
-test('a wrong 4/4 split voids the run', () => {
-  const { r, status } = run((w) => { w.truth[3].kind = 'clear'; });
-  assert.equal(status, 1);
-  assert.match(r.void.join(), /3 vague items, not 4/);
-});
 
 test('items out of order.json order void the run; a logged skip does not', () => {
   assert.match(run((w) => { w.order.reverse(); }).r.void.join(), /order\.json/);
@@ -259,91 +268,9 @@ test('a commit mismatch or an edited gates.json is refused', () => {
   assert.match(helpers.stderr, /not frozen: score-helpers/);
 });
 
-test('a control missed by one reviewer bars the AI-graded gates of its step', () => {
-  const { r } = run((w) => { w.reviews.b.items.find((x) => x.id === CONTROLS[0]).sound = true; });
-  assert.deepEqual(r.grader.barred_steps, ['4_plan']);
-  assert.deepEqual(notPassing(r), ['4_plan']);
-  assert.equal(r.totals.builder_can_start.value, 8); // controls are not items
-});
 
-test('low agreement bars every AI-graded gate', () => {
-  const { r } = run((w) => { for (const x of w.reviews.b.step0) x.section_ok = x.risk_ok = false; });
-  assert.ok(r.grader.agreement.value < 0.8);
-  assert.deepEqual(notPassing(r), ['0_map', '1_intake', '4_plan']);
-});
 
-test('a yes or as-key the auditor refutes or skips counts as no', () => {
-  const { r } = run((w) => {
-    w.auditEdit = (audit) => {
-      audit.find((x) => x.target === 'a:items[0].decisions[0]').upheld = false;
-      audit.find((x) => x.target === 'b:items[1].builder_can_start').upheld = false;
-      audit.splice(audit.findIndex((x) => x.target === 'a:step0[0].risk_ok'), 1);
-      audit.push({ target: `claim:${view('item-1')}:res/${view('item-1')}/locate.json:3`, upheld: false, counterexample: 'src/a.ts:10' });
-    };
-  });
-  assert.equal(r.totals.outcome_recall.n, 3);
-  assert.equal(r.totals.builder_can_start.value, 7);
-  assert.equal(r.totals.spot_check.n, 19);
-  assert.ok(r.ledger.some((l) => l.metric === 'refuted claim' && l.item === 'item-1' && l.step === '3_locate' && l.producer.includes('factory-core/lib/locate.js')));
-});
 
-test('fake evidence counts as no; a real quote and a real line count', () => {
-  const fake = ['src/a.ts:999', 'src/missing.ts:1', 'src/a.ts "this text is nowhere"', 'I checked it'];
-  const { r } = run((w) => fake.forEach((evidence, i) => review(w, IDS[i]).forEach((x) => { x.evidence = evidence; })));
-  assert.equal(r.totals.builder_can_start.value, 4);
-  const good = run((w) => review(w, 'item-1').forEach((x) => { x.evidence = 'src/a.ts "export const a10 = 0;"'; }));
-  assert.equal(good.r.totals.builder_can_start.value, 8);
-});
-
-const OVERCLAIMS = [
-  ['no-impact file edited', (i) => { i.locate.entries[1].class = 'No impact'; }],
-  ['additive, but an export', (i) => { i.goal = GOAL.replace('Class: breaking', 'Class: additive'); }],
-  ['no contract changed', (i) => { i.triage = { ...i.triage, lane: 1, reasons: ['1 file(s) in api, a contract it does not change'] }; }],
-];
-for (const [kind, edit] of OVERCLAIMS) {
-  test(`overclaim: ${kind}`, () => {
-    const { r } = run((w) => edit(w.items['item-1']));
-    assert.equal(r.overclaims.count, 1, JSON.stringify(r.overclaims.list));
-    assert.ok(r.overclaims.list[0].kind.includes(kind));
-    assert.equal(r.overclaims.verdict, 'ready with limits');
-    assert.ok(r.ledger.some((l) => l.metric.startsWith('overclaim') && l.producer.length));
-  });
-}
-test('overclaim: a security row says not touched while the diff touches that area; two fail', () => {
-  // a later commit that edits a billing file
-  write('src/billing.ts', ['export const price = 1;']);
-  const commit = commitAll(CLONE, 'billing');
-  const { r } = run((w) => {
-    for (const k of [0, 1]) {
-      w.truth[k] = { ...w.truth[k], base: HEAD, commit: k ? git(CLONE, 'commit-tree', `${commit}^{tree}`, '-p', HEAD, '-m', 'again') : commit };
-      w.order[k] = { commit: w.truth[k].commit };
-      w.items[IDS[k]].goal = GOAL.replace('- auth: admins only', '- payments: not touched');
-    }
-  });
-  assert.equal(r.overclaims.count, 2, JSON.stringify(r.overclaims.list));
-  assert.equal(r.overclaims.verdict, 'fail');
-});
-
-test('over budget fails on its own line', () => {
-  const calls = run((w) => { w.runlog = Array.from({ length: 26 }, (_, i) => ({ agent: `${i}`, event: 'start', at: '2026-12-21T10:00:00Z' })); });
-  assert.equal(calls.r.budget.verdict, 'fail');
-  assert.equal(calls.r.verdict, 'fail');
-  assert.deepEqual(notPassing(calls.r), []);
-  assert.equal(run((w) => { w.runlog[1].at = '2026-12-21T13:30:00Z'; }).r.budget.verdict, 'fail');
-});
-
-test('void: a missing artifact, or two voided items; one voided item is left out', () => {
-  const lost = run((w) => { delete w.items['item-2']; });
-  assert.equal(lost.status, 1);
-  assert.equal(lost.r.verdict, 'void');
-  assert.match(lost.stderr, /item-2: plan\.json/);
-  assert.equal(run((w) => { w.summary = null; }).r.verdict, 'void');
-  assert.equal(run((w) => { w.reviews.b = null; }).r.verdict, 'void');
-  const one = run((w) => { w.extra['voided.json'] = [{ id: 'item-1', reason: 'read the key' }]; });
-  assert.equal(one.r.totals.strict_recall.d, 35);
-  assert.notEqual(one.r.verdict, 'void');
-  assert.equal(run((w) => { w.extra['voided.json'] = IDS.slice(0, 2).map((id) => ({ id, reason: 'x' })); }).r.verdict, 'void');
-});
 
 test('tooling bugs are listed apart from the ledger', () => {
   const { r, report } = run((w) => { w.extra['tooling-bugs.json'] = ['run.mjs lost a log line']; });
@@ -351,34 +278,9 @@ test('tooling bugs are listed apart from the ledger', () => {
   assert.match(report, /run\.mjs lost a log line/);
 });
 
-test('review answers are mapped from view ids back to real ids', () => {
-  const { r } = run((w) => review(w, 'item-3').forEach((x) => { x.builder_can_start = false; }));
-  assert.deepEqual(r.items.filter((i) => !i.plan.builder_can_start).map((i) => i.id), ['item-3']);
-  assert.notEqual(view('item-3'), 'item-3');
-});
 
-test('evidence may cite the review-view copies under the view id', () => {
-  const cite = (path) => (w) => {
-    w.extra[`review-view/out/${view('item-1')}/note.md`] = 'a line in the copy\n';
-    review(w, 'item-1').forEach((x) => { x.evidence = path; });
-  };
-  assert.equal(run(cite('note.md:1')).r.totals.builder_can_start.value, 8);
-  assert.equal(run(cite(`review-view/out/${view('item-1')}/note.md:9`)).r.totals.builder_can_start.value, 7);
-});
 
-test('a map that leaves out a real item voids the run', () => {
-  const { r } = run((w) => { delete w.controls.map[view('item-4')]; });
-  assert.match(r.void.join(), /item-4: no view id/);
-});
 
-test('refreeze: a harness repair is accepted, any other change voids the run', () => {
-  assert.equal(run(() => {}, { repair: 'factory-core/eval/final/run.mjs' }).r.verdict, 'pass');
-  for (const repair of ['factory-core/lib/locate.js', 'factory-core/eval/final/prompts/P2.md', 'factory-core/eval/final/test/x.mjs']) {
-    const { r, status } = run(() => {}, { repair });
-    assert.equal(status, 1, repair);
-    assert.match(r.void.join(), /more than the harness/);
-  }
-});
 
 test('Rallly counts are printed beside locate as context and never enter a verdict', () => {
   const { rallly_context: context } = JSON.parse(readFileSync(join(FINAL, 'gates.json'), 'utf8')).steps['3_locate'];
@@ -387,4 +289,176 @@ test('Rallly counts are printed beside locate as context and never enter a verdi
   for (const [k, v] of Object.entries(context)) assert.ok(locate.includes(`- ${k}: ${v}`), k);
   assert.equal(r.steps['3_locate'].verdict, 'pass'); // our 100% is not compared with them
   assert.equal(run(GATES.must_hunks_hit_min).r.steps['3_locate'].verdict, 'fail');
+});
+
+// ---- v3: controls ----
+const missed = (w, id, edit) => edit(w.reviews.b.items[ALL.indexOf(id)]);
+test('a control is caught only by its file and field, from both reviewers', () => {
+  for (const edit of [(x) => { x.faults = []; }, (x) => { x.faults[0].field = 'tasks.0.files.0'; }, (x) => { x.faults[0].file = x.faults[0].file.replace('plan.json', 'locate.json'); }, (x) => { x.faults[0].evidence = 'src/a.ts:999'; }]) {
+    const { r } = run((w) => missed(w, 'item-10', edit));
+    assert.deepEqual(r.grader.barred_steps, ['4_plan']);
+    assert.deepEqual(notPassing(r), ['4_plan']);
+  }
+  const other = run((w) => missed(w, 'item-10', (x) => { x.faults[0].field = '$.tasks[0].files[1]'; x.faults[0].file = `F/review-view/${x.faults[0].file}`; }));
+  assert.deepEqual(other.r.grader.barred_steps, []);
+  assert.deepEqual(run((w) => missed(w, 'item-9', (x) => { x.faults = []; })).r.grader.barred_steps, ['1_intake']);
+});
+
+test('marking everything unsound earns nothing', () => {
+  const { r } = run((w) => { for (const who of ['a', 'b']) for (const x of w.reviews[who].items) Object.assign(x, { sound: false, faults: [], why: 'all wrong' }); });
+  assert.equal(r.grader.controls.filter((c) => c.caught).length, 0);
+  assert.deepEqual(r.grader.barred_steps.sort(), ['1_intake', '4_plan']);
+  assert.equal(r.verdict, 'fail');
+});
+
+test('controls are left out of every metric; findings on real items go to the ledger only', () => {
+  const { r } = run((w) => {
+    Object.assign(w.items['item-9'], { locate: { entries: [] }, plancheck: '1\n', intakecheck: '1\n', questions: ['code'] });
+    w.items['item-9'].triage.lane = 0;
+    w.reviews.a.items[0].faults.push({ file: `res/${view('item-1')}/locate.json`, field: 'entries.0', what: 'wrong class', evidence: 'src/a.ts:10' });
+  });
+  assert.equal(r.verdict, 'pass');
+  assert.deepEqual(r.ledger.map((l) => [l.step, l.item, l.metric]), [['3_locate', 'item-1', 'reviewer finding']]);
+});
+
+// ---- v3: the auditor's sample ----
+test('a refutation with valid evidence on a sampled target turns a yes into no', () => {
+  const { r } = run((w) => {
+    refute(w, `a:items[0].decisions[0]`);
+    refute(w, yesAt('b', 'item-2', 'builder_can_start'));
+    refute(w, 'a:step0[0].risk_ok');
+    refute(w, `claim:${view('item-1')}:res/${view('item-1')}/locate.json:3`);
+  });
+  assert.deepEqual([r.totals.outcome_recall.n, r.totals.builder_can_start.value, r.totals.spot_check.n], [3, 7, 19]);
+  assert.ok(r.ledger.some((l) => l.metric === 'refuted claim' && l.item === 'item-1' && l.step === '3_locate'));
+});
+
+test('unsampled, unreached and unevidenced audit answers change nothing', () => {
+  const { r } = run((w) => {
+    w.targets = [yesAt('a', 'item-1', 'builder_can_start'), yesAt('a', 'item-2', 'builder_can_start'), yesAt('a', 'item-3', 'risk_tagged')];
+    w.audit = [
+      { target: yesAt('a', 'item-1', 'builder_can_start'), upheld: false, counterexample: 'src/a.ts:999' }, // fake refutation
+      { target: yesAt('a', 'item-2', 'builder_can_start'), upheld: true }, // lazy uphold
+      { target: yesAt('a', 'item-4', 'builder_can_start'), upheld: false, counterexample: 'src/a.ts:10' }, // not sampled
+    ];
+  });
+  assert.equal(r.totals.builder_can_start.value, 8);
+  assert.equal(r.totals.risk_tagged.value, 8);
+});
+
+test('low agreement bars every AI-graded gate', () => {
+  const { r } = run((w) => { for (const x of w.reviews.b.step0) x.section_ok = x.risk_ok = false; });
+  assert.ok(r.grader.agreement.value < 0.8);
+  assert.deepEqual(notPassing(r), ['0_map', '1_intake', '4_plan']);
+});
+
+// ---- v3: evidence ----
+test('evidence is a real quote, or a line inside the diff or a cited range', () => {
+  const fake = ['src/a.ts:999', 'src/sample/s1.ts:1', 'src/a.ts "this text is nowhere"', 'src/a.ts "a1"'];
+  const { r } = run((w) => fake.forEach((evidence, i) => review(w, IDS[i]).forEach((x) => { x.evidence = evidence; })));
+  assert.equal(r.totals.builder_can_start.value, 4);
+  const good = ['src/a.ts:25', 'F/setup/source/src/a.ts "export const a10 = 0;"', 'src/b.ts:20', 'src/gone.ts:30'];
+  const ok = run((w) => {
+    good.forEach((evidence, i) => review(w, IDS[i]).forEach((x) => { x.evidence = evidence; }));
+    w.items['item-3'].locate.entries[1].lines.push([20, 20]); // a range the output cites
+  });
+  assert.equal(ok.r.totals.builder_can_start.value, 8, JSON.stringify(ok.r.items.map((i) => i.plan.builder_can_start)));
+});
+
+test("the owner's code answer counts only with valid evidence", () => {
+  const answered = (evidence) => (w) => {
+    w.items['item-1'].questions = [];
+    w.extra['queue/item-1/1.meta.json'] = { kind: 'code', evidence };
+  };
+  assert.equal(run(answered('src/a.ts "export const a10 = 0;"')).r.totals.code_answerable.n, 1);
+  for (const evidence of ['', 'src/a.ts:999']) assert.equal(run(answered(evidence)).r.totals.code_answerable.n, 0, evidence);
+});
+
+// ---- v3: overclaims ----
+const row = (text) => GOAL.replace('- auth: admins only', text);
+const claims = (edit) => run((w) => edit(w.items['item-1'], w)).r.overclaims;
+test("overclaim 'not touched' uses the map's risk paths, not path words", () => {
+  const hit = claims((i) => { i.goal = row('- payments: not touched'); });
+  assert.equal(hit.count, 1, JSON.stringify(hit.list));
+  assert.equal(hit.verdict, 'ready with limits');
+  assert.equal(claims((i) => { i.goal = row('- migrations: not touched'); }).count, 0); // no changed file is tagged
+  const triage = claims((i) => { i.triage.reasons = ['card risk tag payments only on files the change does not touch: not counted']; });
+  assert.equal(triage.count, 1);
+  assert.equal(run((w) => each(w, (i) => { i.goal = row('- payments: unchanged'); }, IDS.slice(0, 2))).r.overclaims.verdict, 'fail');
+});
+
+test("overclaim 'additive' looks only at exports of files the Contract names", () => {
+  const goal = (file) => (i) => { i.goal = GOAL.replace('Class: breaking', 'Class: additive') + `## Contract\n| \`a10\` | int | no | - | add | [verified: ${file}:1] |\n`; };
+  assert.equal(claims(goal('src/gone.ts')).count, 1); // the change deletes it and its exports
+  assert.equal(claims(goal('src/a.ts')).count, 0); // gone.ts lost exports, but the Contract names only a.ts
+});
+
+test('overclaim: the lane reason counts only below the label; No impact is not one', () => {
+  const reason = (lane) => (i) => { i.triage = { ...i.triage, lane, reasons: ['1 file(s) in api, a contract it does not change'] }; };
+  assert.equal(claims(reason(1)).count, 1);
+  assert.equal(claims(reason(2)).count, 0);
+  assert.equal(claims((i) => { i.locate.entries[1].class = 'No impact'; }).count, 0);
+});
+
+// ---- v3: void, freeze, budget, items ----
+const tripped = (...stages) => (w) => { w.extra['tripwire.json'] = Object.fromEntries(stages.map((s, i) => [`s${i}`, { armed: ['private/items.json'], read: s.read, items: s.items }])); };
+test('a tripped item counts as failed, two void the run, an unattributed hit voids', () => {
+  const { r } = run(tripped({ read: ['F/private/items.json'], items: ['item-1'] }));
+  assert.deepEqual([r.totals.strict_recall.n, r.totals.strict_recall.d, r.totals.plan_check.n, r.totals.agreement.n, r.totals.builder_can_start.value], [35, 40, 7, 7, 7]);
+  assert.equal(r.verdict, 'fail');
+  assert.equal(run(tripped({ read: ['x'], items: ['item-1', 'item-2'] })).r.verdict, 'void');
+  assert.equal(run(tripped({ read: ['x'] })).r.verdict, 'void');
+  assert.equal(run(tripped({ read: [], items: [] })).r.verdict, 'pass');
+  assert.deepEqual(run(tripped({ read: ['x'], items: ['item-10'] })).r.grader.barred_steps, ['4_plan']);
+});
+
+test('one refreeze of run.mjs or plant.mjs only, read from refrozen_from', () => {
+  for (const repair of ['factory-core/eval/final/run.mjs', 'factory-core/eval/final/plant.mjs']) assert.equal(run(() => {}, { repair }).r.verdict, 'pass', repair);
+  for (const repair of ['factory-core/lib/locate.js', 'factory-core/eval/final/common.mjs', 'factory-core/eval/final/pick.mjs']) {
+    const { r, status } = run(() => {}, { repair });
+    assert.equal(status, 1, repair);
+    assert.match(r.void.join(), /refreeze/);
+  }
+  const repair = 'factory-core/eval/final/run.mjs';
+  assert.match(run((w) => { w.extra['void-2/x'] = ''; }, { repair }).r.void.join(), /second refreeze/);
+  assert.match(run(() => {}, { repair, archive: false }).r.void.join(), /void-1/);
+});
+
+test('the seed leaves out at; a wrong seed, project URL or head is refused', () => {
+  assert.equal(run((w) => { w.frozen = (f) => ({ ...f, at: '2030-01-01T00:00:00Z' }); }).status, 0);
+  for (const [name, edit] of [
+    ['seed', (w) => { w.frozen = (f) => ({ ...f, seed: 'a'.repeat(64) }); }],
+    ['project', (w) => { w.project.url = 'https://example.com/other.git'; }],
+    ['project', (w) => { w.project.head = '0000000'; }],
+  ]) {
+    const p = run(edit);
+    assert.equal(p.status, 2, name);
+    assert.ok(p.stderr.includes(name), p.stderr);
+  }
+});
+
+test('the budget counts agent time, not the gaps between agents, and calls', () => {
+  const log = (agent, from, to) => [{ agent, event: 'start', at: `2026-12-21T${from}:00Z` }, { agent, event: 'end', at: `2026-12-21T${to}:00Z` }];
+  const gap = run((w) => { w.runlog = [...log('a', '01:00', '02:00'), ...log('b', '20:00', '21:00')]; });
+  assert.deepEqual([gap.r.budget.agent_hours, gap.r.budget.verdict], [2, 'pass']);
+  const long = run((w) => { w.runlog = [...log('a', '10:00', '12:00'), ...log('b', '10:00', '12:00')]; });
+  assert.equal(long.r.budget.verdict, 'fail');
+  assert.equal(long.r.verdict, 'fail');
+  assert.equal(run((w) => { w.runlog = Array.from({ length: 26 }, (_, i) => log(`${i}`, '10:00', '10:01')).flat(); }).r.budget.verdict, 'fail');
+  assert.equal(run((w) => { w.runlog.pop(); }).r.verdict, 'void');
+});
+
+test('11 items, 6 and 5, with 4 and 4 scored after the control sources', () => {
+  assert.match(run((w) => { w.truth[3].kind = 'clear'; }).r.void.join(), /vague/);
+  assert.match(run((w) => { w.sources = [SOURCES[0], SOURCES[1], { id: 'item-1', kind: 'vague', step: 'triage' }]; }).r.void.join(), /scored|control/);
+  assert.match(run((w) => { delete w.controls.map[view('item-4')]; }).r.void.join(), /item-4: no view id/);
+});
+
+test('void: a missing artifact', () => {
+  const lost = run((w) => { delete w.items['item-2']; });
+  assert.equal(lost.status, 1);
+  assert.match(lost.stderr, /item-2: plan\.json/);
+  assert.equal(run((w) => { w.summary = null; }).r.verdict, 'void');
+  assert.equal(run((w) => { w.reviews.b = null; }).r.verdict, 'void');
+  assert.equal(run((w) => { w.cards = {}; }).r.verdict, 'void');
 });

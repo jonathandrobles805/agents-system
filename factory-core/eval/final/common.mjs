@@ -14,7 +14,8 @@ export const die = (msg) => { console.error(msg); process.exit(1); };
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 export const json = (...p) => JSON.parse(readFileSync(join(F, ...p), 'utf8'));
 export const save = (name, data) => writeFileSync(join(F, name), JSON.stringify(data, null, 2) + '\n');
-export const git = (cwd, ...a) => execFileSync('git', ['-c', 'color.ui=false', '-c', 'core.quotePath=false', ...a],
+// trustctime off: setting an access time (tripwire) must not make git reread the file.
+export const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.trustctime=false', '-c', 'color.ui=false', '-c', 'core.quotePath=false', ...a],
   { cwd, encoding: 'utf8', maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 export const run = (cwd, cmd, a) => spawnSync(cmd, a, { cwd, encoding: 'utf8', maxBuffer: 1 << 29 });
 export const dirty = () => git(CHECKOUT, 'status', '--porcelain', '--', 'factory-core', 'kit');
@@ -28,11 +29,23 @@ export function hashes() {
   return { gates_sha256, scorer_sha256, prompts_sha256 };
 }
 
-export function frozen() {
+export const gates = () => JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8'));
+
+// The project is pinned in gates.json (rule 1).
+export function checkPins() {
+  if (!existsSync(join(F, 'project.json'))) return;
+  const p = json('project.json');
+  const pin = gates().project;
+  if (p.url !== pin.url || !p.head.startsWith(pin.head)) die(`project.json differs from the pinned project ${pin.url} at ${pin.head}`);
+}
+
+// pins: false for the commands that run while an agent may not see project.json.
+export function frozen({ pins = true } = {}) {
   if (!existsSync(join(F, 'frozen.json'))) die('frozen.json is missing: run `run.mjs freeze` first');
   const f = json('frozen.json');
   if (f.code_commit !== git(CHECKOUT, 'rev-parse', 'HEAD')) die('the checkout commit differs from frozen.json');
   for (const [key, value] of Object.entries(hashes())) if (f[key] !== value) die(`${key} differs from frozen.json`);
   if (dirty()) die(`factory-core or kit changed since the freeze:\n${dirty()}`);
+  if (pins) checkPins();
   return f;
 }

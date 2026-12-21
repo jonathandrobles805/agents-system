@@ -1,4 +1,4 @@
-// Frozen scorer of the factory final test v2 (docs/plans/factory-final-test-plan.md).
+// Frozen scorer of the factory final test v3 (docs/plans/factory-final-test-plan.md).
 //   node score.mjs [--final /home/claude/final]     exit 0 scored, 1 void, 2 not frozen
 //   node score.mjs --hashes                         the values frozen.json must hold
 // NOT counted as changed code files:
@@ -11,15 +11,16 @@
 //   locale     data files under locales, locale, i18n, lang or messages; anything generated under them
 //   ci, docker .github/; Dockerfile*, *.dockerfile; compose*.yml, docker-compose*.yml
 // Choices where the plan is silent:
-//   a rename is reported at its new path and matched by a locate entry for either path; Must hunks = hunks of files marked Must.
-//   F/voided.json [{id, reason}] names items voided for a broken read rule.
-// Reviewers and the auditor see opaque ids; private/controls.json {map: {viewId: realId or 'control'}, controls} maps them back.
+//   a rename is reported at its new path and matched by a locate entry for either path; Must hunks = hunks of files marked Must;
+//   a missed triage control bars the AI-graded gates of 4_plan (triage has none of its own).
+// Assumed shapes: tripwire.json {stage: {read: [path], items: [real id]}}; audit-targets.json [target or {target}].
+// Reviewers and the auditor see opaque ids; private/controls.json {map: {viewId: realId}, controls} maps them back.
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha, git, text, json, has, ratio, amount, median, pooled, realChange, removedExports, evidenceChecker, report } from './score-helpers.mjs';
+import { sha, git, text, json, has, ratio, amount, median, pooled, realChange, evidenceChecker, riskRules, overclaims, report } from './score-helpers.mjs';
 
-const HELPERS_SHA256 = '75a499ad94f258ace98a257272ea25613f85307736ccf488a85a1c1eb4c1aaed';
+const HELPERS_SHA256 = '0b5ca575e901586d2cf5f4eba58b851bfc60547e8e223f145fcd78a3c7b52c7e';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const hashes = () => ({
   code_commit: git(HERE, 'rev-parse', 'HEAD').trim(),
@@ -29,26 +30,30 @@ const hashes = () => ({
   prompts_sha256: sha(readdirSync(join(HERE, 'prompts')).sort().map((n) => `${n} ${sha(readFileSync(join(HERE, 'prompts', n)))}\n`).join('')),
 });
 // ---- the graders ----
-function graders(F, valid, missing) {
+function graders(F, views, valid, missing) {
   const load = (p) => json(join(F, p)) ?? (missing.push(p), null);
-  const reviews = { a: load('review/a.json'), b: load('review/b.json') }, audit = load('review/audit.json') ?? [];
-  // a yes stands only if the auditor upheld it and nothing about it was refuted
-  const upheld = (...targets) => {
-    const hits = audit.filter((x) => targets.includes(x.target));
-    return hits.length > 0 && hits.every((x) => x.upheld === true);
+  const reviews = { a: load('review/a.json'), b: load('review/b.json') };
+  const sampled = new Set((load('review/audit-targets.json') ?? []).map((t) => t.target ?? t));
+  // whose evidence an audit target is about: [real id, view id]
+  const about = (target) => {
+    const entry = target.match(/^([ab]):items\[(\d+)\]/);
+    const view = entry ? reviews[entry[1]]?.items?.[entry[2]]?.id : target.match(/^claim:([^:]+):/)?.[1];
+    return [views[view], view];
   };
-  const item = (who, id, real) => { // id = the id the reviewer saw
-    const i = reviews[who]?.items?.findIndex((r) => r.id === id) ?? -1;
-    if (i < 0) { missing.push(`review ${who} of ${id}`); return { decision: () => ({ raw: 'absent', mark: 'absent' }), field: () => ({ raw: false, ok: false }) }; }
+  const refutations = (load('review/audit.json') ?? []).filter((x) => sampled.has(x.target) && x.upheld === false && valid([x.evidence, x.counterexample], ...about(x.target)));
+  const stands = (...targets) => !refutations.some((x) => targets.includes(x.target));
+  const item = (who, view, real) => {
+    const i = reviews[who]?.items?.findIndex((r) => r.id === view) ?? -1;
+    if (i < 0) { missing.push(`review ${who} of ${real}`); return { decision: () => ({ raw: 'absent', mark: 'absent' }), field: () => ({ raw: false, ok: false }) }; }
     const r = reviews[who].items[i], at = `${who}:items[${i}]`;
     return {
       entry: r,
-      field: (name) => { const raw = r[name] === true && valid(r.evidence, real, id); return { raw, ok: raw && upheld(at, `${at}.${name}`) }; },
+      field: (name) => { const raw = r[name] === true && valid(r.evidence, real, view); return { raw, ok: raw && stands(at, `${at}.${name}`) }; },
       decision: (d) => {
         const j = r.decisions?.findIndex((x) => x.id === d) ?? -1, m = r.decisions?.[j];
-        if (!m) missing.push(`review ${who} of ${id} decision ${d}`);
-        const raw = m && valid(m.evidence, real, id) ? m.mark : 'absent', path = `${at}.decisions[${j}]`;
-        return { raw, mark: raw === 'as-key' && !upheld(at, path, `${path}.mark`) ? 'not upheld' : raw };
+        if (!m) missing.push(`review ${who} of ${real} decision ${d}`);
+        const raw = m && valid(m.evidence, real, view) ? m.mark : 'absent', path = `${at}.decisions[${j}]`;
+        return { raw, mark: raw === 'as-key' && !stands(at, path, `${path}.mark`) ? 'refuted' : raw };
       },
     };
   };
@@ -58,30 +63,33 @@ function graders(F, valid, missing) {
     const at = `${who}:step0[${i}]`;
     return Object.fromEntries(['section_ok', 'risk_ok'].map((k) => {
       const raw = r?.[k] === true && valid(r.evidence);
-      return [k, { raw, ok: raw && upheld(at, `${at}.${k}`) }];
+      return [k, { raw, ok: raw && stands(at, `${at}.${k}`) }];
     }));
   };
-  return { item, file, audit };
+  return { item, file, refutations, about };
 }
 
+// A control is caught only when both reviewers name its planted file and field in faults[].
 const AI_STEPS = ['0_map', '1_intake', '4_plan'];
-function controlResults(plant, grade, valid, want, missing) {
+const CONTROL_STEPS = { intake: '1_intake', plan: '4_plan', triage: '4_plan' };
+const fieldName = (s) => String(s ?? '').toLowerCase().replace(/^\$\.?/, '').replace(/\[(\w+)\]/g, '.$1').replace(/["'`*]/g, '').replace(/^- /, '').replace(/\s+/g, ' ').trim();
+function names(fault, control) {
+  const file = String(fault.file ?? ''), view = file.match(/(?:out|res|queue)\/([^/]+)\//)?.[1];
+  if (basename(file) !== basename(control.file) || (view && view !== control.id)) return false;
+  const got = fieldName(fault.field), want = fieldName(control.field);
+  const goalLine = basename(file) === 'goal.md' && Math.min(got.length, want.length) >= 8 && (got.includes(want) || want.includes(got));
+  return got === want || got.startsWith(`${want}.`) || goalLine;
+}
+function controlResults(plant, grade, valid, want, voided, missing) {
   const list = plant?.controls ?? [];
   if (list.length !== want) missing.push(`controls.json: ${list.length} of ${want} controls`);
   return list.map((c) => {
-    if (plant.map?.[c.id] !== 'control') missing.push(`controls.json: ${c.id} is not mapped to 'control'`);
-    const caught = ['a', 'b'].map((who) => {
-      const r = grade.item(who, c.id, c.from).entry;
-      if (!r || !(valid(r.evidence, c.from, c.id) || valid(r.why, c.from, c.id))) return false;
-      if (r.sound === false) return true;
-      // or the planted fault is marked: expect names a field, {field: value} or {decision: id}
-      const e = c.expect;
-      if (typeof e === 'string') return r[e] === false || !!r.decisions?.some((d) => d.id === e && d.mark !== 'as-key');
-      return !!e && Object.entries(e).every(([k, v]) => (k === 'decision' ? r.decisions?.some((d) => d.id === v && d.mark !== 'as-key') : r[k] === v));
-    });
-    const hint = JSON.stringify([c.fault, c.expect]);
-    const step = c.step ?? [[/section|risk_ok|step ?0/, '0_map'], [/goal|decision|intake/, '1_intake'], [/plan|builder|risk.?tag/, '4_plan']].find(([re]) => re.test(hint))?.[1];
-    return { id: c.id, fault: c.fault, step: step ?? null, caught: caught.every(Boolean), by: { a: caught[0], b: caught[1] } };
+    if (plant.map?.[c.id] !== c.from) missing.push(`controls.json: ${c.id} is not mapped to ${c.from}`);
+    const step = CONTROL_STEPS[c.step] ?? (AI_STEPS.includes(c.step) ? c.step : null);
+    if (!step || !c.file || !c.field) missing.push(`controls.json: ${c.id} needs step, file and field`);
+    const by = Object.fromEntries(['a', 'b'].map((who) => [who,
+      !!grade.item(who, c.id, c.from).entry?.faults?.some((f) => names(f, c) && valid(f.evidence, c.from, c.id))]));
+    return { id: c.id, from: c.from, step, fault: c.fault, caught: by.a && by.b && !voided.has(c.from), by };
   });
 }
 
@@ -110,32 +118,8 @@ function criteria(plan, goal) {
   });
 }
 
-// ---- overclaims ----
-const AREAS = {
-  auth: /auth|session|permission|role|login|middleware/i, payments: /stripe|billing|payment|subscription|entitlement|(^|[\/_.-])plans?([\/_.-]|$)/i,
-  migrations: /migrat|drizzle|(db|database)\/.*schema/i, secrets: /secret|credential|token|encrypt|api-?key|ssh|\.env/i,
-};
-const UNTOUCHED = /not touched|untouched|unchanged|no change|not affected|touches no|leaves? [^.]*alone|^\s*none\b/i;
-function overclaims(clone, item, real, out, goal, triage, label) {
-  const found = [], add = (step, kind, evidence) => found.push({ step, item: item.id, kind, evidence });
-  for (const f of real) if (!f.added && match(out, f).cls === 4) add('3_locate', 'no-impact file edited', f.file);
-  const section = (name) => goal?.split(/^## /m).find((s) => s.startsWith(name)) ?? '';
-  for (const [, tag, value] of section('Security and privacy').matchAll(/^- ([^:\n]+):(.*)$/gm)) {
-    const area = AREAS[Object.keys(AREAS).find((k) => tag.toLowerCase().startsWith(k.slice(0, 4)))];
-    const hit = area && UNTOUCHED.test(value) && real.find((f) => area.test(f.file) || area.test(f.old));
-    if (hit) add('1_intake', `security row '${tag}' says not touched`, hit.file);
-  }
-  if (/^- Class: *additive/m.test(section('Compatibility'))) {
-    const gone = removedExports(clone, item, real);
-    if (gone.length) add('1_intake', 'additive, but an export was removed or renamed', gone.join('; '));
-  }
-  const reason = triage?.reasons?.find((r) => /no contract|contract it does not change/i.test(r));
-  if (reason && triage.lane < label) add('2_triage', 'lane below label, no contract changed', `lane ${triage.lane} < ${label}: ${reason}`);
-  return found;
-}
-
 // ---- one item ----
-function scoreItem(F, clone, item, label, view, grade, missing) {
+function scoreItem(F, { clone, item, label, view, grade, valid, rules }, missing) {
   const id = item.id, res = join(F, 'res', id), miss = (what) => missing.push(`${id}: ${what}`);
   const load = (name) => json(join(res, `${name}.json`)) ?? (miss(`${name}.json`), null);
   const triage = load('triage'), locate = load('locate'), plan = load('plan');
@@ -156,8 +140,11 @@ function scoreItem(F, clone, item, label, view, grade, missing) {
 
   const queue = join(F, 'queue', id), names = existsSync(queue) ? readdirSync(queue) : [];
   const questions = [...new Set(names.map((n) => n.match(/^(.+)\.(q\.txt|meta\.json)$/)?.[1]).filter(Boolean))]
-    .map((n) => ({ n, ...(json(join(queue, `${n}.meta.json`)) ?? (miss(`queue ${n}.meta.json`), {})) }));
-  const a = grade.item('a', view ?? '', id), b = grade.item('b', view ?? '', id), answers = [];
+    .map((n) => {
+      const meta = json(join(queue, `${n}.meta.json`)) ?? (miss(`queue ${n}.meta.json`), {});
+      return { n, kind: meta.kind === 'code' && !valid(meta.evidence, id) ? 'code, no valid evidence' : meta.kind };
+    });
+  const a = grade.item('a', view, id), b = grade.item('b', view, id), answers = [];
   const both = (name) => { const x = a.field(name), y = b.field(name); answers.push([x.raw, y.raw]); return x.ok && y.ok; };
   const decisions = item.kind === 'vague' ? (item.decisions ?? []).filter((d) => d.outcome !== false).map((d) => {
     const x = a.decision(d.id), y = b.decision(d.id);
@@ -165,7 +152,6 @@ function scoreItem(F, clone, item, label, view, grade, missing) {
     return { id: d.id, a: x.mark, b: y.mark, as_key: x.mark === 'as-key' && y.mark === 'as-key' };
   }) : [];
   const builder = both('builder_can_start'), risk = both('risk_tagged');
-  both('sound');
 
   const planTags = tags(plan?.risk_tags), triageTags = tags(triage?.reviewers?.forced_by_risk);
   const acs = criteria(plan, goal);
@@ -190,7 +176,8 @@ function scoreItem(F, clone, item, label, view, grade, missing) {
       builder_can_start: builder, risk_tagged: risk, risk_tags: planTags, triage_tags: triageTags,
       tags_equal: !!plan?.risk_tags && !!triage?.reviewers && String(planTags) === String(triageTags), // reported, not gated
     },
-    overclaims: overclaims(clone, item, real, out, goal, triage, label),
+    overclaims: overclaims({ clone, item, real, goal, triage, label, rules }),
+    findings: ['a', 'b'].flatMap((who) => (grade.item(who, view, id).entry?.faults ?? []).map((f) => ({ who, ...f }))),
   };
 }
 
@@ -209,27 +196,65 @@ function step0(F, grade, gates, missing) {
     spot_check: ratio(files.filter((f) => f.section_ok && f.risk_ok).length, Math.max(sample.length, want)) };
 }
 
+// Agent time only: the sum of start-to-end per agent. A start or end without its partner voids.
 function budget(F, limit, missing) {
-  const rows = (text(join(F, 'runlog.jsonl')) ?? '').split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
-  const times = rows.map((r) => (typeof r.at === 'number' ? r.at : Date.parse(r.at))).filter(Number.isFinite);
-  const calls = rows.filter((r) => /start/i.test(r.event)).length;
-  if (!calls || times.length !== rows.length) missing.push('runlog.jsonl (absent or unreadable)');
-  const hours = times.length ? (Math.max(...times) - Math.min(...times)) / 3.6e6 : null;
-  const ok = calls > 0 && calls <= limit.agent_calls_max && hours !== null && hours <= limit.wall_hours_max;
-  return { agent_calls: calls, wall_hours: hours, limit, verdict: ok ? 'pass' : 'fail' };
+  const open = {};
+  let calls = 0, ms = 0, bad = false;
+  for (const line of (text(join(F, 'runlog.jsonl')) ?? '').split('\n').filter((l) => l.trim())) {
+    let r = {};
+    try { r = JSON.parse(line); } catch { /* counted as bad below */ }
+    const at = typeof r.at === 'number' ? r.at : Date.parse(r.at), stack = (open[`${r.agent} ${r.prompt}`] ??= []);
+    if (!Number.isFinite(at)) bad = true;
+    else if (/start/i.test(r.event)) { calls++; stack.push(at); } else if (stack.length) ms += at - stack.pop(); else bad = true;
+  }
+  if (!calls || bad || Object.values(open).some((v) => v.length)) missing.push('runlog.jsonl (absent, unreadable, or a start without an end)');
+  const hours = ms / 3.6e6, ok = calls <= limit.agent_calls_max && hours <= limit.agent_hours_max;
+  return { agent_calls: calls, agent_hours: hours, limit, verdict: ok ? 'pass' : 'fail' };
 }
 
+// All kept items (6 vague, 5 clear) in order.json order; 4 + 4 are scored once the control sources are removed.
 function checkItems(F, key, truth, gates, missing) {
+  const g = gates.items, sources = json(join(F, 'private/control-sources.json')) ?? (missing.push('private/control-sources.json'), []);
+  const isSource = (i) => sources.some((c) => c.id === i.id);
   for (const k of ['vague', 'clear']) {
-    const n = truth.filter((i) => i.kind === k).length;
-    if (n !== gates.items[k]) missing.push(`items.json: ${n} ${k} items, not ${gates.items[k]}`);
+    const kept = truth.filter((i) => i.kind === k), scored = kept.filter((i) => !isSource(i)).length;
+    if (kept.length !== g[k] + g.control_kinds[k]) missing.push(`items.json: ${kept.length} ${k} items, not ${g[k] + g.control_kinds[k]}`);
+    if (scored !== g[k] || kept.length - scored !== g.control_kinds[k]) missing.push(`${k}: ${scored} scored and ${kept.length - scored} control items, not ${g[k]} and ${g.control_kinds[k]}`);
   }
-  if (truth.length !== gates.items.count) missing.push(`items.json: ${truth.length} of ${gates.items.count} items`);
   const order = json(join(F, 'order.json'))?.commits ?? (missing.push('order.json'), []);
   const same = (x) => (y) => x.commit.startsWith(y.commit) || y.commit.startsWith(x.commit);
   const at = truth.map((i) => order.findIndex(same(i)));
   const unlogged = order.slice(0, Math.max(0, ...at) + 1).filter((c) => !truth.some(same(c)) && !key?.skipped?.some(same(c)));
   if (at.some((n, i) => n < 0 || n <= at[i - 1]) || unlogged.length) missing.push('items do not follow order.json (out of order, unknown, or a skip with no reason)');
+  return sources.map((c) => c.id);
+}
+
+// A tripwire hit voids the reader's items. A hit that names none cannot be attributed, so it voids the run.
+function tripped(F, truth, missing) {
+  const out = new Map();
+  for (const [stage, s] of Object.entries(json(join(F, 'tripwire.json')) ?? {})) {
+    if (!s?.read?.length) continue;
+    if (!s.items?.length) missing.push(`tripwire ${stage}: a read with no item named`);
+    for (const id of s.items ?? []) {
+      if (!truth.some((i) => i.id === id)) missing.push(`tripwire ${stage}: unknown item ${id}`);
+      else out.set(id, { id, reason: `${stage}: read ${s.read.join(', ')}` });
+    }
+  }
+  return out;
+}
+
+// A voided item counts as failed in every metric.
+function failed(i, clearMax) {
+  const none = (r) => ({ ...r, n: 0, d: Math.max(r.d, 1), value: 0 });
+  const questions = i.kind === 'clear' ? Array.from({ length: Math.max(clearMax + 1, i.intake.questions.length) }, (_, n) => ({ n: `voided-${n}`, kind: 'voided' })) : i.intake.questions;
+  return {
+    ...i, voided: true,
+    intake: { ...i.intake, recall: i.intake.recall.d ? none(i.intake.recall) : i.intake.recall, code_answerable: { n: 1, d: 1, value: 1 }, questions, check_passes: false, decisions: i.intake.decisions.map((d) => ({ ...d, as_key: false })) },
+    triage: { ...i.triage, lane: null },
+    locate: { ...i.locate, outside_no_impact: none(i.locate.outside_no_impact), strict_recall: none(i.locate.strict_recall),
+      focus: { ...i.locate.focus, value: Infinity }, must_hunks: { ...none({ d: i.locate.all_hunks.d }), missed: [] }, all_hunks: { ...none(i.locate.all_hunks), missed: [] } },
+    plan: { ...i.plan, check_passes: false, acs_complete: false, builder_can_start: false, risk_tagged: false, tags_equal: false },
+  };
 }
 
 const atLeast = (v, m) => v !== null && v >= m, atMost = (v, m) => v !== null && v <= m, all = (v) => v === 1;
@@ -247,7 +272,7 @@ const GATES = {
 };
 const AI_GATES = ['spot_check_correct_min', 'outcome_recall_min', 'builder_can_start_min', 'risk_tagged_min'];
 
-function ledger(gates, items, map, claims, audit, views) {
+function ledger(gates, items, map, claims, grade) {
   const rows = [], add = (step, item, metric, evidence) => rows.push({ step, item, metric, evidence, producer: gates.ledger_producers[step] });
   const t = gates.steps['0_map'].target;
   for (const f of map.files) if (!f.section_ok || !f.risk_ok) add('0_map', f.file, 'spot_check', `section_ok=${f.section_ok} risk_ok=${f.risk_ok}`);
@@ -272,22 +297,42 @@ function ledger(gates, items, map, claims, audit, views) {
     for (const k of ['builder_can_start', 'risk_tagged']) if (!i.plan[k]) add('4_plan', i.id, k, 'not a yes from both reviewers, upheld');
   }
   for (const c of claims) add(c.step, c.item, `overclaim: ${c.kind}`, c.evidence);
-  for (const x of audit.filter((y) => y.upheld === false && y.target.startsWith('claim:'))) {
+  for (const i of items) {
+    if (i.voided) add('1_intake', i.id, 'voided item', 'tripwire.json');
+    for (const f of i.findings) {
+      const step = [['goal', '1_intake'], ['triage', '2_triage'], ['locate', '3_locate'], ['plan', '4_plan']].find(([w]) => basename(String(f.file)).includes(w))?.[1] ?? '1_intake';
+      add(step, i.id, 'reviewer finding', `${f.who}: ${f.file} ${f.field}: ${f.what} (${f.evidence})`);
+    }
+  }
+  for (const x of grade.refutations.filter((y) => y.target.startsWith('claim:'))) {
     const step = [['locate', '3_locate'], ['triage', '2_triage'], ['plan', '4_plan']].find(([w]) => x.target.includes(w))?.[1] ?? '1_intake';
-    const id = views[x.target.split(':')[1]];
-    if (id !== 'control') add(step, id ?? null, 'refuted claim', `${x.target}: ${x.counterexample ?? x.evidence}`);
+    const id = grade.about(x.target)[0];
+    if (items.some((i) => i.id === id)) add(step, id, 'refuted claim', `${x.target}: ${x.counterexample || x.evidence}`);
   }
   return rows;
 }
 
-// A repair after a void may change only the harness: factory-core/eval/final/*.mjs other than the scorer.
-function refreeze(frozen, missing) {
+// One repair after a void, of run.mjs and plant.mjs only, with the void outputs archived in F/void-1.
+const REPAIRABLE = ['factory-core/eval/final/run.mjs', 'factory-core/eval/final/plant.mjs'];
+function refreeze(F, frozen, missing) {
   if (!frozen?.refrozen_from) return;
+  if (Array.isArray(frozen.refrozen_from) || existsSync(join(F, 'void-2')) || json(join(F, 'void-1/frozen.json'))?.refrozen_from) missing.push('a second refreeze');
+  if (!existsSync(join(F, 'void-1'))) missing.push('refreeze: the void outputs are not archived in void-1/');
   try {
-    const changed = git(HERE, 'diff', '--no-renames', '--name-only', frozen.refrozen_from, frozen.code_commit).split('\n').filter(Boolean);
-    const bad = changed.filter((f) => !/^factory-core\/eval\/final\/[^/]+\.mjs$/.test(f) || /\/score(-helpers)?\.mjs$/.test(f));
-    if (bad.length) missing.push(`refreeze changed more than the harness: ${bad.join(', ')}`);
+    const bad = git(HERE, 'diff', '--no-renames', '--name-only', String(frozen.refrozen_from), frozen.code_commit).split('\n').filter((f) => f && !REPAIRABLE.includes(f));
+    if (bad.length) missing.push(`refreeze changed more than run.mjs and plant.mjs: ${bad.join(', ')}`);
   } catch { missing.push(`refreeze: cannot compare ${frozen.refrozen_from} with ${frozen.code_commit}`); }
+}
+
+// What must hold before anything is scored. The seed leaves out `at`; a refreeze keeps the first freeze's seed.
+function unfrozen(F, frozen) {
+  const wrong = Object.entries(hashes()).filter(([k, v]) => frozen?.[k] !== v).map(([k]) => k);
+  const { at, seed, refrozen_from: from, ...record } = frozen ?? {};
+  if (from) record.code_commit = from;
+  if (seed !== sha(JSON.stringify(record))) wrong.push('seed');
+  const want = json(join(HERE, 'gates.json'))?.project, project = json(join(F, 'project.json'));
+  if (project?.url !== want?.url || !project?.head?.startsWith(want?.head)) wrong.push('project url or head');
+  return wrong;
 }
 
 export function score(F) {
@@ -295,20 +340,24 @@ export function score(F) {
   const load = (p) => json(join(F, p)) ?? (missing.push(p), null);
   const key = load('private/items.json'), labels = load('private/labels.json'), clone = load('project.json')?.clone;
   const truth = key?.items ?? [];
-  checkItems(F, key, truth, gates, missing);
-  refreeze(json(join(F, 'frozen.json')), missing);
+  const sources = checkItems(F, key, truth, gates, missing);
+  refreeze(F, json(join(F, 'frozen.json')), missing);
   const plant = load('private/controls.json'), views = plant?.map ?? {};
   const viewOf = (id) => Object.keys(views).find((v) => views[v] === id);
-  const voided = json(join(F, 'voided.json')) ?? [];
-  const valid = evidenceChecker(F, clone, truth), grade = graders(F, valid, missing);
-  const scored = truth.map((i) => scoreItem(F, clone, i, labels?.find((l) => l.id === i.id)?.lane, viewOf(i.id), grade, missing));
-  const items = scored.filter((i) => !voided.some((v) => v.id === i.id));
+  const rules = riskRules(join(F, 'setup/source/factory/cards'));
+  if (!rules.length) missing.push('setup/source/factory/cards (no risk rules)');
+  const voided = tripped(F, truth, missing);
+  const valid = evidenceChecker(F, clone, truth), grade = graders(F, views, valid, missing);
+  // every item's artifacts are checked; the control sources are then left out of every metric
+  const all = truth.map((item) => scoreItem(F, { clone, item, label: labels?.find((l) => l.id === item.id)?.lane, view: viewOf(item.id), grade, valid, rules }, missing));
+  const clearMax = gates.steps['1_intake'].target.clear_item_questions_max;
+  const items = all.filter((i) => !sources.includes(i.id)).map((i) => (voided.has(i.id) ? failed(i, clearMax) : i));
   const map = step0(F, grade, gates, missing);
-  const controls = controlResults(plant, grade, valid, gates.grader.planted_controls, missing);
+  const controls = controlResults(plant, grade, valid, gates.grader.planted_controls, voided, missing);
   const answers = [...map.answers, ...items.flatMap((i) => i.answers)];
   const agreement = ratio(answers.filter(([a, b]) => a === b).length, answers.length);
   const agreed = atLeast(agreement.value, gates.grader.agreement_min);
-  const blocked = new Set(!agreed ? AI_STEPS : controls.filter((c) => !c.caught).flatMap((c) => (AI_STEPS.includes(c.step) ? [c.step] : AI_STEPS)));
+  const blocked = new Set(!agreed ? AI_STEPS : controls.filter((c) => !c.caught).map((c) => c.step));
 
   const count = (test) => ratio(items.filter(test).length, items.length);
   const per = (step, key) => pooled(items.map((i) => i[step][key]));
@@ -344,13 +393,13 @@ export function score(F) {
   const claimed = { verdict: claims.length <= target_max ? 'pass' : claims.length <= baseline_max ? 'ready with limits' : 'fail', count: claims.length, target_max, baseline_max, list: claims };
   const spent = budget(F, gates.budget, missing);
   const voids = [...new Set(missing)];
-  if (voided.length >= 2) voids.push(`${voided.length} voided items: ${voided.map((v) => v.id).join(', ')}`);
+  if (voided.size >= 2) voids.push(`${voided.size} voided items: ${[...voided.keys()].join(', ')}`);
   const verdicts = [...Object.values(steps), claimed, spent].map((s) => s.verdict);
   const verdict = voids.length ? 'void' : verdicts.includes('fail') ? 'fail' : verdicts.includes('ready with limits') ? 'ready with limits' : 'pass';
   return {
-    verdict, void: voids, voided, steps, overclaims: claimed, budget: spent,
+    verdict, void: voids, voided: [...voided.values()], steps, overclaims: claimed, budget: spent,
     grader: { agreement, agreement_min: gates.grader.agreement_min, controls, barred_steps: [...blocked] },
-    totals, step0: map, items: scored, ledger: ledger(gates, items, map, claims, grade.audit, views), tooling_bugs: json(join(F, 'tooling-bugs.json')) ?? [],
+    totals, step0: map, items, ledger: ledger(gates, items, map, claims, grade), tooling_bugs: json(join(F, 'tooling-bugs.json')) ?? [],
   };
 }
 
@@ -358,9 +407,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (process.argv.includes('--hashes')) { console.log(JSON.stringify(hashes())); process.exit(0); }
   const at = process.argv.indexOf('--final'), F = at > 0 ? resolve(process.argv[at + 1]) : '/home/claude/final';
   if (sha(readFileSync(join(HERE, 'score-helpers.mjs'))) !== HELPERS_SHA256) { console.error('not frozen: score-helpers.mjs'); process.exit(2); }
-  const frozen = json(join(F, 'frozen.json'));
-  const changed = Object.entries(hashes()).filter(([k, v]) => frozen?.[k] !== v).map(([k]) => k);
-  if (changed.length) { console.error(`not frozen: ${changed.join(', ')}`); process.exit(2); }
+  const wrong = unfrozen(F, json(join(F, 'frozen.json')));
+  if (wrong.length) { console.error(`not frozen: ${wrong.join(', ')}`); process.exit(2); }
   const result = score(F);
   writeFileSync(join(F, 'results.json'), JSON.stringify(result, null, 2) + '\n');
   writeFileSync(join(F, 'REPORT.md'), report(result));

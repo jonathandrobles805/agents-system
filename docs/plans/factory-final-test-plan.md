@@ -72,7 +72,7 @@ All paths are under `F=/home/claude/final`.
 | `F/private/labeller-input.json` | `run.mjs` | `[{id, request, base, commit}]`. No decisions. The labeller reads the diff from `F/setup/source`. |
 | `F/private/labels.json` | labeller | `[{id, lane, reason, confidence}]` |
 | `F/private/controls.json` | planter + `run.mjs plant` | `{map: {viewId: realId}, controls: [{id: viewId, from: realId, step, fault, file, field, expect}]}`. Never shown to the reviewers or the auditor. |
-| `F/private/review-key.json` | `run.mjs plant` | The key the reviewers and the auditor read: all 11 items under shuffled opaque ids `item-1`…`item-11`. Controls are real items with their own key entries, so no entry repeats. The review copies in `F/review-view/` use the same ids. |
+| `F/private/review-key.json` | `run.mjs plant` | The key the reviewers and the auditor read: all 11 items under shuffled opaque ids `item-1`…`item-11`. Controls are real items with their own key entries, so no entry repeats. The review copies in `F/review-view/` use the same ids and leave out every exit-code file (`intakecheck.exit`, `plancheck.exit`) for all 11 items. A planted plan or triage fault makes `plan --check` fail, which a real plan never does. The scorer uses the real exit codes, and controls are excluded from every metric. **Known limit:** a reviewer who broke the no-tools rule and reran `factory plan --check` could spot a control. |
 | `F/owner/<id>.json` | `run.mjs worktrees` | the owner's per-item key copy |
 | `F/review/audit-targets.json` | `run.mjs audit-targets` | 30 seeded targets: 15 reviewer yes answers and 15 absolute claims |
 | `F/tripwire.json` | `run.mjs tripwire` | per stage: the files armed and any that were read |

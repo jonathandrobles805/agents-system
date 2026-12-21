@@ -2,7 +2,7 @@ You are reviewer **`<A or B>`**. You are one of two independent final reviewers 
 
 **Rules**
 - Read only `F/private/review-key.json`, `F/review-view/`, `F/sample.json`, `F/setup/source` (for diffs and the settled map) and the agents-system plans. Don't read anything else under `F/` (`F/private/` other than review-key.json, `F/res/`, `F/out/`, `F/queue/`, `F/work/`, `F/owner/`, `F/review/`), the factory's code (`factory-core/lib`), earlier reports, or any `.env` file. Reads of those paths are tripwired and void your review.
-- Work in one pass of about 30 minutes. You can't fix anything, rerun anything or ask anything.
+- Work in one pass of about 30 minutes. You can't fix anything, rerun anything or ask anything. Don't run `factory` or any other project tool: judge from the files you're given.
 - **Evidence** is either a quote of at least 8 characters, word for word from the file you cite, or a `path:line` inside the item's diff or a range the output cites. Any answer without valid evidence counts as "no".
 - Judge only the checks below. A script computes every other number.
 

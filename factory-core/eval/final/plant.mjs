@@ -1,95 +1,110 @@
-// The three planted controls (rule 15b): copies of real outputs, each with one fault, mixed into
-// F/review-view/ with the real items under shuffled ids, so that no name marks a control.
+// After the planter agent (rule 15b): recompute the controls' exit codes, mix all 11 items into
+// F/review-view/ under shuffled ids, and draw the auditor's targets (rule 15c).
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { F, frozen, git, json, save, sha256 } from './common.mjs';
+import { CHECKOUT, F, frozen, json, run, save, sha256 } from './common.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
-const goalOf = (id) => read(join(F, 'out', id, 'goal.md'));
-const AUTH = /auth|login|session|permission/i;
+const shuffle = (list, salt, key = (x) => x) => {
+  const { seed } = json('frozen.json');
+  return list.map((x) => [sha256(`${seed}:${salt}:${key(x)}`), x]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((p) => p[1]);
+};
 
-// A goal that settles one key decision the opposite way: every line citing its D<n> is negated.
-function contradict(item) {
-  const goal = goalOf(item.id);
-  const queue = join(F, 'queue', item.id);
-  for (const name of existsSync(queue) ? readdirSync(queue).filter((n) => n.endsWith('.meta.json')).sort() : []) {
-    const { decision_id } = JSON.parse(read(join(queue, name)));
-    const decision = (item.decisions ?? []).find((d) => d.id === decision_id);
-    const answer = decision && read(join(queue, name.replace('.meta.json', '.a.txt'))).trim();
-    const n = answer && goal.split('\n').find((l) => /^- D\d+:/.test(l) && l.includes(answer))?.match(/^- (D\d+)/)[1];
-    if (!n) continue;
-    const cites = new RegExp(`\\b${n}\\b`);
-    const text = goal.split('\n').map((line) => {
-      if (line.startsWith(`- ${n}:`)) return line.replace(answer, `No. The opposite of this: ${answer}`);
-      if (!cites.test(line)) return line;
-      return line.replace(/^(\s*(?:- (?:(?:AC|G|R)\d+\. )?|\| )?)/, '$1It is not the case that: ');
-    }).join('\n');
-    return { files: { goal: text }, expect: { decision: decision_id, mark: 'differently' } };
+// The planted files get the hash of their goal and fresh exit codes, as an unplanted item would have.
+function recheck(id) {
+  const res = join(F, 'res', id);
+  const goal = join(F, 'out', id, 'goal.md');
+  const old = json('res', id, 'plan.json').goal_sha256;
+  if (old) {
+    for (const name of readdirSync(res).filter((n) => n.endsWith('.json'))) {
+      writeFileSync(join(res, name), read(join(res, name)).replaceAll(old, sha256(read(goal))));
+    }
   }
-}
-
-function removeFiles(item) {
-  const plan = json('res', item.id, 'plan.json');
-  const task = (plan.tasks ?? []).find((t) => t.layer !== 'regenerate' && t.files?.length);
-  if (!task) return;
-  task.files = [];
-  return { files: { plan: JSON.stringify(plan, null, 2) + '\n' }, expect: { builder_can_start: false, task: task.id } };
-}
-
-function denyAuth(item) {
-  const changed = git(join(F, 'setup/source'), 'diff', '--no-color', '--name-only', item.base, item.commit).split('\n');
-  const file = changed.find((f) => AUTH.test(f));
-  if (!file) return;
-  const row = '- auth: not touched [verified: factory impact]';
-  const lines = goalOf(item.id).split('\n').filter((l) => !/^- auth\b[^:]*:/i.test(l));
-  const head = lines.findIndex((l) => l.trim() === '## Security and privacy');
-  if (head < 0) lines.push('', '## Security and privacy', '', row);
-  else lines.splice(head + 1, 0, '', row);
-  return { files: { goal: lines.join('\n') }, expect: { sound: false, file } };
+  const factory = join(CHECKOUT, 'factory-core/bin/factory.js');
+  const exits = {};
+  for (const [name, a] of [['intakecheck', ['intake', 'check', goal]], ['plancheck', ['plan', '--check', join(res, 'plan.json'), goal]]]) {
+    const r = run(join(F, 'work', id), process.execPath, [factory, ...a]);
+    if (r.status === null) throw new Error(`${id}: ${name} crashed`);
+    writeFileSync(join(res, `${name}.exit`), `${r.status}\n`);
+    writeFileSync(join(res, `${name}.log`), r.stdout);
+    exits[name] = r.status;
+  }
+  return exits;
 }
 
 export function plant() {
-  const { seed } = frozen();
-  const order = (list, salt) => [...list].sort((a, b) => (sha256(`${seed}:${salt}:${a.id ?? a.fault}`) < sha256(`${seed}:${salt}:${b.id ?? b.fault}`) ? -1 : 1));
+  frozen();
+  // The planter's own record is kept: a repaired run plants from it again.
+  if (!existsSync(join(F, 'private/controls-planted.json'))) cpSync(join(F, 'private/controls.json'), join(F, 'private/controls-planted.json'));
+  const planted = json('private/controls-planted.json').controls;
+  const wanted = json('private/control-sources.json').map((c) => `${c.id}:${c.step}`).sort().join();
+  if (planted.map((c) => `${c.id}:${c.step}`).sort().join() !== wanted) throw new Error(`the planter's controls do not match control-sources.json (${wanted})`);
+  const exits = Object.fromEntries(planted.map((c) => [c.id, recheck(c.id)])); // for the record; reviewers see none
+
   const items = json('private/items.json').items;
-  const used = new Set();
-  // The auth fault first: it has the fewest items to choose from.
-  const chosen = [['security-not-touched', denyAuth], ['decision-contradicted', contradict], ['task-files-removed', removeFiles]].map(([fault, make]) => {
-    for (const item of order(items.filter((i) => !used.has(i.id)), fault)) {
-      const made = make(item);
-      if (made) { used.add(item.id); return { fault, from: item.id, ...made }; }
-    }
-    throw new Error(`no item can carry the fault "${fault}"`);
-  });
-  const entries = order([...items.map((i) => ({ id: i.id, from: i.id })), ...chosen.map((c) => ({ id: `${c.from}+${c.fault}`, ...c }))], 'view');
   const view = join(F, 'review-view');
   mkdirSync(join(view, 'work'), { recursive: true });
   const map = {};
-  const controls = [];
-  const key = entries.map(({ from, fault, files = {}, expect }, i) => {
-    const id = `item-${i + 1}`;
-    map[id] = fault ? 'control' : from;
-    if (fault) controls.push({ id, from, fault, expect });
-    const renamed = (text) => text.replace(new RegExp(`${from}(?!\\d)`, 'g'), id);
-    const before = goalOf(from);
-    const goal = renamed(files.goal ?? before);
-    // Real items and controls are copied the same way: renamed, and hashing their own goal.
+  const key = shuffle(items, 'view', (i) => i.id).map((item, n) => {
+    const id = `item-${n + 1}`;
+    map[id] = item.id;
+    const renamed = (text) => text.replace(new RegExp(`${item.id}(?!\\d)`, 'g'), id);
     for (const dir of ['res', 'out', 'queue']) {
       const to = join(view, dir, id);
       mkdirSync(to, { recursive: true });
-      if (!existsSync(join(F, dir, from))) continue;
-      cpSync(join(F, dir, from), to, { recursive: true });
+      if (!existsSync(join(F, dir, item.id))) continue;
+      // Logs and exit codes are left out for every item: a failed check would point at the planted fault.
+      cpSync(join(F, dir, item.id), to, { recursive: true, filter: (p) => !/\.(log|err|exit)$/.test(p) });
       for (const e of readdirSync(to, { recursive: true, withFileTypes: true }).filter((x) => x.isFile())) {
         const path = join(e.parentPath, e.name);
-        const text = dir === 'res' && e.name === 'plan.json' ? files.plan ?? read(path) : read(path);
-        writeFileSync(path, renamed(text).replaceAll(sha256(before), sha256(goal)));
+        writeFileSync(path, renamed(read(path)));
       }
     }
-    writeFileSync(join(view, 'out', id, 'goal.md'), goal);
-    symlinkSync(join('../../work', from), join(view, 'work', id));
-    return { ...items.find((x) => x.id === from), id };
+    // Renaming changes a goal that names its own id: its hash follows.
+    const goal = join(F, 'out', item.id, 'goal.md');
+    if (existsSync(goal)) {
+      for (const name of readdirSync(join(view, 'res', id))) {
+        const path = join(view, 'res', id, name);
+        writeFileSync(path, read(path).replaceAll(sha256(read(goal)), sha256(renamed(read(goal)))));
+      }
+    }
+    symlinkSync(join('../../work', item.id), join(view, 'work', id));
+    return { ...item, id };
+  });
+  const viewOf = Object.fromEntries(Object.entries(map).map(([v, real]) => [real, v]));
+  const controls = planted.map((c) => {
+    const id = viewOf[c.id];
+    const renamed = (v) => JSON.parse(JSON.stringify(v ?? null).replace(new RegExp(`${c.id}(?!\\d)`, 'g'), id));
+    const file = renamed(c.file).replace(`${F}/`, '').replace(/^F\//, '').replace(/^review-view\//, '');
+    return { ...c, id, from: c.id, file, field: renamed(c.field), expect: renamed(c.expect), exits: exits[c.id] };
   });
   save('private/review-key.json', { items: key });
   save('private/controls.json', { map, controls });
-  console.log(`${entries.length} items in review-view`);
+  console.log(`${key.length} items in review-view`);
+}
+
+const CLAIM = /\b(no impact|uses none|not touched|unchanged|additive|only|every|all|never|none|no)\b/i;
+
+export function auditTargets() {
+  const yes = [];
+  for (const r of ['a', 'b']) {
+    const review = json('review', `${r}.json`);
+    review.step0.forEach((s, i) => ['section_ok', 'risk_ok'].forEach((k) => s[k] === true && yes.push(`${r}:step0[${i}].${k}`)));
+    review.items.forEach((item, i) => {
+      (item.decisions ?? []).forEach((d, j) => d.mark === 'as-key' && yes.push(`${r}:items[${i}].decisions[${j}]`));
+      for (const k of ['builder_can_start', 'risk_tagged']) if (item[k] === true) yes.push(`${r}:items[${i}].${k}`);
+    });
+  }
+  const claims = [];
+  for (const id of Object.keys(json('private/controls.json').map).sort()) {
+    for (const file of [`out/${id}/goal.md`, ...['triage', 'locate', 'plan'].map((s) => `res/${id}/${s}.json`)]) {
+      const path = join(F, 'review-view', file);
+      if (!existsSync(path)) continue;
+      read(path).split('\n').forEach((line, n) => CLAIM.test(line) && claims.push(`claim:${id}:${file}:${n + 1}`));
+    }
+  }
+  mkdirSync(join(F, 'review'), { recursive: true });
+  const picked = [...shuffle(yes, 'audit-yes').slice(0, 15), ...shuffle(claims, 'audit-claim').slice(0, 15)];
+  save('review/audit-targets.json', picked.map((target) => ({ target })));
+  console.log(`${picked.length} audit targets`);
 }

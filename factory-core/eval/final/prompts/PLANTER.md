@@ -6,7 +6,7 @@ You are the fault planter in the factory's final test. Your job is to make 3 hid
 
 **Plant exactly one fault per control, of the kind its `step` names:**
 - `intake`: change one decision in the goal so it contradicts the key's answer. Edit both the field line and its `## Decisions` line, so the goal stays internally consistent.
-- `plan`: remove one file that the real diff changes from one task's `files` in `plan.json`, so the task can't be done as listed.
+- `plan`: pick one file that the real diff changes and that appears both in `locate.json` and in one task's `files` in `plan.json`. Remove it from both, so locate and the plan both miss it, as a real miss would. Exit codes are hidden from reviewers, so a failing check does not give the control away.
 - `triage`: remove one risk tag that the real diff does need from `triage.json` and from `plan.json` (`risk_tags` and the matching `forced_by_risk` reviewer).
 
 **Make it look natural.** Use the wording and format the factory already uses in that file. Don't add marker phrases such as "It is not the case that", and don't add comments. Change nothing else. Keep the JSON valid.

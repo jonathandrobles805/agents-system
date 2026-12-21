@@ -2,9 +2,9 @@
 // Picks the final test's project, its merged changes and the Step 0 sample.
 //   pick.mjs project <git-url> | items | sample   [--final <dir>]   (the seed comes from frozen.json)
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { F, HERE, args, die, frozen, git, json, save, sha256 } from './common.mjs';
+import { F, args, die, frozen, gates, git, json, run, save, sha256 } from './common.mjs';
 
 const [command, url] = args;
 const { seed } = frozen();
@@ -26,19 +26,44 @@ const API = /^(express|fastify|hono|koa|next|@nestjs\/core|@trpc\/server|@apollo
 const AUTH = /^(next-auth|better-auth|@auth\/.+|passport|@clerk\/.+|lucia|@supabase\/(ssr|auth-.+)|@workos-inc\/.+|jsonwebtoken|jose|@nestjs\/jwt)$/;
 const BILLING = /^(stripe|@stripe\/.+|@paddle\/.+|@lemonsqueezy\/.+|@polar-sh\/.+|braintree|@paypal\/.+|chargebee|dodopayments|razorpay)$/;
 
+// Enough of semver for an engines.node range: ^ ~ >= > <= < = and bare or x versions, joined by || .
+function satisfies(version, range) {
+  const parts = (v) => v.replace(/^v/, '').split('.').map((n) => (/^\d+/.test(n) ? parseInt(n, 10) : null));
+  const have = parts(version);
+  const compare = (want) => [0, 1, 2].reduce((d, i) => d || (want[i] == null ? 0 : have[i] - want[i]), 0);
+  return range.split('||').some((alt) => alt.trim().replace(/(>=|<=|>|<|=|\^|~)\s+/g, '$1').split(/\s+/).filter(Boolean).every((c) => {
+    const [, op, v] = c.match(/^(>=|<=|>|<|=|\^|~)?v?(.*)$/);
+    const want = parts(v);
+    const d = compare(want);
+    if (op === '^') return d >= 0 && have[0] === want[0];
+    if (op === '~') return d >= 0 && have[0] === want[0] && have[1] === (want[1] ?? have[1]);
+    return { '>=': d >= 0, '>': d > 0, '<=': d <= 0, '<': d < 0 }[op] ?? d === 0;
+  }));
+}
+
 function checkProject() {
   const clone = join(F, 'project');
   if (!url) die('usage: pick.mjs project <git-url>');
   if (existsSync(clone)) die(`${clone} already exists; remove it first`);
+  const pin = gates().project;
+  if (url !== pin.url) die(`${url} is not the pinned project ${pin.url}`);
   mkdirSync(F, { recursive: true });
   execFileSync('git', ['clone', '--quiet', '--', url, clone], { stdio: 'inherit' });
+  if (run(clone, 'git', ['rev-parse', '--verify', '--quiet', `${pin.head}^{commit}`]).status !== 0) {
+    rmSync(clone, { recursive: true, force: true });
+    die(`the pinned head ${pin.head} cannot be found in ${url}`);
+  }
+  git(clone, 'checkout', '--quiet', '--detach', pin.head);
   const p = { name: url.replace(/\/+$/, '').split('/').pop().replace(/\.git$/, ''), url, clone, head: git(clone, 'rev-parse', 'HEAD') };
   const files = tracked(clone);
   const read = (f) => readFileSync(join(clone, f), 'utf8');
   const deps = [];
   const offRegistry = [];
+  const engines = [];
   for (const f of files.filter((x) => /(^|\/)package\.json$/.test(x) && !x.includes('node_modules/'))) {
     const pkg = JSON.parse(read(f));
+    const node = pkg.engines?.node;
+    if (node && !satisfies(process.version, node)) engines.push({ file: f, required: node, running: process.version });
     for (const [name, spec] of ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((k) => Object.entries(pkg[k] ?? {}))) {
       deps.push({ name, at: `${f}: ${name}@${spec}` });
       // Allowed: semver ranges, tags, and the workspace:, npm:, catalog: protocols.
@@ -72,7 +97,8 @@ function checkProject() {
     registry_only: lock && !offRegistry.length ? `${manager}: ${lock}, no off-registry source` : null,
   };
   const berry = manager === 'yarn' && (files.includes('.yarnrc.yml') || /"packageManager"\s*:\s*"yarn@([2-9]|\d\d)/.test(read('package.json')));
-  p.install = manager ? { manager, berry, lockfile: lock } : null;
+  p.install = manager ? { manager, berry, lockfile: lock, engine_strict: false } : null;
+  p.node_mismatch = engines;
   p.problems = [...offRegistry.slice(0, 10), ...prisma.slice(0, 10)];
   save('project.json', p);
   const failed = Object.keys(p.criteria).filter((k) => !p.criteria[k]);
@@ -85,7 +111,7 @@ function items() {
   // 18 months before the head commit, so a rerun gives the same list.
   const since = new Date(git(p.clone, 'show', '-s', '--no-color', '--format=%cI', p.head));
   since.setUTCMonth(since.getUTCMonth() - 18);
-  const { code_files_min: min, code_files_max: max } = JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8')).items;
+  const { code_files_min: min, code_files_max: max } = gates().items;
   // Renames count once, under the new path.
   const log = git(p.clone, 'log', p.head, '--no-color', '--first-parent', '--diff-merges=first-parent', '--find-renames', '--name-only', '--format=%x01%H%x02%P%x02%cI%x02%s');
   const commits = [];
