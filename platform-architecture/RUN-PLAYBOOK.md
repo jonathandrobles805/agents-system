@@ -45,3 +45,11 @@ Read this before ANY scored run. These lessons cost real hours to learn. Do not 
 24. Bugs found mid-run are documented, never fixed mid-run (freeze rule) — fix them after scoring, then re-freeze for the next run.
 25. The audit sample is drawn by script with a documented fixed seed — no human choice in what gets re-checked.
 26. Every adaptation from the ideal protocol gets disclosed in the report — the report is only credible if the deviations are visible.
+
+---
+
+## Post-run updates (after the fix phase, commits 4643adc..0358035)
+
+27. Several rules above are now enforced by the tool itself, not by operator discipline: record() refuses verdicts without the packet-hash echo and re-queues corrected-then-recorded claims automatically (rule 6 is still good practice, but the tool now survives either order). gaps.js list/status cannot deadlock anymore. Env templates are quotable. The m=0 estimate sentence carries its own fragility caveat.
+28. Claims now close only after TWO independent supported verdicts (pass-A and pass-B batches, always separate Verifiers). Verification cost roughly doubles versus the flaskbb run — budget verifier calls accordingly, and do not shortcut pass-B; it is the mechanism the audit proved necessary.
+29. Data claims go to the Verifier as well as the script gate: the script checks fields exist, the Verifier judges the framing. Expect data packets in batches where there were none before.
