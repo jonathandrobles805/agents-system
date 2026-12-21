@@ -74,9 +74,7 @@ add('VER-2', 'A "supported" verdict stops counting when the claim changes', asyn
   const dataFile = path.join(project, 'architecture', 'data', 'phase-1.json');
   const fact = { id: 'FACT-001', statement: 'The data is stored in SQLite.', evidence: [{ type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" }] };
   writeJson(dataFile, { project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [fact] });
-  const answer = path.join(project, 'answer.json');
-  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 loads better-sqlite3.' }]);
-  script('verify_claims.js', project, 'record', answer);
+  script('verify_claims.js', project, 'record', await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 loads better-sqlite3.' }]));
   const before = verify.verificationProblems(project).length;
   fact.statement = 'The data is stored in a PostgreSQL cluster.';
   writeJson(dataFile, { project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [fact] });
@@ -94,12 +92,10 @@ add('VER-3', 'A "not supported" or "partly" verdict blocks step 1.9', async () =
       { id: 'FACT-002', statement: 'The app runs in a Node 22 container on three servers.', evidence: [{ type: 'code', file: 'Dockerfile', line: 1, quote: 'FROM node:22-slim' }] },
     ],
   });
-  const answer = path.join(project, 'answer.json');
-  writeJson(answer, [
+  script('verify_claims.js', project, 'record', await answerFile(project, [
     { id: 'FACT-001', verdict: 'not_supported', reason: 'better-sqlite3 is SQLite.' },
     { id: 'FACT-002', verdict: 'partly', reason: 'Nothing shows three servers.' },
-  ]);
-  script('verify_claims.js', project, 'record', answer);
+  ]));
   const p = verify.verificationProblems(project);
   return { ok: p.length === 2 && p.some((x) => x.includes('not supported')) && p.some((x) => x.includes('partly')), detail: p.join(' | ') };
 });
@@ -114,6 +110,32 @@ add('VER-4', 'A verdict with no reason, or an unknown verdict, is not recorded',
   writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: '' }, { id: 'FACT-001', verdict: 'probably', reason: 'x' }]);
   const r = script('verify_claims.js', project, 'record', answer);
   return { ok: r.code !== 0 && r.out.includes('Recorded 0 verdicts'), detail: r.out.trim() };
+});
+
+add('VER-8', 'A verdict belongs to the packet it judged: echoed hash binds it; corrected-then-recorded claims are re-queued', async () => {
+  // In the flaskbb run a claim was corrected BEFORE its verdict was recorded. record() stamped the verdict with
+  // the claim's hash at record time, so the verdict attached to wording the Verifier never saw and the claim
+  // never went back for judgment. The answer must echo the packet hash; the echoed hash is what gets stamped.
+  const project = copyProject('shop-api');
+  const verify = await load('verify_claims.js');
+  const dataFile = path.join(project, 'architecture', 'data', 'phase-1.json');
+  const fact = (statement) => ({ id: 'FACT-001', statement, evidence: [{ type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" }] });
+  writeJson(dataFile, { project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [fact('The data is stored in SQLite, the only store.')] });
+  const judgedHash = verify.collectClaims(project).find((c) => c.id === 'FACT-001').hash;
+  // The Verifier judges this wording; meanwhile the claim is corrected (drops "the only").
+  writeJson(dataFile, { project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [fact('The data is stored in SQLite.')] });
+  const answer = path.join(project, 'answer.json');
+  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'shown at src/db/index.js:1.', hash: judgedHash }]);
+  script('verify_claims.js', project, 'record', answer);
+  const stamped = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['FACT-001'];
+  const open = verify.verificationProblems(project).filter((x) => x.startsWith('FACT-001'));
+  // And a verdict that does not echo the packet hash is refused, because nobody can say what it judged.
+  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'shown at src/db/index.js:1.' }]);
+  const noEcho = script('verify_claims.js', project, 'record', answer);
+  return {
+    ok: stamped?.hash === judgedHash && open.length === 1 && open[0].includes('not verified') && noEcho.out.includes('hash') && noEcho.out.includes('Recorded 0 verdicts'),
+    detail: `stamped ${String(stamped?.hash).slice(0, 8)} vs judged ${judgedHash.slice(0, 8)} | open: ${open.join(' | ')} | noEcho: ${noEcho.out.trim().split('\n').pop()}`,
+  };
 });
 
 add('VER-5', 'Packets show the code around the cited line, never the architecture folder', async () => {
@@ -453,9 +475,7 @@ add('VER-7', 'An unverified summary blocks step 1.10', async () => {
   const data = baseData();
   data.summary = Array.from({ length: 60 }, () => 'word').join(' ');
   writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
-  const answer = path.join(project, 'answer.json');
-  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 loads better-sqlite3.' }]);
-  script('verify_claims.js', project, 'record', answer);
+  script('verify_claims.js', project, 'record', await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 loads better-sqlite3.' }]));
   const runnerModule = await load('runner.js');
   const problems = await runnerModule.CHECKS.summary_ready({ p: runnerModule.paths(project) });
   const summary = problems.filter((x) => x.startsWith('SUMMARY'));
@@ -874,9 +894,12 @@ async function verifiedShop() {
   writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
   return project;
 }
-const answerFile = (project, list) => {
+const answerFile = async (project, list) => {
+  // A correct Verifier answer echoes the packet hash it judged; fixtures look it up the same way a Verifier would.
+  const verify = await load('verify_claims.js');
+  const hashes = new Map(verify.collectClaims(project).map((c) => [c.id, c.hash]));
   const f = path.join(project, `answer-${Math.random().toString(36).slice(2)}.json`);
-  writeJson(f, list);
+  writeJson(f, list.map((item) => ({ hash: hashes.get(item.id), ...item })));
   return f;
 };
 
@@ -884,11 +907,11 @@ add('SP-1', 'A "partly" for a wrong citation is fixed and accepted when its quot
   const project = await verifiedShop();
   const verify = await load('verify_claims.js');
   const good = { id: 'PROB-001', verdict: 'partly', citation_only: true, decided_by: 'src/routes/checkout.js:16', quote: 'await payments.charge(cardToken, total);', reason: 'True; the charge is at line 16.' };
-  script('verify_claims.js', project, 'record', answerFile(project, [good]));
+  script('verify_claims.js', project, 'record', await answerFile(project, [good]));
   const after = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
   const open = verify.verificationProblems(project).filter((x) => x.startsWith('PROB-001'));
   const bad = { ...good, quote: 'this text is not on that line' };
-  script('verify_claims.js', project, 'record', answerFile(project, [bad]));
+  script('verify_claims.js', project, 'record', await answerFile(project, [bad]));
   const wrong = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
   const arch = verify.citationFix(project, { ...good, decided_by: 'architecture/today.json:1' }, null);
   return { ok: after.verdict === 'supported' && after.citation_fixed && open.length === 0 && wrong.verdict === 'partly' && arch === null, detail: `${after.verdict} / ${wrong.verdict} / ${JSON.stringify(arch)}` };
@@ -913,7 +936,7 @@ add('SP-3', 'A part is verified as soon as its Reader finishes, and its verdicts
   script('verify_claims.js', project, 'prepare', '--area', id);
   const dir = path.join(project, 'architecture', 'verify');
   const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
-  script('verify_claims.js', project, 'record', answerFile(project, packets.map((x) => ({ id: x.id, verdict: 'supported', reason: 'shown' }))));
+  script('verify_claims.js', project, 'record', await answerFile(project, packets.map((x) => ({ id: x.id, verdict: 'supported', reason: 'shown' }))));
   const verify = await load('verify_claims.js');
   const before = verify.verificationProblems(project).filter((x) => x.startsWith('BEH-'));
   const step = (part, what, ev) => ({ part, what, evidence: [ev] });
@@ -929,7 +952,7 @@ add('SP-4', 'The fast pass\'s "supported" is final; what it disputes goes to the
   const dir = path.join(project, 'architecture', 'verify');
   const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
   const answers = packets.map((x, i) => ({ id: x.id, verdict: i === 0 ? 'not_supported' : 'supported', reason: 'judged' }));
-  script('verify_claims.js', project, 'record', answerFile(project, answers), '--model', 'fast');
+  script('verify_claims.js', project, 'record', await answerFile(project, answers), '--model', 'fast');
   const verify = await load('verify_claims.js');
   const open = verify.verificationProblems(project);
   script('verify_claims.js', project, 'prepare', '--model', 'strong');

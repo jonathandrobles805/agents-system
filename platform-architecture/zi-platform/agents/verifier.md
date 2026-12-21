@@ -53,14 +53,14 @@ Write only a JSON array, one object per packet, in the same order:
 
 ```json
 [
-  { "id": "FACT-003", "verdict": "not_supported", "reason": "src/recorder/index.js:53 sets the default to 'moderate', which masks inputs only; text is masked only in 'strict' (line 326).", "decided_by": "src/recorder/index.js:53" }
+  { "id": "FACT-003", "hash": "b7e1…copy the packet's hash field here, in full…", "verdict": "not_supported", "reason": "src/recorder/index.js:53 sets the default to 'moderate', which masks inputs only; text is masked only in 'strict' (line 326).", "decided_by": "src/recorder/index.js:53" }
 ]
 ```
 
-`verdict` is `supported`, `partly` or `not_supported`. `decided_by` is the file and line that decided it, as `path/to/file.js:42`, or `null` for owner evidence.
+`verdict` is `supported`, `partly` or `not_supported`. `decided_by` is the file and line that decided it, as `path/to/file.js:42`, or `null` for owner evidence. `hash` is copied exactly from the packet you judged: it ties your verdict to the exact wording and evidence you saw, so a verdict can never be attached to a claim that changed after you judged it. A verdict without it is refused.
 
 **When the claim is true and only its citation is wrong**, answer `partly` and add `"citation_only": true` and `"quote"`: text copied exactly from the line named in `decided_by` that shows the claim (at least 6 characters). That line is then cited automatically, with no second round. Use it only when nothing in the claim itself is wrong:
 
 ```json
-{ "id": "BEH-src-lib-4", "verdict": "partly", "citation_only": true, "decided_by": "src/lib/kafka.ts:81", "quote": "producer = null;", "reason": "True, but the cited line 60 only creates the client; line 81 is where a failed connect leaves it unset." }
+{ "id": "BEH-src-lib-4", "hash": "…the packet hash…", "verdict": "partly", "citation_only": true, "decided_by": "src/lib/kafka.ts:81", "quote": "producer = null;", "reason": "True, but the cited line 60 only creates the client; line 81 is where a failed connect leaves it unset." }
 ```

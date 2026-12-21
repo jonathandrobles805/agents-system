@@ -307,20 +307,31 @@ function record(project, file, { model = 'strong' } = {}) {
     if (!c) problems.push(`${item?.id}: no such claim now. Run prepare again.`);
     else if (!VERDICTS.includes(item.verdict)) problems.push(`${item.id}: "${item.verdict}" is not one of ${VERDICTS.join(', ')}`);
     else if (!String(item.reason ?? '').trim()) problems.push(`${item.id}: the verdict has no reason`);
+    // The verdict is stamped with the hash of the packet the Verifier judged, echoed back in its answer. Stamping
+    // the claim's hash at record time instead attached verdicts to wording the Verifier never saw whenever a claim
+    // was corrected before its verdict was recorded (flaskbb scored run, bug 2).
+    else if (!String(item.hash ?? '').trim()) problems.push(`${item.id}: the verdict does not echo the packet "hash" it judged, so nobody can say which wording it decides. Copy "hash" from the packet into the answer.`);
     else {
       const fix = citationFix(project, item, map);
       if (fix) pendingFixes.push({ id: item.id, fix, item });
-      store.verdicts[item.id] = { hash: c.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, model, at: new Date().toISOString() };
+      store.verdicts[item.id] = { hash: item.hash, verdict: item.verdict, reason: item.reason, decided_by: item.decided_by ?? null, model, at: new Date().toISOString() };
+      if (item.hash !== c.hash) console.log(`NOTE  ${item.id}: judged an older wording than the claim has now; it will be verified again for its current wording.`);
       stored += 1;
     }
   }
   if (pendingFixes.length) {
+    // The auto-fix upgrades a "partly" to "supported" only when the claim still is exactly what the Verifier judged
+    // (the echoed hash is the pre-fix claim's hash). Otherwise the Verifier never saw this wording: the corrected
+    // citation is still applied, but the verdict keeps the echoed hash, so the claim is verified again.
+    const preFix = new Map([...claims].map(([id, c]) => [id, c.hash]));
     for (const { id, fix } of pendingFixes) fixes[id] = [...(fixes[id] ?? []).filter((e) => JSON.stringify(e) !== JSON.stringify(fix)), fix];
     writeJson(p.fixes, fixes);
     claims = new Map(collectClaims(project).map((c) => [c.id, c]));
     for (const { id, fix, item } of pendingFixes) {
-      store.verdicts[id] = { hash: claims.get(id).hash, verdict: 'supported', reason: `Citation corrected automatically to ${fix.file}:${fix.line}, where the quote was found. The Verifier said: ${item.reason}`, decided_by: item.decided_by, model, citation_fixed: true, at: new Date().toISOString() };
-      fixed += 1;
+      if (item.hash === preFix.get(id)) {
+        store.verdicts[id] = { hash: claims.get(id).hash, verdict: 'supported', reason: `Citation corrected automatically to ${fix.file}:${fix.line}, where the quote was found. The Verifier said: ${item.reason}`, decided_by: item.decided_by, model, citation_fixed: true, at: new Date().toISOString() };
+        fixed += 1;
+      }
     }
   }
   writeJson(p.verdicts, store);
