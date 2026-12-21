@@ -55,5 +55,5 @@ Fail on any criterion = fix what failed, re-freeze, another run on another new p
 
 1. Read this file, RUN-PLAYBOOK.md, FINAL-SCORED-REPORT-FLASKBB.md, and PLAN.md sections 1-4 first.
 2. Clone linkding at the pinned commit into a fresh run directory (not /tmp if it can be avoided; back up regardless).
-3. Freeze-check: `git log` in the skill worktree shows HEAD = 773b4ad and no uncommitted changes to zi-platform/.
+3. Freeze-check: `git diff 773b4ad HEAD -- zi-platform/` is empty (the run-2 doc commit a29c9bb sits on top of the freeze but changes nothing in zi-platform/), and there are no uncommitted changes to zi-platform/.
 4. Follow zi-platform exactly as written (SKILL.md entry point), steps 1.1 through 1.11, then the audit, then the report.
