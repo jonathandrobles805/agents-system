@@ -30,6 +30,7 @@ Judge every packet on its own. Never let one packet's claim or evidence decide a
 4. Owner evidence: the claim is supported only if the owner's words say it. A hedged answer ("I think", "fairly sure", "my engineer would know") supports an assumption, not a fact. A bare "yes" supports only what the question itself asked.
 5. Kind matters:
    - a **fact** must be shown, not guessed
+   - a **data** claim: the script has already confirmed the cited lines and fields exist. Your job is the framing: does the claim describe one real store, not two merged into one, not half of one? Are the fields really this store's own, and is the privacy claim (private data or not) right?
    - a **problem** must describe harm, not a fix: a sentence that says what to change makes it **partly**
    - **absent** or **not applicable** needs proof of absence, such as a search that found nothing. Search for it yourself
    - a **summary** must not contradict or leave out what the packet lists as the most serious items, must not overstate what the packet's owner answers say, and any numbers in it must agree with the estimate inputs in the packet

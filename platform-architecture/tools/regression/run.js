@@ -946,16 +946,23 @@ add('SP-1', 'A "partly" for a wrong citation is fixed and accepted when its quot
   return { ok: after.verdict === 'supported' && after.citation_fixed && open.length === 0 && wrong.verdict === 'partly' && arch === null, detail: `${after.verdict} / ${wrong.verdict} / ${JSON.stringify(arch)}` };
 });
 
-add('SP-2', 'Parts, data fields and imports are checked by script and never sent to the Verifier; a missing field fails', async () => {
+add('SP-2', 'Parts and imports are script-only; data claims are script-gated AND sent to the Verifier for framing; a missing field fails', async () => {
+  // The flaskbb audit caught a data claim that merged two stores while every field existed: existence is not
+  // framing. Data claims keep the script gate (missing field fails fast) and additionally go to the Verifier.
   const project = await verifiedShop();
   const verify = await load('verify_claims.js');
   const claims = verify.collectClaims(project);
+  // The shop fixture has no data stores of its own; one is added so the batch contents can be checked.
+  const todayFile = path.join(project, 'architecture', 'today.json');
+  const today = readJson(todayFile);
+  today.data = [{ name: 'orders', kind: 'table', fields: ['total_cents'], evidence: [EV.sqlite] }];
+  writeJson(todayFile, today);
   script('verify_claims.js', project, 'prepare');
   const dir = path.join(project, 'architecture', 'verify');
   const sent = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets.map((x) => x.kind));
   const data = { id: 'DATA-orders', kind: 'data', raw: [code('src/db/schema.sql', 1, fs.readFileSync(path.join(project, 'src/db/schema.sql'), 'utf8').split('\n')[0].trim())], fields: ['total_cents', 'no_such_column'] };
   const v = verify.scriptVerdict(project, data);
-  return { ok: claims.some((c) => c.kind === 'part') && !sent.includes('part') && !sent.includes('data') && v.verdict === 'not_supported' && v.reason.includes('no_such_column'), detail: `${[...new Set(sent)].join(', ')} | ${v.reason}` };
+  return { ok: claims.some((c) => c.kind === 'part') && !sent.includes('part') && sent.includes('data') && v.verdict === 'not_supported' && v.reason.includes('no_such_column'), detail: `${[...new Set(sent)].join(', ')} | ${v.reason}` };
 });
 
 add('SP-3', 'A part is verified as soon as its Reader finishes, and its verdicts still count after the merge', async () => {

@@ -44,9 +44,12 @@ function arch(project) {
   return { a, today: path.join(a, 'today.json'), data: path.join(a, 'data', 'phase-1.json'), map: path.join(a, 'map.json'), scan: path.join(a, 'scan.json'), verdicts: path.join(a, 'data', 'verification.json'), fixes: path.join(a, 'data', 'citation-fixes.json'), areas: path.join(a, 'data', 'areas'), dir: path.join(a, 'verify') };
 }
 
-// Claims a script checks against the code. A part or a data store exists if its cited lines are there; a data item's
-// fields must each appear in a cited file; an import is in the cited line.
-export const SCRIPT_KINDS = new Set(['part', 'data', 'connection (imports)']);
+// Claims a script checks against the code. A part or an import exists if its cited lines are there.
+// Data stores are the exception: the script still gates them (every field must appear in a cited file), but the
+// flaskbb audit showed existence is not enough — a data claim can merge two stores or misframe their relationship
+// while every field exists, and the script cannot see it. Data claims therefore go to the Verifier as well, which
+// judges the framing; parts and imports stay script-only because existence is nearly all they claim.
+export const SCRIPT_KINDS = new Set(['part', 'connection (imports)']);
 export const isScriptClaim = (c) => SCRIPT_KINDS.has(c.kind);
 export const MODELS = ['fast', 'strong'];
 
@@ -241,6 +244,13 @@ export function verificationProblems(project) {
       const v = scriptVerdict(project, c, map);
       if (v.verdict !== 'supported') problems.push(`${c.id}: the script check failed: ${v.reason}`);
       continue;
+    }
+    if (c.kind === 'data') {
+      const v = scriptVerdict(project, c, map);
+      if (v.verdict !== 'supported') {
+        problems.push(`${c.id}: the script check failed: ${v.reason}`);
+        continue;
+      }
     }
     const v = store[c.id];
     if (!v || v.hash !== c.hash) problems.push(`${c.id}: not verified for its current wording and evidence. Run: verify_claims.js prepare`);
