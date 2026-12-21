@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as gapsLoaded from './gaps.js';
+import { SCOPES } from './scope.js';
 
 const NOTICE = (sources) => `<!-- Made by zi-platform render.js from ${sources.join(' and ')}. Do not edit by hand: change the data and render again. -->\n\n`;
 const TOPIC_TITLES = {
@@ -66,11 +67,19 @@ function inventory(today, map) {
     if (action.why_this_one) out += `${action.why_this_one}\n\n`;
     out += action.steps.map((s, i) => `${i + 1}. **${name(s.part)}**: ${s.what} (${proof(s.evidence)}; verified: ${verified(`${action.id}.${i + 1}`)})`).join('\n') + '\n';
   }
+  if (today.effects?.length) {
+    const facts = new Map((today.behaviour ?? []).map((b) => [b.id, b]));
+    out += '\n## What it means\n\nWhat the facts in the next sections add up to, most important first.\n\n';
+    for (const e of [...today.effects].sort((a, b) => (a.importance === b.importance ? 0 : a.importance === 'high' ? -1 : 1))) {
+      out += `- **${e.statement}** (${e.id}, ${name(e.part)}, ${e.importance}; ${SCOPES[e.scope]}; verified: ${verified(e.id)})\n`;
+      for (const id of e.follows_from) if (facts.has(id)) out += `  - ${facts.get(id).statement} (${id}, ${proof(withFixes(id, facts.get(id).evidence))})\n`;
+    }
+  }
   if (today.behaviour?.length) {
     const titles = { outside_call_failure: 'When an outside call fails', fakeable_input: 'What a caller can fake', surviving_state: 'State that outlives a request', never_deleted: 'What is never deleted' };
     for (const [kind, title] of Object.entries(titles)) {
       const rows = today.behaviour.filter((b) => b.kind === kind && !b.none);
-      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}`, proof(withFixes(b.id, b.evidence)), verified(b.id)]))}`;
+      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}${SCOPES[b.scope] ? ` (${SCOPES[b.scope]})` : ''}`, proof(withFixes(b.id, b.evidence)), verified(b.id)]))}`;
     }
   }
   if (today.workflows_absent?.length) {

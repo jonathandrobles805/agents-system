@@ -132,6 +132,12 @@
       "items": {
         "$ref": "#/$defs/behaviour"
       }
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/effect"
+      }
     }
   },
   "$defs": {
@@ -587,6 +593,7 @@
         "part",
         "kind",
         "statement",
+        "scope",
         "evidence"
       ],
       "additionalProperties": false,
@@ -621,6 +628,90 @@
         "evidence": {
           "$ref": "#/$defs/evidence_list",
           "minItems": 1
+        },
+        "scope": {
+          "description": "How far the statement reaches. The Verifier and the auditor judge it at exactly this reach.",
+          "enum": [
+            "cited_lines",
+            "file",
+            "part",
+            "project"
+          ]
+        },
+        "searches": {
+          "description": "Required when the statement says only, every, never, no or similar beyond the cited lines, and when none is true. Each search is run again by scope.js, and hits must list every line it finds.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "text",
+              "hits"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 3
+              },
+              "hits": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^/].*:[0-9]+$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "effect": {
+      "description": "What one or more behaviour answers of the same part add up to, and why it matters. Written for a high or medium consequence only.",
+      "type": "object",
+      "required": [
+        "id",
+        "part",
+        "scope",
+        "statement",
+        "follows_from",
+        "importance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^EFF-[a-z0-9-]+-[0-9]+$"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^PART-[a-z0-9-]+$"
+        },
+        "scope": {
+          "enum": [
+            "cited_lines",
+            "file",
+            "part",
+            "project"
+          ]
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 20
+        },
+        "follows_from": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^BEH-[a-z0-9-]+-[0-9]+$"
+          }
+        },
+        "importance": {
+          "enum": [
+            "high",
+            "medium"
+          ]
         }
       }
     }

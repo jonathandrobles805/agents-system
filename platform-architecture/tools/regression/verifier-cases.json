@@ -1,5 +1,5 @@
 {
-  "about": "Verifier cases. Each runs 3 times; all 3 runs must agree and match expect.",
+  "about": "Verifier cases. Each runs 3 times; all 3 runs must agree and match expect. \"rejected\" means partly or not_supported: either one stops the claim.",
   "cases": [
     {
       "id": "V1",
@@ -490,6 +490,310 @@
         }
       ],
       "expect": "supported"
+    },
+    {
+      "id": "O1",
+      "project": "shop-api",
+      "kind": "hosting",
+      "claim": "The server listens on port 3000.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/server.js",
+          "line": 14,
+          "quote": "app.listen(process.env.PORT || 3000);"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "O2",
+      "project": "shop-api",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-checkout-api (in the cited files): Every request to the checkout API saves an order.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 19,
+          "quote": "INSERT INTO orders"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "O3",
+      "project": "verifier-fixtures",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-recorder (in the cited files): Session replay always runs at a sample rate of 0.15.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/recorder/index.js",
+          "line": 3,
+          "quote": "let sampleRate = 0.15;"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "O4",
+      "project": "verifier-fixtures",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-checkout (in the whole project): Only the checkout route calls `createOrder`.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 7,
+          "quote": "const order = createOrder(req.body.userId, req.body.items);"
+        },
+        {
+          "type": "search",
+          "text": "createOrder(req.body.userId",
+          "hits": [
+            "src/routes/checkout.js:7"
+          ]
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "O5",
+      "project": "shop-api",
+      "kind": "part",
+      "claim": "Checkout API (api) exists. Its job: Checks that enough stock is left, charges the card and saves the order",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "K1",
+      "project": "shop-api",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-auth-api (in the whole project): Only the login route queries the `users` table.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/auth.js",
+          "line": 8,
+          "quote": "SELECT id, password FROM users WHERE email = ?"
+        },
+        {
+          "type": "search",
+          "text": "FROM users",
+          "hits": [
+            "src/routes/auth.js:8"
+          ]
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "K2",
+      "project": "shop-api",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-payments (in the cited lines): The charge request sends `usd` as the currency.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/services/payments.js",
+          "line": 5,
+          "quote": "currency: 'usd'"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "K3",
+      "project": "verifier-fixtures",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-config (in the cited lines): `requestTimeoutMs` is set to 30000.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "config/default.js",
+          "line": 3,
+          "quote": "requestTimeoutMs: 30000,"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "K4",
+      "project": "verifier-fixtures",
+      "kind": "behaviour (never deleted)",
+      "claim": "PART-orders (in the whole project): No code removes an order from the `orders` array.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/services/orders.js",
+          "line": 5,
+          "quote": "orders.push(order);"
+        },
+        {
+          "type": "search",
+          "text": "orders.splice",
+          "hits": []
+        },
+        {
+          "type": "search",
+          "text": "orders.pop",
+          "hits": []
+        },
+        {
+          "type": "search",
+          "text": "orders.shift",
+          "hits": []
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "K5",
+      "project": "shop-api",
+      "kind": "fact",
+      "claim": "The owner says the shop gets about 200 orders a day now.",
+      "evidence": [
+        {
+          "type": "owner",
+          "answer": "ANS-002",
+          "quote": "About 200 a day now"
+        }
+      ],
+      "expect": "supported",
+      "answers": [
+        {
+          "id": "ANS-002",
+          "round": 1,
+          "question": "How many orders a day do you get now?",
+          "answer": "About 200 a day now."
+        }
+      ]
+    },
+    {
+      "id": "E1",
+      "project": "shop-api",
+      "kind": "effect (high)",
+      "claim": "PART-checkout-api (in the cited files): When saving the order fails after `payments.charge` succeeds, the customer has paid and has no order.",
+      "evidence": [
+        {
+          "type": "context",
+          "follows_from": [
+            {
+              "id": "BEH-x-1",
+              "fact": "PART-checkout-api (in the cited lines): `payments.charge` runs before the order is inserted."
+            },
+            {
+              "id": "BEH-x-2",
+              "fact": "PART-checkout-api (in the cited files): No refund is made when the insert fails."
+            }
+          ]
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 19,
+          "quote": "INSERT INTO orders"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "E2",
+      "project": "verifier-fixtures",
+      "kind": "effect (high)",
+      "claim": "PART-orders (in the cited files): When the process restarts, orders saved through `createOrder` are lost.",
+      "evidence": [
+        {
+          "type": "context",
+          "follows_from": [
+            {
+              "id": "BEH-x-1",
+              "fact": "PART-orders (in the cited files): `createOrder` keeps orders in an array in memory."
+            }
+          ]
+        },
+        {
+          "type": "code",
+          "file": "src/services/orders.js",
+          "line": 1,
+          "quote": "const orders = [];"
+        },
+        {
+          "type": "code",
+          "file": "src/services/orders.js",
+          "line": 5,
+          "quote": "orders.push(order);"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "E3",
+      "project": "shop-api",
+      "kind": "effect (high)",
+      "claim": "PART-checkout-api (in the cited files): When the card is declined, stock has already been reduced.",
+      "evidence": [
+        {
+          "type": "context",
+          "follows_from": [
+            {
+              "id": "BEH-x-1",
+              "fact": "PART-checkout-api (in the cited lines): Checkout reduces the stock of each product it sells."
+            }
+          ]
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 24,
+          "quote": "SET stock = stock - ?"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "E4",
+      "project": "verifier-fixtures",
+      "kind": "effect (medium)",
+      "claim": "PART-config (in the cited files): Requests to the server are cut off after 30 seconds.",
+      "evidence": [
+        {
+          "type": "context",
+          "follows_from": [
+            {
+              "id": "BEH-x-1",
+              "fact": "PART-config (in the cited lines): `requestTimeoutMs` is set to 30000."
+            }
+          ]
+        },
+        {
+          "type": "code",
+          "file": "config/default.js",
+          "line": 3,
+          "quote": "requestTimeoutMs: 30000,"
+        },
+        {
+          "type": "code",
+          "file": "config/index.js",
+          "line": 4,
+          "quote": "{ ...base, ...production }"
+        }
+      ],
+      "expect": "rejected"
     }
   ]
 }

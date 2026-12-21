@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { behaviourScopeProblems, effectProblems, plainProblems } from './scope.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -171,7 +172,13 @@ export function areaProblems(project, part, area) {
     ids.add(b.id);
     if (!own.has(b.part)) problems.push(`${label}: ${b.id} is about ${b.part}, which this part does not list in "parts".`);
     if (!(b.evidence ?? []).some((e) => e.type === 'code')) problems.push(`${label}: ${b.id} has no file and line as proof.`);
+    problems.push(...behaviourScopeProblems(project, b, part.files).map((x) => `${label}: ${x}`));
   }
+  problems.push(...effectProblems(area.effects, area.behaviour).map((x) => `${label}: ${x}`));
+  for (const x of area.effects ?? []) if (!own.has(x.part)) problems.push(`${label}: ${x.id} is about ${x.part}, which this part does not list in "parts".`);
+  for (const x of area.parts ?? []) problems.push(...plainProblems(`${label}: ${x.id} name`, x.name), ...plainProblems(`${label}: ${x.id} job`, x.job));
+  for (const x of area.connections ?? []) problems.push(...plainProblems(`${label}: ${x.from} -> ${x.to}`, x.what));
+  for (const x of area.hosting ?? []) problems.push(...plainProblems(`${label}: hosting`, x.what));
   return problems;
 }
 
@@ -210,7 +217,9 @@ function dependencies(project, map) {
 // it into one key per letter, so a sentence is kept whole under "text".
 const note = (n, from) => (typeof n === 'string' ? { text: n, from } : { ...n, from });
 
-export function merge(project) {
+// What today.json must hold, built from the parts and the workflows. runner.js compares it with the file, so a
+// sentence changed after the merge cannot be shown with a verdict it never earned.
+export function buildToday(project) {
   const f = files(project);
   const map = readJson(f.map);
   const plan = readJson(f.plan);
@@ -222,6 +231,7 @@ export function merge(project) {
   const data = new Map();
   const hosting = [];
   const behaviour = [];
+  const effects = [];
   const notes = { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] };
   for (const part of plan.parts) {
     const area = readJson(path.join(f.dir, `${part.id}.json`));
@@ -236,6 +246,7 @@ export function merge(project) {
     for (const d of area.data) if (!data.has(`${d.store}/${d.name}`)) data.set(`${d.store}/${d.name}`, d);
     hosting.push(...area.hosting);
     behaviour.push(...area.behaviour);
+    effects.push(...(area.effects ?? []));
     for (const key of Object.keys(notes)) notes[key].push(...(area.notes?.[key] ?? []).map((n) => note(n, part.id)));
   }
   for (const key of Object.keys(notes)) notes[key].push(...(workflows.notes?.[key] ?? []).map((n) => note(n, 'workflows')));
@@ -251,9 +262,25 @@ export function merge(project) {
     key_actions: workflows.key_actions ?? [],
     workflows_absent: workflows.workflows_absent ?? [],
     behaviour,
+    effects,
   };
-  writeJson(f.today, today);
-  writeJson(f.notes, notes);
+  return { today, notes };
+}
+
+export function mergeProblems(project) {
+  const f = files(project);
+  if (!readJson(f.plan) || !readJson(f.today)) return [];
+  try {
+    return JSON.stringify(readJson(f.today)) === JSON.stringify(JSON.parse(JSON.stringify(buildToday(project).today))) ? [] : ['today.json does not match the parts it was built from. Correct the file in architecture/data/areas/, then run: parts.js merge'];
+  } catch (error) {
+    return [`today.json cannot be compared with its parts: ${error.message}`];
+  }
+}
+
+export function merge(project) {
+  const { today, notes } = buildToday(project);
+  writeJson(files(project).today, today);
+  writeJson(files(project).notes, notes);
   return today;
 }
 

@@ -45,8 +45,8 @@ Write `architecture/data/gaps/round-<round>-<letter>.json`:
   "round": 1, "hunter": "A",
   "findings": [
     { "id": "GAP-1A-1", "importance": "high",
-      "title": "One failed Kafka connect drops every later event",
-      "what": "If the first connect fails, the producer stays unset and every later send is skipped until a restart, while the API still answers 200 and the health check passes.",
+      "title": "One failed Kafka connect loses messages until a restart",
+      "what": "If the first connect fails, the producer stays unset and messages passed to `sendMessage` are lost until a restart, while its callers see no error.",
       "evidence": [{ "type": "code", "file": "src/lib/kafka.ts", "line": 81, "quote": "producer = null;" }] }
   ],
   "searched": "Two or three sentences on what you read, so the next round knows where you looked."
@@ -54,7 +54,7 @@ Write `architecture/data/gaps/round-<round>-<letter>.json`:
 ```
 
 - `id` is `GAP-` plus your round and letter, a dash and a number: `GAP-1A-1`, `GAP-1A-2`, ...
-- `what` says plainly what happens and why it matters. No fixes.
+- `what` says plainly what happens and why it matters. No fixes. Name the function or data affected and keep the condition. Do not write only, every, always or never unless your quote says it: other code may take another path, and one exception makes the finding wrong.
 - `quote` is copied exactly from that line, at least 6 characters. Never cite anything in `architecture/`.
 - If you find nothing important, write an empty `findings` list and fill in `searched`. That is a real result, not a failure.
 

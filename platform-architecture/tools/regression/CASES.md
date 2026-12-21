@@ -158,3 +158,42 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | F1, F2 (level 2) | A concern whose only reason is another framework; a real harm that names a technology | not_supported; supported |
 | CL1, CL2 (level 2) | "Fast." called clear; called unclear for no number | not_supported; supported |
 | P-9 | Owner questions after the merge | Kept as whole sentences |
+
+## 10. Claims and verdicts that can be checked (plan 1.8, level 1 unless noted)
+
+| ID | Case | Expected |
+|---|---|---|
+| TR-1 | A false job beside a real quote | Sent to the Verifier; not passed by script |
+| TR-2 | "Supported" with a missing file, a wrong quote, no search, or an invented search result | Each refused |
+| TR-3 | The same agent twice; an answer with no agent | Counts once; refused |
+| TR-4 | A verdict typed into `verification.json`; a saved answer edited later | Neither counts |
+| TR-5 | A claim resting on the owner's words | Needs no code line or search |
+| TR-6 | `run-cli` | The agent id is the claude session's |
+| TR-7 | A sentence changed in `today.json` after the merge | Fails |
+| TR-8 | A "no", then: the record deleted; a badly written line; a citation fix; two strong agents against one fast one | Still open three times; closed the last time |
+| TR-9 | An import cited at a line that imports nothing | Goes to the Verifier |
+| TR-10 | An unrelated owner quote beside code proof; a repaired verdict moved to another claim | Refused; does not count |
+| TR-11 | A deleted file, a bracket before the answer, a path with a space | No crash, no lost verdict |
+| SC-5 | "read-only", "Promise.all", "at most 5"; "sole", a quoted "only" | Allowed; caught |
+| SC-1 | "Only" across the project: no search, a hit left out, an invented hit, a complete search | Fails, fails naming the line, fails, passes |
+| SC-2 | Two statements in one claim; a long claim; no scope | Each fails |
+| SC-3 | An absolute word in a part's job, a connection or a workflow step | Each fails |
+| SC-4 | The packet of a behaviour claim | Shows the scope and the searches |
+| O1 to O5 (level 2) | Claims that overstate, as in the failed audits: a default called fixed, a condition left out, an exception elsewhere, a list with one item too many | Rejected: partly or not_supported |
+| K1 to K5 (level 2) | Narrow true claims, including one whose exception lies outside its stated scope, and one that is the owner's own words | supported |
+
+## 11. Facts keep their meaning (plan 1.9)
+
+| ID | Case | Expected |
+|---|---|---|
+| EF-1 | An effect that reaches past its facts, uses "every", or names a missing fact | Each fails |
+| EF-2 | An effect before its facts close; after; when a fact changes | Waits; is sent with its facts and closes; reopens. Shown before the facts |
+| EF-3 | `prepare` when a claim was rejected | Says it is still open; exit 1 |
+| TR-12 | The same answer recorded twice; a claim about a part | Said to be already recorded; its packet lists the part's files |
+| AU-1 | `audit.js`: open claims, no effects, no planted effects, one wrong effect, "owner" as proof about code, a planted claim's opening | Refused three times; fails; refused; same as a real one |
+| AU-2 | The meaning check: nothing to check; one agent waves findings away; a high finding lost; one of five medium lost; two of five; an invented id | Refused; changes nothing; fails; passes and is listed; fails; refused |
+| E1 to E4 (level 2) | Effects that follow; one with the order of events wrong; one that ignores an override | supported twice; rejected twice |
+| AU-3 | A high miss both judges confirm; a covered one; a split; no list of known misses | Fails; passes; needs a third judge; refused |
+| AU-4 | Connections, parts and hosting before the merge; too few of them; enough | Are claims; refused; the kinds take turns |
+| AU-5 | A saved run with a missing id, part or cited file; the interview copy | Refused; has no old clarity judgments |
+| RS-4 | "Every" in a web or gap claim, without and with a quote that says it | Fails; passes |

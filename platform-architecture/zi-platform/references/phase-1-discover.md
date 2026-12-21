@@ -73,7 +73,7 @@ Start one fresh Reader per part. Give each the instructions in `agents/reader.md
 
 **Verify each part as soon as its Reader finishes**, while the others still read: `node SKILL_FOLDER/scripts/verify_claims.js prepare --area <PART-ID>`, then the Verifier as in step 1.9. By step 1.9 most claims are already judged.
 
-Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). If a part fails, send its Reader the problems.
+Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). It also refuses a claim that says more than its searches show: `scope.js` runs each search again. If a part fails, send its Reader the problems.
 
 ## Step 1.4c: Follow the workflows across parts
 
@@ -111,8 +111,8 @@ The twelve topics the owner must cover (`topics` in phase-1.json):
 How to ask:
 
 - **At most three questions per message.** The runner counts them per round.
-- Plain words, one idea per question. Ask the most important topics first.
-- **Judge every answer** and record it in `clarity`: `clear`, `unclear` (vague, no number where one was asked, or does not answer the question) or `contradictory` (disagrees with another answer or with the code). Give `clarity_reason` for the last two.
+- Plain words, one idea per question. A question that asks two things gets half an answer, and nobody can say whether it is clear. Ask the most important topics first.
+- **Judge every answer** and record it in `clarity`: `clear` (each thing the question asked has an answer in the owner's words), `unclear` (vague, no number where one was asked, or does not answer the question) or `contradictory` (disagrees with another answer or with the code). Give `clarity_reason` for the last two.
 - **Every unclear or contradictory answer gets a follow-up question** in a later round, recorded with `follow_up_of` set to the answer it follows. When the owner says "fast", ask how many seconds; when two answers disagree, say both back and ask which holds. The check fails until each one has a follow-up, or the owner says they do not know.
 - Each clarity judgment is a claim for the Verifier, so a vague answer called clear is caught.
 - Also ask for up to three products the owner likes, with links and what they like about each (`reference_platforms`). Optional: the owner may name none.
@@ -150,6 +150,8 @@ Every open question ends one of two ways: the owner answers it (`"status": "reso
 
 ## Step 1.8: List the problems
 
+Start from the high effects in `today.json`: each one is a problem, or you can say why it is not. Keep its condition and what it names. Effects of different parts can add up to a bigger problem that no single part shows.
+
 List what is wrong today in `problems`. Each needs:
 
 | Field | What to write |
@@ -183,7 +185,7 @@ When it passes, `gaps.js estimate` gives the overlap estimate of important probl
 
 ## Step 1.9: Is every claim proven?
 
-A claim counts as proven only when **two independent Verifier passes** both judge it "supported" for its exact current wording. `verify_claims.js prepare` writes batch-A files (unjudged claims) and batch-B files (claims already supported once, needing confirmation): each batch goes to a fresh Verifier, and no Verifier ever judges two batches that share a claim. This is not ceremony — claims verified only once audit at about three quarters correct, while claims ground through repeated judgment converge to the truth.
+A claim counts as proven only when **two independent Verifier passes** both judge it "supported" for its exact current wording. `verify_claims.js prepare` writes batch-A files (unjudged claims) and batch-B files (claims already supported once, needing confirmation): each batch goes to a fresh Verifier, and no Verifier ever judges two batches that share a claim. Record each answer with `--agent` and that agent's real id; one agent counts once. Two passes do not prove a claim: on linkding, claims with two passes still failed their audit. That is why the Reader limits what a claim says, and why a verdict must list its searches.
 
 Run `RUNNER check`. It runs `check_proof.js`, which opens every cited line and every quoted owner answer, and makes sure no secret value was copied into `architecture/`. If anything fails, the runner sends you back: to step 1.4c for an existing project, to step 1.5 for an idea.
 

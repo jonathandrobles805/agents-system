@@ -1,6 +1,6 @@
 // gaps_data.js: the Gap Hunter data layer — rounds, decisions, accepted findings, the estimate and its checks.
 //
-// This module is a leaf: it imports nothing from the skill's other scripts. verify_claims.js needs
+// This module is a leaf: it imports none of the skill's scripts that import it. verify_claims.js needs
 // acceptedFindings to make every accepted finding a claim, and gaps.js needs verify_claims.js for the claims
 // list a Hunter starts from. When both lived in gaps.js the two imports formed a circle, and running
 // `node gaps.js list` deadlocked on the top-level await (exit 13, "unsettled top-level await"). Keeping the
@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { quotedWordProblems } from './scope.js';
 
 // Three rounds: the second catches what the first pair missed, the third checks that the second found nothing
 // new and important. A fourth costs a Hunter and rarely finds anything a third did not.
@@ -94,6 +95,7 @@ export async function gapProblems(project, { verificationProblems } = {}) {
       ids.add(f.id);
       if (!IMPORTANCE.includes(f.importance)) problems.push(`gaps/${r.file}: ${f.id} importance must be high, medium or low.`);
       if (!String(f.title ?? '').trim() || !String(f.what ?? '').trim()) problems.push(`gaps/${r.file}: ${f.id} needs a title and a "what".`);
+      problems.push(...quotedWordProblems(`gaps/${r.file}: ${f.id}`, `${f.title}. ${f.what}`, f.evidence, ['no', 'none']));
       if (!(f.evidence ?? []).some((e) => e.type === 'code')) problems.push(`gaps/${r.file}: ${f.id} has no file and line as proof.`);
     }
   }

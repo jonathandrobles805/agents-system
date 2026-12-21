@@ -48,6 +48,10 @@ export function script(name, project, ...args) {
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
+// Each recorded answer comes from its own fresh Verifier, as in a real run.
+let agents = 0;
+const recordAs = (project, file, ...rest) => script('verify_claims.js', project, 'record', file, '--agent', `test-agent-${agents += 1}`, ...rest);
+
 const expectFail = (result, text) => result.code !== 0 && result.out.includes(text);
 
 // ---------- level 1: script cases ----------
@@ -92,7 +96,7 @@ add('VER-3', 'A "not supported" or "partly" verdict blocks step 1.9', async () =
       { id: 'FACT-002', statement: 'The app runs in a Node 22 container on three servers.', evidence: [{ type: 'code', file: 'Dockerfile', line: 1, quote: 'FROM node:22-slim' }] },
     ],
   });
-  script('verify_claims.js', project, 'record', await answerFile(project, [
+  recordAs(project, await answerFile(project, [
     { id: 'FACT-001', verdict: 'not_supported', reason: 'better-sqlite3 is SQLite.' },
     { id: 'FACT-002', verdict: 'partly', reason: 'Nothing shows three servers.' },
   ]));
@@ -108,7 +112,7 @@ add('VER-4', 'A verdict with no reason, or an unknown verdict, is not recorded',
   });
   const answer = path.join(project, 'answer.json');
   writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: '' }, { id: 'FACT-001', verdict: 'probably', reason: 'x' }]);
-  const r = script('verify_claims.js', project, 'record', answer);
+  const r = recordAs(project, answer);
   return { ok: r.code !== 0 && r.out.includes('Recorded 0 verdicts'), detail: r.out.trim() };
 });
 
@@ -125,14 +129,14 @@ add('VER-8', 'A verdict belongs to the packet it judged: echoed hash binds it; c
   // The Verifier judges this wording; meanwhile the claim is corrected (drops "the only").
   writeJson(dataFile, { project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [], facts: [fact('The data is stored in SQLite.')] });
   const answer = path.join(project, 'answer.json');
-  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'shown at src/db/index.js:1.', hash: judgedHash }]);
-  script('verify_claims.js', project, 'record', answer);
+  writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'shown at src/db/index.js:1.', hash: judgedHash, decided_by: 'src/db/index.js:1', quote: 'better-sqlite3', searched: [{ text: 'better-sqlite3', found: 2 }] }]);
+  recordAs(project, answer);
   const stampedV = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['FACT-001'];
   const stamped = stampedV?.entries?.[0] ?? stampedV;
   const open = verify.verificationProblems(project).filter((x) => x.startsWith('FACT-001'));
   // And a verdict that does not echo the packet hash is refused, because nobody can say what it judged.
   writeJson(answer, [{ id: 'FACT-001', verdict: 'supported', reason: 'shown at src/db/index.js:1.' }]);
-  const noEcho = script('verify_claims.js', project, 'record', answer);
+  const noEcho = recordAs(project, answer);
   return {
     ok: stamped?.hash === judgedHash && open.length === 1 && open[0].includes('not verified') && noEcho.out.includes('hash') && noEcho.out.includes('Recorded 0 verdicts'),
     detail: `stamped ${String(stamped?.hash).slice(0, 8)} vs judged ${judgedHash.slice(0, 8)} | open: ${open.join(' | ')} | noEcho: ${noEcho.out.trim().split('\n').pop()}`,
@@ -146,10 +150,10 @@ add('VER-10', 'One supported verdict does not close a claim; two independent one
   const verify = await load('verify_claims.js');
   writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), baseData());
   const one = await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'src/db/index.js:1 shows it.' }]);
-  script('verify_claims.js', project, 'record', one);
+  recordAs(project, one);
   const afterOne = verify.verificationProblems(project).filter((x) => x.startsWith('FACT-001'));
   const two = await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'checked independently, line 1 loads sqlite.' }]);
-  script('verify_claims.js', project, 'record', two);
+  recordAs(project, two);
   const afterTwo = verify.verificationProblems(project).filter((x) => x.startsWith('FACT-001'));
   return { ok: afterOne.length === 1 && afterOne[0].includes('second') && afterTwo.length === 0, detail: `one: ${afterOne.join(' | ')} // two: ${afterTwo.length} open` };
 });
@@ -528,25 +532,26 @@ const EV = {
   login: code('src/routes/auth.js', 7, 'const { email, password } = req.body;'),
   listen: code('src/server.js', 14, 'app.listen(process.env.PORT || 3000);'),
 };
-const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, statement, evidence: [ev], ...extra });
+const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, scope: 'cited_lines', statement, evidence: [ev], ...extra });
 function fullArea(plan, id, { drop = null, skipFile = null } = {}) {
   const part = plan.parts.find((p) => p.id === id);
   const items = [
-    beh(1, 'PART-checkout-api', 'outside_call_failure', 'If Stripe answers with an error the charge throws and the order is not saved.', EV.payFail),
-    beh(2, 'PART-checkout-api', 'fakeable_input', 'The caller sets userId in the body, so it can place an order as any user.', EV.body),
-    beh(3, 'PART-sqlite', 'surviving_state', 'All state is in one SQLite file named by DB_FILE.', EV.dbFile),
-    beh(4, 'PART-sqlite', 'never_deleted', 'Nothing in the code deletes orders; the file only grows.', EV.dbFile, { none: false }),
+    beh(1, 'PART-checkout-api', 'outside_call_failure', 'If Stripe answers with an error the charge throws.', EV.payFail),
+    beh(2, 'PART-checkout-api', 'fakeable_input', 'The caller sets userId in the body, so it can place an order as another user.', EV.body),
+    beh(3, 'PART-sqlite', 'surviving_state', 'The database is a SQLite file named by DB_FILE.', EV.dbFile),
+    beh(4, 'PART-sqlite', 'never_deleted', 'No code deletes orders.', EV.dbFile, { none: false, scope: 'project', searches: [{ text: 'DELETE FROM', hits: [] }] }),
   ].filter((b) => b.kind !== drop).map((b) => ({ ...b, id: b.id.replace('x', id.replace('AREA-', '')) }));
   return {
     area: id,
     files_read: part.files.filter((f) => f !== skipFile),
     parts: [
       { id: 'PART-checkout-api', name: 'Checkout API', kind: 'api', job: 'Charges the card and saves the order', evidence: [EV.charge] },
-      { id: 'PART-sqlite', name: 'SQLite file', kind: 'database', job: 'Keeps every table', evidence: [EV.sqlite] },
+      { id: 'PART-sqlite', name: 'SQLite file', kind: 'database', job: 'Stores the shop data', evidence: [EV.sqlite] },
     ],
     connections: [{ from: 'PART-checkout-api', to: 'PART-sqlite', kind: 'writes', what: 'saves the order', evidence: [EV.charge] }],
     data: [], hosting: [{ what: 'One Node process listening on PORT', evidence: [EV.listen] }],
     behaviour: items,
+    effects: [],
     notes: { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] },
   };
 }
@@ -943,16 +948,22 @@ async function verifiedShop() {
 // because the dedupe guard refuses two identical entries.
 const supportedTwice = async (project, id, reason = 'shown at the cited line') => {
   for (const pass of ['first pass', 'second independent pass']) {
-    script('verify_claims.js', project, 'record', await answerFile(project, [{ id, verdict: 'supported', reason: `${reason} (${pass})` }]));
+    recordAs(project, await answerFile(project, [{ id, verdict: 'supported', reason: `${reason} (${pass})` }]));
   }
 };
 
 const answerFile = async (project, list) => {
   // A correct Verifier answer echoes the packet hash it judged; fixtures look it up the same way a Verifier would.
   const verify = await load('verify_claims.js');
-  const hashes = new Map(verify.collectClaims(project).map((c) => [c.id, c.hash]));
-  const f = path.join(project, `answer-${Math.random().toString(36).slice(2)}.json`);
-  writeJson(f, list.map((item) => ({ hash: hashes.get(item.id), ...item })));
+  // It also names the deciding line with its quote, and what it searched for. The file is kept outside the project,
+  // or the search for its own text would find it.
+  const claims = new Map(verify.collectClaims(project).map((c) => [c.id, c]));
+  const proof = (id) => {
+    const e = claims.get(id)?.raw?.find((x) => x.type === 'code');
+    return { ...(e ? { decided_by: `${e.file}:${e.line}`, quote: e.quote } : {}), searched: [{ text: 'no-such-text-in-this-project', found: 0 }] };
+  };
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-answer-')), 'answer.json');
+  writeJson(f, list.map((item) => ({ hash: claims.get(item.id)?.hash, ...(item.verdict === 'supported' || item.citation_only ? proof(item.id) : {}), ...item })));
   return f;
 };
 
@@ -960,22 +971,22 @@ add('SP-1', 'A "partly" for a wrong citation is fixed and accepted when its quot
   const project = await verifiedShop();
   const verify = await load('verify_claims.js');
   const good = { id: 'PROB-001', verdict: 'partly', citation_only: true, decided_by: 'src/routes/checkout.js:16', quote: 'await payments.charge(cardToken, total);', reason: 'True; the charge is at line 16.' };
-  script('verify_claims.js', project, 'record', await answerFile(project, [good]));
+  recordAs(project, await answerFile(project, [good]));
   const afterV = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
   const after = afterV?.entries?.[0] ?? afterV;
   // The citation-fixed verdict is one independent pass; the claim closes when a second pass confirms it.
   const openOne = verify.verificationProblems(project).filter((x) => x.startsWith('PROB-001'));
-  script('verify_claims.js', project, 'record', await answerFile(project, [{ id: 'PROB-001', verdict: 'supported', reason: 'second independent pass confirms the charge precedes the save.' }]));
+  recordAs(project, await answerFile(project, [{ id: 'PROB-001', verdict: 'supported', reason: 'second independent pass confirms the charge precedes the save.' }]));
   const open = verify.verificationProblems(project).filter((x) => x.startsWith('PROB-001'));
   const bad = { ...good, quote: 'this text is not on that line' };
-  script('verify_claims.js', project, 'record', await answerFile(project, [bad]));
+  recordAs(project, await answerFile(project, [bad]));
   const wrongV = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['PROB-001'];
   const wrong = (wrongV?.entries ?? [wrongV]).find((e) => e.verdict === 'partly') ?? wrongV;
   const arch = verify.citationFix(project, { ...good, decided_by: 'architecture/today.json:1' }, null);
   return { ok: after.verdict === 'supported' && after.citation_fixed && openOne.length === 1 && openOne[0].includes('second') && open.length === 0 && wrong?.verdict === 'partly' && arch === null, detail: `${after.verdict} / open1 ${openOne.length} / open ${open.length} / ${wrong?.verdict}` };
 });
 
-add('SP-2', 'Parts and imports are script-only; data claims are script-gated AND sent to the Verifier for framing; a missing field fails', async () => {
+add('SP-2', 'Parts and data claims are script-gated AND sent to the Verifier; a missing field fails', async () => {
   // The flaskbb audit caught a data claim that merged two stores while every field existed: existence is not
   // framing. Data claims keep the script gate (missing field fails fast) and additionally go to the Verifier.
   const project = await verifiedShop();
@@ -991,7 +1002,7 @@ add('SP-2', 'Parts and imports are script-only; data claims are script-gated AND
   const sent = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets.map((x) => x.kind));
   const data = { id: 'DATA-orders', kind: 'data', raw: [code('src/db/schema.sql', 1, fs.readFileSync(path.join(project, 'src/db/schema.sql'), 'utf8').split('\n')[0].trim())], fields: ['total_cents', 'no_such_column'] };
   const v = verify.scriptVerdict(project, data);
-  return { ok: claims.some((c) => c.kind === 'part') && !sent.includes('part') && sent.includes('data') && v.verdict === 'not_supported' && v.reason.includes('no_such_column'), detail: `${[...new Set(sent)].join(', ')} | ${v.reason}` };
+  return { ok: claims.some((c) => c.kind === 'part') && sent.includes('part') && sent.includes('data') && v.verdict === 'not_supported' && v.reason.includes('no_such_column'), detail: `${[...new Set(sent)].join(', ')} | ${v.reason}` };
 });
 
 add('SP-3', 'A part is verified as soon as its Reader finishes, and its verdicts still count after the merge', async () => {
@@ -1002,7 +1013,7 @@ add('SP-3', 'A part is verified as soon as its Reader finishes, and its verdicts
   const dir = path.join(project, 'architecture', 'verify');
   const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
   for (const pass of ['first pass', 'second independent pass']) {
-    script('verify_claims.js', project, 'record', await answerFile(project, packets.map((x) => ({ id: x.id, verdict: 'supported', reason: `shown (${pass})` }))));
+    recordAs(project, await answerFile(project, packets.map((x) => ({ id: x.id, verdict: 'supported', reason: `shown (${pass})` }))));
   }
   const verify = await load('verify_claims.js');
   const before = verify.verificationProblems(project).filter((x) => x.startsWith('BEH-'));
@@ -1021,7 +1032,7 @@ add('SP-4', 'A fast dispute escalates to the strong model; a fast "supported" st
   const dir = path.join(project, 'architecture', 'verify');
   const packets = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets);
   const answers = packets.map((x, i) => ({ id: x.id, verdict: i === 0 ? 'not_supported' : 'supported', reason: `judged pass one, packet ${i}` }));
-  script('verify_claims.js', project, 'record', await answerFile(project, answers), '--model', 'fast');
+  recordAs(project, await answerFile(project, answers), '--model', 'fast');
   const verify = await load('verify_claims.js');
   const open = verify.verificationProblems(project);
   const escalations = open.filter((x) => x.includes('--model strong'));
@@ -1077,6 +1088,431 @@ add('S-11', 'With gitleaks missing, step 1.2 fails and says how to install it', 
   const out = `${map.stdout}${map.stderr} | ${check.stdout}${check.stderr}`;
   const says = (s) => s.includes('gitleaks is not installed') && s.includes('releases');
   return { ok: map.status !== 0 && check.status !== 0 && says(`${map.stdout}`) && says(`${check.stdout}${check.stderr}`), detail: out.slice(0, 300) };
+});
+
+// ---------- Plan 1.8: claims that say only what was proven, and verdicts that can be checked ----------
+
+const shopWith = async (over) => {
+  const { project, plan } = await plannedShop();
+  const id = plan.parts[0].id;
+  const area = fullArea(plan, id);
+  over(area);
+  writeJson(path.join(project, 'architecture', 'data', 'areas', `${id}.json`), area);
+  return script('parts.js', project, 'check', id);
+};
+const factShop = (evidence = [{ type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" }], extra = {}) => {
+  const project = copyProject('shop-api');
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), {
+    project: 'shop', owner_answers: [], topics: {}, reference_platforms: [], wishes: [], open_questions: [], problems: [],
+    facts: [{ id: 'FACT-001', statement: 'The data is stored in SQLite.', evidence }], ...extra,
+  });
+  return project;
+};
+
+add('TR-1', 'A false sentence about a part\'s job goes to the Verifier; a real quote beside it does not pass it', async () => {
+  // Before plan 1.8 this passed with no Verifier: the script saw that the quote was on its line and looked no further.
+  const { project } = await mergedShop();
+  const file = path.join(project, 'architecture', 'today.json');
+  const today = readJson(file);
+  today.parts[0] = { ...today.parts[0], job: 'Hashes passwords with bcrypt', evidence: [code('src/routes/auth.js', 9, 'user.password !== password')] };
+  writeJson(file, today);
+  const verify = await load('verify_claims.js');
+  const open = verify.verificationProblems(project).filter((x) => x.startsWith(today.parts[0].id));
+  script('verify_claims.js', project, 'prepare');
+  const dir = path.join(project, 'architecture', 'verify');
+  const sent = fs.readdirSync(dir).flatMap((f) => readJson(path.join(dir, f)).packets).find((x) => x.id === today.parts[0].id);
+  return { ok: open.length === 1 && open[0].includes('not verified') && Boolean(sent?.claim.includes('bcrypt')), detail: open.join(' | ') || 'passed unjudged' };
+});
+
+add('TR-2', 'A "supported" that names a file that does not exist, a wrong quote, no search, or an invented search result is refused', async () => {
+  const project = factShop();
+  const base = { id: 'FACT-001', verdict: 'supported', reason: 'looks fine' };
+  const tries = {
+    'does not exist': { ...base, decided_by: 'no/such/file.js:999', quote: 'anything at all' },
+    'is not on the line': { ...base, quote: 'this is not on that line' },
+    'needs "searched"': { ...base, searched: [] },
+    'it is on 1': { ...base, searched: [{ text: "require('better-sqlite3')", found: 0 }] },
+    'it is on 0': { ...base, searched: [{ text: 'no-such-text-in-this-project', found: 7 }] },
+    'needs decided_by': { ...base, decided_by: null },
+  };
+  const missed = [];
+  for (const [want, item] of Object.entries(tries)) {
+    const r = recordAs(project, await answerFile(project, [item]));
+    if (!(r.code !== 0 && r.out.includes(want) && r.out.includes('Recorded 0 verdicts'))) missed.push(`${want}: ${r.out.trim()}`);
+  }
+  const good = recordAs(project, await answerFile(project, [base]));
+  return { ok: !missed.length && good.code === 0, detail: missed.join(' | ') || good.out };
+});
+
+add('TR-3', 'One agent counts once: the same agent cannot confirm its own verdict, and an answer with no agent is refused', async () => {
+  const project = factShop();
+  const verify = await load('verify_claims.js');
+  const write = (reason) => answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason }]);
+  const none = script('verify_claims.js', project, 'record', await write('no agent'));
+  for (const reason of ['first look', 'second look, other words']) script('verify_claims.js', project, 'record', await write(reason), '--agent', 'one');
+  const same = verify.verificationProblems(project);
+  script('verify_claims.js', project, 'record', await write('another agent'), '--agent', 'two');
+  const two = verify.verificationProblems(project);
+  return { ok: none.code !== 0 && none.out.includes('--agent') && same.length === 1 && same[0].includes('second') && two.length === 0, detail: `same: ${same.join(' | ')}; two: ${two.join(' | ')}` };
+});
+
+add('TR-4', 'A verdict typed into verification.json, or a saved answer edited later, does not count', async () => {
+  const project = factShop();
+  const verify = await load('verify_claims.js');
+  const store = path.join(project, 'architecture', 'data', 'verification.json');
+  const hash = verify.collectClaims(project)[0].hash;
+  const typed = (agent) => ({ hash, verdict: 'supported', reason: 'typed by hand', said: 'typed by hand', decided_by: 'src/db/index.js:1', model: 'strong', agent, answer: 'f'.repeat(64) });
+  writeJson(store, { verdicts: { 'FACT-001': { entries: [typed('a'), typed('b')] } } });
+  const hand = verify.verificationProblems(project);
+  fs.rmSync(store);
+  await supportedTwice(project, 'FACT-001');
+  const real = verify.verificationProblems(project);
+  const kept = path.join(project, 'architecture', 'data', 'verifier-answers');
+  const one = path.join(kept, fs.readdirSync(kept)[0]);
+  fs.writeFileSync(one, fs.readFileSync(one, 'utf8').replace('shown at', 'SHOWN at'));
+  const edited = verify.verificationProblems(project);
+  const caught = (list) => list.length === 1 && list[0].includes('does not match a saved');
+  return { ok: caught(hand) && real.length === 0 && caught(edited), detail: `hand: ${hand} | real: ${real} | edited: ${edited}` };
+});
+
+add('TR-5', 'A claim resting on the owner\'s words needs no code line or code search', async () => {
+  // The adversarial pre-test rejected an owner's own answer because code could not prove it.
+  const project = factShop([{ type: 'owner', answer: 'ANS-001', quote: 'about forty' }], { owner_answers: [{ id: 'ANS-001', round: 1, question: 'How many users?', answer: 'About forty people.' }] });
+  const verify = await load('verify_claims.js');
+  const out = [];
+  for (const reason of ['the owner says it', 'the answer gives the number']) out.push(recordAs(project, await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason, decided_by: null, searched: [] }])).out.trim());
+  return { ok: verify.verificationProblems(project).length === 0, detail: out.join(' | ') };
+});
+
+add('TR-6', 'run-cli takes the agent id from the claude session and records its answer', async () => {
+  const project = factShop();
+  script('verify_claims.js', project, 'prepare');
+  const answer = readJson(await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'line 1 loads it' }]));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-bin-'));
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\nconsole.log(JSON.stringify({ session_id: 'session-1', result: ${JSON.stringify(JSON.stringify(answer))} }));\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'verify_claims.js'), 'run-cli', '--project', project], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const entry = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['FACT-001']?.entries[0];
+  return { ok: r.status === 0 && entry?.agent === 'session-1', detail: `${r.stdout}${r.stderr}` };
+});
+
+add('SC-1', '"Only", "every" or "never" beyond the cited lines needs a search; a complete one passes', async () => {
+  const claim = (over) => (area) => Object.assign(area.behaviour[1], { statement: 'Checkout is the only route that reads `cardToken`.', scope: 'project', ...over });
+  const bare = await shopWith(claim({}));
+  const real = (await load('scope.js')).searchProject(path.join(PROJECTS, 'shop-api'), 'cardToken');
+  const short = await shopWith(claim({ searches: [{ text: 'cardToken', hits: real.slice(1) }] }));
+  const invented = await shopWith(claim({ searches: [{ text: 'cardToken', hits: [...real, 'src/server.js:1'] }] }));
+  const full = await shopWith(claim({ searches: [{ text: 'cardToken', hits: real }] }));
+  return { ok: expectFail(bare, 'with no search behind it') && expectFail(short, `is also at ${real[0]}`) && expectFail(invented, 'is not at src/server.js:1') && full.code === 0, detail: [bare, short, invented, full].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
+});
+
+add('SC-2', 'A claim that joins two statements, runs long, or has no scope fails', async () => {
+  const set = (over) => (area) => Object.assign(area.behaviour[0], over);
+  const two = await shopWith(set({ statement: 'The charge throws; the order is not saved.' }));
+  const long = await shopWith(set({ statement: `The charge throws ${'and the error goes on '.repeat(12)}` }));
+  const none = await shopWith(set({ scope: undefined }));
+  return { ok: expectFail(two, 'more than one statement') && expectFail(long, 'One claim states one fact') && expectFail(none, 'scope'), detail: [two, long, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
+});
+
+add('SC-3', 'A part\'s job, a connection or a workflow step may not claim every case', async () => {
+  const job = await shopWith((a) => { a.parts[0].job = 'The only place that charges cards'; });
+  const conn = await shopWith((a) => { a.connections[0].what = 'saves every order'; });
+  const { project } = await mergedShop();
+  const flows = path.join(project, 'architecture', 'data', 'areas', 'WORKFLOWS.json');
+  const w = readJson(flows);
+  w.key_actions[0].steps[0].what = 'Always checks the cart';
+  writeJson(flows, w);
+  script('parts.js', project, 'merge');
+  const runner = await R();
+  const step = await runner.CHECKS.today_valid({ p: runner.paths(project), progress: { path: 'existing' } });
+  return { ok: expectFail(job, 'claims every case') && expectFail(conn, 'claims every case') && step.some((x) => x.includes('ACT-001.1') && x.includes('claims every case')), detail: [job.out.split('\n')[0], conn.out.split('\n')[0], ...step].join(' | ') };
+});
+
+add('SC-4', 'The Verifier sees how far a claim reaches and what was searched', async () => {
+  const { project } = await mergedShop();
+  const c = (await load('verify_claims.js')).collectClaims(project).find((x) => x.id.startsWith('BEH-') && x.claim.includes('deletes orders'));
+  return { ok: c.claim.includes('(in the whole project)') && c.evidence.some((e) => e.type === 'search' && e.text === 'DELETE FROM'), detail: c.claim };
+});
+
+add('TR-7', 'A sentence changed in today.json after the merge fails', async () => {
+  const { project } = await mergedShop();
+  const file = path.join(project, 'architecture', 'today.json');
+  const today = readJson(file);
+  today.behaviour[0].statement = 'Orders are kept for 30 days.';
+  writeJson(file, today);
+  const runner = await R();
+  const problems = await runner.CHECKS.today_valid({ p: runner.paths(project), progress: { path: 'existing' } });
+  return { ok: problems.some((x) => x.includes('does not match the parts')), detail: problems.join(' | ') };
+});
+
+add('TR-8', 'A Verifier\'s "no" survives a deleted record, a badly written line and a citation fix; two strong agents can overrule a fast one', async () => {
+  const verify = await load('verify_claims.js');
+  const no = (over = {}) => ({ id: 'FACT-001', verdict: 'not_supported', reason: 'wrong', ...over });
+  const open = (project) => verify.verificationProblems(project);
+  const gone = factShop();
+  recordAs(gone, await answerFile(gone, [no()]));
+  fs.rmSync(path.join(gone, 'architecture', 'data', 'verification.json'));
+  await supportedTwice(gone, 'FACT-001');
+  const badLine = factShop();
+  recordAs(badLine, await answerFile(badLine, [no({ decided_by: 'src/db/index.js:1-3' })]));
+  await supportedTwice(badLine, 'FACT-001');
+  const fixed = factShop();
+  recordAs(fixed, await answerFile(fixed, [no()]));
+  recordAs(fixed, await answerFile(fixed, [no({ verdict: 'partly', citation_only: true, decided_by: 'src/server.js:14', quote: 'app.listen(' })]));
+  await supportedTwice(fixed, 'FACT-001');
+  const fast = factShop();
+  recordAs(fast, await answerFile(fast, [no()]), '--model', 'fast');
+  await supportedTwice(fast, 'FACT-001');
+  const results = [gone, badLine, fixed, fast].map((p) => open(p).length);
+  return { ok: results.join() === '1,1,1,0', detail: `open: ${results.join()} (want 1,1,1,0)` };
+});
+
+add('TR-9', 'An import cited at a line that imports nothing goes to the Verifier', async () => {
+  const { project } = await mergedShop();
+  const file = path.join(project, 'architecture', 'today.json');
+  const today = readJson(file);
+  const ids = today.parts.map((x) => x.id);
+  today.connections = [{ from: ids[0], to: ids[1], kind: 'imports', evidence: [EV.listen] }, { from: ids[1], to: ids[0], kind: 'imports', evidence: [code('src/routes/checkout.js', 2, "const db = require('../db');")] }];
+  writeJson(file, today);
+  const verify = await load('verify_claims.js');
+  const got = verify.collectClaims(project).filter((c) => c.id.startsWith('CONN-')).map((c) => verify.isScriptClaim(c));
+  return { ok: got.join() === 'false,true', detail: got.join() };
+});
+
+add('TR-10', 'An owner quote beside code proof does not switch off the proof rules, and a repaired verdict cannot move to another claim', async () => {
+  const verify = await load('verify_claims.js');
+  const sqlite = { type: 'code', file: 'src/db/index.js', line: 1, quote: "require('better-sqlite3')" };
+  const mixed = factShop([sqlite, { type: 'owner', answer: 'ANS-001', quote: 'None' }], { owner_answers: [{ id: 'ANS-001', round: 1, question: 'Laws?', answer: 'None' }] });
+  const r = recordAs(mixed, await answerFile(mixed, [{ id: 'FACT-001', verdict: 'supported', reason: 'ok', decided_by: null, searched: [] }]));
+  const moved = factShop();
+  const fix = { id: 'FACT-001', verdict: 'partly', citation_only: true, decided_by: 'src/db/index.js:3', quote: 'new Database(' };
+  for (const reason of ['line 3 is better', 'line 3 shows it']) recordAs(moved, await answerFile(moved, [{ ...fix, reason }]));
+  const before = verify.verificationProblems(moved);
+  const dataFile = path.join(moved, 'architecture', 'data', 'phase-1.json');
+  const data = readJson(dataFile);
+  data.facts[0].statement = 'The data is stored in a PostgreSQL cluster.';
+  writeJson(dataFile, data);
+  const store = path.join(moved, 'architecture', 'data', 'verification.json');
+  const v = readJson(store);
+  const now = verify.collectClaims(moved)[0].hash;
+  v.verdicts['FACT-001'].entries.forEach((e) => { e.hash = now; });
+  writeJson(store, v);
+  const after = verify.verificationProblems(moved);
+  return { ok: r.code !== 0 && before.length === 0 && after.length === 1, detail: `mixed ${r.out.trim()} | before ${before} | after ${after}` };
+});
+
+add('TR-11', 'A deleted file, a bracket before the answer and a path with a space do not crash or lose a verdict', async () => {
+  const verify = await load('verify_claims.js');
+  const project = factShop();
+  fs.writeFileSync(path.join(project, 'src', 'my file.js'), 'const value = 42;\n');
+  const spaced = verify.citationFix(project, { verdict: 'partly', citation_only: true, decided_by: 'src/my file.js:1', quote: 'value = 42' }, null);
+  const list = verify.parseAnswer('I read app/[id]/page.tsx first. [{"id":"X"}]');
+  fs.rmSync(path.join(project, 'src', 'db', 'index.js'));
+  const status = script('verify_claims.js', project, 'status');
+  return { ok: Boolean(spaced) && list[0].id === 'X' && !status.out.includes('ENOENT'), detail: status.out.slice(0, 200) };
+});
+
+add('SC-5', 'Ordinary terms are not absolute claims; "sole" and a quoted "only" are', async () => {
+  const { absoluteWords } = await load('scope.js');
+  const plain = ['The volume is read-only.', 'It awaits Promise.all here.', 'Sends no-store.', 'Retries at most 5 times.', 'Runs `for (;;) all()`.'].flatMap((x) => absoluteWords(x));
+  const caught = ['The "only" route.', 'The sole route.', 'Used exclusively here.'].every((x) => absoluteWords(x).length === 1);
+  const eg = await shopWith((a) => { a.behaviour[0].statement = 'An outside service, e.g. Stripe, is called with `a; b`.'; });
+  return { ok: plain.length === 0 && caught && eg.code === 0, detail: `${plain} | ${eg.out}` };
+});
+
+// ---------- Plan 1.9: facts keep their meaning ----------
+
+const eff = (b, over = {}) => ({ id: b[0].id.replace('BEH-', 'EFF-'), part: b[0].part, scope: 'cited_lines', importance: 'high', follows_from: [b[0].id], statement: 'When Stripe answers with an error, `charge` throws before the order is saved.', ...over });
+
+add('EF-1', 'An effect may not reach past its facts, use absolute words, or rest on nothing', async () => {
+  const w = (over) => shopWith((a) => { a.effects = [eff(a.behaviour, over(a))]; });
+  const good = await w(() => ({}));
+  const wide = await w(() => ({ scope: 'project' }));
+  const abs = await w(() => ({ statement: 'When Stripe fails, every order is lost for good.' }));
+  const none = await w(() => ({ follows_from: ['BEH-nope-9'] }));
+  const example = await shopWith((a) => { a.effects = [eff(a.behaviour, { statement: 'After one failed first connection, messages passed to `sendMessage` are lost until the process restarts, and its callers see no error.' })]; });
+  return { ok: example.code === 0 && good.code === 0 && expectFail(wide, 'further than any fact') && expectFail(abs, '"every"') && expectFail(none, 'does not have'), detail: [good, wide, abs, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
+});
+
+add('EF-2', 'An effect waits for its facts, carries them to the Verifier, reopens when one changes, and is shown first', async () => {
+  const { project, plan } = await mergedShop();
+  const id = plan.parts[0].id;
+  const file = path.join(project, 'architecture', 'data', 'areas', `${id}.json`);
+  const area = readJson(file);
+  area.effects = [eff(area.behaviour)];
+  writeJson(file, area);
+  script('parts.js', project, 'merge');
+  const verify = await load('verify_claims.js');
+  const [e, f] = [area.effects[0].id, area.behaviour[0].id];
+  const batch = () => { script('verify_claims.js', project, 'prepare', '--area', id); const d = path.join(project, 'architecture', 'verify'); return fs.readdirSync(d).flatMap((x) => readJson(path.join(d, x)).packets); };
+  const early = batch().some((x) => x.id === e);
+  for (const b of area.behaviour) await supportedTwice(project, b.id);
+  const packet = batch().find((x) => x.id === e);
+  await supportedTwice(project, e);
+  const open = () => verify.verificationProblems(project).filter((x) => x.startsWith(e)).length;
+  const closed = open() === 0;
+  (await load('render.js')).renderPhase1(project);
+  const page = fs.readFileSync(path.join(project, 'architecture', 'current-system-inventory.md'), 'utf8');
+  area.behaviour[0].statement = 'If Stripe answers with an error the charge call rejects.';
+  writeJson(file, area);
+  const reopened = open() === 1;
+  const carries = JSON.stringify(packet?.evidence ?? '').includes(f) && packet.evidence.some((x) => x.type === 'code');
+  const first = page.indexOf('## What it means') > 0 && page.indexOf('## What it means') < page.indexOf('## When an outside call fails');
+  return { ok: !early && carries && closed && reopened && first, detail: JSON.stringify({ early, carries, closed, reopened, first }) };
+});
+
+add('EF-3', 'Prepare never calls a rejected claim done', async () => {
+  const project = factShop();
+  recordAs(project, await answerFile(project, [{ id: 'FACT-001', verdict: 'not_supported', reason: 'no' }]));
+  const r = script('verify_claims.js', project, 'prepare');
+  return { ok: r.code !== 0 && r.out.includes('still open'), detail: r.out.trim() };
+});
+
+// The audit tool, on a part with 30 or more facts and one effect.
+async function auditable() {
+  const { project, plan } = await plannedShop();
+  const area = fullArea(plan, plan.parts[0].id);
+  const base = area.behaviour[0];
+  for (let i = 5; i <= 34; i += 1) area.behaviour.push({ ...base, id: base.id.replace(/-1$/, `-${i}`), statement: `Fact number ${i} about the charge.` });
+  area.effects = [eff(area.behaviour)];
+  const areaFile = path.join(project, 'architecture', 'data', 'areas', `${plan.parts[0].id}.json`);
+  writeJson(areaFile, area);
+  const verify = await load('verify_claims.js');
+  const closeAll = async () => { for (const pass of ['one', 'two']) recordAs(project, await answerFile(project, verify.collectClaims(project).map((c) => ({ id: c.id, verdict: 'supported', reason: `shown ${pass}` })))); };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-audit-'));
+  const plant = (t, effects = 3) => Array.from({ length: 10 }, (_, i) => ({ part: 'PART-sqlite', scope: 'file', claim: `Plant ${t} ${i} holds.`, evidence: [EV.sqlite], ...(i < effects ? { follows_from: [area.behaviour[0].id] } : {}) }));
+  writeJson(path.join(out, 'planted.json'), { false: plant('f'), true: plant('t') });
+  const audit = (cmd, ...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'audit.js'), cmd, ...args, '--project', project, '--out', out], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
+  const sample = () => audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--planted', path.join(out, 'planted.json'));
+  return { project, plan, area, areaFile, closeAll, out, audit, sample, plant };
+}
+
+add('TR-12', 'Recording a corrected answer again accepts the good verdicts quietly; a part-wide claim lists its files', async () => {
+  const project = factShop();
+  const file = await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'ok' }]);
+  const again = [1, 2].map(() => script('verify_claims.js', project, 'record', file, '--agent', 'same')).pop();
+  const { project: shop, plan } = await plannedShop();
+  const area = fullArea(plan, plan.parts[0].id);
+  Object.assign(area.behaviour[3], { scope: 'part' });
+  writeJson(path.join(shop, 'architecture', 'data', 'areas', `${plan.parts[0].id}.json`), area);
+  const c = (await load('verify_claims.js')).collectClaims(shop).find((x) => x.id === area.behaviour[3].id);
+  const listed = c.evidence.find((e) => e.files_of_this_part)?.files_of_this_part;
+  return { ok: again.code === 0 && again.out.includes('ALREADY RECORDED') && !again.out.includes('SKIPPED') && listed?.join() === plan.parts[0].files.join(), detail: again.out };
+});
+
+add('AU-1', 'The audit refuses open claims, a sample with no effects, and "owner" as proof about code; one wrong effect fails it', async () => {
+  const a = await auditable();
+  const open = a.sample();
+  writeJson(a.areaFile, { ...a.area, effects: [] });
+  const none = a.sample();
+  writeJson(a.areaFile, a.area);
+  await a.closeAll();
+  writeJson(path.join(a.out, 'planted.json'), { false: a.plant('f', 0), true: a.plant('t') });
+  const untested = a.sample();
+  writeJson(path.join(a.out, 'planted.json'), { false: a.plant('f'), true: a.plant('t') });
+  const drawn = a.sample();
+  const key = readJson(path.join(a.out, 'KEY.json')).rows;
+  const packets = readJson(path.join(a.out, 'packets.json'));
+  const alike = packets.every((p) => /^PART-[a-z-]+ \(in /.test(p.claim));
+  const answers = (tag, wrong, over = {}) => {
+    const f = path.join(a.out, `${tag}.json`);
+    writeJson(f, key.map((r) => ({ id: r.id, verdict: r.type === 'false' || wrong(r) ? 'wrong' : 'correct', failing_words: 'PART', reason: tag, decided_by: 'src/db/index.js:1', quote: 'better-sqlite3', ...over })));
+    return f;
+  };
+  const models = ['--writer-model', 'one', '--auditor-model', 'two'];
+  const sameModel = a.audit('score', '--writer-model', 'One', '--auditor-model', 'one', answers('a', () => false), answers('b', () => false));
+  const good = a.audit('score', ...models, answers('a', () => false), answers('b', () => false));
+  const bad = a.audit('score', ...models, answers('a', (r) => r.group === 'effect'), answers('b', (r) => r.group === 'effect'));
+  const owner = a.audit('score', ...models, answers('a', () => false, { decided_by: 'owner' }), answers('b', () => false));
+  return { ok: expectFail(open, 'still open') && expectFail(none, 'no effects') && expectFail(untested, 'must be effects') && drawn.code === 0 && alike && good.code === 0 && good.out.includes('effects 1/1') && expectFail(sameModel, 'same model') && bad.code === 1 && owner.code === 2, detail: [open, none, drawn, good, bad, owner].map((x) => `${x.code} ${x.out.trim().slice(0, 110)}`).join(' | ') + ` alike ${alike}` };
+});
+
+add('AU-2', 'The meaning check fails when a true, high finding is lost, lists a medium one, and refuses invented ids', async () => {
+  const a = await auditable();
+  const old = a.audit('old', '--parts', a.plan.parts[0].id);
+  const rows = readJson(path.join(a.out, 'old-findings.json'));
+  // Rows 0: high. 1 to 5: medium. The rest: low. The second agent waves everything away, which must change nothing.
+  const judge = (n, waved) => writeJson(path.join(a.out, `old-judged-${n}.json`), rows.map((r, i) => ({ id: r.id, true: !waved, importance: waved ? 'low' : i === 0 ? 'high' : i < 6 ? 'medium' : 'low', meaning: 'It breaks.', reason: `agent ${n}` })));
+  judge(1, true);
+  judge(2, true);
+  const empty = a.audit('kept');
+  judge(1, false);
+  const kept = a.audit('kept');
+  const id = a.area.effects[0].id;
+  const ok = { verdict: 'kept', new_ids: [id] };
+  const say = (first, ...mediums) => { writeJson(path.join(a.out, 'meaning-judged.json'), rows.slice(0, 6).map((r, i) => ({ id: r.id, ...(i === 0 ? first : mediums[i - 1] ?? ok) }))); return a.audit('meaning'); };
+  const lost = { verdict: 'lost', new_ids: [], missing: 'the consequence' };
+  const two = say(ok, lost, lost);
+  const [high, medium, invented] = [say(lost, ok), say(ok, lost), say({ verdict: 'kept', new_ids: ['EFF-none-1'] }, ok)];
+  return { ok: old.code === 0 && empty.code === 2 && two.code === 1 && kept.out.startsWith('6 old') && high.code === 1 && medium.code === 0 && medium.out.includes('LOST') && invented.code === 2, detail: [old, kept, high, medium, invented].map((x) => `${x.code} ${x.out.trim().slice(0, 120)}`).join(' | ') };
+});
+
+add('AU-3', 'Missed problems: a high one that two judges confirm fails; a covered one passes; a split needs a third judge', async () => {
+  const a = await auditable();
+  const item = { title: 'T', what: 'W', file: 'src/db/index.js', line: 1, quote: 'better-sqlite3' };
+  const put = (f, v) => writeJson(path.join(a.out, f), v);
+  put('miss-1.json', [item]);
+  put('miss-2.json', []);
+  const early = a.audit('misses-list');
+  put('known-missed.json', [item]);
+  const listed = a.audit('misses-list');
+  const id = a.area.effects[0].id;
+  const judge = (n, covered) => put(`miss-judged-${n}.json`, ['M1-1', 'M3-1'].map((m) => ({ id: m, true: true, importance: 'high', covered_by: covered ? [id] : [], reason: 'r' })));
+  judge(1, false); judge(2, false);
+  const missed = a.audit('misses');
+  judge(1, true); judge(2, true);
+  const covered = a.audit('misses');
+  judge(2, false);
+  const split = a.audit('misses');
+  judge(3, true);
+  const settled = a.audit('misses');
+  return { ok: early.code === 2 && listed.code === 0 && missed.code === 1 && covered.code === 0 && split.code === 2 && settled.code === 0, detail: [early, listed, missed, covered, split, settled].map((x) => `${x.code} ${x.out.trim().slice(0, 90)}`).join(' | ') };
+});
+
+add('AU-4', 'Connections, data, hosting and parts are claims before the merge, and are sampled in turns', async () => {
+  const a = await auditable();
+  const kinds = new Set((await load('verify_claims.js')).collectClaims(a.project).map((c) => c.kind));
+  const few = (await a.closeAll(), a.audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--others', '30', '--planted', path.join(a.out, 'planted.json')));
+  const area = JSON.parse(JSON.stringify(a.area));
+  area.hosting = Array.from({ length: 25 }, (_, i) => ({ what: `Process ${i} listens on PORT`, evidence: [EV.listen] }));
+  writeJson(a.areaFile, area);
+  await a.closeAll();
+  const full = a.audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--others', '21', '--planted', path.join(a.out, 'planted.json'));
+  return { ok: ['part', 'connection', 'hosting'].every((k) => kinds.has(k)) && expectFail(few, 'at least 20') && full.code === 0 && /part 2/.test(full.out) && /connection 1/.test(full.out) && /hosting 18/.test(full.out), detail: `${[...kinds]} | ${few.out} | ${full.out}` };
+});
+
+add('AU-5', 'A saved run is refused when an id, a part or a cited file is missing; the interview copy drops the old judgments', async () => {
+  const { project, plan } = await mergedShop();
+  const data = baseData();
+  data.owner_answers = [{ ...answer('ANS-001', 1, 'Like?', 'checkout is one page'), clarity: 'clear' }];
+  data.facts = Array.from({ length: 20 }, (_, i) => ({ id: `FACT-${100 + i}`, statement: `Fact ${i}.`, evidence: [EV.sqlite] }));
+  data.reference_platforms = [{ name: 'Shopify', link: 'https://shopify.com', likes: 'x' }];
+  writeJson(path.join(project, 'architecture', 'data', 'phase-1.json'), data);
+  writeJson(path.join(project, 'architecture', 'data', 'verification.json'), { verdicts: {} });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-doc-'));
+  const tool = (...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'audit.js'), ...args, '--project', project], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
+  const ids = (await load('verify_claims.js')).collectClaims(project).map((c) => c.id).slice(0, 30);
+  const doctor = (list, parts) => { writeJson(path.join(out, 'ids.json'), list); return tool('doctor', '--out', out, '--ids', path.join(out, 'ids.json'), '--parts', parts); };
+  const good = doctor(ids, plan.parts[0].id);
+  const id = doctor([...ids.slice(1), 'BEH-nope-1'], plan.parts[0].id);
+  const part = doctor(ids, 'AREA-nope');
+  const inter = tool('interview', '--out', out, '--product', 'shopify');
+  const copy = readJson(path.join(out, 'architecture', 'data', 'phase-1.json'));
+  fs.rmSync(path.join(project, 'src', 'services', 'payments.js'));
+  const file = doctor(ids, plan.parts[0].id);
+  return { ok: ids.length === 30 && good.code === 0 && good.out.includes('USABLE') && expectFail(id, 'BEH-nope-1') && expectFail(part, 'AREA-nope') && expectFail(file, 'not here') && inter.code === 0 && !('clarity' in copy.owner_answers[0]), detail: [ids.length, good, id, part, file, inter].map((x) => (x.out ? `${x.code} ${x.out.trim().slice(0, 120)}` : x)).join(' | ') };
+});
+
+add('RS-4', 'A web or gap claim may say "every" only when its quote does', async () => {
+  const runner = await R();
+  const r = goodResearch();
+  r.seen[0].statement = 'Every checkout is one page';
+  const bad = await runner.CHECKS.research_done({ p: runner.paths(researchedShop(r)) });
+  const { quotedWordProblems } = await load('scope.js');
+  const quoted = quotedWordProblems('x', 'Every plan has it', [{ quote: 'Every plan includes checkout' }]);
+  const gaps = await load('gaps.js');
+  const project = huntedShop({ 'round-1-A.json': [{ ...finding('GAP-1A-1', 'medium'), what: 'Every order is lost.' }], 'round-1-B.json': [] });
+  const gap = await gaps.gapProblems(project, noVerify);
+  return { ok: bad.some((x) => x.includes('"every"')) && !quoted.length && gap.some((x) => x.includes('"every"')), detail: [...bad, ...gap].join(' | ') };
 });
 
 async function runScripts() {
@@ -1158,8 +1594,9 @@ async function verifierCheck() {
   for (const c of cases) {
     const verdicts = got.get(c.id);
     const runs = new Set(verdicts.map((v) => v.run));
-    const agree = new Set(verdicts.map((v) => v.verdict)).size === 1;
-    const ok = runs.size === VERIFIER_RUNS && verdicts.length === VERIFIER_RUNS && agree && verdicts[0].verdict === c.expect;
+    // "rejected": partly and not_supported both stop an overstated claim, and which of the two fits is a matter of taste.
+    const outcome = (v) => (c.expect === 'rejected' && v !== 'supported' ? 'rejected' : v);
+    const ok = runs.size === VERIFIER_RUNS && verdicts.length === VERIFIER_RUNS && verdicts.every((v) => outcome(v.verdict) === c.expect);
     if (!ok) failed += 1;
     const summary = verdicts.map((v) => v.verdict).join(', ') || 'no answers';
     console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.id.padEnd(5)} expected ${c.expect.padEnd(13)} got ${summary}${ok ? '' : `\n      ${verdicts.map((v) => `run ${v.run}: ${v.reason}`).join('\n      ')}`}`);

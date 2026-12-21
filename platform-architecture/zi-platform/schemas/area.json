@@ -11,6 +11,7 @@
     "data",
     "hosting",
     "behaviour",
+    "effects",
     "notes"
   ],
   "additionalProperties": false,
@@ -93,6 +94,13 @@
           "type": "array"
         }
       }
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "$ref": "architecture.json#/$defs/effect"
+      },
+      "description": "May be empty when nothing in the part has a high or medium consequence."
     }
   }
 }

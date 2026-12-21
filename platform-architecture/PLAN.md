@@ -1,6 +1,6 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 1.6
+Version: 1.9
 Status: Approved
 Approved by: Robles ("New direction. Precision is good (96%). The remaining problem is completeness. ... Do not ask me to approve each fix.")
 Approved on: 2026-12-17
@@ -543,6 +543,12 @@ Test levels: `node tools/regression/run.js scripts` after every change, `run.js 
 - [ ] Every spec line has a row in `spec-trace.json` with the check that enforces it and a planted mistake that is caught; `check_skill.js` fails otherwise
 - [ ] A fresh Karakeep audit also checks the new topics
 
+**Plan 1.8: claims that say only what was proven.** Two scored runs failed at 73.3% because claims reached further than their proof. The evidence, the five steps, the audit rules and what is still open are in `IMPROVEMENT-PLAN.md`; the operator follows `RUNBOOK.md`. Steps 1 and 2 are built.
+
+**Done when (adds to 1.6):**
+- [ ] The audit rules are in place and the Flaskbb and Linkding claims are re-judged by blind auditors
+- [ ] Behaviour claims score at least 95% on Flaskbb before any frozen run
+
 ### Stage 3: Phase 2 (4 files)
 
 - [ ] `schemas/phase-2.json`
@@ -641,3 +647,6 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.4 | 2026-12-17 | Approval security dropped; a typed "yes" approves. Phase 1 gains the Verifier, the discovery catalog and workflows, the five coverage checks, always-regenerated readable files and a scanner that does not guess (36 files) | The owner chose to focus Phase 1 on understanding projects correctly | Robles |
 | 1.5 | 2026-12-17 | One Reader per part with four required questions; the Gap Hunter step between 1.8 and 1.9; the two-Hunter overlap estimate in the summary; done means no high-importance miss and ≥95% correct on an unseen project. Dropped the one-file-at-a-time rule, the build record and the fixed file list | Precision is good (96%); the remaining problem is completeness | Robles |
 | 1.6 | 2026-12-17 | The full Phase 1 spec: five new interview topics with follow-ups on unclear or contradictory answers, the Researcher, six more concerns and the technology-only rule, dependency health, owners and plans for unknowns; spec-trace.json to come | Phase 1 must match the full spec, not only the diagram | Robles |
+| 1.7 | 2026-12-17 | Faster Phase 1 verification (commit 097201f). Row added on 2026-12-21: the commits name this version, but it was never logged | Verification cost | Not recorded |
+| 1.8 | 2026-12-21 | Claims carry a scope and re-run searches; one fact per claim; every written sentence is judged; verdicts must be checkable and match a saved answer; audit rules (`IMPROVEMENT-PLAN.md`) | Two scored runs at 73.3%: claims said more than their proof, and invented verdicts could pass | Robles ("we can start implementing") |
+| 1.9 | 2026-12-21 | Effects: what the facts add up to, verified, audited and shown first; the meaning check; fixes to the runbook and the audit tool from an independent review; every kind of claim, missed problems and a second model in the test | One short fact per claim lost the point of the finding | Robles ("yes improve it") |

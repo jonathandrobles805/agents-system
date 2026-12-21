@@ -39,12 +39,12 @@ At step 1.9 every claim must be judged "supported" by a Verifier that did not wr
 node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare                  # first pass, on a faster model
 # where the claude command is signed in:  verify_claims.js run-cli --model fast
 # otherwise, per batch: start one fresh agent on a faster model with agents/verifier.md, the batch file and the
-# project folder, save its JSON answer, then: verify_claims.js record ANSWER-FILE --model fast
+# project folder, save its JSON answer, then: verify_claims.js record ANSWER-FILE --agent AGENT-ID --model fast
 node ${CLAUDE_SKILL_DIR}/scripts/verify_claims.js prepare --model strong   # only what the fast pass disputed
 # ... the same, on the strongest model, recorded with --model strong
 ```
 
-Structural claims (parts, data fields, imports) are checked by script and never sent. A "partly" that is only a wrong citation, with the right line and quote, is fixed and accepted when recorded. Each part can be verified as soon as its Reader finishes: `verify_claims.js prepare --area AREA-ID`.
+Imports with no description are checked by script and never sent; every written sentence goes to a Verifier. `--agent` names the one fresh agent that wrote the answer: use its real id, and never record one agent's answer under two ids. A "partly" that is only a wrong citation, with the right line and quote, is fixed and accepted when recorded. Each part can be verified as soon as its Reader finishes: `verify_claims.js prepare --area AREA-ID`.
 
 A claim judged "partly" or "not supported" must be corrected or removed, then verified again. Never write a verdict yourself.
 
@@ -66,6 +66,7 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 | `scripts/dependency_health.js` | Asks the npm registry whether each package is current, outdated or unmaintained (step 1.3) |
 | `scripts/gaps.js` | The Gap Hunter rounds and the overlap estimate (`list`, `status`, `estimate`) |
 | `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
+| `scripts/scope.js` | Finds every line with a text, and refuses a claim that says more than its searches show (`search`) |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |
 | `scripts/inspect_project.js` | The project map and the five scans (`map`, `scan`) |
 | `scripts/check_proof.js` | Confirms every quote and that no secret was copied |

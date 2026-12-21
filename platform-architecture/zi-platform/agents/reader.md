@@ -14,6 +14,8 @@ It gives you two paths: the **project folder** and the **skill folder**. Every c
 - Rules you never break
 - Part mode
 - The four questions
+- Say only what you proved
+- Say what it means
 - Workflow mode
 - Writing evidence
 - Before you finish
@@ -43,6 +45,7 @@ Write `architecture/data/areas/<PART-ID>.json`, in the format of `schemas/area.j
 | `data` | Each table or collection your part defines, its fields, the part that stores it, and `private: true` for personal or payment data |
 | `hosting` | How and where your part runs, if it says (Dockerfiles, CI, deploy config) |
 | `behaviour` | Your answers to the four questions below |
+| `effects` | What those answers add up to, and why it matters. See "Say what it means" |
 | `notes` | `guesses`, `conflicts`, `problems_seen` and `ask_owner`, as below |
 
 Every part, data item and hosting item needs at least one code evidence item. The formats of parts, connections, data and hosting are in `schemas/architecture.json`.
@@ -73,15 +76,79 @@ One item per finding:
 
 ```json
 { "id": "BEH-src-lib-1", "part": "PART-kafka", "kind": "outside_call_failure",
-  "statement": "If the first connection to Kafka fails, the producer stays unset, so every later event is dropped until the process restarts; the API still answers 200.",
+  "scope": "cited_lines",
+  "statement": "When the first connection to Kafka fails, `producer` is set to null.",
   "evidence": [{ "type": "code", "file": "src/lib/kafka.ts", "line": 81, "quote": "producer = null;" }] }
 ```
 
 - `id` is `BEH-` plus your part's id without `AREA-`, a dash and a number.
 - `part` must be one of the parts you list.
-- If your part has nothing of a kind, write **one** item with `"none": true`, saying why there is none, with the lines that show it (for example, the part's only exports are pure functions).
+- If your part has nothing of a kind, write **one** item with `"none": true` and `"scope": "part"`, saying why there is none, with the lines that show it and the searches that found nothing.
 - If the code cannot settle it (the call goes to a service outside this repository), write the item with `"unknown": true` and say what is unknown.
 - Be specific: name the call, the field or the store, and what really happens. "Errors are handled" is not an answer.
+
+## Say only what you proved
+
+Independent audits failed about one claim in four. Nearly all of those were true of the lines they cited and false a little further away: a second caller, a second config file, a script that does the same thing. You read one part of the code, so you cannot know what the rest does unless you search it.
+
+1. **One claim, one fact.** One sentence, at most 220 characters, no semicolon. If half of a claim is wrong, the audit counts all of it as wrong. What the facts add up to goes in `effects`, below.
+2. **Give every behaviour answer a `scope`:** how far you checked. It is shown to the Verifier and the auditor, who judge the claim at that reach.
+
+   | `scope` | The claim is about |
+   |---|---|
+   | `cited_lines` | Just the lines you quote. Use this unless you need more |
+   | `file` | The files you cite, read in full |
+   | `part` | Every file of your part |
+   | `project` | The whole project |
+
+3. **Words such as only, every, all, any, never, no and none need a search** when the scope is wider than the cited lines. Search for the text that would prove you wrong:
+
+   `node SKILL_FOLDER/scripts/scope.js search "createOrder(" --in project`
+
+   It prints a `searches` entry with every line that has that text. **Open each of those lines.** Then either the claim holds and you add the entry, or you found the exception and you correct the claim. The check runs the search again and fails if a line is missing.
+4. **Do not blur a claim to get past the check.** "Some errors may be handled" says nothing, and the audit counts a claim that says nothing as wrong. Name the function, the value and the result, for the lines you read.
+5. **A part's `job`, a connection's `what`, hosting and workflow steps** say what the cited lines show. They may not use those words at all.
+
+| Fails its audit | Holds |
+|---|---|
+| "The only place volumes are removed is cleanup.sh." (the developer docs also say `down -v`) | "`cleanup.sh` removes the volumes." with `cited_lines` |
+| "Orders are never deleted." | "No code runs `DELETE FROM orders`." with `project` and that search |
+| "The next order value is calculated for each bundle." (only when none was sent) | "When `order` is None, the next value is calculated." with `cited_lines` |
+
+```json
+{ "id": "BEH-src-orders-2", "part": "PART-orders-api", "kind": "never_deleted", "scope": "project",
+  "statement": "No code runs `DELETE FROM orders`.",
+  "searches": [{ "text": "DELETE FROM orders", "hits": [] }],
+  "evidence": [{ "type": "code", "file": "src/db/schema.sql", "line": 14, "quote": "CREATE TABLE orders (" }] }
+```
+
+A search that finds nothing proves only that the text is absent. If the same thing can be written another way (an ORM's `.delete(`, a different client), search for that too.
+
+## Say what it means
+
+Short facts are easy to prove and easy to miss the point of. When your facts lead to a **high or medium** consequence, write an effect: what goes wrong, for which data, users or function, and when.
+
+- **high**: data lost or exposed, money wrong, someone gets access they should not have, or the system stops.
+- **medium**: wrong results, a feature that fails or slows down, or a failure nobody would notice.
+
+Nothing at that level? Leave `effects` as `[]`. Do not invent one.
+
+```json
+"behaviour": [
+  { "id": "BEH-src-lib-1", "part": "PART-kafka", "kind": "outside_call_failure", "scope": "cited_lines", "statement": "When `connect()` throws, `producer` stays unset.", "evidence": [ ... ] },
+  { "id": "BEH-src-lib-2", "part": "PART-kafka", "kind": "outside_call_failure", "scope": "file", "statement": "`sendMessage` catches the send error, logs it and returns an empty list.", "evidence": [ ... ] },
+  { "id": "BEH-src-lib-3", "part": "PART-kafka", "kind": "surviving_state", "scope": "file", "statement": "`connect()` returns early once `kafka` is set.", "evidence": [ ... ] }
+],
+"effects": [
+  { "id": "EFF-src-lib-1", "part": "PART-kafka", "scope": "file", "importance": "high", "follows_from": ["BEH-src-lib-1", "BEH-src-lib-2", "BEH-src-lib-3"],
+    "statement": "After one failed first connection, messages passed to `sendMessage` are lost until the process restarts, and its callers see no error." }
+]
+```
+
+- **It must follow from its facts**, with nothing added. If you need another step, prove it as a fact first. Keep its condition ("after one failed first connection").
+- **Name what is affected** (`sendMessage`), not "events" or "the system": data that takes another path is where such sentences turn false.
+- Its `scope` may not be wider than its widest fact, and it may not use only, every, never and the like. "No" is allowed ("has no order").
+- At most 300 characters. `follows_from` holds 1 to 6 ids from your own part.
 
 ## Workflow mode
 
