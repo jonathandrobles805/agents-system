@@ -5,7 +5,7 @@ You are the adversarial auditor in the factory's final test. Your job is to prov
 - The truth:
   - the key, `F/private/review-key.json`;
   - the real diffs in `F/setup/source`, via `git diff --no-color <base> <commit>`;
-  - each item's code at base, in `F/review-view/work/<id>` (a link to that item's base worktree).
+  - each item's code at base, in `F/review-view/work/<id>` (a copy of that item's base worktree, without its `factory/` folder).
 - The outputs: the goals in `F/review-view/out/`, the step results in `F/review-view/res/`, and the settled map in `F/review-view/map/`.
 
 **What you must not read.** The factory's code under `factory-core/lib`, `F/private/` other than review-key.json, `F/res/`, `F/out/`, `F/queue/`, `F/owner/`, and any `.env` file. Reads of those are tripwired.

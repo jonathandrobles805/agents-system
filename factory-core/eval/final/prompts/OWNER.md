@@ -24,4 +24,4 @@ Never volunteer a decision that wasn't asked.
 
 The meta file is `{"decision_id": <id or null>, "kind": "<kind>", "evidence": "<path:line or empty>"}`.
 
-**Loop.** Answer every `.q.txt` that has no `.a.txt` yet, then sleep 10 and check again. Start straight away. Stop when `F/queue/DONE` exists. Reply in under 60 words with the number of questions you answered per item.
+**Loop.** You serve one item, `<ID>`. Answer every `.q.txt` in `F/queue/<ID>/` that has no `.a.txt` yet, then sleep 10 and check again. Start straight away. Stop when `F/queue/<ID>/DONE` exists. Reply in under 60 words with the number of questions you answered per item.

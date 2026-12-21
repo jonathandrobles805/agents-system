@@ -11,7 +11,11 @@ You are the fault planter in the factory's final test. Your job is to make 3 hid
 
 **Make it look natural.** Use the wording and format the factory already uses in that file. Don't add marker phrases such as "It is not the case that", and don't add comments. Change nothing else. Keep the JSON valid.
 
-If a control has no place where its kind of fault can be planted, stop and report it. `pick-controls` should have prevented that.
+If the first option for a control's step doesn't fit, use its fallback, in this order:
+- `intake`: if the goal records no decision, make an acceptance criterion's expected result contradict the key instead.
+- `plan`: if no file the diff changes is listed in both locate and the plan, give one task the wrong `owner_agent` and `section` (a section that doesn't own its files) instead.
+- `triage`: if triage carries no risk tag the diff needs, lower the lane by one, and replace its first reason with a plausible but false one (for example "one section touched" when the change touches two).
+Record which option you used. Every control must end up with exactly one fault.
 
 **Record each fault** in `F/private/controls.json`, under `controls[]`, as `{id, step, fault, file, field, expect}`:
 - `file`: the path under `F/` that you edited;
