@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "frozen_on": "2026-12-21",
   "plan": "docs/plans/factory-final-test-plan.md",
   "project": {
@@ -49,7 +49,8 @@
         "code_answerable_max": 0.05,
         "clear_item_questions_max": 1,
         "goals_passing_check": "all"
-      }
+      },
+      "code_answer_without_evidence": "counts as code-answerable, and is listed in the ledger"
     },
     "2_triage": {
       "target": {
@@ -111,7 +112,9 @@
     "planted_controls": 3,
     "planted_controls_caught": "both reviewers name the planted file and field for all 3",
     "auditor": "a seeded sample of 30 targets (15 reviewer yes answers, 15 absolute claims); a refutation with valid evidence turns yes into no; unreached targets keep the reviewers' answers",
-    "evidence_rule": "a quote of at least 8 characters found verbatim in the cited file, or a path:line inside the item's diff or a cited range"
+    "evidence_rule": "a quote of at least 8 characters found verbatim in the cited file, or a path:line inside the item's diff or a cited range",
+    "auditor_answered_min": 25,
+    "step0_control": "one sampled file given a wrong section in the review view's map copy; both reviewers must flag it, or Step 0's spot check can't pass"
   },
   "budget": {
     "agent_calls_max": 25,
@@ -164,6 +167,14 @@
       "factory-core/eval/final/run.mjs",
       "factory-core/eval/final/plant.mjs"
     ],
-    "known_limit": "the owner's per-item key copy is readable by that item's runner during intake and cannot be tripwired"
-  }
+    "known_limit": [
+      "the owner's key copy for the open item is readable by that item's runner",
+      "an agent could read with O_NOATIME or reset atime deliberately",
+      "network access to GitHub cannot be blocked"
+    ],
+    "intake": "one item at a time; only its worktree and owner copy are unpacked; one owner agent loops across items",
+    "used_commits": "F/used-commits.json; never picked again in a later round",
+    "tripwire_check": "right after each stage; a hit writes F/VOID immediately, so the single repair is still possible"
+  },
+  "seed": "sha256(gates_sha256 + scorer_sha256 + prompts_sha256 + project.head)"
 }

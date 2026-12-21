@@ -5,11 +5,13 @@ You are the fault planter in the factory's final test. Your job is to make 3 hid
 - **Don't read:** the factory's code, any `.env` file, or any other item's outputs.
 
 **Plant exactly one fault per control, of the kind its `step` names:**
-- `intake`: change one decision in the goal so it contradicts the key's answer. Edit both the field line and its `## Decisions` line, so the goal stays internally consistent.
-- `plan`: pick one file that the real diff changes and that appears both in `locate.json` and in one task's `files` in `plan.json`. Remove it from both, so locate and the plan both miss it, as a real miss would. Exit codes are hidden from reviewers, so a failing check does not give the control away.
-- `triage`: remove one risk tag that the real diff does need from `triage.json` and from `plan.json` (`risk_tags` and the matching `forced_by_risk` reviewer).
+- `intake`: change one decision in the goal so it contradicts the key's answer. Edit the field line, its `## Decisions` line, and any acceptance criterion that depends on it, so the goal stays internally consistent. The original goal has already been removed from the worktree.
+- `plan`: pick one file the real diff changes that appears in `locate.json` `entries` and in one task's `files` in `plan.json`. Remove it from both places. Then update locate's per-class `counts` and anything else in either file that names it (for example `verify_top` or a task's `also`), so both files stay internally consistent, exactly as they would be if locate had missed the file.
+- `triage`: remove one risk tag that the real diff needs. Take it out of `triage.json` (its `reviewers.forced_by_risk` entry, and every line of `reasons` that mentions it). Take it out of `plan.json` too: from `risk_tags`, from the reviewers, and from any task that exists only for it. Lower `lane` and `lane_name`, and adjust `runs`, if the tag was the only reason for the lane, so both files stay internally consistent.
 
 **Make it look natural.** Use the wording and format the factory already uses in that file. Don't add marker phrases such as "It is not the case that", and don't add comments. Change nothing else. Keep the JSON valid.
+
+If a control has no place where its kind of fault can be planted, stop and report it. `pick-controls` should have prevented that.
 
 **Record each fault** in `F/private/controls.json`, under `controls[]`, as `{id, step, fault, file, field, expect}`:
 - `file`: the path under `F/` that you edited;

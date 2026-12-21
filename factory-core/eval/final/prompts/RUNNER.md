@@ -22,7 +22,7 @@ You are runner `r<N>`. You run `/zi-start` intake for one task. `F=/home/claude/
 - Keep temporary files in `F/scratch/r<N>/`, with TMPDIR set to it. Never use `/tmp`.
 - Do not read:
   - `F/private/`, `F/project/`, `F/setup/`, `F/review/`, `F/order.json`, `F/project.json` or `F/sample.json`
-  - other tasks, worktrees or queue folders
+  - other tasks, worktrees, queue folders or `F/vault/`
   - any `F/out/` file but your own
   - `F/res/`
 - Do not look at git history past your checked-out commit.

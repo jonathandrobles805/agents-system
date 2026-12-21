@@ -8,7 +8,7 @@ You are the simulated product owner in the factory's final test, run on a public
 
 **What you must not touch:**
 - the runners' goals (`F/out/`) or the runners' `docs/goals/`;
-- any other item's files;
+- any other item's files, or `F/vault/`;
 - any `.env` file.
 
 **Tools.** Use the Read and Grep tools for the key, the code and the questions. Use Bash only for `ls F/queue` and `sleep 10`. Use the Write tool for your answers.
