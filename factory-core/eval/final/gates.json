@@ -1,30 +1,153 @@
 {
-  "version": 1,
+  "version": 2,
   "frozen_on": "2026-12-21",
   "plan": "docs/plans/factory-final-test-plan.md",
-  "items": { "count": 8, "vague": 4, "clear": 4 },
+  "project": "dokploy",
+  "items": {
+    "count": 8,
+    "vague": 4,
+    "clear": 4,
+    "code_files_min": 2,
+    "code_files_max": 30
+  },
   "steps": {
     "0_map": {
-      "target":   { "unowned_files_max": 0, "setup_exit_after_zi_map": 0, "review_items_max": 20, "spot_check_correct_min": 0.90, "spot_check_files": 20 },
-      "baseline": { "unowned_files_max": 0, "setup_exit_after_zi_map": 0, "review_items_max": 20, "spot_check_correct_min": 0.80, "spot_check_files": 20 }
+      "target": {
+        "unowned_files_max": 0,
+        "setup_exit_after_zi_map": 0,
+        "first_review_items_max": 20,
+        "spot_check_correct_min": 0.9,
+        "spot_check_files": 20
+      },
+      "baseline": {
+        "unowned_files_max": 0,
+        "setup_exit_after_zi_map": 0,
+        "first_review_items_max": 20,
+        "spot_check_correct_min": 0.8,
+        "spot_check_files": 20
+      }
     },
     "1_intake": {
-      "target":   { "outcome_recall_min": 0.90, "code_answerable_max": 0.05, "goals_passing_check": "all" },
-      "baseline": { "outcome_recall_min": 0.74, "code_answerable_max": 0.05, "goals_passing_check": "all" }
+      "target": {
+        "outcome_recall_min": 0.9,
+        "code_answerable_max": 0.05,
+        "clear_item_questions_max": 1,
+        "goals_passing_check": "all"
+      },
+      "baseline": {
+        "outcome_recall_min": 0.74,
+        "code_answerable_max": 0.05,
+        "clear_item_questions_max": 1,
+        "goals_passing_check": "all"
+      }
     },
     "2_triage": {
-      "target":   { "agreement_min": 0.80, "under_triage_max": 0.05 },
-      "baseline": { "agreement_min": 0.77, "under_triage_max": 0.05 }
+      "target": {
+        "agreement_min": 0.8,
+        "under_triage_max": 0.05
+      },
+      "baseline": {
+        "agreement_min": 0.77,
+        "under_triage_max": 0.05
+      }
     },
     "3_locate": {
-      "target":   { "existing_outside_no_impact_min": 0.95, "strict_recall_min": 0.60, "focus_median_max": 3.0, "must_hunks_hit_min": 0.80 },
-      "baseline": { "existing_outside_no_impact_min": 0.92, "strict_recall_min": 0.45, "focus_median_max": 3.0, "must_hunks_hit_min": 0.65 }
+      "target": {
+        "existing_outside_no_impact_min": 0.95,
+        "strict_recall_min": 0.6,
+        "focus_median_max": 3.0,
+        "must_hunks_hit_min": 0.8
+      },
+      "baseline": null,
+      "context": "no owner-accepted baseline: pass or fail only; the report shows the Rallly measurements beside the result for context",
+      "rallly_context": {
+        "source": "6 Rallly items, measured 2026-12-18, before the frozen scorer existed (not comparable 1:1)",
+        "existing_outside_no_impact": "54/59",
+        "strict_recall": "33/67",
+        "must_plus_should_vs_real": "139/67",
+        "must_hunks_hit_base_side": "45/69"
+      }
     },
     "4_plan": {
-      "target":   { "plan_check_passing": "all", "every_ac_owner_and_test": true, "risk_tags_equal_triage": true, "builder_can_start_min": 7 },
-      "baseline": { "plan_check_passing": "all", "every_ac_owner_and_test": true, "risk_tags_equal_triage": true, "builder_can_start_min": 6 }
+      "target": {
+        "plan_check_passing": "all",
+        "every_ac_owner_and_test": true,
+        "builder_can_start_min": 7,
+        "risk_tagged_min": 7
+      },
+      "baseline": {
+        "plan_check_passing": "all",
+        "every_ac_owner_and_test": true,
+        "builder_can_start_min": 6,
+        "risk_tagged_min": 6
+      },
+      "not_gated": [
+        "risk_tags_equal_triage: true by construction (plan copies triage); reported only"
+      ]
     }
   },
-  "verdicts": ["pass", "ready with limits", "fail"],
-  "stop_rules": { "runs_before_verdict": 1, "fixes_during_run": false, "max_more_fix_rounds": 2, "fresh_items_each_round": true }
+  "overclaims": {
+    "kinds": [
+      "no-impact file the real change edited",
+      "security row 'not touched' while the diff touches that area",
+      "compatibility 'additive' while the diff removes or renames an export",
+      "triage lane below the blind label with reason 'no contract changed'"
+    ],
+    "target_max": 0,
+    "baseline_max": 1
+  },
+  "grader": {
+    "reviewers": 2,
+    "agreement_min": 0.8,
+    "planted_controls": 3,
+    "planted_controls_caught": "all, by both reviewers",
+    "auditor": "every reviewer 'yes' and every absolute claim is challenged; a yes stands only if the auditor finds no counterexample with evidence",
+    "evidence_rule": "a path:line must exist at the item's base or commit, or a quote must appear verbatim in the cited file"
+  },
+  "budget": {
+    "agent_calls_max": 25,
+    "wall_hours_max": 3,
+    "over_budget": "the run fails on budget, reported as its own line"
+  },
+  "ledger_producers": {
+    "0_map": [
+      "factory-core/lib/init.js",
+      "factory-core/lib/init/",
+      "factory-core/lib/map/",
+      "kit/skills/zi-map/SKILL.md"
+    ],
+    "1_intake": [
+      "kit/skills/zi-start/SKILL.md",
+      "kit/templates/goal.md",
+      "factory-core/lib/intake/"
+    ],
+    "2_triage": [
+      "factory-core/lib/triage.js"
+    ],
+    "3_locate": [
+      "factory-core/lib/locate.js",
+      "factory-core/lib/impact.js",
+      "factory-core/lib/rank/"
+    ],
+    "4_plan": [
+      "factory-core/lib/plan.js"
+    ]
+  },
+  "verdicts": [
+    "pass",
+    "ready with limits",
+    "fail",
+    "void"
+  ],
+  "stop_rules": {
+    "runs_before_verdict": 1,
+    "fixes_during_run": false,
+    "reruns_of_a_step": false,
+    "harness_failure": "void: install, out-of-memory, crash or a missing artifact before scoring voids the run; nobody reads results of a void run",
+    "agent_rule_break": "void for that item if a transcript shows it read a forbidden path; two or more voided items void the run",
+    "max_more_fix_rounds": 2,
+    "fresh_items_each_round": true,
+    "fix_rounds_cite_ledger": true,
+    "tooling_bugs_separate": true
+  }
 }

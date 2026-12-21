@@ -1,28 +1,24 @@
 #!/usr/bin/env node
 // Picks the final test's project, its merged changes and the Step 0 sample.
-//   pick.mjs project <git-url> | items --seed <n> | sample --seed <n>   [--final <dir>]
+//   pick.mjs project <git-url> | items | sample   [--final <dir>]   (the seed comes from frozen.json)
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { F, HERE, args, die, frozen, git, json, save, sha256 } from './common.mjs';
 
-const args = process.argv.slice(2);
-const opt = (name) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : undefined);
-const F = resolve(opt('--final') ?? '/home/claude/final');
-const seed = opt('--seed');
 const [command, url] = args;
-const die = (msg) => { console.error(msg); process.exit(1); };
-const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.quotePath=false', ...a], { cwd, encoding: 'utf8', maxBuffer: 1 << 29 }).trimEnd();
-const save = (name, data) => writeFileSync(join(F, name), JSON.stringify(data, null, 2) + '\n');
-const project = () => JSON.parse(readFileSync(join(F, 'project.json'), 'utf8'));
-const tracked = (p) => git(p.clone, 'ls-tree', '-r', '--name-only', p.head).split('\n').filter(Boolean);
+const { seed } = frozen();
+const project = () => json('project.json');
+const tracked = (repo) => git(repo, 'ls-files').split('\n').filter(Boolean);
 const shuffle = (list, key) => {
-  const rank = (x) => createHash('sha256').update(`${seed}:${key(x)}`).digest('hex');
+  const rank = (x) => sha256(`${seed}:${key(x)}`);
   return list.map((x) => [rank(x), x]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((p) => p[1]);
 };
+// The plan's "changed code files": code extensions only (so no lockfiles, images, Dockerfiles
+// or compose files), minus tests, stories, docs, snapshots, locale data, CI and tool folders.
 const isCode = (f) => /\.([cm]?[jt]sx?|vue|svelte|astro|sql|graphql)$/.test(f)
-  && !/(^|\/)(__tests__|__mocks__|tests?|e2e|cypress|fixtures|docs?|locales|translations|node_modules|dist|vendor)\//.test(f)
-  && !/\.(test|spec|e2e|stories)\.[cm]?[jt]sx?$|\.d\.ts$|\.generated\./.test(f);
+  && !/(^|\/)(__tests?__|__mocks__|__snapshots__|tests?|testing|specs?|e2e|cypress|fixtures|docs?|locales?|translations|i18n\/locales|node_modules|dist|vendor|\.(github|gitlab|circleci|vscode|idea|cursor|devcontainer|agents|claude))\//.test(f)
+  && !/[.-](test|spec|integration-spec|e2e|e2e-spec|stories)\.[cm]?[jt]sx?$|\.d\.ts$|\.generated\./.test(f);
 
 const DB = /^(pg|postgres|mysql2?|sqlite3|better-sqlite3|@libsql\/client|mongodb|mongoose|@neondatabase\/serverless|@planetscale\/database)$/;
 const ORM = /^(drizzle-orm|typeorm|kysely|sequelize|mongoose|knex|objection|@mikro-orm\/core)$/;
@@ -37,7 +33,7 @@ function checkProject() {
   mkdirSync(F, { recursive: true });
   execFileSync('git', ['clone', '--quiet', '--', url, clone], { stdio: 'inherit' });
   const p = { name: url.replace(/\/+$/, '').split('/').pop().replace(/\.git$/, ''), url, clone, head: git(clone, 'rev-parse', 'HEAD') };
-  const files = tracked(p);
+  const files = tracked(clone);
   const read = (f) => readFileSync(join(clone, f), 'utf8');
   const deps = [];
   const offRegistry = [];
@@ -87,30 +83,35 @@ function checkProject() {
 function items() {
   const p = project();
   // 18 months before the head commit, so a rerun gives the same list.
-  const since = new Date(git(p.clone, 'show', '-s', '--format=%cI', p.head));
+  const since = new Date(git(p.clone, 'show', '-s', '--no-color', '--format=%cI', p.head));
   since.setUTCMonth(since.getUTCMonth() - 18);
-  const log = git(p.clone, 'log', p.head, '--first-parent', '--diff-merges=first-parent', '--no-renames', '--name-only', '--format=%x01%H%x02%P%x02%cI%x02%s');
+  const { code_files_min: min, code_files_max: max } = JSON.parse(readFileSync(join(HERE, 'gates.json'), 'utf8')).items;
+  // Renames count once, under the new path.
+  const log = git(p.clone, 'log', p.head, '--no-color', '--first-parent', '--diff-merges=first-parent', '--find-renames', '--name-only', '--format=%x01%H%x02%P%x02%cI%x02%s');
   const commits = [];
   for (const block of log.split('\x01').filter(Boolean)) {
     const [header, ...names] = block.split('\n');
     const [commit, parents, date, subject] = header.split('\x02');
     const files = names.filter((f) => f && isCode(f)).length;
-    if (parents && new Date(date) >= since && files >= 2) commits.push({ commit, base: parents.split(' ')[0], date, files, subject });
+    if (parents && new Date(date) >= since && files >= min && files <= max) commits.push({ commit, base: parents.split(' ')[0], date, files, subject });
   }
   commits.sort((a, b) => (a.commit < b.commit ? -1 : 1));
   save('order.json', { seed, commits: shuffle(commits, (c) => c.commit) });
   console.log(`${commits.length} qualifying commits`);
 }
 
+// Drawn after setup, so the maintainer cannot see it, from the tree setup settled.
 function sample() {
-  const files = tracked(project()).filter(isCode).sort();
+  if (!existsSync(join(F, 'setup/summary.json')) || json('setup/summary.json').exit === undefined) {
+    die('setup/summary.json is missing or provisional: run `run.mjs finalize-setup` first');
+  }
+  const files = tracked(join(F, 'setup/source')).filter(isCode).sort();
   if (files.length < 20) die(`only ${files.length} code files; 20 are needed`);
   save('sample.json', { seed, files: shuffle(files, (f) => f).slice(0, 20) });
   console.log('20 files sampled');
 }
 
 if (command === 'project') checkProject();
-else if (command === 'items' || command === 'sample') {
-  if (seed === undefined) die(`${command} needs --seed <n>`);
-  ({ items, sample })[command]();
-} else die('usage: pick.mjs project <git-url> | items --seed <n> | sample --seed <n>  [--final <dir>]');
+else if (command === 'items') items();
+else if (command === 'sample') sample();
+else die('usage: pick.mjs project <git-url> | items | sample  [--final <dir>]');

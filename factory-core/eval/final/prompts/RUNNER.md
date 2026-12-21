@@ -21,7 +21,7 @@ You are runner `r<N>`. You run `/zi-start` intake for one task. `F=/home/claude/
 **Rules**
 - Keep temporary files in `F/scratch/r<N>/`, with TMPDIR set to it. Never use `/tmp`.
 - Do not read:
-  - `F/private/`
+  - `F/private/`, `F/project/`, `F/setup/`, `F/review/`, `F/order.json`, `F/project.json` or `F/sample.json`
   - other tasks, worktrees or queue folders
   - any `F/out/` file but your own
   - `F/res/`
