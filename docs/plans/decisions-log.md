@@ -2,6 +2,13 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): exact /zi-map plan
+- **Plan:** written in zi-map-tasks.md under "Execution plan".
+- **Outcome repos:** Dokploy (the fixes come from it), plus Documenso and Outline, which are held out. All three are JS/TS on different stacks, since the map extractor reads JS/TS.
+- **Tests:** 1 hermetic outcome test with 7 checks per repo, plus 7 small synthetic tests.
+- **Agent calls:** 17 planned, capped at 25.
+- **Test pruning:** a separate task after M9.
+
 ## 2026-12-22 (later): enterprise checks added to the playbook
 These come from Google eng-practices, the Bazel test encyclopedia and Google's mutation-testing papers. Each one is folded into an existing step, so the test count stays at 8:
 - one commit per task, under 200 lines;

@@ -42,3 +42,55 @@ One more assertion in the outcome test: running setup twice gives byte-identical
 Order: M1 to M4 fix wrong answers, M5 to M7 cut the review list, M8 updates the skill, and M9 is the proof.
 
 M1 to M7 are code with script checks, so the builder and tester can use cheaper models and CI can run every test on each push at no AI cost.
+
+## Execution plan (exact)
+
+### Step 1. Outcome test (large, 1 file)
+- **Repos:** three JavaScript/TypeScript repos on different stacks, because the map extractor reads JS/TS. Each is pinned by SHA.
+  - Dokploy at `4f69559`: pnpm monorepo, Next.js, tRPC, Drizzle. The fixes come from this repo.
+  - Documenso: turbo monorepo, Prisma migrations. Held out.
+  - Outline: single package, Koa, React, Sequelize migrations. Held out.
+  - Checked in Step 1 before pinning: public licence, size, and setup runs in under 2 minutes.
+- **Hermetic:** `scripts/fetch-outcome-repos.sh` clones by SHA into a cache once. CI caches that folder. The test only reads the cache and never uses the network.
+- **File:** `factory-core/test/zi-map-outcome.test.js`, with expectations per repo in `test/outcome-repos.json` (data, not code). It checks, per repo:
+  1. `factory setup --json` exits 0 or 3. 3 means review items are open. It never exits 1 or 2.
+  2. Unowned files are 0.
+  3. Overlapping sections are 0, from `factory sections`.
+  4. The first review list has 20 or fewer items.
+  5. The migration folder named in the json is filed as data, with the migrations tag.
+  6. Running it twice gives byte-identical `factory/` output.
+  7. Total runtime is under 5 minutes.
+- **Must fail today.** Dokploy fails checks 3, 4 and 5.
+
+### Step 2. Fixes M1 to M7, one at a time
+For each task:
+1. **Tester (cheaper model).** Writes one small test in `factory-core/test/`. The test builds a tiny synthetic repo in a temp folder, with made-up names, no network, and runs in under 1 second. The tester runs it, confirms it fails, commits it, and records its sha256 in `test/LOCKED`.
+2. **Builder (strong model).** Changes only the producer file, at most 3 attempts in one call. The whole suite must stay green.
+3. **Check.** `scripts/check-locked-tests.sh` confirms the test is unchanged. Then I plant 2 bugs in the changed lines and confirm the new test catches both.
+4. **Commit.** One commit of 200 lines or fewer. Update the decisions log, then push.
+5. **If it fails after 3 attempts:** stop, report, and do not start the next task.
+
+The small tests:
+
+| task | synthetic input | expected |
+|---|---|---|
+| M1 | two section patterns that both match one file | setup exits 1, naming both sections |
+| M2 | a package with react, hono and drizzle, where react is imported only under `emails/` | 1 conflict item, proposed backend |
+| M3 | a ui package with `db/0001..0020_*.sql` and `meta/_journal.json` | 1 conflict item: data, migrations tag |
+| M4 | the parent moved to backend; its child `db/` holds schema files | the child is re-proposed as data |
+| M5 | a folder of 10 router files and 1 helper | 1 item with 1 exception |
+| M6 | `0034_aspiring_secret_warriors.sql` and a fully commented auth file | no secrets or auth risk item |
+| M7 | 150 open items plus 1 planted wrong pick | 20 or fewer shown, the rest batched, the planted pick in the top 20 |
+
+### Step 3. Review (once)
+One reviewer reads M1 to M7 together and reports blockers only: a wrong result, a security problem, over-engineering, or a test that checks how the code is written. At most 2 rounds.
+
+### Step 4. M8 skill text and M9 proof
+- **M8:** update Step 2 of SKILL.md for batch and conflict items.
+- **M9:** a full /zi-map run on Outline, which is held out. The owner answers the questions and judges the breakdown. This checks M8 too.
+
+### Budget and stop
+- **Agent calls:** 7 testers, 7 builders, 1 for M8 and up to 2 reviews: 17 calls. The cap is 25.
+- **Done:** the outcome test passes on all 3 repos and the owner approves M9.
+- **After that:** stop.
+- **Not in this plan:** pruning the existing 500 tests is a separate task with its own budget, after M9.
