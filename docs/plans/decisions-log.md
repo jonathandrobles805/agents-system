@@ -1,6 +1,6 @@
 # Decisions log: factory Steps 0-4
 
-This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
+This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
 ## 2026-12-22 (later): code compared with the specialist repos
 - **Repos read:** aider, dependency-cruiser, nx, github-linguist and hmarr/codeowners.
