@@ -199,3 +199,4 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | RS-4 | "Every" in a web or gap claim, without and with a quote that says it | Fails; passes |
 | AU-6 | Two bad auditors; an unfair trap left out; three of them, or a real claim; one model twice | Both named; no longer counts; refused; refused |
 | AU-1 (also) | Planted claims nobody checked; one the checker disagrees with | Refused; named for replacement |
+| AU-7 | The recheck of audited claims: caught, only a wrong citation, rejected too much; run twice | Counted apart; nothing about the audit is in the batches; refused |

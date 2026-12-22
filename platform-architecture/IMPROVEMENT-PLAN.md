@@ -63,6 +63,15 @@ Not covered: effects across parts. They are left to the problems at step 1.8, an
 
 **Checkpoint 3, first try (2026-12-21).** Three of four auditors were voided. Reading the public code showed that 2 of the 4 traps they missed were unfair: "the topic search matches topic titles" and "the SQL search backend searches post content" are both true, because neither says only. Without them, both second auditors are valid, and each first auditor missed one real trap. This was settled before any score was computed. So traps are now checked by an agent that does not see their labels, the scorer names every voided auditor at once, and the two auditors are two different models.
 
+**Checkpoint 3, result.** Flaskbb 24 of 30 (80.0%), Linkding 28 of 30 (93.3%), together 52 of 60 (86.7%). What it changes:
+
+- **The first explanation was too narrow.** Behaviour claims were 12 of 14 correct (86%) and the others 40 of 46 (87%). Behaviour claims are not worse than the rest under this audit.
+- **11 of the 16 old failures were overturned.** The new audit does not count an omission as an error, so the numbers are not comparable with 22 of 30, which stays on record.
+- **The audit is still noisy.** The two auditors split on 21 of 60 claims.
+- **The audit may now be too gentle in one place.** ACT-003.3 passed, although the code calculates the order only when none was sent. "Leaving something out is not false" was read as covering conditions. `AUDITOR.md` now says a missing condition is an error. The scores above are not changed for it.
+
+The 8 wrong claims are the best test there is of the new Verifier: Checkpoint 3b.
+
 Still not tested before the frozen run: facts, catalog and coverage entries from the workflow Reader, and the summary.
 
 ## Audit rules (step 3)

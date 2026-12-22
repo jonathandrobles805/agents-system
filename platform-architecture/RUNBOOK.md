@@ -25,6 +25,7 @@ You are the **operator**. Follow this file in order. The reasons are in `IMPROVE
 |---|---|
 | 2 | 6, and 1 replacement |
 | 3 | 14: for each project a planter, a checker, 2 auditors, 1 third auditor and 2 replacements |
+| 3b | 6 |
 | 4, each project | Readers + 6 × (batches in the first `prepare`) + 22 |
 
 At Checkpoint 4, work the number out after the first `prepare` and log it. **If it is over 80, STOP and give the owner the number before starting any Verifier.**
@@ -49,7 +50,7 @@ Clone the private run folders: `git clone https://github.com/jonathandrobles805/
 ## Checkpoint 1: the scripts
 
 ```bash
-node tools/regression/run.js scripts    # want: 104 of 104 script cases passed.
+node tools/regression/run.js scripts    # want: 105 of 105 script cases passed.
 node tools/check_skill.js               # want: 0 problems
 ```
 
@@ -122,6 +123,24 @@ For each project, with RUN as its folder and OUT as an empty folder outside it:
    - `VOID`: replace that auditor once. VOID a second time: STOP.
 
 **Pass:** a score is printed for both projects. Any score passes here: this measures the old claims with the fixed audit. The recorded 22 of 30 stays in the reports; write the new number beside it.
+
+## Checkpoint 3b: does the new Verifier catch the old mistakes?
+
+The old Verifiers passed all 60 audited claims, and the audit found 8 of them wrong. This shows cheaply what the new Verifier would have stopped. RUN and OUT are those of Checkpoint 3.
+
+1. For each project: `node tools/recheck.js batches --project RUN --out OUT`. It writes 3 batches in `OUT/recheck/`.
+2. Start 6 fresh Verifiers, one per batch, on the strongest model. Give each `zi-platform/agents/verifier.md`, its batch file and the clean code copy. They must not see any other file in OUT, and are not told that the claims were audited. Each writes `batch-N.answer.json` beside its batch.
+3. For each project: `node tools/recheck.js compare --project RUN --out OUT`.
+
+Run it once. Add the two projects together. The rules were set before any result:
+
+| Caught, of 8 | What it means |
+|---|---|
+| 7 or 8 | The Verifier alone would bring the old claims to about 98%. Ask the owner about Checkpoint 4 |
+| 5 or 6 | It helps, but is not enough to be sure of 95%. The writing rules must do the rest |
+| 4 or fewer | The Verifier is not the fix. STOP, and send the owner the `MISSED` lines |
+
+If it rejects more than 10 of the other 52, it is too strict: report that as well. In every case STOP here and report.
 
 ## Checkpoint 4: do the new rules work?
 

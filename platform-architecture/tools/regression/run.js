@@ -1551,6 +1551,25 @@ add('AU-6', 'Every voided auditor is named at once; a trap shown to be unfair is
   return { ok: both.out.includes('auditor 1') && both.out.includes('auditor 2') && expectFail(same, 'same model') && fair.out.includes('auditor 1') && !fair.out.includes('auditor 2') && good.code === 0 && many.code === 2 && real.code === 2, detail: [both, same, fair, good, many, real].map((x) => `${x.code} ${x.out.trim().slice(0, 130)}`).join(' | ') };
 });
 
+add('AU-7', 'The recheck counts what the Verifier caught, missed and rejected too much, and leaks no audit result', async () => {
+  const a = await auditable();
+  await a.closeAll();
+  a.checkPlants();
+  a.sample();
+  const real = readJson(path.join(a.out, 'KEY.json')).rows.filter((r) => r.type === 'real').map((r) => r.real);
+  writeJson(path.join(a.out, 'score.json'), { wrong: real.slice(0, 2).map((id) => ({ id })) });
+  const tool = (cmd) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'recheck.js'), cmd, '--project', a.project, '--out', a.out], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
+  const made = tool('batches');
+  const dir = path.join(a.out, 'recheck');
+  const files = fs.readdirSync(dir);
+  const leak = files.some((f) => /wrong|audit|planted/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const early = tool('compare');
+  const say = { [real[0]]: { verdict: 'partly' }, [real[1]]: { verdict: 'partly', citation_only: true }, [real[2]]: { verdict: 'not_supported' } };
+  for (const f of files) writeJson(path.join(dir, f.replace('.json', '.answer.json')), readJson(path.join(dir, f)).packets.map((p) => ({ id: p.id, hash: p.hash, reason: 'r', verdict: 'supported', ...say[p.id] })));
+  const done = tool('compare');
+  return { ok: made.code === 0 && !leak && early.code === 2 && done.out.includes(`Caught 1 of 2 wrong claims; rejected 1 of ${real.length - 2}`) && tool('batches').code === 2, detail: [made, early, done].map((x) => `${x.code} ${x.out.slice(-200)}`).join(' | ') };
+});
+
 async function runScripts() {
   const { findGitleaks, GITLEAKS_MISSING } = await load('inspect_project.js');
   if (!findGitleaks()) {
