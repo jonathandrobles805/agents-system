@@ -1382,8 +1382,16 @@ async function auditable() {
   const plant = (t, effects = 3) => Array.from({ length: 10 }, (_, i) => ({ part: 'PART-sqlite', scope: 'file', claim: `Plant ${t} ${i} holds.`, evidence: [EV.sqlite], ...(i < effects ? { follows_from: [area.behaviour[0].id] } : {}) }));
   writeJson(path.join(out, 'planted.json'), { false: plant('f'), true: plant('t') });
   const audit = (cmd, ...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'audit.js'), cmd, ...args, '--project', project, '--out', out], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
+  // The checker answers as the labels say, unless told to disagree with some of them.
+  const checkPlants = (disagree = () => false) => {
+    const listed = audit('plants', '--planted', path.join(out, 'planted.json'));
+    if (listed.code !== 0) return listed;
+    const packets = readJson(path.join(out, 'plant-check.json'));
+    writeJson(path.join(out, 'check.json'), packets.map((p) => ({ id: p.id, verdict: /Plant f/.test(p.claim) !== disagree(p) ? 'wrong' : 'correct', failing_words: 'Plant', reason: 'r', decided_by: 'src/db/index.js:1', quote: 'better-sqlite3' })));
+    return audit('plants-ok', '--planted', path.join(out, 'planted.json'), path.join(out, 'check.json'));
+  };
   const sample = () => audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--planted', path.join(out, 'planted.json'));
-  return { project, plan, area, areaFile, closeAll, out, audit, sample, plant };
+  return { project, plan, area, areaFile, closeAll, out, audit, sample, plant, checkPlants };
 }
 
 add('TR-12', 'Recording a corrected answer again accepts the good verdicts quietly; a part-wide claim lists its files', async () => {
@@ -1407,8 +1415,12 @@ add('AU-1', 'The audit refuses open claims, a sample with no effects, and "owner
   writeJson(a.areaFile, a.area);
   await a.closeAll();
   writeJson(path.join(a.out, 'planted.json'), { false: a.plant('f', 0), true: a.plant('t') });
+  a.checkPlants();
   const untested = a.sample();
   writeJson(path.join(a.out, 'planted.json'), { false: a.plant('f'), true: a.plant('t') });
+  const unchecked = a.sample();
+  const unfair = a.checkPlants((p) => p.claim.includes('Plant f 4 '));
+  a.checkPlants();
   const drawn = a.sample();
   const key = readJson(path.join(a.out, 'KEY.json')).rows;
   const packets = readJson(path.join(a.out, 'packets.json'));
@@ -1423,7 +1435,7 @@ add('AU-1', 'The audit refuses open claims, a sample with no effects, and "owner
   const good = a.audit('score', ...models, answers('a', () => false), answers('b', () => false));
   const bad = a.audit('score', ...models, answers('a', (r) => r.group === 'effect'), answers('b', (r) => r.group === 'effect'));
   const owner = a.audit('score', ...models, answers('a', () => false, { decided_by: 'owner' }), answers('b', () => false));
-  return { ok: expectFail(open, 'still open') && expectFail(none, 'no effects') && expectFail(untested, 'must be effects') && drawn.code === 0 && alike && good.code === 0 && good.out.includes('effects 1/1') && expectFail(sameModel, 'same model') && bad.code === 1 && owner.code === 2, detail: [open, none, drawn, good, bad, owner].map((x) => `${x.code} ${x.out.trim().slice(0, 110)}`).join(' | ') + ` alike ${alike}` };
+  return { ok: expectFail(open, 'still open') && expectFail(none, 'no effects') && expectFail(untested, 'must be effects') && expectFail(unchecked, 'not been checked') && expectFail(unfair, 'REPLACE  planted-false-4') && drawn.code === 0 && alike && good.code === 0 && good.out.includes('effects 1/1') && expectFail(sameModel, 'same model') && bad.code === 1 && owner.code === 2, detail: [open, none, drawn, good, bad, owner].map((x) => `${x.code} ${x.out.trim().slice(0, 110)}`).join(' | ') + ` alike ${alike}` };
 });
 
 add('AU-2', 'The meaning check fails when a true, high finding is lost, lists a medium one, and refuses invented ids', async () => {
@@ -1471,11 +1483,14 @@ add('AU-3', 'Missed problems: a high one that two judges confirm fails; a covere
 add('AU-4', 'Connections, data, hosting and parts are claims before the merge, and are sampled in turns', async () => {
   const a = await auditable();
   const kinds = new Set((await load('verify_claims.js')).collectClaims(a.project).map((c) => c.kind));
-  const few = (await a.closeAll(), a.audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--others', '30', '--planted', path.join(a.out, 'planted.json')));
+  await a.closeAll();
+  a.checkPlants();
+  const few = (a.audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--others', '30', '--planted', path.join(a.out, 'planted.json')));
   const area = JSON.parse(JSON.stringify(a.area));
   area.hosting = Array.from({ length: 25 }, (_, i) => ({ what: `Process ${i} listens on PORT`, evidence: [EV.listen] }));
   writeJson(a.areaFile, area);
   await a.closeAll();
+  a.checkPlants();
   const full = a.audit('sample', '--kind', 'behaviour', '--n', '30', '--all-effects', '--others', '21', '--planted', path.join(a.out, 'planted.json'));
   return { ok: ['part', 'connection', 'hosting'].every((k) => kinds.has(k)) && expectFail(few, 'at least 20') && full.code === 0 && /part 2/.test(full.out) && /connection 1/.test(full.out) && /hosting 18/.test(full.out), detail: `${[...kinds]} | ${few.out} | ${full.out}` };
 });
@@ -1513,6 +1528,27 @@ add('RS-4', 'A web or gap claim may say "every" only when its quote does', async
   const project = huntedShop({ 'round-1-A.json': [{ ...finding('GAP-1A-1', 'medium'), what: 'Every order is lost.' }], 'round-1-B.json': [] });
   const gap = await gaps.gapProblems(project, noVerify);
   return { ok: bad.some((x) => x.includes('"every"')) && !quoted.length && gap.some((x) => x.includes('"every"')), detail: [...bad, ...gap].join(' | ') };
+});
+
+add('AU-6', 'Every voided auditor is named at once; a trap shown to be unfair is left out; two models may audit', async () => {
+  const a = await auditable();
+  await a.closeAll();
+  a.checkPlants();
+  a.sample();
+  const key = readJson(path.join(a.out, 'KEY.json')).rows;
+  const traps = key.filter((r) => r.type === 'false').map((r) => r.id);
+  const answers = (tag, missed) => { const f = path.join(a.out, `${tag}.json`); writeJson(f, key.map((r) => ({ id: r.id, verdict: r.type === 'false' && !missed.includes(r.id) ? 'wrong' : 'correct', failing_words: 'PART', reason: tag, decided_by: 'src/db/index.js:1', quote: 'better-sqlite3' }))); return f; };
+  const score = (x, y, models = 'claude, codex') => a.audit('score', '--writer-model', 'claude', '--auditor-model', models, answers('a', x), answers('b', y));
+  const both = score(traps.slice(0, 2), traps.slice(0, 1));
+  const same = score([], [], 'claude, Claude');
+  writeJson(path.join(a.out, 'void-plants.json'), [{ id: traps[0], reason: 'true as written', by: 'owner' }]);
+  const fair = score(traps.slice(0, 2), traps.slice(0, 1));
+  const good = score(traps.slice(0, 1), traps.slice(0, 1));
+  writeJson(path.join(a.out, 'void-plants.json'), traps.slice(0, 3).map((id) => ({ id, reason: 'x', by: 'owner' })));
+  const many = score([], []);
+  writeJson(path.join(a.out, 'void-plants.json'), [{ id: key.find((r) => r.type === 'real').id, reason: 'x', by: 'owner' }]);
+  const real = score([], []);
+  return { ok: both.out.includes('auditor 1') && both.out.includes('auditor 2') && expectFail(same, 'same model') && fair.out.includes('auditor 1') && !fair.out.includes('auditor 2') && good.code === 0 && many.code === 2 && real.code === 2, detail: [both, same, fair, good, many, real].map((x) => `${x.code} ${x.out.trim().slice(0, 130)}`).join(' | ') };
 });
 
 async function runScripts() {

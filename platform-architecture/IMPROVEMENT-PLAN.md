@@ -61,6 +61,8 @@ Not covered: effects across parts. They are left to the problems at step 1.8, an
 2. **Missed problems are tested** with two Miss Hunters, the misses the old audit already found, and two judges.
 3. **The audit uses another model.** The names are given by the operator, so this rests on an honest log.
 
+**Checkpoint 3, first try (2026-12-21).** Three of four auditors were voided. Reading the public code showed that 2 of the 4 traps they missed were unfair: "the topic search matches topic titles" and "the SQL search backend searches post content" are both true, because neither says only. Without them, both second auditors are valid, and each first auditor missed one real trap. This was settled before any score was computed. So traps are now checked by an agent that does not see their labels, the scorer names every voided auditor at once, and the two auditors are two different models.
+
 Still not tested before the frozen run: facts, catalog and coverage entries from the workflow Reader, and the summary.
 
 ## Audit rules (step 3)

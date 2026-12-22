@@ -197,3 +197,5 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | AU-4 | Connections, parts and hosting before the merge; too few of them; enough | Are claims; refused; the kinds take turns |
 | AU-5 | A saved run with a missing id, part or cited file; the interview copy | Refused; has no old clarity judgments |
 | RS-4 | "Every" in a web or gap claim, without and with a quote that says it | Fails; passes |
+| AU-6 | Two bad auditors; an unfair trap left out; three of them, or a real claim; one model twice | Both named; no longer counts; refused; refused |
+| AU-1 (also) | Planted claims nobody checked; one the checker disagrees with | Refused; named for replacement |

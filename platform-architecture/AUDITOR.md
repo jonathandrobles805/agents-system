@@ -8,10 +8,12 @@ For each packet:
 
 1. Read the claim and its evidence. Open the cited file, the function around the line, and what calls it.
 2. Look for the one thing that would make the claim false: a second caller, an override, a condition, an item left out.
-3. Judge the claim at the reach it states. "(in the cited lines)" says nothing about other code. "(in this part of the code)" means the files listed under `files_of_this_part`. "(in the whole project)" is false if one line anywhere contradicts it.
-4. **correct**: everything it says is true at that reach. **wrong**: any part is false, says more than the code shows, or is too vague to be checked. There is no "partly".
-5. A claim that lists `follows_from` says what those facts add up to. It is wrong if the facts do not lead to it, if a condition is left out, or if some of what it names takes another path.
-6. Claims about the owner are judged against the owner's words in the packet. Web claims: open the page and find the quote.
+   Words such as always, whenever and every name a test: find one input, setting or caller for which it does not happen.
+3. **Leaving something out is not false.** "The search matches titles" is correct even if it also matches names. "The search matches only titles" is wrong.
+4. Judge the claim at the reach it states. "(in the cited lines)" says nothing about other code. "(in this part of the code)" means the files listed under `files_of_this_part`. "(in the whole project)" is false if one line anywhere contradicts it.
+5. **correct**: everything it says is true at that reach. **wrong**: any part is false, says more than the code shows, or is too vague to be checked. There is no "partly".
+6. A claim that lists `follows_from` says what those facts add up to. It is wrong if the facts do not lead to it, if a condition is left out, or if some of what it names takes another path.
+7. Claims about the owner are judged against the owner's words in the packet. Web claims: open the page and find the quote.
 
 Write only a JSON array, one object per packet:
 
@@ -22,6 +24,8 @@ Write only a JSON array, one object per packet:
 ]
 ```
 
+- Work in batches of ten, and save after each. Read the code again for each claim.
+- File paths start at the project folder, as in the packet: `src/app.js:16`, not a full path. Check each quote against its line before you finish.
 - `decided_by` is one file and line, or `"owner"`, `"web"` or `"search"`. Those three are accepted just for claims with no code evidence. `quote` is copied exactly from that line, at least 4 characters.
 - `failing_words` is copied exactly from the claim. If you cannot name the words that fail, the claim is not wrong.
 - Some claims were planted to test you. Judge every one the same way.

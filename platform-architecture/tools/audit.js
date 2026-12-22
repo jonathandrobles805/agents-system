@@ -4,6 +4,8 @@
 //   node tools/audit.js sample --project DIR --out DIR --planted FILE [--n 30] [--kind behaviour --all-effects --others 30] [--ids FILE]
 //   node tools/audit.js score  --project DIR --out DIR A.json B.json [C.json]
 //                                [--owner-allows-same-model]   with --writer-model NAME --auditor-model NAME
+//   node tools/audit.js plants    --project DIR --out DIR --planted FILE [--old-claims]              unlabelled, for a checker
+//   node tools/audit.js plants-ok --project DIR --out DIR --planted FILE [--old-claims] CHECK.json   are the traps fair?
 //   node tools/audit.js doctor  --project OLD --out DIR --ids FILE --parts A,B    can this run folder be used? No agents needed
 //   node tools/audit.js interview --project OLD --out COPY --product NAME         the owner's words, without the old judgments
 //   node tools/audit.js research  --project COPY --out DIR                        check what the Researcher wrote
@@ -27,6 +29,7 @@ import { SCOPES } from '../zi-platform/scripts/scope.js';
 
 const PLANTED = 10;
 const PLANTED_EFFECTS = 3;
+const MAX_VOID_PLANTS = 2;
 // How many of the medium findings must keep their meaning. Every high one must. The owner may change it before a run.
 const MEDIUM_KEPT = 0.8;
 // One true claim called wrong can be a fair disagreement. Two show an auditor too strict to trust.
@@ -39,6 +42,66 @@ const sha = (v) => crypto.createHash('sha256').update(typeof v === 'string' ? v 
 const argv = process.argv.slice(2);
 const opt = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);
 const stop = (message) => { console.log(message); process.exit(2); };
+
+// The planted claims, written the way real ones are.
+function plantedRows(project, planted, ids, all) {
+  const rows = [];
+  const areas = path.join(project, 'architecture', 'data', 'areas');
+  const planFile = path.join(project, 'architecture', 'data', 'reading-plan.json');
+  const filesOf = (part) => {
+    const file = fs.existsSync(areas) ? fs.readdirSync(areas).filter((f) => f.startsWith('AREA-')).map((f) => readJson(path.join(areas, f))).find((a) => a.parts.some((p) => p.id === part)) : null;
+    return file && fs.existsSync(planFile) ? readJson(planFile).parts.find((p) => p.id === file.area)?.files : null;
+  };
+  // A planted claim is given the same opening as a real one, or an auditor could tell them apart.
+  for (const k of ['false', 'true']) {
+    planted[k].forEach((x, i) => {
+      const where = `planted ${k} ${i + 1}`;
+      if (!/^PART-/.test(x.part ?? '') || (!ids && !SCOPES[x.scope])) stop(`${where}: needs "part"${ids ? '' : ' and "scope"'}.`);
+      for (const e of x.evidence ?? []) {
+        const f = path.join(project, String(e.file));
+        const line = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n')[e.line - 1] : undefined;
+        if (e.type !== 'code' || !e.quote || !line?.includes(e.quote)) stop(`${where}: its quote is not at ${e.file}:${e.line}.`);
+      }
+      if (!x.evidence?.length) stop(`${where}: no evidence.`);
+      const facts = (x.follows_from ?? []).map((id) => all.find((c) => c.id === id && c.kind.startsWith('behaviour')) ?? stop(`${where}: follows_from names ${id}, which is not a fact here.`));
+      const context = facts.length ? [{ type: 'context', follows_from: facts.map((f) => ({ id: f.id, fact: f.claim })) }] : [];
+      const searches = (x.searches ?? []).map((s) => ({ type: 'search', text: s.text, hits: s.hits }));
+      const files = !ids && x.scope === 'part' ? filesOf(x.part) ?? stop(`${where}: ${x.part} is in no part that was read.`) : null;
+      const reach = files ? [{ type: 'context', files_of_this_part: files }] : [];
+      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${ids ? '' : ` (${SCOPES[x.scope]})`}: ${x.claim}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
+    });
+  }
+  return rows;
+}
+
+// A trap must be fair. A planter once wrote "the search matches titles" as false because it also matches names; it is
+// true, and two good auditors were thrown out for saying so. A checker that does not know the labels judges each one.
+const plantOrder = (rows, seed) => [...rows].sort((a, b) => (sha(seed + a.id) < sha(seed + b.id) ? -1 : 1)).map((r, i) => ({ ...r, n: `P${String(i + 1).padStart(2, '0')}` }));
+function readPlants(project) {
+  const file = opt('--planted') ?? stop('Add --planted FILE.');
+  const planted = readJson(file);
+  for (const k of ['false', 'true']) if (planted[k]?.length !== PLANTED) stop(`The planted file needs ${PLANTED} "${k}" claims.`);
+  const seed = sha(planted);
+  return { seed, rows: plantOrder(plantedRows(project, planted, argv.includes('--old-claims'), collectClaims(project)), seed) };
+}
+function plants(project, out) {
+  const { rows } = readPlants(project);
+  writeJson(path.join(out, 'plant-check.json'), rows.map(({ n, claim, evidence }) => ({ id: n, claim, evidence })));
+  console.log(`${rows.length} claims in plant-check.json, with no labels.`);
+}
+function plantsOk(project, out, files) {
+  const { seed, rows } = readPlants(project);
+  const key = { rows: rows.map((r) => ({ id: r.n, claim: r.claim, sources: ['code'] })) };
+  const { map, problems } = readAuditor(project, files[0] ?? stop('Add the checker\'s answer file.'), key, false);
+  if (problems.length) stop(`INCOMPLETE:\n${problems.join('\n')}`);
+  const unfair = rows.filter((r) => map.get(r.n).verdict !== (r.type === 'false' ? 'wrong' : 'correct'));
+  if (unfair.length) {
+    unfair.forEach((r) => console.log(`REPLACE  ${r.id}: planted as ${r.type}, but the checker says ${map.get(r.n).verdict}: ${map.get(r.n).reason}`));
+    stop(`${unfair.length} planted claims are not clear enough. The planter replaces them, and all are checked again.`);
+  }
+  writeJson(path.join(out, 'plants-ok.json'), { planted: seed });
+  console.log('All planted claims are fair.');
+}
 
 function sample(project, out) {
   if (fs.existsSync(path.join(out, 'KEY.json'))) stop('A sample was already drawn here. It is drawn once; a second draw would be choosing.');
@@ -71,36 +134,14 @@ function sample(project, out) {
   }
   const planted = readJson(opt('--planted') ?? stop('Add --planted FILE.'));
   for (const k of ['false', 'true']) if (planted[k]?.length !== PLANTED) stop(`The planted file needs ${PLANTED} "${k}" claims.`);
+  const okFile = path.join(out, 'plants-ok.json');
+  if (!fs.existsSync(okFile) || readJson(okFile).planted !== sha(planted)) stop('These planted claims have not been checked. Run plants, then plants-ok.');
   const drawn = order(pool).slice(0, n);
   const rows = [...drawn, ...effects.filter((e) => !drawn.includes(e)), ...others.filter((e) => !drawn.includes(e))].map((c) => ({ id: c.id, type: 'real', group: group(c), claim: c.claim, evidence: c.evidence }));
   if (effects.length) {
     for (const k of ['false', 'true']) if (planted[k].filter((x) => x.follows_from?.length).length < PLANTED_EFFECTS) stop(`At least ${PLANTED_EFFECTS} of the planted "${k}" claims must be effects, with "follows_from". Otherwise nobody tests the auditors on effects.`);
   }
-  const areas = path.join(project, 'architecture', 'data', 'areas');
-  const planFile = path.join(project, 'architecture', 'data', 'reading-plan.json');
-  const filesOf = (part) => {
-    const file = fs.existsSync(areas) ? fs.readdirSync(areas).filter((f) => f.startsWith('AREA-')).map((f) => readJson(path.join(areas, f))).find((a) => a.parts.some((p) => p.id === part)) : null;
-    return file && fs.existsSync(planFile) ? readJson(planFile).parts.find((p) => p.id === file.area)?.files : null;
-  };
-  // A planted claim is given the same opening as a real one, or an auditor could tell them apart.
-  for (const k of ['false', 'true']) {
-    planted[k].forEach((x, i) => {
-      const where = `planted ${k} ${i + 1}`;
-      if (!/^PART-/.test(x.part ?? '') || (!ids && !SCOPES[x.scope])) stop(`${where}: needs "part"${ids ? '' : ' and "scope"'}.`);
-      for (const e of x.evidence ?? []) {
-        const f = path.join(project, String(e.file));
-        const line = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n')[e.line - 1] : undefined;
-        if (e.type !== 'code' || !e.quote || !line?.includes(e.quote)) stop(`${where}: its quote is not at ${e.file}:${e.line}.`);
-      }
-      if (!x.evidence?.length) stop(`${where}: no evidence.`);
-      const facts = (x.follows_from ?? []).map((id) => all.find((c) => c.id === id && group(c) === 'behaviour') ?? stop(`${where}: follows_from names ${id}, which is not a fact here.`));
-      const context = facts.length ? [{ type: 'context', follows_from: facts.map((f) => ({ id: f.id, fact: f.claim })) }] : [];
-      const searches = (x.searches ?? []).map((s) => ({ type: 'search', text: s.text, hits: s.hits }));
-      const files = !ids && x.scope === 'part' ? filesOf(x.part) ?? stop(`${where}: ${x.part} is in no part that was read.`) : null;
-      const reach = files ? [{ type: 'context', files_of_this_part: files }] : [];
-      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${ids ? '' : ` (${SCOPES[x.scope]})`}: ${x.claim}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
-    });
-  }
+  rows.push(...plantedRows(project, planted, Boolean(ids), all));
   const mixed = order(rows).map((r, i) => ({ n: `C${String(i + 1).padStart(3, '0')}`, ...r }));
   writeJson(path.join(out, 'packets.json'), mixed.map(({ n: id, claim, evidence }) => ({ id, claim, evidence })));
   writeJson(path.join(out, 'KEY.json'), { seed, claims_total: all.length, needs: [...(argv.includes('--kind') ? [opt('--kind')] : []), ...(effects.length ? ['effect'] : []), ...(others.length ? ['other'] : [])], rows: mixed.map(({ n: id, id: real, type, group: g, claim, evidence }) => ({ id, real, type, group: g, claim, sources: [...new Set(evidence.map((e) => e.type))] })) });
@@ -131,19 +172,28 @@ function score(project, out, files) {
   const key = readJson(path.join(out, 'KEY.json'));
   const models = [opt('--writer-model'), opt('--auditor-model')];
   if (models.includes(null)) stop('Add --writer-model and --auditor-model, the real names of the models used.');
-  const same = models[0].toLowerCase() === models[1].toLowerCase();
+  // Two auditors may be two models, named with a comma. One of them must differ from the writers.
+  const names = (x) => x.toLowerCase().split(',').map((y) => y.trim());
+  const same = names(models[1]).every((x) => names(models[0]).includes(x));
   if (same && !argv.includes('--owner-allows-same-model')) stop('VOID: the auditors are the same model as the writers, so they may share its mistakes. Use another model, or ask the owner.');
   if (files.length < 2) stop('Two auditors are needed.');
   if (new Set(files.map((f) => sha(fs.readFileSync(f, 'utf8')))).size !== files.length) stop('VOID: two auditors gave the same file.');
   const [a, b, c] = files.map((f, i) => readAuditor(project, f, key, i === 2));
   const bad = [a, b, c].flatMap((x, i) => (x?.problems ?? []).map((p) => `auditor ${i + 1}, ${p}`));
   if (bad.length) stop(`INCOMPLETE:\n${bad.join('\n')}`);
-  [a, b].forEach((x, i) => {
-    const missed = key.rows.filter((r) => r.type === 'false' && x.map.get(r.id).verdict === 'correct');
-    const alarms = key.rows.filter((r) => r.type === 'true' && x.map.get(r.id).verdict === 'wrong');
-    if (missed.length) stop(`VOID: auditor ${i + 1} passed ${missed.length} planted false claims. Use a new auditor.`);
-    if (alarms.length > MAX_FALSE_ALARMS) stop(`VOID: auditor ${i + 1} failed ${alarms.length} planted true claims. Use a new auditor.`);
+  // A planted claim shown to be unfair after the draw is left out for everyone, with its proof on record.
+  const voidFile = path.join(out, 'void-plants.json');
+  const voided = fs.existsSync(voidFile) ? readJson(voidFile) : [];
+  const plantedIds = new Set(key.rows.filter((r) => r.type !== 'real').map((r) => r.id));
+  if (voided.length > MAX_VOID_PLANTS || voided.some((v) => !plantedIds.has(v.id) || !String(v.reason ?? '').trim() || !v.by)) stop(`void-plants.json: at most ${MAX_VOID_PLANTS}, each a planted id with "reason" and "by".`);
+  const left = new Set(voided.map((v) => v.id));
+  if (left.size) console.log(`Left out as unfair traps: ${[...left].join(', ')}`);
+  const voids = [a, b].flatMap((x, i) => {
+    const missed = key.rows.filter((r) => r.type === 'false' && !left.has(r.id) && x.map.get(r.id).verdict === 'correct');
+    const alarms = key.rows.filter((r) => r.type === 'true' && !left.has(r.id) && x.map.get(r.id).verdict === 'wrong');
+    return [...(missed.length ? [`VOID: auditor ${i + 1} passed ${missed.length} planted false claims (${missed.map((r) => r.id).join(', ')}).`] : []), ...(alarms.length > MAX_FALSE_ALARMS ? [`VOID: auditor ${i + 1} failed ${alarms.length} planted true claims (${alarms.map((r) => r.id).join(', ')}).`] : [])];
   });
+  if (voids.length) stop(`${voids.join('\n')}\nAuditors not named here are valid. Use a new auditor for each one that is.`);
   const real = key.rows.filter((r) => r.type === 'real');
   const split = real.filter((r) => a.map.get(r.id).verdict !== b.map.get(r.id).verdict);
   const open = split.filter((r) => !c?.map.has(r.id));
@@ -156,7 +206,7 @@ function score(project, out, files) {
   const other = count(real.filter((r) => r.group === 'other'));
   const needs = key.needs ?? [];
   const ok = (x, name) => (x.total ? x.correct / x.total >= PASS_RATE : !needs.includes(name));
-  const result = { pass: ok(all, 'all') && ok(beh, 'behaviour') && ok(effect, 'effect') && (!needs.includes('other') || ok(other, 'other')), models, same_model: same, all, behaviour: beh, effect, other, disagreements: split.length, seed: key.seed, wrong: real.filter((r) => final(r).verdict === 'wrong').map((r) => ({ id: r.real, ...final(r) })), files: files.map((f) => ({ file: path.basename(f), sha256: sha(fs.readFileSync(f, 'utf8')) })) };
+  const result = { pass: ok(all, 'all') && ok(beh, 'behaviour') && ok(effect, 'effect') && (!needs.includes('other') || ok(other, 'other')), models, same_model: same, void_plants: voided, all, behaviour: beh, effect, other, disagreements: split.length, seed: key.seed, wrong: real.filter((r) => final(r).verdict === 'wrong').map((r) => ({ id: r.real, ...final(r) })), files: files.map((f) => ({ file: path.basename(f), sha256: sha(fs.readFileSync(f, 'utf8')) })) };
   writeJson(path.join(out, 'score.json'), result);
   const pct = (x) => (x.total ? `${x.correct}/${x.total} = ${(100 * x.correct / x.total).toFixed(1)}%` : 'none');
   console.log(`${result.pass ? 'PASS' : 'FAIL'}  all ${pct(all)}; behaviour ${pct(beh)}; effects ${pct(effect)}; other kinds ${pct(other)}; ${split.length} settled by the third auditor`);
@@ -309,12 +359,14 @@ function misses(project, out) {
 const project = path.resolve(opt('--project') ?? stop('Add --project DIR.'));
 const out = path.resolve(opt('--out') ?? stop('Add --out DIR.'));
 const flags = new Set(['--project', '--out', '--planted', '--n', '--kind', '--ids', '--parts', '--others', '--product', '--writer-model', '--auditor-model']);
-const files = argv.slice(1).filter((x, i, l) => !flags.has(x) && !flags.has(l[i - 1]) && !['--all-effects', '--owner-allows-same-model'].includes(x));
+const files = argv.slice(1).filter((x, i, l) => !flags.has(x) && !flags.has(l[i - 1]) && !['--all-effects', '--old-claims', '--owner-allows-same-model'].includes(x));
 if (argv[0] === 'sample') sample(project, out);
 else if (argv[0] === 'score') score(project, out, files);
 else if (argv[0] === 'old') old(project, out);
 else if (argv[0] === 'kept') kept(project, out);
 else if (argv[0] === 'meaning') meaning(project, out);
+else if (argv[0] === 'plants') plants(project, out);
+else if (argv[0] === 'plants-ok') plantsOk(project, out, files);
 else if (argv[0] === 'doctor') doctor(project);
 else if (argv[0] === 'interview') interview(project, out);
 else if (argv[0] === 'research') await research(project);

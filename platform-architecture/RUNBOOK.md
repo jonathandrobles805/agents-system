@@ -12,7 +12,7 @@ You are the **operator**. Follow this file in order. The reasons are in `IMPROVE
 6. **Every Reader, Verifier and Auditor is a fresh agent with its own context.** Give it only what this file lists. Use its real id for `--agent`.
 7. **Never regrade.** A failed score stays failed, even if you think the auditor was wrong.
 8. **Never say a step worked without its output.** If you did not run it, write "not run".
-9. **Auditors, planters, meaning agents, Miss Hunters and judges use a different model from the Readers and Verifiers.** The same model tends to make and miss the same mistakes. Log the real model name of every agent.
+9. **Use two models.** One auditor is a different model from the Readers and Verifiers, and the other is the strongest model you have; any third auditor is the different one. The same goes for the two old-finding judges, the two Miss Hunters and the two miss judges. One model tends to make and miss the same mistakes. Always use high effort. Log the real model name of every agent.
 10. **Do not raise a budget.** When it is used up, STOP.
 11. Never write the owner's yes.
 12. **The run folders are private.** Never copy them, or what they say about security holes, into this public repository. Keep `RUN-LOG.md` and every OUT folder in the private `zi-runs` repository, in a folder of its own. Never change the original run folders there.
@@ -24,8 +24,8 @@ You are the **operator**. Follow this file in order. The reasons are in `IMPROVE
 | Checkpoint | Most agents |
 |---|---|
 | 2 | 6, and 1 replacement |
-| 3 | 12: for each project a planter, 2 auditors, 1 third auditor and 2 replacements |
-| 4, each project | Readers + 6 × (batches in the first `prepare`) + 20 |
+| 3 | 14: for each project a planter, a checker, 2 auditors, 1 third auditor and 2 replacements |
+| 4, each project | Readers + 6 × (batches in the first `prepare`) + 22 |
 
 At Checkpoint 4, work the number out after the first `prepare` and log it. **If it is over 80, STOP and give the owner the number before starting any Verifier.**
 
@@ -49,7 +49,7 @@ Clone the private run folders: `git clone https://github.com/jonathandrobles805/
 ## Checkpoint 1: the scripts
 
 ```bash
-node tools/regression/run.js scripts    # want: 103 of 103 script cases passed.
+node tools/regression/run.js scripts    # want: 104 of 104 script cases passed.
 node tools/check_skill.js               # want: 0 problems
 ```
 
@@ -101,8 +101,15 @@ RUN is `ZI-RUNS/flaskbb/project` or `ZI-RUNS/linkding/project`, and the 30 ids a
 For each project, with RUN as its folder and OUT as an empty folder outside it:
 
 1. Copy `ids.json` to `OUT/ids.json`.
-2. Start one fresh agent, the **planter**. Ask it for `OUT/planted.json`: `{"false": [10], "true": [10]}`. Each item is `{"part": "PART-...", "claim", "evidence": [{"type": "code", "file", "line", "quote"}]}`, with a part id the project uses. The false ones look like the old failures: true of the cited line, but the claim's own words reach further and are false there ("the only", "every", a condition left out). Do not add the scope or the part to the claim's text; the script does that. The planter opens the code for each one and notes the proof in `OUT/planted-why.md`. It audits nothing.
-3. ```bash
+2. Start one fresh agent, the **planter**. Ask it for `OUT/planted.json`: `{"false": [10], "true": [10]}`. Each item is `{"part": "PART-...", "claim", "evidence": [{"type": "code", "file", "line", "quote"}]}`, with a part id the project uses. The false ones look like the old failures: true of the cited line, but the claim's own words reach further and are false there ("the only", "every", a condition left out). Do not add the scope or the part to the claim's text; the script does that. The planter opens the code for each one and notes the proof in `OUT/planted-why.md`. It audits nothing. **A false claim must be untrue as written, and the planter names the line that makes it untrue. Leaving something out is not enough:** "the search matches titles" is true even if it also matches names.
+3. **Check the traps.** A fresh agent of the strongest model, not the planter, gets `AUDITOR.md`, `plant-check.json` and the clean code copy of the next step, and answers as an auditor. It is not told that these are planted.
+   ```bash
+   node tools/audit.js plants --project RUN --out OUT --old-claims --planted OUT/planted.json
+   node tools/audit.js plants-ok --project RUN --out OUT --old-claims --planted OUT/planted.json CHECK.json
+   ```
+   Want `All planted claims are fair.` For each `REPLACE`, the planter writes a new one, and all are checked again. Two rounds at most, then STOP. Leave out `--old-claims` in Checkpoint 4.
+   Then draw the sample:
+   ```bash
    node tools/audit.js sample --project RUN --out OUT --ids OUT/ids.json --planted OUT/planted.json
    ```
 4. Copy the project without `architecture/`, and without any audit or report files, to a new folder. Start two fresh **Auditors**. Give each `AUDITOR.md`, `packets.json` and that copy. Never give them `KEY.json`, `planted*`, `ids.json` or the old audit.
@@ -111,6 +118,7 @@ For each project, with RUN as its folder and OUT as an empty folder outside it:
    ```
    - `INCOMPLETE` naming format problems: send that auditor only the ids and the problem text, never a hint about the verdict.
    - `INCOMPLETE` asking for a third auditor: start one with just those packets, then add its file as the third.
+   - A trap that looks unfair after the draw: do not decide it yourself. Send the owner the claim and its proof. Only traps the owner lists go in `OUT/void-plants.json`.
    - `VOID`: replace that auditor once. VOID a second time: STOP.
 
 **Pass:** a score is printed for both projects. Any score passes here: this measures the old claims with the fixed audit. The recorded 22 of 30 stays in the reports; write the new number beside it.
