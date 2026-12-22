@@ -124,7 +124,8 @@ function sample(project, out) {
     const byKind = new Map();
     for (const c of order(all.filter((x) => group(x) === 'other' && kindOf(x) !== 'owner topic'))) byKind.set(kindOf(c), [...(byKind.get(kindOf(c)) ?? []), c]);
     while (others.length < Number(opt('--others')) && [...byKind.values()].some((l) => l.length)) for (const l of byKind.values()) if (l.length && others.length < Number(opt('--others'))) others.push(l.shift());
-    if (others.length < 20) stop(`Only ${others.length} claims of other kinds; at least 20 are needed.`);
+    const least = argv.includes('--pilot') ? 10 : 20;
+    if (others.length < least) stop(`Only ${others.length} claims of other kinds; at least ${least} are needed.`);
     console.log(`Other kinds: ${[...new Set(others.map(kindOf))].map((k) => `${k} ${others.filter((c) => kindOf(c) === k).length}`).join(', ')}`);
   }
   // Old records are judged as they were. A new one must have every claim verified first.
@@ -206,7 +207,7 @@ function score(project, out, files) {
   const other = count(real.filter((r) => r.group === 'other'));
   const needs = key.needs ?? [];
   const ok = (x, name) => (x.total ? x.correct / x.total >= PASS_RATE : !needs.includes(name));
-  const result = { pass: ok(all, 'all') && ok(beh, 'behaviour') && ok(effect, 'effect') && (!needs.includes('other') || ok(other, 'other')), models, same_model: same, void_plants: voided, all, behaviour: beh, effect, other, disagreements: split.length, seed: key.seed, wrong: real.filter((r) => final(r).verdict === 'wrong').map((r) => ({ id: r.real, ...final(r) })), files: files.map((f) => ({ file: path.basename(f), sha256: sha(fs.readFileSync(f, 'utf8')) })) };
+  const result = { pass: ok(all, 'all') && ok(beh, 'behaviour') && ok(effect, 'effect') && (!needs.includes('other') || ok(other, 'other')), models, same_model: same, void_plants: voided, all, behaviour: beh, effect, other, disagreements: split.length, seed: key.seed, wrong: real.filter((r) => final(r).verdict === 'wrong').map((r) => ({ ...final(r), id: r.real, packet: r.id })), files: files.map((f) => ({ file: path.basename(f), sha256: sha(fs.readFileSync(f, 'utf8')) })) };
   writeJson(path.join(out, 'score.json'), result);
   const pct = (x) => (x.total ? `${x.correct}/${x.total} = ${(100 * x.correct / x.total).toFixed(1)}%` : 'none');
   console.log(`${result.pass ? 'PASS' : 'FAIL'}  all ${pct(all)}; behaviour ${pct(beh)}; effects ${pct(effect)}; other kinds ${pct(other)}; ${split.length} settled by the third auditor`);
@@ -359,7 +360,7 @@ function misses(project, out) {
 const project = path.resolve(opt('--project') ?? stop('Add --project DIR.'));
 const out = path.resolve(opt('--out') ?? stop('Add --out DIR.'));
 const flags = new Set(['--project', '--out', '--planted', '--n', '--kind', '--ids', '--parts', '--others', '--product', '--writer-model', '--auditor-model']);
-const files = argv.slice(1).filter((x, i, l) => !flags.has(x) && !flags.has(l[i - 1]) && !['--all-effects', '--old-claims', '--owner-allows-same-model'].includes(x));
+const files = argv.slice(1).filter((x, i, l) => !flags.has(x) && !flags.has(l[i - 1]) && !['--all-effects', '--old-claims', '--pilot', '--owner-allows-same-model'].includes(x));
 if (argv[0] === 'sample') sample(project, out);
 else if (argv[0] === 'score') score(project, out, files);
 else if (argv[0] === 'old') old(project, out);

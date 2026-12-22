@@ -26,6 +26,7 @@ You are the **operator**. Follow this file in order. The reasons are in `IMPROVE
 | 2 | 6, and 1 replacement |
 | 3 | 14: for each project a planter, a checker, 2 auditors, 1 third auditor and 2 replacements |
 | 3b | 6 |
+| 4a | 40 |
 | 4, each project | Readers + 6 × (batches in the first `prepare`) + 22 |
 
 At Checkpoint 4, work the number out after the first `prepare` and log it. **If it is over 80, STOP and give the owner the number before starting any Verifier.**
@@ -141,6 +142,28 @@ Run it once. Add the two projects together. The rules were set before any result
 | 4 or fewer | The Verifier is not the fix. STOP, and send the owner the `MISSED` lines |
 
 If it rejects more than 10 of the other 52, it is too strict: report that as well. In every case STOP here and report.
+
+## Checkpoint 4a: the pilot
+
+One small part, start to finish. It shows whether the new rules write better claims before the full Checkpoint 4 is paid for.
+
+**Part:** `AREA-bookmarks-views` of Linkding. **Most agents: 40, every attempt counted.** STOP and ask at 40.
+
+Do Checkpoint 4 with these changes:
+- Steps 1, 2, 5, 6, 7, 8 and 9 for this part only. Skip 3, 4 and 10.
+- Verifiers and the trap checker: Claude, strongest model, high effort. Reader: the same. Planter: Codex. Auditors: one Claude and one Codex. Third auditor: Codex. Old-finding judges: one of each. Agent 3 of the meaning check: Codex.
+- Step 8 uses `--others 30 --pilot`.
+- Before step 5, log the number of batches. If it is over 9, STOP and give the owner the number.
+
+The old claims of both projects scored 52 of 60 (86.7%) under this audit. The rules were set before any result:
+
+| `score`, all claims | What it means |
+|---|---|
+| 95% or more, and `meaning` prints `PASS` | The rules work on this part. Ask the owner about Checkpoint 4 on Flaskbb |
+| 87% to 94%, or `meaning` fails | Better, or not clear. Give the owner the FAIL table of Checkpoint 4 |
+| Under 87% | The rules did not help. STOP. Do not propose more rules; give the owner the FAIL table |
+
+In every case STOP here and report, with the cost in tokens and dollars for each kind of agent.
 
 ## Checkpoint 4: do the new rules work?
 

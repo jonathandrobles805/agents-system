@@ -19,7 +19,8 @@ const stop = (m) => { console.log(m); process.exit(2); };
 const project = opt('--project') ?? stop('Add --project RUN.');
 const out = opt('--out') ?? stop('Add --out OUT.');
 const dir = path.join(out, 'recheck');
-const ids = readJson(path.join(out, 'KEY.json')).rows.filter((r) => r.type === 'real').map((r) => r.real);
+const real = readJson(path.join(out, 'KEY.json')).rows.filter((r) => r.type === 'real');
+const ids = real.map((r) => r.real);
 const claims = new Map(collectClaims(project).map((c) => [c.id, c]));
 const missing = ids.filter((id) => !claims.has(id));
 if (missing.length) stop(`Not claims of this run: ${missing.join(', ')}`);
@@ -34,7 +35,12 @@ if (argv[0] === 'batches') {
   const answers = new Map(fs.readdirSync(dir).filter((f) => f.endsWith('.answer.json')).flatMap((f) => parseAnswer(fs.readFileSync(path.join(dir, f), 'utf8'))).map((a) => [a.id, a]));
   const bad = ids.filter((id) => !['supported', 'partly', 'not_supported'].includes(answers.get(id)?.verdict));
   if (bad.length) stop(`INCOMPLETE: no verdict for ${bad.join(', ')}`);
-  const wrong = new Set(readJson(path.join(out, 'score.json')).wrong.map((w) => w.id));
+  // Score files made before this was fixed name the packet (C003) in place of the claim. An id that is neither stops
+  // the count: a silent mismatch once printed "Caught 0 of 6" when the answer was 4.
+  const byPacket = new Map(real.map((r) => [r.id, r.real]));
+  const wrong = new Set(readJson(path.join(out, 'score.json')).wrong.map((w) => byPacket.get(w.id) ?? w.id));
+  const unknown = [...wrong].filter((id) => !ids.includes(id));
+  if (unknown.length) stop(`score.json names ${unknown.join(', ')}, which the audit did not sample.`);
   // A "supported" the record would refuse does not count as support, and a wrong citation alone is not a rejection.
   const refused = ids.filter((id) => answers.get(id).verdict === 'supported' && verdictProofProblem(project, claims.get(id), answers.get(id), null));
   const rejects = (id) => { const a = answers.get(id); return a.verdict !== 'supported' && a.citation_only !== true; };

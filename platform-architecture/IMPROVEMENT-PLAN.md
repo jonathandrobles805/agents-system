@@ -72,6 +72,11 @@ Not covered: effects across parts. They are left to the problems at step 1.8, an
 
 The 8 wrong claims are the best test there is of the new Verifier: Checkpoint 3b.
 
+**Checkpoint 3b, result.** The new Verifier rejected 5 of the 8, and 10 of the other 52. By the table set before, it helps but is not enough alone. `recheck.js` first printed 0 of 8: it compared packet ids with claim ids, and its test used a made-up score file. The operator found the fault and recounted by hand; the tool is fixed. Two things the numbers do not show:
+
+- One miss, REF-discourse-W2.10, may be the audit's error: the Verifier reports the disputed dates on the cited page.
+- Some of the 10 are real errors the audit passed. The public code confirms the point made against ACT-003.3 (the order is calculated only when none is sent), the SQLite connection (PostgreSQL when it is set) and the uploads connection (that module deletes files; `forum/utils.py` writes them). So 86.7% may be a little high.
+
 Still not tested before the frozen run: facts, catalog and coverage entries from the workflow Reader, and the summary.
 
 ## Audit rules (step 3)

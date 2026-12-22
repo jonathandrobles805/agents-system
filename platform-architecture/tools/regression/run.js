@@ -1557,7 +1557,12 @@ add('AU-7', 'The recheck counts what the Verifier caught, missed and rejected to
   a.checkPlants();
   a.sample();
   const real = readJson(path.join(a.out, 'KEY.json')).rows.filter((r) => r.type === 'real').map((r) => r.real);
-  writeJson(path.join(a.out, 'score.json'), { wrong: real.slice(0, 2).map((id) => ({ id })) });
+  // A real score file, from the real scorer. A made-up one hid a mismatch of ids.
+  const rows = readJson(path.join(a.out, 'KEY.json')).rows;
+  const auditor = (tag) => { const f = path.join(a.out, `${tag}.json`); writeJson(f, rows.map((r) => ({ id: r.id, verdict: r.type === 'false' || real.slice(0, 2).includes(r.real) ? 'wrong' : 'correct', failing_words: 'PART', reason: tag, decided_by: 'src/db/index.js:1', quote: 'better-sqlite3' }))); return f; };
+  a.audit('score', '--writer-model', 'one', '--auditor-model', 'two', auditor('a'), auditor('b'));
+  const scoreFile = path.join(a.out, 'score.json');
+  const named = readJson(scoreFile).wrong.map((w) => w.id).sort().join() === real.slice(0, 2).sort().join();
   const tool = (cmd) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'recheck.js'), cmd, '--project', a.project, '--out', a.out], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
   const made = tool('batches');
   const dir = path.join(a.out, 'recheck');
@@ -1567,7 +1572,13 @@ add('AU-7', 'The recheck counts what the Verifier caught, missed and rejected to
   const say = { [real[0]]: { verdict: 'partly' }, [real[1]]: { verdict: 'partly', citation_only: true }, [real[2]]: { verdict: 'not_supported' } };
   for (const f of files) writeJson(path.join(dir, f.replace('.json', '.answer.json')), readJson(path.join(dir, f)).packets.map((p) => ({ id: p.id, hash: p.hash, reason: 'r', verdict: 'supported', ...say[p.id] })));
   const done = tool('compare');
-  return { ok: made.code === 0 && !leak && early.code === 2 && done.out.includes(`Caught 1 of 2 wrong claims; rejected 1 of ${real.length - 2}`) && tool('batches').code === 2, detail: [made, early, done].map((x) => `${x.code} ${x.out.slice(-200)}`).join(' | ') };
+  const count = `Caught 1 of 2 wrong claims; rejected 1 of ${real.length - 2}`;
+  const saved = readJson(scoreFile);
+  writeJson(scoreFile, { ...saved, wrong: saved.wrong.map((w) => ({ ...w, id: w.packet })) });
+  const oldFile = tool('compare').out.includes(count);
+  writeJson(scoreFile, { ...saved, wrong: [{ id: 'C999' }] });
+  const stranger = tool('compare').code === 2;
+  return { ok: named && oldFile && stranger && made.code === 0 && !leak && early.code === 2 && done.out.includes(`Caught 1 of 2 wrong claims; rejected 1 of ${real.length - 2}`) && tool('batches').code === 2, detail: [made, early, done].map((x) => `${x.code} ${x.out.slice(-200)}`).join(' | ') };
 });
 
 async function runScripts() {
