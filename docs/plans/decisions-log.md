@@ -2,6 +2,12 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): code compared with the specialist repos
+- **Repos read:** aider, dependency-cruiser, nx, github-linguist and hmarr/codeowners.
+- **Gaps:** 8, each needing a few lines in an existing file. They fold into M3, M6, M7 and M8, and the table is in zi-map-prior-art.md.
+- **Verdict:** our architecture matches the specialists. Nothing gets rewritten and no new files are added.
+- **Calls so far:** 7 of 25.
+
 ## 2026-12-22 (later): prior art researched (owner asked "are we overcomplicating?")
 - The full analysis is in zi-map-prior-art.md.
 - **Map tools** (Aider, CodeSee, CodeViz, dependency-cruiser) compute the graph and ask nothing. Our graph part already works that way.

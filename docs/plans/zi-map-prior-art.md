@@ -39,3 +39,19 @@ Researched on 2026-12-22. The sources are linked at the end.
 - deptrac concepts: https://github.com/qossmic/deptrac/blob/2.0.x/docs/concepts.md
 - dependency-cruiser: https://github.com/sverweij/dependency-cruiser
 - CodeSee codebase maps: https://codesee.io/codebase-maps
+
+## Code comparison with the specialist repos (2026-12-22)
+We read the source of aider (repomap.py), dependency-cruiser (extract), nx (project-graph), github-linguist (generated.rb, vendor.yml) and hmarr/codeowners. Each gap below was reproduced in /tmp unless it is marked as read only. The full report is in /home/claude/rootcause/prior-art-code.md.
+
+| part | gap | fix, about how many lines | goes into |
+|---|---|---|---|
+| Risk tags (init.js:44) | A file marked `@generated` or "DO NOT EDIT" is still tagged auth. Linguist skips such files. | skip generated files, 5 | M6 |
+| Migrations (init.js:37) | `password-migration.ts` loses its other risk tags, and `db/migrate/..sessions.rb` is tagged auth | match migration folders, not words in file names, 3 | M3 |
+| Sections (ladder.js:60) | `apps/web/migrations/*.sql` stays in ui | let `.sql` folders claim data, 3 | M3 |
+| CODEOWNERS (evidence.js:610) | `**/migrations/ @dba` is ignored | match wildcard folder lines, 4 | M3 |
+| Questions (zi-map SKILL.md:17) | questions split down to single files (read only) | one question per item, 1 | M8 |
+| Workspaces (classify.js:98) | flow-style or commented pnpm lists find no packages | use the existing YAML parser, 3 | M7 |
+| Imports (packages.js:300) | a package's `main` field is ignored | 2 | M7 |
+| Nx tags (evidence.js:167) | not read (read only) | 5 | M7 |
+
+Verdict: the architecture holds. No new files and no parser swap are needed. CODEOWNERS precedence, path resolution and hub damping already match the specialists. The gaps add up to about 26 lines across existing files.
