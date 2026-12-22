@@ -2,6 +2,16 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): M2 done
+- **Tester correction:** Dokploy's `packages/server` already gets a conflict item because of its name. The silent ui pick hits units with neutral names, such as `apps/schedules`.
+- **Fix:** lib/init/evidence.js, +41 and -1. A unit whose deps point at two or more layers is weighted by how many of its own code files import each one. A winner with at least twice the runner-up becomes a proposed claim, otherwise one conflict item is raised. Docs frameworks stay as before. The builder took 2 of 3 attempts.
+- **Checks:**
+  - npm test: 474 tests, 471 passed, 0 failed.
+  - Locked tests are unchanged.
+  - Planted bugs: 2 mutants, both caught. A first sed mutated the wrong line; it was redone on the right line.
+- **Outcome:** first review list dokploy 224 -> 157, documenso 101 -> 87, outline 162 -> 162.
+- **Calls so far:** 6 of 25.
+
 ## 2026-12-22 (later): M1 done
 - **Fix:** lib/init.js applyPlacements, +3 lines. A move now carries the old owner's exclusions under the moved folder to the new owner. The builder got it on attempt 1 of 3.
 - **Checks:**

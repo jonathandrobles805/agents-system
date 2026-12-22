@@ -94,6 +94,35 @@ function hitIn(names, table) {
   return null;
 }
 
+// Every section of a table the names match, in key order, with the first name for each.
+function hitsIn(names, table) {
+  return Object.keys(table).flatMap((s) => {
+    const name = names.find((d) => matches(d, table[s]));
+    return name ? [{ section: s, dep: name }] : [];
+  });
+}
+
+// A unit whose runtime (else development) dependencies point at two or more
+// layers: each layer is weighted by how many of the unit's files import one of
+// its packages. A winner with at least twice the runner-up's files is proposed;
+// otherwise every layer that is imported is proposed and the ladder lists the conflict.
+function mixedLayers(u, codeOf, importsOf) {
+  for (const [list, dev] of [[u.deps, false], [u.devDeps, true]]) {
+    const hits = hitsIn(list, LAYERS);
+    if (!hits.length) continue;
+    // A docs framework is configured, not imported: its site stays knowledge, as before.
+    if (hits.length === 1 || hits[0].section === 'knowledge') return null;
+    const files = codeOf(u.root);
+    for (const h of hits) h.n = files.filter((f) => importsOf(f).some((im) => matches(im.spec, LAYERS[h.section]))).length;
+    const ranked = [...hits].sort((a, b) => b.n - a.n);
+    const also = (h) => hits.filter((o) => o !== h).map((o) => `${o.dep} (${o.n})`).join(', ');
+    const note = (h) => `${h.n} of ${files.length} files import ${h.section} packages such as ${h.dep}; it also ${dev ? 'develops with' : 'depends on'} ${also(h)}`;
+    if (ranked[0].n > 0 && ranked[0].n >= 2 * ranked[1].n) return [{ ...ranked[0], dev, note: note(ranked[0]) }];
+    return ranked.filter((h) => h.n > 0 || h === ranked[0]).map((h) => ({ ...h, dev, note: note(h) }));
+  }
+  return null;
+}
+
 // Runtime dependencies first, then development ones (bundled apps keep
 // everything there).
 function layerFromDeps(deps, devDeps, table) {
@@ -732,7 +761,19 @@ export function gatherEvidence(files, read) {
   const owners = readCodeowners(fileSet, read);
   const attrs = readGitattributes(fileSet.has('.gitattributes') ? read('.gitattributes') || '' : '');
   const unitClaims = [];
+  const facts = createFileReader(read);
+  // A unit's code files, without those of a unit nested inside it.
+  const codeOf = (root) => files.filter((f) => f.startsWith(`${root}/`) && CODE_EXT.test(f) && !isTestFile(f) && !units.some((o) => o.root.length > root.length && f.startsWith(`${o.root}/`)));
   for (const u of units) {
+    const mixed = mixedLayers(u, codeOf, (f) => facts(f).imports);
+    if (mixed) {
+      for (const h of mixed) {
+        const manifest = u.manifests.find((m) => lineOfText(read(m), h.dep) !== null) || u.manifests[0];
+        const text = read(manifest);
+        unitClaims.push({ path: u.root, section: h.section, tier: 3, evidence: [{ file: manifest, line: lineOfText(text, `"${h.dep}"`) ?? lineOfText(text, h.dep), note: h.note }] });
+      }
+      continue;
+    }
     const strong = layerFromDeps(u.deps, u.devDeps, LAYERS);
     const scripts = hitIn((u.scripts || []).flatMap((s) => s.split(/[\s;&|()]+/)), SCRIPT_BINS);
     const hit = strong || layerFromDeps(u.deps, u.devDeps, PACKAGE_DEPS) || (scripts && { ...scripts, script: true });
@@ -746,7 +787,6 @@ export function gatherEvidence(files, read) {
       evidence: [{ file: manifest, line: lineOfText(text, `"${hit.dep}"`) ?? lineOfText(text, hit.dep), note: `${hit.script ? 'a script runs' : hit.dev ? 'develops with' : 'depends on'} ${hit.dep}` }],
     });
   }
-  const facts = createFileReader(read);
   const importOf = (f) => {
     const imports = facts(f).imports;
     const hit = hitIn(imports.map((im) => im.spec), LAYERS);
