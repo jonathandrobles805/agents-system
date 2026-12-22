@@ -1,0 +1,8 @@
+{
+  "about": "Pinned public repos for the zi-map outcome test. Snapshots are fetched once by scripts/fetch-outcome-repos.sh; the test never uses the network.",
+  "repos": [
+    { "name": "dokploy", "url": "https://github.com/Dokploy/dokploy", "sha": "4f69559cbe51ab8b4f130b2978f2ebbb24c07ed6", "role": "fixes are made from this repo", "migrations": "apps/dokploy/drizzle" },
+    { "name": "documenso", "url": "https://github.com/documenso/documenso", "sha": "1af80278910157ec04783552cfeafd2ce017fbad", "role": "held out", "migrations": "packages/prisma/migrations" },
+    { "name": "outline", "url": "https://github.com/outline/outline", "sha": "f13e4e0d8ce420e96b98c559d3a0703ee4b212c2", "role": "held out", "migrations": "server/migrations" }
+  ]
+}

@@ -2,6 +2,18 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): Step 1 done, outcome test
+- **Pinned repos:** Dokploy at 4f69559, Documenso at 1af8027 (AGPL) and Outline at f13e4e0 (BSL 1.1). Only their SHAs are stored; no third-party code is in this repo.
+- **Test:** test/zi-map-outcome.test.js, written by an independent tester and locked in test/LOCKED. It runs in 39 seconds.
+- **Results today:**
+  - The first review list fails on all 3 repos: Dokploy 224, Documenso 101, Outline 162.
+  - Migrations filed as data fails on Dokploy (443 of 443 drizzle files not data, and untagged).
+  - Exit code, silently unowned, overlaps and determinism all pass.
+- **Overlap finding:** there are 0 overlaps at the Dokploy head. The overlaps seen in run 2 appeared at older bases, so M1 is covered by its small test only.
+- **Snapshots** have no history, so the ranker is uncalibrated in the test. That does not affect sections or the review list.
+- **CI:** .github/workflows/factory-core.yml runs the locked-test check, fetches the snapshots (cached by SHA) and runs npm test. factory-core had no CI before this. It is red until M7 by design.
+- **Suite:** 468 tests in 3.7 minutes, all passing before this work.
+
 ## 2026-12-22 (later): exact /zi-map plan
 - **Plan:** written in zi-map-tasks.md under "Execution plan".
 - **Outcome repos:** Dokploy (the fixes come from it), plus Documenso and Outline, which are held out. All three are JS/TS on different stacks, since the map extractor reads JS/TS.

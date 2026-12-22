@@ -54,7 +54,7 @@ M1 to M7 are code with script checks, so the builder and tester can use cheaper 
 - **Hermetic:** `scripts/fetch-outcome-repos.sh` clones by SHA into a cache once. CI caches that folder. The test only reads the cache and never uses the network.
 - **File:** `factory-core/test/zi-map-outcome.test.js`, with expectations per repo in `test/outcome-repos.json` (data, not code). It checks, per repo:
   1. `factory setup --json` exits 0 or 3. 3 means review items are open. It never exits 1 or 2.
-  2. Unowned files are 0.
+  2. No file is silently unowned: every file without a section is listed in a review item. (First runs show unowned folders as "needs a section" items.)
   3. Overlapping sections are 0, from `factory sections`.
   4. The first review list has 20 or fewer items.
   5. The migration folder named in the json is filed as data, with the migrations tag.

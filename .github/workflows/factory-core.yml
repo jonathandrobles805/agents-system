@@ -1,0 +1,38 @@
+name: factory-core
+
+# Script checks only, no AI cost: unit tests, the locked-test guard (G5) and the hermetic /zi-map outcome test (G9).
+on:
+  push:
+    branches: [main]
+    paths: ['factory-core/**', 'kit/skills/zi-map/**', '.github/workflows/factory-core.yml']
+  pull_request:
+    paths: ['factory-core/**', 'kit/skills/zi-map/**', '.github/workflows/factory-core.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: factory-core
+    env:
+      OUTCOME_CACHE: ${{ github.workspace }}/.outcome-cache
+      OUTCOME_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: locked tests unchanged
+        run: scripts/check-locked-tests.sh
+      - name: outcome repo snapshots (cached by pinned SHAs)
+        uses: actions/cache@v4
+        with:
+          path: .outcome-cache
+          key: outcome-${{ hashFiles('factory-core/test/outcome-repos.json') }}
+      - name: fetch snapshots if not cached
+        run: scripts/fetch-outcome-repos.sh
+      - name: unit tests and outcome test
+        run: npm test
