@@ -2,6 +2,15 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): enterprise checks added to the playbook
+These come from Google eng-practices, the Bazel test encyclopedia and Google's mutation-testing papers. Each one is folded into an existing step, so the test count stays at 8:
+- one commit per task, under 200 lines;
+- a hermetic outcome test, with SHA-pinned local snapshots and no network;
+- a determinism assertion: running setup twice gives byte-identical output;
+- planted bugs in changed code only, as the measure of test quality;
+- reviewers reject over-engineering;
+- merge through pull requests with CI required. This is pending the owner's answer.
+
 ## 2026-12-22 (later): test count, done and stop, notes
 
 - **Test count for /zi-map:** 8 tests. That is 7 small behaviour tests, one each for M1-M7 with synthetic names, plus 1 outcome test on 3 pinned public repos. The outcome test checks exit 0, unowned 0, overlaps 0, first list of 20 or fewer, and migrations filed as data. It runs in under 5 minutes and needs no AI.

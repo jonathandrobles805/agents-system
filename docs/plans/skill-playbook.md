@@ -38,6 +38,14 @@ Order the tasks so that wrong answers are fixed first, then noise, then the skil
 - **After done:** stop. Reopen only for a new real failure.
 - **Budget:** set the number of agent calls before starting. When it runs out, stop and report.
 
+## 7b. Enterprise checks (folded into the steps above, no new tests)
+- **Small changes:** one task, one commit, under 200 lines. Split anything bigger (Google eng-practices, small CLs).
+- **Hermetic outcome test:** repos are pinned by SHA and stored as local snapshots, so the test never uses the network (Bazel test encyclopedia).
+- **Deterministic:** run setup twice and check the outputs are byte-identical. This is one assertion inside the outcome test.
+- **Test quality:** measure it by planting bugs in the changed code only. A planted bug that survives means a weak test (Google incremental mutation testing). This adds no extra tests.
+- **Review for over-engineering:** the reviewer rejects code more generic than the task needs (Google eng-practices, "what to look for").
+- **Merge through pull requests:** CI is required to pass before merge, and no protected-branch bypass.
+
 ## 8. Cost
 - Script checks run in GitHub Actions at no AI cost.
 - Cheaper models do mechanical work and the stronger model builds and reviews.

@@ -37,6 +37,8 @@ Tests already in the suite:
 - Keep tests of behaviour.
 - After pruning, the suite must still catch 10 bugs planted in Steps 0-4.
 
+One more assertion in the outcome test: running setup twice gives byte-identical output. The repos are SHA-pinned local snapshots, and the test never uses the network.
+
 Order: M1 to M4 fix wrong answers, M5 to M7 cut the review list, M8 updates the skill, and M9 is the proof.
 
 M1 to M7 are code with script checks, so the builder and tester can use cheaper models and CI can run every test on each push at no AI cost.
