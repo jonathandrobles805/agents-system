@@ -532,7 +532,7 @@ const EV = {
   login: code('src/routes/auth.js', 7, 'const { email, password } = req.body;'),
   listen: code('src/server.js', 14, 'app.listen(process.env.PORT || 3000);'),
 };
-const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, scope: 'cited_lines', statement, evidence: [ev], ...extra });
+const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, scope: 'cited_lines', importance: 'low', statement, evidence: [ev], ...extra });
 function fullArea(plan, id, { drop = null, skipFile = null } = {}) {
   const part = plan.parts.find((p) => p.id === id);
   const items = [
@@ -1209,12 +1209,32 @@ add('SC-1', '"Only", "every" or "never" beyond the cited lines needs a search; a
   return { ok: expectFail(bare, 'with no search behind it') && expectFail(short, `is also at ${real[0]}`) && expectFail(invented, 'is not at src/server.js:1') && full.code === 0, detail: [bare, short, invented, full].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
 });
 
-add('SC-2', 'A claim that joins two statements, runs long, or has no scope fails', async () => {
+add('SC-2', 'A finding tells its consequence, may take several sentences, and has a scope and an importance', async () => {
   const set = (over) => (area) => Object.assign(area.behaviour[0], over);
-  const two = await shopWith(set({ statement: 'The charge throws; the order is not saved.' }));
-  const long = await shopWith(set({ statement: `The charge throws ${'and the error goes on '.repeat(12)}` }));
+  const whole = { statement: 'When Stripe answers with an error, `charge` throws. The order is saved after it, so none is written.', importance: 'high', consequence: 'A customer whose card is declined sees an error page and has no order.' };
+  const good = await shopWith(set(whole));
+  const mute = await shopWith(set({ ...whole, consequence: undefined }));
+  const level = await shopWith(set({ importance: undefined }));
+  const every = await shopWith(set({ ...whole, scope: 'file', consequence: 'Every customer loses the order when this happens.' }));
+  const long = await shopWith(set({ statement: `The charge throws ${'and the error goes on '.repeat(30)}` }));
   const none = await shopWith(set({ scope: undefined }));
-  return { ok: expectFail(two, 'more than one statement') && expectFail(long, 'One claim states one fact') && expectFail(none, 'scope'), detail: [two, long, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
+  return { ok: good.code === 0 && expectFail(mute, 'no "consequence"') && expectFail(level, 'how bad') && expectFail(every, '"every"') && expectFail(long, 'more than one finding') && expectFail(none, 'scope'), detail: [good, mute, level, every, long, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
+});
+
+add('SC-6', 'The consequence is judged with its claim and shown to the owner, the worst first', async () => {
+  const { project, plan } = await mergedShop();
+  const id = plan.parts[0].id;
+  const file = path.join(project, 'architecture', 'data', 'areas', `${id}.json`);
+  const area = readJson(file);
+  const b = area.behaviour[0];
+  area.behaviour.push({ ...b, id: b.id.replace(/-1$/, '-9'), importance: 'high', consequence: 'A declined customer has no order and sees an error page.' });
+  writeJson(file, area);
+  script('parts.js', project, 'merge');
+  const verify = await load('verify_claims.js');
+  const c = verify.collectClaims(project).find((x) => x.id === b.id.replace(/-1$/, '-9'));
+  (await load('render.js')).renderPhase1(project);
+  const page = fs.readFileSync(path.join(project, 'architecture', 'current-system-inventory.md'), 'utf8');
+  return { ok: c.claim.includes(' Consequence: A declined customer') && page.includes('Why it matters') && page.indexOf(c.id) < page.indexOf(`${b.id} `), detail: c.claim };
 });
 
 add('SC-3', 'A part\'s job, a connection or a workflow step may not claim every case', async () => {
@@ -1457,9 +1477,11 @@ add('AU-2', 'The meaning check fails when a true, high finding is lost, lists a 
   const ok = { verdict: 'kept', new_ids: [id] };
   const say = (first, ...mediums) => { writeJson(path.join(a.out, 'meaning-judged.json'), rows.slice(0, 6).map((r, i) => ({ id: r.id, ...(i === 0 ? first : mediums[i - 1] ?? ok) }))); return a.audit('meaning'); };
   const lost = { verdict: 'lost', new_ids: [], missing: 'the consequence' };
-  const two = say(ok, lost, lost);
+  const part = { verdict: 'partly', new_ids: [id], missing: 'the consequence' };
+  const two = say(ok, part, part);
+  const unseen = say(ok, lost, lost, lost);
   const [high, medium, invented] = [say(lost, ok), say(ok, lost), say({ verdict: 'kept', new_ids: ['EFF-none-1'] }, ok)];
-  return { ok: old.code === 0 && empty.code === 2 && two.code === 1 && kept.out.startsWith('6 old') && high.code === 1 && medium.code === 0 && medium.out.includes('LOST') && invented.code === 2, detail: [old, kept, high, medium, invented].map((x) => `${x.code} ${x.out.trim().slice(0, 120)}`).join(' | ') };
+  return { ok: old.code === 0 && empty.code === 2 && two.code === 1 && unseen.code === 0 && unseen.out.includes('coverage 2/5') && kept.out.startsWith('6 old') && high.code === 1 && medium.code === 0 && medium.out.includes('LOST') && invented.code === 2, detail: [old, kept, high, medium, invented].map((x) => `${x.code} ${x.out.trim().slice(0, 120)}`).join(' | ') };
 });
 
 add('AU-3', 'Missed problems: a high one that two judges confirm fails; a covered one passes; a split needs a third judge', async () => {
@@ -1553,6 +1575,24 @@ add('AU-6', 'Every voided auditor is named at once; a trap shown to be unfair is
   writeJson(path.join(a.out, 'void-plants.json'), [{ id: key.find((r) => r.type === 'real').id, reason: 'x', by: 'owner' }]);
   const real = score([], []);
   return { ok: both.out.includes('auditor 1') && both.out.includes('auditor 2') && expectFail(same, 'same model') && fair.out.includes('auditor 1') && !fair.out.includes('auditor 2') && good.code === 0 && many.code === 2 && real.code === 2, detail: [both, same, fair, good, many, real].map((x) => `${x.code} ${x.out.trim().slice(0, 130)}`).join(' | ') };
+});
+
+add('AU-8', 'A pilot judges all findings when there are 15 to 30, and wants planted claims with a consequence', async () => {
+  const a = await auditable();
+  a.area.behaviour = a.area.behaviour.slice(0, 20);
+  a.area.behaviour[0].consequence = 'A declined customer has no order and sees an error page.';
+  delete a.area.effects;
+  a.area.hosting = Array.from({ length: 12 }, (_, i) => ({ what: `Process ${i} listens on PORT`, evidence: [EV.listen] }));
+  writeJson(a.areaFile, a.area);
+  await a.closeAll();
+  const planted = (many) => writeJson(path.join(a.out, 'planted.json'), Object.fromEntries(['false', 'true'].map((k) => [k, a.plant(k[0], 0).map((x, i) => (i < many ? { ...x, consequence: 'Something breaks for the customer.' } : x))])));
+  const run = (...more) => a.audit('sample', '--kind', 'behaviour', '--n', '30', '--others', '30', ...more, '--planted', path.join(a.out, 'planted.json'));
+  planted(0); a.checkPlants();
+  const mute = run('--pilot');
+  planted(5); a.checkPlants();
+  const full = run();
+  const pilot = run('--pilot');
+  return { ok: expectFail(mute, 'need a "consequence"') && expectFail(full, '30 are needed') && pilot.code === 0 && pilot.out.includes('20 claims of 20'), detail: [mute, full, pilot].map((x) => `${x.code} ${x.out.trim().slice(0, 160)}`).join(' | ') };
 });
 
 add('AU-7', 'The recheck counts what the Verifier caught, missed and rejected too much, and leaks no audit result', async () => {

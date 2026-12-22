@@ -31,6 +31,7 @@ Judge every packet on its own. Never let one packet's claim or evidence decide a
    - **partly**: some of the claim holds, some does not, or it says more than the evidence shows. Also **partly** when the claim is true but the cited lines do not show it: name the line that does, so it can be cited correctly
    - **not_supported**: the evidence does not show the claim, or the code contradicts it
    **Judge the claim at the reach it states.** "(in the cited lines)" claims nothing about the rest of the project, so code elsewhere does not make it wrong. "(in this part of the code)" means the files listed under `files_of_this_part`. "(in the whole project)" is wrong if one line anywhere contradicts it. A claim with no stated reach is judged on its plain words. Never mark a claim down for something it does not say.
+   **Judge each step.** A finding may hold several steps, a condition and a consequence. Check every one against the code, and ask if the consequence really follows. All of it must hold. But judge what it says, not how much it says: a detail it leaves out is not an error, unless the claim is untrue without it, as with a missing condition.
    When you answer **partly** or **not_supported**, quote the exact words of the claim that fail, and the code that contradicts them.
    Evidence of type `search` shows what the writer looked for and where it was found. Ask whether that text would really find a counterexample, and search for the other ways the same thing could be written.
 4. Owner evidence: the claim is supported only if the owner's words say it. A hedged answer ("I think", "fairly sure", "my engineer would know") supports an assumption, not a fact: filed as a fact, it is **not_supported**. A bare "yes" supports only what the question itself asked. Do not ask code to prove what the owner said about their users, plans or team.
@@ -72,6 +73,8 @@ Write only a JSON array, one object per packet, in the same order:
 - `searched`: the exact texts you looked for to prove the claim wrong, and `found`, the number of lines that have each one in the whole project. The search is plain text, and capital letters count. It is run again by a script: saying 0 when there are matches, or the reverse, is refused.
 
 A claim that rests on the owner's words or a web page needs neither.
+
+For **partly**, end the reason with `Fix:` and the smallest change of words that would make the claim true. Prefer adding a condition to deleting the point: a claim cut down to nothing helps nobody.
 
 `verdict` is `supported`, `partly` or `not_supported`. `decided_by` is the file and line that decided it, as `path/to/file.js:42`, or `null` for owner evidence. `hash` is copied exactly from the packet you judged: it ties your verdict to the exact wording and evidence you saw, so a verdict can never be attached to a claim that changed after you judged it. A verdict without it is refused.
 

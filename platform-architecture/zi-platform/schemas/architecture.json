@@ -662,6 +662,19 @@
               }
             }
           }
+        },
+        "importance": {
+          "description": "How bad the consequence is. Required unless none or unknown is true.",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "consequence": {
+          "description": "What goes wrong, for whom or what, and when. Required for high and medium. Judged as part of the claim.",
+          "type": "string",
+          "minLength": 30
         }
       }
     },

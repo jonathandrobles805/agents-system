@@ -2,7 +2,7 @@
 
 Written 2026-12-21. The other agent follows `RUNBOOK.md`. Approved to start by the owner the same day ("we can start implementing"). Goes with PLAN.md, stage 2.
 
-**Read `LESSONS.md` first.** The first pilot failed: its claims were correct, but their meaning was lost. The writing rules of steps 2 and 2b will be changed.
+**Read `LESSONS.md` first.** The first pilot failed: its claims were correct, but their meaning was lost. The rules changed on 2026-12-21: one finding now holds what happens, when, how bad it is and its consequence, in several sentences if needed. The 220-character limit, the one-sentence rule and the need for separate effects are gone. Scope, searches and the stricter Verifier stay. Where the text below speaks of short facts and effects, it describes the first pilot. Effects remain in the code, unused, until the second pilot is judged.
 
 ## The problem
 

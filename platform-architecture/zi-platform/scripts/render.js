@@ -78,8 +78,9 @@ function inventory(today, map) {
   if (today.behaviour?.length) {
     const titles = { outside_call_failure: 'When an outside call fails', fakeable_input: 'What a caller can fake', surviving_state: 'State that outlives a request', never_deleted: 'What is never deleted' };
     for (const [kind, title] of Object.entries(titles)) {
-      const rows = today.behaviour.filter((b) => b.kind === kind && !b.none);
-      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'What happens', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), `${b.unknown ? '(unknown) ' : ''}${b.statement}${SCOPES[b.scope] ? ` (${SCOPES[b.scope]})` : ''}`, proof(withFixes(b.id, b.evidence)), verified(b.id)]))}`;
+      const rank = (b) => ['high', 'medium', 'low', undefined].indexOf(b.importance);
+      const rows = today.behaviour.filter((b) => b.kind === kind && !b.none).sort((a, b) => rank(a) - rank(b));
+      if (rows.length) out += `\n## ${title}\n\n${table(['ID', 'Part', 'How bad', 'What happens', 'Why it matters', 'Proof', 'Verified'], rows.map((b) => [b.id, name(b.part), b.importance ?? '-', `${b.unknown ? '(unknown) ' : ''}${b.statement}${SCOPES[b.scope] ? ` (${SCOPES[b.scope]})` : ''}`, b.consequence ?? '-', proof(withFixes(b.id, b.evidence)), verified(b.id)]))}`;
     }
   }
   if (today.workflows_absent?.length) {

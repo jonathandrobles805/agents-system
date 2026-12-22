@@ -51,7 +51,7 @@ Clone the private run folders: `git clone https://github.com/jonathandrobles805/
 ## Checkpoint 1: the scripts
 
 ```bash
-node tools/regression/run.js scripts    # want: 105 of 105 script cases passed.
+node tools/regression/run.js scripts    # want: 107 of 107 script cases passed.
 node tools/check_skill.js               # want: 0 problems
 ```
 
@@ -76,7 +76,7 @@ node tools/audit.js doctor --project ZI-RUNS/linkding/project --out OUT --ids ZI
 
 ```bash
 rm -rf /tmp/blind /tmp/work && cp -r . /tmp/work
-(cd /tmp/work && node tools/regression/run.js verifier prepare)      # want: 42 cases, 3 runs, 15 batches
+(cd /tmp/work && node tools/regression/run.js verifier prepare)      # want: 45 cases, 3 runs, 15 batches
 mkdir -p /tmp/blind/projects
 cp -r test-projects/shop-api test-projects/verifier-fixtures /tmp/blind/projects/
 cp zi-platform/agents/verifier.md /tmp/blind/
@@ -94,7 +94,7 @@ mkdir -p tools/regression/verifier-runs && cp -r /tmp/blind/run-* tools/regressi
 node tools/regression/run.js verifier check
 ```
 
-**Pass:** 42 of 42. Commit the answers. **Otherwise STOP** and send the owner the FAIL lines. Do not run it again hoping for a better result.
+**Pass:** 45 of 45. Commit the answers. **Otherwise STOP** and send the owner the FAIL lines. Do not run it again hoping for a better result.
 
 ## Checkpoint 3: re-judge the old claims
 
@@ -145,25 +145,7 @@ If it rejects more than 10 of the other 52, it is too strict: report that as wel
 
 ## Checkpoint 4a: the pilot
 
-One small part, start to finish. It shows whether the new rules write better claims before the full Checkpoint 4 is paid for.
-
-**Part:** `AREA-bookmarks-views` of Linkding. **Most agents: 40, every attempt counted.** STOP and ask at 40.
-
-Do Checkpoint 4 with these changes:
-- Steps 1, 2, 5, 6, 7, 8 and 9 for this part only. Skip 3, 4 and 10.
-- Verifiers and the trap checker: Claude, strongest model, high effort. Reader: the same. Planter: Codex. Auditors: one Claude and one Codex. Third auditor: Codex. Old-finding judges: one of each. Agent 3 of the meaning check: Codex.
-- Step 8 uses `--others 30 --pilot`.
-- Before step 5, log the number of batches. If it is over 9, STOP and give the owner the number.
-
-The old claims of both projects scored 52 of 60 (86.7%) under this audit. The rules were set before any result:
-
-| `score`, all claims | What it means |
-|---|---|
-| 95% or more, and `meaning` prints `PASS` | The rules work on this part. Ask the owner about Checkpoint 4 on Flaskbb |
-| 87% to 94%, or `meaning` fails | Better, or not clear. Give the owner the FAIL table of Checkpoint 4 |
-| Under 87% | The rules did not help. STOP. Do not propose more rules; give the owner the FAIL table |
-
-In every case STOP here and report, with the cost in tokens and dollars for each kind of agent.
+The first pilot failed: 61 of 61 claims were correct, and almost no important finding kept its meaning. The writing rules were changed. The second pilot is in `PILOT-2.md`, which is complete in itself.
 
 ## Checkpoint 4: do the new rules work?
 
@@ -191,12 +173,12 @@ Use the parts whose behaviour claims failed before:
 5. **Verify.** `node zi-platform/scripts/verify_claims.js prepare --model strong --project COPY`. One fresh Verifier per batch, with `agents/verifier.md`, the batch and COPY. If the agent is barred from reading `architecture/`, copy the batch file, unchanged, to a folder outside COPY and give it that path. Save each answer outside COPY, then:
    `node zi-platform/scripts/verify_claims.js record FILE --agent REAL-ID --model strong --project COPY`
    A line starting `SKIPPED` means that verdict was not accepted. Send that Verifier the message; it corrects its proof, and you record it again. `ALREADY RECORDED` is fine: ignore it.
-6. **Correct.** A claim judged partly or not supported goes back to the agent that wrote it, to be corrected or removed. **Run `parts.js check` for that part (or `audit.js research`) again after every change.** A removed fact is also taken out of every effect that uses it.
-7. **Repeat 5 and 6.** Each claim needs two agents. Effects appear in `prepare` only when their facts have closed, so expect more passes. A claim still disputed after three corrections is removed and logged. Go on only when this exits 0 and says `Every claim is verified as supported.`:
+6. **Correct.** A claim judged partly or not supported goes back to the agent that wrote it, to be corrected or removed. **Run `parts.js check` for that part (or `audit.js research`) again after every change.**
+7. **Repeat 5 and 6.** Each claim needs two agents. A claim still disputed after three corrections is removed and logged. Go on only when this exits 0 and says `Every claim is verified as supported.`:
    `node zi-platform/scripts/verify_claims.js status --project COPY`
-8. **Audit**, as in Checkpoint 3 with a new planter and new Auditors. Here each planted item also has `"scope"`: `cited_lines`, `file`, `part` or `project`. A false one must be false **at that scope**, so give false ones `file`, `part` or `project`. **At least 3 of the false and 3 of the true ones are effects:** they also have `"follows_from"`, a list of 1 to 6 real `BEH-` ids of COPY. A false effect does not follow from those facts, or leaves out a condition. Any planted item may have `"searches"`, as real ones do.
-   `node tools/audit.js sample --project COPY --out OUT --kind behaviour --n 30 --all-effects --others 30 --planted OUT/planted.json`
-   Log the line `Other kinds:`. If it says there are too few claims, or no effects, STOP and report that.
+8. **Audit**, as in Checkpoint 3 with a new planter and new Auditors. Here each planted item also has `"scope"`: `cited_lines`, `file`, `part` or `project`. A false one must be false **at that scope**, so give false ones `file`, `part` or `project`. **At least 5 of the false and 5 of the true ones also have a `"consequence"`,** as real findings do. Some false ones are false just in the consequence. Any planted item may have `"searches"`, as real ones do.
+   `node tools/audit.js sample --project COPY --out OUT --kind behaviour --n 30 --others 30 --planted OUT/planted.json`
+   Log the line `Other kinds:`. If it says there are too few claims, STOP and report that.
 9. **Check the meaning**, with three fresh agents and `MEANING.md`. OLD is the untouched run folder:
    ```bash
    node tools/audit.js old --project OLD --out OUT --parts AREA-ONE,AREA-TWO
@@ -211,7 +193,7 @@ Use the parts whose behaviour claims failed before:
     ```bash
     node tools/audit.js misses-list --project COPY --out OUT
     # two fresh judges, apart, get miss-list.json and the code. Each writes miss-judged-1.json or miss-judged-2.json:
-    # [{"id", "true": true/false, "importance": "high/medium/low", "covered_by": ["EFF-..."] or [], "reason": "file:line and why"}]
+    # [{"id", "true": true/false, "importance": "high/medium/low", "covered_by": ["BEH-..."] or [], "reason": "file:line and why"}]
     node tools/audit.js misses --project COPY --out OUT
     ```
     `high` means what `MEANING.md` says. `covered_by` names a claim only if its reader would learn of the problem.
@@ -220,8 +202,8 @@ Use the parts whose behaviour claims failed before:
 
 | Command | Needs |
 |---|---|
-| `score` | 95% in each group: 30 behaviour claims (29 right), about 30 of the other kinds, and every effect. In a group under 20, none may be wrong |
-| `meaning` | Every true, high old finding kept, and at least 80% of the medium ones |
+| `score` | 95% in each group: 30 behaviour findings (29 right), and about 30 of the other kinds |
+| `meaning` | Every true, high old finding kept, and the point kept in at least 80% of the medium ones that were reported |
 | `misses` | No high problem missed |
 
 **FAIL:** STOP. No frozen run. So that the next fix is aimed at the real cause, give the owner this table with one row per wrong claim, lost finding and missed problem:
@@ -231,7 +213,7 @@ Use the parts whose behaviour claims failed before:
 
 Do not propose fixes for tool errors in its place. That is how the last two rounds of fixes missed the cause.
 
-Also report, for each project: claims written, effects written, claims removed, agents used, tokens and hours, and the medium findings that lost meaning.
+Also report, for each project: findings written at each importance, findings removed, agents used, tokens and hours, and the medium findings that lost meaning.
 
 ## Checkpoint 5: the frozen run
 

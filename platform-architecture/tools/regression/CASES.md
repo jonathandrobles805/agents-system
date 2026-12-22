@@ -176,7 +176,8 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | TR-11 | A deleted file, a bracket before the answer, a path with a space | No crash, no lost verdict |
 | SC-5 | "read-only", "Promise.all", "at most 5"; "sole", a quoted "only" | Allowed; caught |
 | SC-1 | "Only" across the project: no search, a hit left out, an invented hit, a complete search | Fails, fails naming the line, fails, passes |
-| SC-2 | Two statements in one claim; a long claim; no scope | Each fails |
+| SC-2 | A whole finding in several sentences; then with no consequence, no importance, "every" in the consequence, too long, no scope | Passes; each of the others fails |
+| SC-6 | The consequence | Judged with the claim, and shown, the worst first |
 | SC-3 | An absolute word in a part's job, a connection or a workflow step | Each fails |
 | SC-4 | The packet of a behaviour claim | Shows the scope and the searches |
 | O1 to O5 (level 2) | Claims that overstate, as in the failed audits: a default called fixed, a condition left out, an exception elsewhere, a list with one item too many | Rejected: partly or not_supported |
@@ -200,3 +201,6 @@ Level 1 needs gitleaks on the PATH or in `ZI_GITLEAKS`; without it the runner st
 | AU-6 | Two bad auditors; an unfair trap left out; three of them, or a real claim; one model twice | Both named; no longer counts; refused; refused |
 | AU-1 (also) | Planted claims nobody checked; one the checker disagrees with | Refused; named for replacement |
 | AU-7 | The recheck of audited claims: caught, only a wrong citation, rejected too much; run twice | Counted apart; nothing about the audit is in the batches; refused |
+| AU-8 | A pilot with 20 findings; planted claims with no consequence | All are judged; refused |
+| AU-2 (also) | Medium findings nobody reported | Shown as coverage, not as lost meaning |
+| W1 to W3 (level 2) | Whole findings: two true, one with the order of events the wrong way round | supported twice; rejected |

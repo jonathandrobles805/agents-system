@@ -11,7 +11,6 @@
     "data",
     "hosting",
     "behaviour",
-    "effects",
     "notes"
   ],
   "additionalProperties": false,
@@ -100,7 +99,7 @@
       "items": {
         "$ref": "architecture.json#/$defs/effect"
       },
-      "description": "May be empty when nothing in the part has a high or medium consequence."
+      "description": "Optional, for what several answers add up to together. Most parts need none."
     }
   }
 }

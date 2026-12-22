@@ -14,8 +14,7 @@ It gives you two paths: the **project folder** and the **skill folder**. Every c
 - Rules you never break
 - Part mode
 - The four questions
-- Say only what you proved
-- Say what it means
+- Tell the whole finding, and prove it
 - Workflow mode
 - Writing evidence
 - Before you finish
@@ -45,7 +44,6 @@ Write `architecture/data/areas/<PART-ID>.json`, in the format of `schemas/area.j
 | `data` | Each table or collection your part defines, its fields, the part that stores it, and `private: true` for personal or payment data |
 | `hosting` | How and where your part runs, if it says (Dockerfiles, CI, deploy config) |
 | `behaviour` | Your answers to the four questions below |
-| `effects` | What those answers add up to, and why it matters. See "Say what it means" |
 | `notes` | `guesses`, `conflicts`, `problems_seen` and `ask_owner`, as below |
 
 Every part, data item and hosting item needs at least one code evidence item. The formats of parts, connections, data and hosting are in `schemas/architecture.json`.
@@ -72,13 +70,17 @@ Answer each for your part. These are where systems fail quietly, so they cannot 
 | `surviving_state` | Everything that lives longer than one request: sessions, tokens, caches, in-memory maps or globals, queues, locks, connection pools, files. How long does it live, what ends it, and what happens on restart or with two copies of the server running? |
 | `never_deleted` | Everything your part stores: is it ever deleted or expired? What does "delete" really remove (a flag, some tables, all copies)? Look for TTLs, retention settings, cleanup jobs, soft deletes, and copies in other stores |
 
-One item per finding:
+One item per finding, and the item tells **all** of it:
 
 ```json
-{ "id": "BEH-src-lib-1", "part": "PART-kafka", "kind": "outside_call_failure",
-  "scope": "cited_lines",
-  "statement": "When the first connection to Kafka fails, `producer` is set to null.",
-  "evidence": [{ "type": "code", "file": "src/lib/kafka.ts", "line": 81, "quote": "producer = null;" }] }
+{ "id": "BEH-src-lib-1", "part": "PART-kafka", "kind": "outside_call_failure", "scope": "file", "importance": "high",
+  "statement": "When the first `connect()` to Kafka throws, `producer` stays unset, and later calls return early because `kafka` is already set. `sendMessage` catches the error, logs it and returns an empty list.",
+  "consequence": "After one failed first connection, messages passed to `sendMessage` are lost until the process restarts, and its callers see no error.",
+  "evidence": [
+    { "type": "code", "file": "src/lib/kafka.ts", "line": 81, "quote": "producer = null;" },
+    { "type": "code", "file": "src/lib/kafka.ts", "line": 58, "quote": "if (kafka) return;" },
+    { "type": "code", "file": "src/lib/kafka.ts", "line": 104, "quote": "return [];" }
+  ] }
 ```
 
 - `id` is `BEH-` plus your part's id without `AREA-`, a dash and a number.
@@ -87,16 +89,21 @@ One item per finding:
 - If the code cannot settle it (the call goes to a service outside this repository), write the item with `"unknown": true` and say what is unknown.
 - Be specific: name the call, the field or the store, and what really happens. "Errors are handled" is not an answer.
 
-## Say only what you proved
+## Tell the whole finding, and prove it
 
-Independent audits failed about one claim in four. Nearly all of those were true of the lines they cited and false a little further away: a second caller, a second config file, a script that does the same thing. You read one part of the code, so you cannot know what the rest does unless you search it.
+A record fails in two ways. Old ones said more than the code showed ("only", "every", a condition left out), and one claim in seven was wrong. The next version was cut down to bare facts: every claim was correct, and almost no important finding could still be understood. Do neither.
 
-1. **One claim, one fact.** One sentence, at most 220 characters, no semicolon. If half of a claim is wrong, the audit counts all of it as wrong. What the facts add up to goes in `effects`, below.
-2. **Give every behaviour answer a `scope`:** how far you checked. It is shown to the Verifier and the auditor, who judge the claim at that reach.
+1. **Say what happens, when, and why it matters.**
+   - `statement`: what the code does, in at most 600 characters, with the **condition** it depends on ("when `order` is None", "unless Redis is set", "in the default setup"). Use as many sentences as it takes. Facts that only make sense together stay together.
+   - `importance`: **high** is data lost or exposed, money wrong, someone gaining access, or the system stopping. **medium** is wrong results, a feature failing or slowing, or a failure nobody notices. **low** is the rest.
+   - `consequence`, for high and medium: what goes wrong, for whom or what, and when, in at most 400 characters. A reader who sees only this line must understand the problem. "`producer` is null" is not a consequence; "messages are lost until the restart" is.
+   - Each step needs its own evidence. Cite every line the finding rests on, not one.
+   - Two findings with different consequences are two items. One finding is never split into its sentences.
+2. **Give every behaviour answer a `scope`:** how far you checked. It covers the statement and the consequence. It is shown to the Verifier and the auditor, who judge the claim at that reach.
 
    | `scope` | The claim is about |
    |---|---|
-   | `cited_lines` | Just the lines you quote. Use this unless you need more |
+   | `cited_lines` | Just the lines you quote |
    | `file` | The files you cite, read in full |
    | `part` | Every file of your part |
    | `project` | The whole project |
@@ -107,48 +114,24 @@ Independent audits failed about one claim in four. Nearly all of those were true
 
    It prints a `searches` entry with every line that has that text. **Open each of those lines.** Then either the claim holds and you add the entry, or you found the exception and you correct the claim. The check runs the search again and fails if a line is missing.
 4. **Do not blur a claim to get past the check.** "Some errors may be handled" says nothing, and the audit counts a claim that says nothing as wrong. Name the function, the value and the result, for the lines you read.
-5. **A part's `job`, a connection's `what`, hosting and workflow steps** say what the cited lines show. They may not use those words at all.
+5. **When a finding is sent back, repair it.** Change the words that fail: add the missing condition, name what is affected, or correct the fact. Keep the rest, and keep the consequence unless it was the part that was wrong. Remove a finding only when nothing true and useful is left, and say so in `notes`.
+6. **A part's `job`, a connection's `what`, hosting and workflow steps** say what the cited lines show. They may not use those words at all.
 
 | Fails its audit | Holds |
 |---|---|
-| "The only place volumes are removed is cleanup.sh." (the developer docs also say `down -v`) | "`cleanup.sh` removes the volumes." with `cited_lines` |
+| "The only place volumes are removed is cleanup.sh." (the developer docs also say `down -v`) | "`cleanup.sh` removes the volumes, and so does the `down -v` in the developer docs." with both lines cited |
 | "Orders are never deleted." | "No code runs `DELETE FROM orders`." with `project` and that search |
-| "The next order value is calculated for each bundle." (only when none was sent) | "When `order` is None, the next value is calculated." with `cited_lines` |
+| "The next order value is calculated for each bundle." (only when none was sent) | "When no `order` is sent, the next value is calculated; a sent value is used as it is." |
 
 ```json
-{ "id": "BEH-src-orders-2", "part": "PART-orders-api", "kind": "never_deleted", "scope": "project",
-  "statement": "No code runs `DELETE FROM orders`.",
-  "searches": [{ "text": "DELETE FROM orders", "hits": [] }],
+{ "id": "BEH-src-orders-2", "part": "PART-orders-api", "kind": "never_deleted", "scope": "project", "importance": "medium",
+  "statement": "No code runs `DELETE FROM orders`, and no job expires old rows.",
+  "consequence": "The orders table, with customers' addresses, grows for as long as the shop runs.",
+  "searches": [{ "text": "DELETE FROM orders", "hits": [] }, { "text": "cron", "hits": [] }],
   "evidence": [{ "type": "code", "file": "src/db/schema.sql", "line": 14, "quote": "CREATE TABLE orders (" }] }
 ```
 
 A search that finds nothing proves only that the text is absent. If the same thing can be written another way (an ORM's `.delete(`, a different client), search for that too.
-
-## Say what it means
-
-Short facts are easy to prove and easy to miss the point of. When your facts lead to a **high or medium** consequence, write an effect: what goes wrong, for which data, users or function, and when.
-
-- **high**: data lost or exposed, money wrong, someone gets access they should not have, or the system stops.
-- **medium**: wrong results, a feature that fails or slows down, or a failure nobody would notice.
-
-Nothing at that level? Leave `effects` as `[]`. Do not invent one.
-
-```json
-"behaviour": [
-  { "id": "BEH-src-lib-1", "part": "PART-kafka", "kind": "outside_call_failure", "scope": "cited_lines", "statement": "When `connect()` throws, `producer` stays unset.", "evidence": [ ... ] },
-  { "id": "BEH-src-lib-2", "part": "PART-kafka", "kind": "outside_call_failure", "scope": "file", "statement": "`sendMessage` catches the send error, logs it and returns an empty list.", "evidence": [ ... ] },
-  { "id": "BEH-src-lib-3", "part": "PART-kafka", "kind": "surviving_state", "scope": "file", "statement": "`connect()` returns early once `kafka` is set.", "evidence": [ ... ] }
-],
-"effects": [
-  { "id": "EFF-src-lib-1", "part": "PART-kafka", "scope": "file", "importance": "high", "follows_from": ["BEH-src-lib-1", "BEH-src-lib-2", "BEH-src-lib-3"],
-    "statement": "After one failed first connection, messages passed to `sendMessage` are lost until the process restarts, and its callers see no error." }
-]
-```
-
-- **It must follow from its facts**, with nothing added. If you need another step, prove it as a fact first. Keep its condition ("after one failed first connection").
-- **Name what is affected** (`sendMessage`), not "events" or "the system": data that takes another path is where such sentences turn false.
-- Its `scope` may not be wider than its widest fact, and it may not use only, every, never and the like. "No" is allowed ("has no order").
-- At most 300 characters. `follows_from` holds 1 to 6 ids from your own part.
 
 ## Workflow mode
 

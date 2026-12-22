@@ -23,8 +23,10 @@ export const SCOPES = { cited_lines: 'in the cited lines', file: 'in the cited f
 // Words that claim something about every case. "most" is here because it claims a count nobody made.
 const ABSOLUTE = /\b(only|solely|every|everything|everyone|everywhere|never|always|all|any|anything|anyone|anywhere|each|entire|entirely|no|none|nothing|nobody|nowhere|most|sole|exclusively)\b/gi;
 
-// One fact per claim. Long claims joined several facts, and one wrong half made the whole claim wrong.
-const MAX_STATEMENT = 220;
+// Long enough for what happens, when, and why. A limit of 220 and one sentence made claims true and empty: in the first
+// pilot 61 of 61 were correct, and 2 of 45 important findings kept their meaning.
+const MAX_STATEMENT = 600;
+const MAX_CONSEQUENCE = 400;
 // More hits than this were not read one by one; the claim needs a narrower text or a narrower scope.
 const MAX_HITS = 40;
 const MIN_SEARCH = 3;
@@ -69,10 +71,15 @@ export function behaviourScopeProblems(project, b, partFiles) {
   const problems = [];
   const text = String(b.statement ?? '');
   if (!SCOPES[b.scope]) return [`${b.id}: "scope" must be one of ${Object.keys(SCOPES).join(', ')}.`];
-  if (text.length > MAX_STATEMENT) problems.push(`${b.id}: ${text.length} characters. One claim states one fact, in at most ${MAX_STATEMENT}. Split it.`);
-  const prose = withoutCode(text).replace(/\b(e\.g|i\.e|etc|vs)\./gi, '$1');
-  if (/;\s/.test(prose) || /[.!?]\s+[A-Z]/.test(prose)) problems.push(`${b.id}: joins more than one statement. Split it into one claim each.`);
-  const words = absoluteWords(text);
+  const consequence = String(b.consequence ?? '');
+  if (text.length > MAX_STATEMENT) problems.push(`${b.id}: ${text.length} characters, more than ${MAX_STATEMENT}. This holds more than one finding. Split it by finding, not by sentence.`);
+  if (consequence.length > MAX_CONSEQUENCE) problems.push(`${b.id}: the consequence has ${consequence.length} characters, more than ${MAX_CONSEQUENCE}.`);
+  if (!b.none && !b.unknown) {
+    if (!b.importance) problems.push(`${b.id}: say how bad it is, in "importance": high, medium or low.`);
+    if (['high', 'medium'].includes(b.importance) && !consequence.trim()) problems.push(`${b.id}: ${b.importance}, but no "consequence". Say what goes wrong, for whom or what, and when.`);
+  }
+  // "no" is how a loss is described ("has no order"), so in a consequence it is left to the Verifier.
+  const words = [...new Set([...absoluteWords(text), ...absoluteWords(consequence).filter((w) => !['no', 'none'].includes(w))])];
   const searches = b.searches ?? [];
   if ((words.length || b.none) && b.scope !== 'cited_lines' && !searches.length) {
     problems.push(`${b.id}: ${words.length ? `says "${words.join('", "')}"` : 'says there is none'} ${SCOPES[b.scope]}, with no search behind it. Remove the word, narrow the scope, or add "searches" (scope.js search prints the entry).`);

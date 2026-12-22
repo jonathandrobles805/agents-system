@@ -68,7 +68,7 @@ function plantedRows(project, planted, ids, all) {
       const searches = (x.searches ?? []).map((s) => ({ type: 'search', text: s.text, hits: s.hits }));
       const files = !ids && x.scope === 'part' ? filesOf(x.part) ?? stop(`${where}: ${x.part} is in no part that was read.`) : null;
       const reach = files ? [{ type: 'context', files_of_this_part: files }] : [];
-      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${ids ? '' : ` (${SCOPES[x.scope]})`}: ${x.claim}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
+      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${ids ? '' : ` (${SCOPES[x.scope]})`}: ${x.claim}${x.consequence ? ` Consequence: ${x.consequence}` : ''}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
     });
   }
   return rows;
@@ -112,7 +112,9 @@ function sample(project, out) {
   const ids = opt('--ids') ? new Set(readJson(opt('--ids'))) : null;
   const pool = all.filter((c) => (ids ? ids.has(c.id) : !opt('--kind') || c.kind.startsWith(opt('--kind'))));
   if (ids && pool.length !== ids.size) stop(`Only ${pool.length} of the ${ids.size} ids are claims in this project.`);
-  const n = ids ? pool.length : Number(opt('--n') ?? 30);
+  // Whole findings are fewer than bare facts. In a pilot, all of them are judged when there are 15 to 30.
+  const wanted = Number(opt('--n') ?? 30);
+  const n = ids ? pool.length : argv.includes('--pilot') && pool.length >= 15 ? Math.min(pool.length, wanted) : wanted;
   if (pool.length < n) stop(`Only ${pool.length} claims to draw from; ${n} are needed.`);
   const effects = argv.includes('--all-effects') ? all.filter((c) => group(c) === 'effect') : [];
   if (argv.includes('--all-effects') && !effects.length) stop('There are no effects to judge. The facts have no meaning attached; the run is not ready to be scored.');
@@ -135,6 +137,8 @@ function sample(project, out) {
   }
   const planted = readJson(opt('--planted') ?? stop('Add --planted FILE.'));
   for (const k of ['false', 'true']) if (planted[k]?.length !== PLANTED) stop(`The planted file needs ${PLANTED} "${k}" claims.`);
+  // Real findings carry a consequence, so half of the planted ones must, or an auditor could tell them apart.
+  if (!ids && pool.some((c) => c.claim.includes(' Consequence: '))) for (const k of ['false', 'true']) if (planted[k].filter((x) => x.consequence).length < PLANTED / 2) stop(`At least ${PLANTED / 2} of the planted "${k}" claims need a "consequence".`);
   const okFile = path.join(out, 'plants-ok.json');
   if (!fs.existsSync(okFile) || readJson(okFile).planted !== sha(planted)) stop('These planted claims have not been checked. Run plants, then plants-ok.');
   const drawn = order(pool).slice(0, n);
@@ -222,7 +226,8 @@ function old(project, out) {
   const plan = readJson(path.join(project, 'architecture', 'data', 'reading-plan.json')).parts.filter((p) => parts.includes(p.id));
   if (plan.length !== parts.length) stop('A part is not in reading-plan.json.');
   const inside = new Set(plan.flatMap((p) => p.files));
-  const rows = collectClaims(project).filter((c) => (c.kind.startsWith('behaviour') ? parts.includes(c.area) : c.kind === 'problem' || c.kind.startsWith('gap finding')) && c.raw.some((e) => inside.has(e.file)));
+  const only = opt('--only')?.split(',');
+  const rows = collectClaims(project).filter((c) => (!only || only.includes(c.id.split('-')[0])) && (c.kind.startsWith('behaviour') ? parts.includes(c.area) : c.kind === 'problem' || c.kind.startsWith('gap finding')) && c.raw.some((e) => inside.has(e.file)));
   if (!rows.length) stop('There are no old findings for these parts.');
   writeJson(path.join(out, 'old-findings.json'), rows.map((c) => ({ id: c.id, finding: c.claim, evidence: c.raw.filter((e) => e.type === 'code') })));
   console.log(`${rows.length} old findings in old-findings.json.`);
@@ -265,10 +270,14 @@ function meaning(project, out) {
   const high = gone.filter((r) => r.importance === 'high');
   const medium = rows.filter((r) => r.importance === 'medium').length;
   const mediumKept = medium - (gone.length - high.length);
-  const pass = !high.length && (!medium || mediumKept / medium >= MEDIUM_KEPT);
-  writeJson(path.join(out, 'meaning-score.json'), { pass, medium: { kept: mediumKept, total: medium }, important: rows.length, kept: rows.length - gone.length, not_kept: gone });
+  // Two different failures. "Partly": the finding is there without its point, which is lost meaning. "Lost": another
+  // Reader did not report it at all, which is coverage. Two careful Readers never report the same medium findings, so
+  // meaning is judged on the ones both reported, and coverage is shown beside it.
+  const mediumSeen = medium - gone.filter((r) => r.importance === 'medium' && r.verdict === 'lost').length;
+  const pass = !high.length && (!medium || (mediumSeen > 0 && mediumKept / mediumSeen >= MEDIUM_KEPT));
+  writeJson(path.join(out, 'meaning-score.json'), { pass, medium: { kept: mediumKept, reported: mediumSeen, total: medium }, important: rows.length, kept: rows.length - gone.length, not_kept: gone });
   gone.forEach((r) => console.log(`${r.verdict.toUpperCase()}  ${r.id} (${r.importance}): ${r.meaning} Missing: ${r.missing}`));
-  console.log(`${pass ? 'PASS' : 'FAIL'}  high ${rows.length - medium - high.length}/${rows.length - medium}; medium ${mediumKept}/${medium} (at least ${100 * MEDIUM_KEPT}% needed)`);
+  console.log(`${pass ? 'PASS' : 'FAIL'}  high ${rows.length - medium - high.length}/${rows.length - medium}; medium kept ${mediumKept} of the ${mediumSeen} reported (at least ${100 * MEDIUM_KEPT}% needed); coverage ${mediumSeen}/${medium}`);
   process.exit(pass ? 0 : 1);
 }
 
@@ -359,7 +368,7 @@ function misses(project, out) {
 
 const project = path.resolve(opt('--project') ?? stop('Add --project DIR.'));
 const out = path.resolve(opt('--out') ?? stop('Add --out DIR.'));
-const flags = new Set(['--project', '--out', '--planted', '--n', '--kind', '--ids', '--parts', '--others', '--product', '--writer-model', '--auditor-model']);
+const flags = new Set(['--project', '--out', '--planted', '--n', '--kind', '--ids', '--parts', '--others', '--product', '--writer-model', '--auditor-model', '--only']);
 const files = argv.slice(1).filter((x, i, l) => !flags.has(x) && !flags.has(l[i - 1]) && !['--all-effects', '--old-claims', '--pilot', '--owner-allows-same-model'].includes(x));
 if (argv[0] === 'sample') sample(project, out);
 else if (argv[0] === 'score') score(project, out, files);

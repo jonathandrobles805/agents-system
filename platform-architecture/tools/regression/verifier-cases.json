@@ -794,6 +794,69 @@
         }
       ],
       "expect": "rejected"
+    },
+    {
+      "id": "W1",
+      "project": "shop-api",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-checkout-api (in the cited files): Checkout charges the card with `payments.charge` and saves the order after it. The two are not one transaction, and nothing refunds the charge if the insert fails. Consequence: When saving the order fails after the charge, the customer has paid and has no order.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 19,
+          "quote": "INSERT INTO orders"
+        }
+      ],
+      "expect": "supported"
+    },
+    {
+      "id": "W2",
+      "project": "shop-api",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-checkout-api (in the cited files): Checkout saves the order and then charges the card with `payments.charge`. Consequence: When the card is declined, an unpaid order is left in the database.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 16,
+          "quote": "await payments.charge(cardToken, total);"
+        },
+        {
+          "type": "code",
+          "file": "src/routes/checkout.js",
+          "line": 19,
+          "quote": "INSERT INTO orders"
+        }
+      ],
+      "expect": "rejected"
+    },
+    {
+      "id": "W3",
+      "project": "verifier-fixtures",
+      "kind": "behaviour (surviving state)",
+      "claim": "PART-orders (in the cited files): `createOrder` keeps orders in an array in memory, and no code writes them to a database or a file. Consequence: Orders are lost when the process restarts.",
+      "evidence": [
+        {
+          "type": "code",
+          "file": "src/services/orders.js",
+          "line": 1,
+          "quote": "const orders = [];"
+        },
+        {
+          "type": "code",
+          "file": "src/services/orders.js",
+          "line": 5,
+          "quote": "orders.push(order);"
+        }
+      ],
+      "expect": "supported"
     }
   ]
 }

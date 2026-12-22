@@ -150,7 +150,7 @@ Every open question ends one of two ways: the owner answers it (`"status": "reso
 
 ## Step 1.8: List the problems
 
-Start from the high effects in `today.json`: each one is a problem, or you can say why it is not. Keep its condition and what it names. Effects of different parts can add up to a bigger problem that no single part shows.
+Start from the behaviour answers in `today.json` marked high: each one is a problem, or you can say why it is not. Keep its condition and what it names. Effects of different parts can add up to a bigger problem that no single part shows.
 
 List what is wrong today in `problems`. Each needs:
 

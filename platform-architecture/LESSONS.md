@@ -13,7 +13,11 @@ Read this before changing the skill, the tests or the runbook. Add a row for eve
 | 5 | `recheck.js` printed 0 caught when the answer was 5. Its test used a made-up score file | A false result, caught by the operator | Test with files the real tools wrote |
 | 6 | `run-cli` told Verifiers to open a file they were barred from. Its test used a stand-in for `claude` | 7 agents, $1.64 | Try one real agent before starting a group |
 | 7 | The scorer stopped at the first bad auditor and hid the second | One round | Report every problem at once |
-| 8 | The pilot skipped the gap hunt and the problem list, then was judged on findings that came from them | The meaning score is partly unfair; how much is not known yet | Test the whole chain, on a small part |
+| 8 | The pilot skipped the gap hunt and the problem list, then was judged on findings that came from them | The meaning score was partly unfair | Judge a step on what that step can produce. Then test the whole chain |
+
+| 9 | The meaning check counted a medium finding that another Reader did not report as lost meaning. Two careful Readers never report the same list | The first pilot fails under the corrected measure as well (0 of 11 high; 2 of the 12 medium ones reported) | Keep "the point is gone" apart from "it was not reported". Changed before the second pilot ran |
+
+**Where the meaning was lost:** in the writing, not in the corrections. The Verifier changed 6 of 61 claims, and most changes added a missing condition.
 
 ## Failures before the plan
 
