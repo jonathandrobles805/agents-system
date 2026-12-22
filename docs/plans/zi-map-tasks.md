@@ -25,6 +25,18 @@ Tests (guardrail G9):
 - **Each repo must reach:** setup exit 0, unowned 0, overlaps 0, a first list of 20 or fewer, and migrations filed as data.
 - **Runtime:** under 5 minutes. No AI.
 
+Done and stop:
+- **Task done:** its one test passes and the outcome test number it targets improves.
+- **Task stop:** after 3 failed attempts. Report it and do not try a 4th.
+- **/zi-map done:** the outcome test passes on all 3 repos, M9 shows the output, and the owner approves it. After that, no more /zi-map work unless a new real failure appears.
+- **Budget:** at most 2 agent calls per task (tester and builder) and one reviewer at the end, so 25 calls in total for M1-M9. If the budget runs out, stop and report.
+
+Tests already in the suite:
+- About 500 test cases exist today. They are pruned, never deleted blind.
+- Delete tests that check how the code is written rather than what it does (change-detector tests), and duplicates.
+- Keep tests of behaviour.
+- After pruning, the suite must still catch 10 bugs planted in Steps 0-4.
+
 Order: M1 to M4 fix wrong answers, M5 to M7 cut the review list, M8 updates the skill, and M9 is the proof.
 
 M1 to M7 are code with script checks, so the builder and tester can use cheaper models and CI can run every test on each push at no AI cost.
