@@ -2,6 +2,13 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): prior art researched (owner asked "are we overcomplicating?")
+- The full analysis is in zi-map-prior-art.md.
+- **Map tools** (Aider, CodeSee, CodeViz, dependency-cruiser) compute the graph and ask nothing. Our graph part already works that way.
+- **Label tools** (CODEOWNERS, Backstage, Nx tags, deptrac) are declared by people once, at folder or project level.
+- **Where the questions come from:** /zi-map's questions come from guessing a label per file. The plan is to move to unit-first labelling (M5), read existing declarations (M7) and treat risk tags as rules.
+- **Status:** proposed to the owner and waiting for approval before M3.
+
 ## 2026-12-22 (later): M2 done
 - **Tester correction:** Dokploy's `packages/server` already gets a conflict item because of its name. The silent ui pick hits units with neutral names, such as `apps/schedules`.
 - **Fix:** lib/init/evidence.js, +41 and -1. A unit whose deps point at two or more layers is weighted by how many of its own code files import each one. A winner with at least twice the runner-up becomes a proposed claim, otherwise one conflict item is raised. Docs frameworks stay as before. The builder took 2 of 3 attempts.
