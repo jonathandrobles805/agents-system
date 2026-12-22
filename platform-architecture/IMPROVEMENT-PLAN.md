@@ -2,6 +2,8 @@
 
 Written 2026-12-21. The other agent follows `RUNBOOK.md`. Approved to start by the owner the same day ("we can start implementing"). Goes with PLAN.md, stage 2.
 
+**Read `LESSONS.md` first.** The first pilot failed: its claims were correct, but their meaning was lost. The writing rules of steps 2 and 2b will be changed.
+
 ## The problem
 
 | Run | Random claims correct | Behaviour claims in the record |
