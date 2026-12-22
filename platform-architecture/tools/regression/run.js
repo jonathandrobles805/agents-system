@@ -1184,12 +1184,16 @@ add('TR-5', 'A claim resting on the owner\'s words needs no code line or code se
   return { ok: verify.verificationProblems(project).length === 0, detail: out.join(' | ') };
 });
 
-add('TR-6', 'run-cli takes the agent id from the claude session and records its answer', async () => {
+add('TR-6', 'run-cli hands over the batch without naming a file the Verifier may not read, and records its answer under the claude session', async () => {
   const project = factShop();
   script('verify_claims.js', project, 'prepare');
   const answer = readJson(await answerFile(project, [{ id: 'FACT-001', verdict: 'supported', reason: 'line 1 loads it' }]));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-bin-'));
-  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\nconsole.log(JSON.stringify({ session_id: 'session-1', result: ${JSON.stringify(JSON.stringify(answer))} }));\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\n// It behaves as the real one does with this deny rule: a path in architecture/ cannot be opened.
+const given = require('fs').readFileSync(0, 'utf8');
+const blocked = process.argv[process.argv.indexOf('-p') + 1].includes('architecture/');
+const ok = !blocked && given.includes('"packets"') && process.argv.includes('Read(./architecture/**)');
+console.log(JSON.stringify({ session_id: 'session-1', result: ok ? ${JSON.stringify(JSON.stringify(answer))} : 'I could not read the batch file.' }));\n`, { mode: 0o755 });
   const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'verify_claims.js'), 'run-cli', '--project', project], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
   const entry = readJson(path.join(project, 'architecture', 'data', 'verification.json')).verdicts['FACT-001']?.entries[0];
   return { ok: r.status === 0 && entry?.agent === 'session-1', detail: `${r.stdout}${r.stderr}` };

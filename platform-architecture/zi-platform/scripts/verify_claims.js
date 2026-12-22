@@ -564,8 +564,10 @@ function runCli(project, { model = 'fast' } = {}) {
   let failed = 0;
   for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
     const batch = path.join(dir, name);
-    const prompt = `Judge every packet in this batch file: ${batch}\nThe project folder is: ${path.resolve(project)}\nReply with only the JSON array.`;
-    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'json', '--model', CLI_MODELS[model]], { cwd: project, encoding: 'utf8', maxBuffer: 20_000_000 });
+    // The batch goes in on standard input. It lies in architecture/verify/, which the Verifier may not read, so naming
+    // the file made every real Verifier stop with nothing judged.
+    const prompt = `Judge every packet in the batch given on standard input. The project folder is: ${path.resolve(project)}\nReply with only the JSON array.`;
+    const result = spawnSync('claude', ['-p', prompt, '--append-system-prompt', instructions, '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', '--disallowedTools', 'Bash', 'Edit', 'Write', 'Read(./architecture/**)', '--output-format', 'json', '--model', CLI_MODELS[model]], { cwd: project, input: fs.readFileSync(batch, 'utf8'), encoding: 'utf8', maxBuffer: 20_000_000 });
     if (result.status !== 0) {
       console.log(`${name}: the claude command failed: ${(result.stderr || result.stdout).trim().split('\n')[0]}`);
       failed += 1;
