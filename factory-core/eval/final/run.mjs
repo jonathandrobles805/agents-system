@@ -23,7 +23,7 @@ const items = () => json('private/items.json').items;
 const STAGES = {
   setup: ['setup', 'sample.json'],
   labeller: ['private/labeller-input.json', 'private/labels.json'],
-  worktrees: ['work', 'owner', 'vault', 'intake.json', 'out', 'queue', 'scratch'], // and the intake done in them
+  worktrees: ['work', 'owner', 'vault', 'intake.json', 'out', 'queue', 'scratch'], // and the intake done in them; voided.json is per entry
   steps: ['res', 'private/controls-planted.json'],
   plant: ['review-view', 'private/controls.json', 'private/review-key.json', 'review', 'results.json', 'REPORT.md'],
 };
@@ -104,6 +104,12 @@ function refreeze() {
   if (has('tripwire.json')) {
     cpSync(join(F, 'tripwire.json'), join(F, 'void-1/tripwire.json'));
     save('tripwire.json', Object.fromEntries(Object.entries(json('tripwire.json')).filter(([n]) => !(order.indexOf(AGENTS[n][1]) >= failed))));
+  }
+  if (has('voided.json')) { // like the tripwire: what the repair runs again is no longer voided
+    cpSync(join(F, 'voided.json'), join(F, 'void-1/voided.json'));
+    const kept = json('voided.json').filter((v) => !(order.indexOf(AGENTS[v.stage][1]) >= failed));
+    if (kept.length) save('voided.json', kept);
+    else rmSync(join(F, 'voided.json'));
   }
   archive('tripwire-armed.json');
   // The planter is not run again: its record is what the next plant reads.
@@ -206,13 +212,13 @@ function worktree({ id, base, commit }) {
   }
 }
 
-// An item not at work sits in F/vault/<id>.tar, its worktree and owner copy together.
+// An item not at work sits in F/vault/<id>.tar: its worktree, owner copy and, once closed, its queue.
 function tar(...a) {
   const r = run(F, 'tar', ['-C', F, ...a]);
   if (code(r) !== 0) throw new Error(`tar failed: ${tail(r)}`);
 }
 function pack(id) {
-  const parts = [`work/${id}`, `owner/${id}.json`];
+  const parts = [`work/${id}`, `owner/${id}.json`, `queue/${id}`].filter((p) => has(p));
   tar('-cf', `vault/${id}.tar`, ...parts);
   for (const p of parts) rmSync(join(F, p), { recursive: true });
 }
@@ -393,7 +399,19 @@ function check(agent, readers) {
   delete lists[agent];
   save('tripwire-armed.json', lists);
   console.log(`${agent}: ${read.length} armed file(s) read${read.map((p) => `\n  ${p}`).join('')}`);
-  if (read.length) voidRun(`tripwire ${agent}: ${readers ? `${readers} ` : ''}read ${read.slice(0, 5).join(' ')}`, AGENTS[agent][0]);
+  if (!read.length) return;
+  const reason = `tripwire ${agent}: ${readers ? `${readers} ` : ''}read ${read.slice(0, 5).join(' ')}`;
+  // Rule 21: a hit by exactly one item voids that item; the run is void if it names none or a second item is voided.
+  if (theirs.length !== 1) return voidRun(reason, AGENTS[agent][0]);
+  const [id] = theirs;
+  const voided = has('voided.json') ? json('voided.json') : [];
+  const before = voided.find((v) => v.id === id);
+  const all_read = [...new Set([...(before?.read ?? []), ...read])];
+  // {id, reason} is what the scorer reports from tripwire.json; the rest is the evidence.
+  const entry = { id, reason: `${agent}: read ${all_read.join(', ')}`, stage: agent, read: all_read, at: new Date().toISOString() };
+  save('voided.json', [...voided.filter((v) => v.id !== id), entry]);
+  if (voided.some((v) => v.id !== id)) return voidRun(reason, AGENTS[agent][0]);
+  console.log(`${id} is voided and counts as failed; the run goes on`);
 }
 
 function tripwire() {
@@ -424,6 +442,7 @@ function status() {
   report('after the run', ['review/a.json', 'review/b.json', 'review/audit.json', 'results.json', 'REPORT.md']);
   // Once the controls are planted, the plan requires every artifact to be there.
   if (planted && missing.length && !has('VOID')) voidRun(`missing artifacts: ${missing.join(' ')}`);
+  if (has('voided.json')) console.log(`voided items: ${json('voided.json').map((v) => v.id).join(' ')}`);
   console.log(has('VOID') ? `VOID:\n${readFileSync(join(F, 'VOID'), 'utf8').trimEnd()}` : 'not void');
 }
 
@@ -431,7 +450,11 @@ const logLine = (agent, prompt, event) => appendFileSync(join(F, 'runlog.jsonl')
 function log() {
   const [agent, prompt, event] = rest;
   if (!agent || !prompt || !['start', 'end'].includes(event)) die('usage: run.mjs log <agent> <prompt> start|end');
+  const path = join(F, 'runlog.jsonl');
+  const last = (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).findLast((l) => l.agent === agent);
+  if (event === 'start' && last?.event === 'start') die(`${agent} has no end yet: log its end first`);
   logLine(agent, prompt, event);
+  process.exit(0); // the line is written: nothing after it may report a failure
 }
 
 const commands = { freeze, setup, 'finalize-setup': finalizeSetup, 'labeller-input': labellerInput, worktrees, 'intake-open': intakeOpen,
