@@ -31,7 +31,7 @@ const STAGES = {
 const AGENTS = { dataset: ['setup', null], maintainer: ['setup', 'setup'], labeller: ['labeller', 'labeller'], intake: ['worktrees', 'worktrees'],
   planter: ['plant', 'steps'], review: ['plant', 'plant'], audit: ['plant', 'plant'] };
 const stage = Object.hasOwn(STAGES, command) ? command
-  : { 'pick-controls': 'setup', 'finalize-setup': 'setup', 'labeller-input': 'labeller', 'intake-open': 'worktrees', 'intake-close': 'worktrees' }[command] ?? 'plant';
+  : { 'pick-controls': 'setup', 'finalize-setup': 'setup', 'labeller-input': 'labeller', 'intake-open': 'worktrees', 'intake-close': 'worktrees', 'intake-confirm': 'worktrees' }[command] ?? 'plant';
 
 // Rule 21: a harness failure voids the run.
 function voidRun(reason, at = stage) {
@@ -250,12 +250,22 @@ function intakeOpen() {
   const state = json('intake.json');
   if (!items().some((i) => i.id === id)) die(`usage: run.mjs intake-open <id> (no item ${id})`);
   if (state[id]) die(`${id} is already ${state[id]}`);
+  // Attribution (rule 21) needs one live item: every earlier item's owner and runner must be confirmed stopped.
+  const live = Object.entries(state).filter(([, s]) => s !== 'confirmed').map(([k]) => k);
+  if (live.length) die(`confirm that ${live.join(', ')}'s agents have stopped first: run.mjs intake-confirm <id>`);
   unpack(id);
   mkdirSync(join(F, 'queue', id), { recursive: true });
   save('intake.json', { ...state, [id]: 'open' });
   logLine(`owner-${id}`, 'OWNER', 'start'); // a fresh owner session per item
   logLine(`runner-${id}`, 'RUNNER', 'start');
   arm('intake', id);
+}
+
+// The orchestrator runs this only after both of the item's agent sessions have reported that they finished.
+function intakeConfirm() {
+  const [id] = rest;
+  if (!has('intake.json') || json('intake.json')[id] !== 'closed') die(`${id} is not closed`);
+  save('intake.json', { ...json('intake.json'), [id]: 'confirmed' });
 }
 
 function intakeClose() {
@@ -284,8 +294,8 @@ function steps() {
   if (has('res')) die('F/res exists: steps run once (rule 13)');
   if (!has('private/control-sources.json')) die('run `run.mjs pick-controls` first: the controls are picked before the steps');
   const state = has('intake.json') ? json('intake.json') : {};
-  const waiting = items().filter((i) => state[i.id] !== 'closed').map((i) => i.id);
-  if (waiting.length) die(`intake is not closed for: ${waiting.join(' ')}`);
+  const waiting = items().filter((i) => state[i.id] !== 'confirmed').map((i) => i.id);
+  if (waiting.length) die(`intake is not closed and confirmed for: ${waiting.join(' ')}`);
   for (const { id } of items()) {
     if (has('vault', `${id}.tar`)) unpack(id);
     try { install(join(F, 'work', id)); } catch (e) { voidRun(`${id}: ${e.message}`); } // for locate's probe
@@ -458,10 +468,10 @@ function log() {
 }
 
 const commands = { freeze, setup, 'finalize-setup': finalizeSetup, 'labeller-input': labellerInput, worktrees, 'intake-open': intakeOpen,
-  'intake-close': intakeClose, steps, 'pick-controls': pickControls, plant: controls, 'audit-targets': audit, status, tripwire, log, refreeze };
+  'intake-close': intakeClose, 'intake-confirm': intakeConfirm, steps, 'pick-controls': pickControls, plant: controls, 'audit-targets': audit, status, tripwire, log, refreeze };
 if (!Object.hasOwn(commands, command)) die(`usage: run.mjs ${Object.keys(commands).join(' | ')}  [--final <dir>]`);
 const unchecked = ['freeze', 'refreeze']; // they set the frozen commit
-const quiet = ['log', 'tripwire', 'intake-close']; // run while a stage is armed: they read nothing barred first
+const quiet = ['log', 'tripwire', 'intake-close', 'intake-confirm']; // run while a stage is armed: they read nothing barred first
 if (!unchecked.includes(command)) {
   // Any other command would read armed files, and the check would blame the agent.
   const armed = Object.keys(load('tripwire-armed.json'));

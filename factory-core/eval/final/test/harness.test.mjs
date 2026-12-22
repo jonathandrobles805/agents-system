@@ -208,6 +208,7 @@ test('the harness on a fixture, in run order', async (t) => {
     runner(id, fileOf[id]);
     if (id === hit) peek();
     ok('run.mjs', 'intake-close', id);
+    ok('run.mjs', 'intake-confirm', id);
     assert.deepEqual(queueOf(id), ['DONE']); // the closed item's queue is packed, not on disk
     assert.ok(packed(id).includes(`queue/${id}/1.meta.json`), id);
     const logged = readFileSync(join(F, 'runlog.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -235,6 +236,8 @@ test('the harness on a fixture, in run order', async (t) => {
     runner('item-1', fileOf['item-1']);
     ok('run.mjs', 'intake-close', 'item-1');
     assert.ok(!existsSync(join(F, 'VOID')));
+    refused(/confirm that item-1/, 'run.mjs', 'intake-open', 'item-2');
+    ok('run.mjs', 'intake-confirm', 'item-1');
     const [v] = get('voided.json');
     assert.deepEqual([v.id, v.stage], ['item-1', 'intake']);
     assert.match(v.reason, /^intake: read .*item-2\.tar/);
@@ -265,7 +268,7 @@ test('the harness on a fixture, in run order', async (t) => {
     hit = ids.slice(1).find((id) => !sources.includes(id));
     for (const id of ids) intake(id);
     assert.ok(existsSync(join(F, 'out/item-3/goal.md')));
-    refused(/already closed/, 'run.mjs', 'intake-open', 'item-3');
+    refused(/already confirmed/, 'run.mjs', 'intake-open', 'item-3');
     assert.deepEqual(get('tripwire.json').intake.items, [hit]);
     assert.deepEqual(get('voided.json').map((x) => x.id), [hit]);
     assert.ok(!existsSync(join(F, 'VOID')));
