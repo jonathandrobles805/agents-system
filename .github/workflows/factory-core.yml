@@ -14,6 +14,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Google-style size limits: each test 1 minute (npm test --test-timeout), the outcome file 5 minutes (asserted), the whole job 10.
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: factory-core
