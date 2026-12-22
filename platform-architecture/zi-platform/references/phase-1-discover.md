@@ -73,7 +73,7 @@ Start one fresh Reader per part. Give each the instructions in `agents/reader.md
 
 **Verify each part as soon as its Reader finishes**, while the others still read: `node SKILL_FOLDER/scripts/verify_claims.js prepare --area <PART-ID>`, then the Verifier as in step 1.9. By step 1.9 most claims are already judged.
 
-Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). It also refuses a claim that says more than its searches show: `scope.js` runs each search again. If a part fails, send its Reader the problems.
+Do not trust the replies. Run `RUNNER check`: it passes only when every part's file exists, matches `schemas/area.json`, accounts for every file of its part, and answers all four questions (what happens when each outside call fails, what a caller can fake, what state survives a request, what is never deleted). If a part fails, send its Reader the problems.
 
 ## Step 1.4c: Follow the workflows across parts
 
@@ -149,8 +149,6 @@ Every open question ends one of two ways: the owner answers it (`"status": "reso
 **An unknown is not the end.** Each unknown question says whether it is `critical` (true when a Phase 3 design cannot be chosen safely without the answer), `who_resolves` it and the `plan` to answer it. Ask the owner who can answer it and when.
 
 ## Step 1.8: List the problems
-
-Start from the behaviour answers in `today.json` marked high: each one is a problem, or you can say why it is not. Keep its condition and what it names. Effects of different parts can add up to a bigger problem that no single part shows.
 
 List what is wrong today in `problems`. Each needs:
 

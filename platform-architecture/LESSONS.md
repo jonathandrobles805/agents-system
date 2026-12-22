@@ -16,8 +16,11 @@ Read this before changing the skill, the tests or the runbook. Add a row for eve
 | 8 | The pilot skipped the gap hunt and the problem list, then was judged on findings that came from them | The meaning score was partly unfair | Judge a step on what that step can produce. Then test the whole chain |
 
 | 9 | The meaning check counted a medium finding that another Reader did not report as lost meaning. Two careful Readers never report the same list | The first pilot fails under the corrected measure as well (0 of 11 high; 2 of the 12 medium ones reported) | Keep "the point is gone" apart from "it was not reported". Changed before the second pilot ran |
+| 10 | **The second pilot failed too.** 47 of 51 correct (92.2%); behaviour 17 of 21 (81.0%). All 3 high old findings were kept, and 6 of the 13 medium ones reported. 17 of 21 findings were rated low, and those need no consequence | About $28 | The rule set before the run was followed: the new writing rules are removed |
+| 11 | **No research before building.** The first pilot's mistake is described in a paper from 2024, and Anthropic's guides cover most of the gaps in our tests | Two pilots | Look for how others do it first. See `BEST-PRACTICES.md` |
+| 12 | The old and new versions were never run side by side | Nobody can say if a pilot beat the old skill | Always run both, on the same part, with the same judges |
 
-**Where the meaning was lost:** in the writing, not in the corrections. The Verifier changed 6 of 61 claims, and most changes added a missing condition.
+**Where the meaning was lost, in pilot 1:** in the writing, not in the corrections. The Verifier changed 6 of 61 claims, and most changes added a missing condition.
 
 ## Failures before the plan
 

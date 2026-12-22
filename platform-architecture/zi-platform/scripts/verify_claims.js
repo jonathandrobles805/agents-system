@@ -162,7 +162,7 @@ export function collectClaims(project) {
     return found ? [{ type: 'context', files_of_this_part: found }] : [];
   };
   const behaviour = (b, area) => add(b.id, `behaviour (${b.kind.replaceAll('_', ' ')}${b.none ? ', none' : ''}${b.unknown ? ', unknown' : ''})`, `${b.part}${SCOPES[b.scope] ? ` (${SCOPES[b.scope]})` : ''}: ${b.statement}${b.consequence ? ` Consequence: ${b.consequence}` : ''}`, [...b.evidence, ...(b.searches ?? []).map((s) => ({ type: 'search', text: s.text, hits: s.hits })), ...partFiles(b, area)], { area });
-  // An effect is judged against its facts, so its packet carries their words and their code. A changed fact changes
+  // Read for the record of the first pilot; no Reader writes effects now. An effect is judged against its facts, so its packet carries their words and their code. A changed fact changes
   // the packet, and the effect is judged again.
   const effect = (e, area) => {
     const facts = (e.follows_from ?? []).map((id) => claims.find((c) => c.id === id)).filter(Boolean);

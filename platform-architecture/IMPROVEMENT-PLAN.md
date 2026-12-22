@@ -2,6 +2,8 @@
 
 Written 2026-12-21. The other agent follows `RUNBOOK.md`. Approved to start by the owner the same day ("we can start implementing"). Goes with PLAN.md, stage 2.
 
+**Status, 2026-12-22: stopped.** The second pilot failed its meaning check, so the writing rules of plans 1.8 to 2.0 are removed and the old Reader is back. The new Verifier, the checks on verdicts and the audit tools stay. Do not run `PILOT-2.md` again, and do not start another test, until the gates in `BEST-PRACTICES.md` are built.
+
 **Read `LESSONS.md` first.** The first pilot failed: its claims were correct, but their meaning was lost. The rules changed on 2026-12-21: one finding now holds what happens, when, how bad it is and its consequence, in several sentences if needed. The 220-character limit, the one-sentence rule and the need for separate effects are gone. Scope, searches and the stricter Verifier stay. Where the text below speaks of short facts and effects, it describes the first pilot. Effects remain in the code, unused, until the second pilot is judged.
 
 ## The problem

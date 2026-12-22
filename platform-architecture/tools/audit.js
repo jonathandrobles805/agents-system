@@ -56,7 +56,7 @@ function plantedRows(project, planted, ids, all) {
   for (const k of ['false', 'true']) {
     planted[k].forEach((x, i) => {
       const where = `planted ${k} ${i + 1}`;
-      if (!/^PART-/.test(x.part ?? '') || (!ids && !SCOPES[x.scope])) stop(`${where}: needs "part"${ids ? '' : ' and "scope"'}.`);
+      if (!/^PART-/.test(x.part ?? '') || (x.scope && !SCOPES[x.scope])) stop(`${where}: needs "part".`);
       for (const e of x.evidence ?? []) {
         const f = path.join(project, String(e.file));
         const line = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n')[e.line - 1] : undefined;
@@ -68,7 +68,7 @@ function plantedRows(project, planted, ids, all) {
       const searches = (x.searches ?? []).map((s) => ({ type: 'search', text: s.text, hits: s.hits }));
       const files = !ids && x.scope === 'part' ? filesOf(x.part) ?? stop(`${where}: ${x.part} is in no part that was read.`) : null;
       const reach = files ? [{ type: 'context', files_of_this_part: files }] : [];
-      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${ids ? '' : ` (${SCOPES[x.scope]})`}: ${x.claim}${x.consequence ? ` Consequence: ${x.consequence}` : ''}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
+      rows.push({ id: `planted-${k}-${i}`, type: k, group: null, claim: `${x.part}${x.scope ? ` (${SCOPES[x.scope]})` : ''}: ${x.claim}${x.consequence ? ` Consequence: ${x.consequence}` : ''}`, evidence: [...context, ...makePacket(project, { id: 'x', kind: 'x', claim: x.claim, evidence: x.evidence }).evidence, ...searches, ...reach] });
     });
   }
   return rows;
@@ -146,7 +146,7 @@ function sample(project, out) {
   if (effects.length) {
     for (const k of ['false', 'true']) if (planted[k].filter((x) => x.follows_from?.length).length < PLANTED_EFFECTS) stop(`At least ${PLANTED_EFFECTS} of the planted "${k}" claims must be effects, with "follows_from". Otherwise nobody tests the auditors on effects.`);
   }
-  rows.push(...plantedRows(project, planted, Boolean(ids), all));
+  rows.push(...plantedRows(project, planted, Boolean(ids) || argv.includes('--old-claims'), all));
   const mixed = order(rows).map((r, i) => ({ n: `C${String(i + 1).padStart(3, '0')}`, ...r }));
   writeJson(path.join(out, 'packets.json'), mixed.map(({ n: id, claim, evidence }) => ({ id, claim, evidence })));
   writeJson(path.join(out, 'KEY.json'), { seed, claims_total: all.length, needs: [...(argv.includes('--kind') ? [opt('--kind')] : []), ...(effects.length ? ['effect'] : []), ...(others.length ? ['other'] : [])], rows: mixed.map(({ n: id, id: real, type, group: g, claim, evidence }) => ({ id, real, type, group: g, claim, sources: [...new Set(evidence.map((e) => e.type))] })) });

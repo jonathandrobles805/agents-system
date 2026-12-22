@@ -300,10 +300,6 @@ export async function researchProblems(p, data) {
     for (const d of r.differences) if (!d.owner_need.some((e) => e.type === 'owner' && answers.has(e.answer))) problems.push(`${label} ${d.id}: owner_need must cite the owner's own words about what they need.`);
     const items = [...r.workflows.flatMap((w) => w.steps.map((s) => ({ id: w.id, evidence: s.evidence }))), ...r.differences, ...r.seen, ...r.guesses];
     for (const item of items) if (!item.evidence.some((e) => e.type === 'web')) problems.push(`${label} ${item.id}: needs a web page as proof.`);
-    const { quotedWordProblems } = await sibling('scope.js');
-    for (const w of r.workflows) for (const s of w.steps) problems.push(...quotedWordProblems(`${label} ${w.id}`, s.what, s.evidence));
-    for (const x of r.seen) problems.push(...quotedWordProblems(`${label} ${x.id}`, x.statement, x.evidence));
-    for (const d of r.differences) problems.push(...quotedWordProblems(`${label} ${d.id}`, d.difference, [...d.evidence, ...d.owner_need]));
     for (const g of r.guesses) if (!/\b(probably|likely|may|might|appears|seems|suggests)\b/i.test(g.statement)) problems.push(`${label} ${g.id}: a guess must read as one ("probably", "likely"...), so no one takes it for something seen.`);
   }
   return problems;
@@ -470,10 +466,6 @@ export const CHECKS = {
     }
     for (const d of today.data) if (!partIds.has(d.store)) problems.push(`today.json data "${d.name}": store ${d.store} is not a part.`);
     problems.push(...workflowProblems(today));
-    // The parts were checked when their Readers finished; the workflow Reader's steps are new here.
-    const { plainProblems } = await sibling('scope.js');
-    for (const a of today.key_actions ?? []) problems.push(...plainProblems(`today.json ${a.id} name`, a.name));
-    for (const a of today.key_actions ?? []) a.steps.forEach((s, i) => problems.push(...plainProblems(`today.json ${a.id}.${i + 1}`, s.what)));
     for (const x of today.behaviour ?? []) if (!partIds.has(x.part)) problems.push(`today.json behaviour ${x.id}: ${x.part} is not a part.`);
     duplicateIds(today.behaviour ?? [], 'today.json behaviour', problems);
     // On the existing path today.json is built by parts.js merge; a hand-written one would skip the per-part Readers.

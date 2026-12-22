@@ -1,5 +1,7 @@
 # Runbook for the agent that runs plans 1.8 and 1.9
 
+> **Stopped on 2026-12-22.** Start nothing from this file until the gates in `BEST-PRACTICES.md` are built. Checkpoint 4 still describes the old plan.
+
 You are the **operator**. Follow this file in order. The reasons are in `IMPROVEMENT-PLAN.md`. Every command runs from `platform-architecture/` unless it says otherwise.
 
 ## Rules
@@ -51,7 +53,7 @@ Clone the private run folders: `git clone https://github.com/jonathandrobles805/
 ## Checkpoint 1: the scripts
 
 ```bash
-node tools/regression/run.js scripts    # want: 107 of 107 script cases passed.
+node tools/regression/run.js scripts    # want: 98 of 98 script cases passed.
 node tools/check_skill.js               # want: 0 problems
 ```
 

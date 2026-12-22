@@ -15,7 +15,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { behaviourScopeProblems, effectProblems, plainProblems } from './scope.js';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -172,13 +171,7 @@ export function areaProblems(project, part, area) {
     ids.add(b.id);
     if (!own.has(b.part)) problems.push(`${label}: ${b.id} is about ${b.part}, which this part does not list in "parts".`);
     if (!(b.evidence ?? []).some((e) => e.type === 'code')) problems.push(`${label}: ${b.id} has no file and line as proof.`);
-    problems.push(...behaviourScopeProblems(project, b, part.files).map((x) => `${label}: ${x}`));
   }
-  problems.push(...effectProblems(area.effects, area.behaviour).map((x) => `${label}: ${x}`));
-  for (const x of area.effects ?? []) if (!own.has(x.part)) problems.push(`${label}: ${x.id} is about ${x.part}, which this part does not list in "parts".`);
-  for (const x of area.parts ?? []) problems.push(...plainProblems(`${label}: ${x.id} name`, x.name), ...plainProblems(`${label}: ${x.id} job`, x.job));
-  for (const x of area.connections ?? []) problems.push(...plainProblems(`${label}: ${x.from} -> ${x.to}`, x.what));
-  for (const x of area.hosting ?? []) problems.push(...plainProblems(`${label}: hosting`, x.what));
   return problems;
 }
 
@@ -231,7 +224,6 @@ export function buildToday(project) {
   const data = new Map();
   const hosting = [];
   const behaviour = [];
-  const effects = [];
   const notes = { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] };
   for (const part of plan.parts) {
     const area = readJson(path.join(f.dir, `${part.id}.json`));
@@ -246,7 +238,6 @@ export function buildToday(project) {
     for (const d of area.data) if (!data.has(`${d.store}/${d.name}`)) data.set(`${d.store}/${d.name}`, d);
     hosting.push(...area.hosting);
     behaviour.push(...area.behaviour);
-    effects.push(...(area.effects ?? []));
     for (const key of Object.keys(notes)) notes[key].push(...(area.notes?.[key] ?? []).map((n) => note(n, part.id)));
   }
   for (const key of Object.keys(notes)) notes[key].push(...(workflows.notes?.[key] ?? []).map((n) => note(n, 'workflows')));
@@ -262,7 +253,6 @@ export function buildToday(project) {
     key_actions: workflows.key_actions ?? [],
     workflows_absent: workflows.workflows_absent ?? [],
     behaviour,
-    effects,
   };
   return { today, notes };
 }

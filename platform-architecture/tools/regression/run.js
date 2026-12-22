@@ -532,14 +532,14 @@ const EV = {
   login: code('src/routes/auth.js', 7, 'const { email, password } = req.body;'),
   listen: code('src/server.js', 14, 'app.listen(process.env.PORT || 3000);'),
 };
-const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, scope: 'cited_lines', importance: 'low', statement, evidence: [ev], ...extra });
+const beh = (n, part, kind, statement, ev, extra = {}) => ({ id: `BEH-x-${n}`, part, kind, statement, evidence: [ev], ...extra });
 function fullArea(plan, id, { drop = null, skipFile = null } = {}) {
   const part = plan.parts.find((p) => p.id === id);
   const items = [
     beh(1, 'PART-checkout-api', 'outside_call_failure', 'If Stripe answers with an error the charge throws.', EV.payFail),
     beh(2, 'PART-checkout-api', 'fakeable_input', 'The caller sets userId in the body, so it can place an order as another user.', EV.body),
     beh(3, 'PART-sqlite', 'surviving_state', 'The database is a SQLite file named by DB_FILE.', EV.dbFile),
-    beh(4, 'PART-sqlite', 'never_deleted', 'No code deletes orders.', EV.dbFile, { none: false, scope: 'project', searches: [{ text: 'DELETE FROM', hits: [] }] }),
+    beh(4, 'PART-sqlite', 'never_deleted', 'No code deletes orders.', EV.dbFile, { none: false }),
   ].filter((b) => b.kind !== drop).map((b) => ({ ...b, id: b.id.replace('x', id.replace('AREA-', '')) }));
   return {
     area: id,
@@ -551,7 +551,6 @@ function fullArea(plan, id, { drop = null, skipFile = null } = {}) {
     connections: [{ from: 'PART-checkout-api', to: 'PART-sqlite', kind: 'writes', what: 'saves the order', evidence: [EV.charge] }],
     data: [], hosting: [{ what: 'One Node process listening on PORT', evidence: [EV.listen] }],
     behaviour: items,
-    effects: [],
     notes: { guesses: [], conflicts: [], problems_seen: [], ask_owner: [] },
   };
 }
@@ -1199,64 +1198,6 @@ console.log(JSON.stringify({ session_id: 'session-1', result: ok ? ${JSON.string
   return { ok: r.status === 0 && entry?.agent === 'session-1', detail: `${r.stdout}${r.stderr}` };
 });
 
-add('SC-1', '"Only", "every" or "never" beyond the cited lines needs a search; a complete one passes', async () => {
-  const claim = (over) => (area) => Object.assign(area.behaviour[1], { statement: 'Checkout is the only route that reads `cardToken`.', scope: 'project', ...over });
-  const bare = await shopWith(claim({}));
-  const real = (await load('scope.js')).searchProject(path.join(PROJECTS, 'shop-api'), 'cardToken');
-  const short = await shopWith(claim({ searches: [{ text: 'cardToken', hits: real.slice(1) }] }));
-  const invented = await shopWith(claim({ searches: [{ text: 'cardToken', hits: [...real, 'src/server.js:1'] }] }));
-  const full = await shopWith(claim({ searches: [{ text: 'cardToken', hits: real }] }));
-  return { ok: expectFail(bare, 'with no search behind it') && expectFail(short, `is also at ${real[0]}`) && expectFail(invented, 'is not at src/server.js:1') && full.code === 0, detail: [bare, short, invented, full].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
-});
-
-add('SC-2', 'A finding tells its consequence, may take several sentences, and has a scope and an importance', async () => {
-  const set = (over) => (area) => Object.assign(area.behaviour[0], over);
-  const whole = { statement: 'When Stripe answers with an error, `charge` throws. The order is saved after it, so none is written.', importance: 'high', consequence: 'A customer whose card is declined sees an error page and has no order.' };
-  const good = await shopWith(set(whole));
-  const mute = await shopWith(set({ ...whole, consequence: undefined }));
-  const level = await shopWith(set({ importance: undefined }));
-  const every = await shopWith(set({ ...whole, scope: 'file', consequence: 'Every customer loses the order when this happens.' }));
-  const long = await shopWith(set({ statement: `The charge throws ${'and the error goes on '.repeat(30)}` }));
-  const none = await shopWith(set({ scope: undefined }));
-  return { ok: good.code === 0 && expectFail(mute, 'no "consequence"') && expectFail(level, 'how bad') && expectFail(every, '"every"') && expectFail(long, 'more than one finding') && expectFail(none, 'scope'), detail: [good, mute, level, every, long, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
-});
-
-add('SC-6', 'The consequence is judged with its claim and shown to the owner, the worst first', async () => {
-  const { project, plan } = await mergedShop();
-  const id = plan.parts[0].id;
-  const file = path.join(project, 'architecture', 'data', 'areas', `${id}.json`);
-  const area = readJson(file);
-  const b = area.behaviour[0];
-  area.behaviour.push({ ...b, id: b.id.replace(/-1$/, '-9'), importance: 'high', consequence: 'A declined customer has no order and sees an error page.' });
-  writeJson(file, area);
-  script('parts.js', project, 'merge');
-  const verify = await load('verify_claims.js');
-  const c = verify.collectClaims(project).find((x) => x.id === b.id.replace(/-1$/, '-9'));
-  (await load('render.js')).renderPhase1(project);
-  const page = fs.readFileSync(path.join(project, 'architecture', 'current-system-inventory.md'), 'utf8');
-  return { ok: c.claim.includes(' Consequence: A declined customer') && page.includes('Why it matters') && page.indexOf(c.id) < page.indexOf(`${b.id} `), detail: c.claim };
-});
-
-add('SC-3', 'A part\'s job, a connection or a workflow step may not claim every case', async () => {
-  const job = await shopWith((a) => { a.parts[0].job = 'The only place that charges cards'; });
-  const conn = await shopWith((a) => { a.connections[0].what = 'saves every order'; });
-  const { project } = await mergedShop();
-  const flows = path.join(project, 'architecture', 'data', 'areas', 'WORKFLOWS.json');
-  const w = readJson(flows);
-  w.key_actions[0].steps[0].what = 'Always checks the cart';
-  writeJson(flows, w);
-  script('parts.js', project, 'merge');
-  const runner = await R();
-  const step = await runner.CHECKS.today_valid({ p: runner.paths(project), progress: { path: 'existing' } });
-  return { ok: expectFail(job, 'claims every case') && expectFail(conn, 'claims every case') && step.some((x) => x.includes('ACT-001.1') && x.includes('claims every case')), detail: [job.out.split('\n')[0], conn.out.split('\n')[0], ...step].join(' | ') };
-});
-
-add('SC-4', 'The Verifier sees how far a claim reaches and what was searched', async () => {
-  const { project } = await mergedShop();
-  const c = (await load('verify_claims.js')).collectClaims(project).find((x) => x.id.startsWith('BEH-') && x.claim.includes('deletes orders'));
-  return { ok: c.claim.includes('(in the whole project)') && c.evidence.some((e) => e.type === 'search' && e.text === 'DELETE FROM'), detail: c.claim };
-});
-
 add('TR-7', 'A sentence changed in today.json after the merge fails', async () => {
   const { project } = await mergedShop();
   const file = path.join(project, 'architecture', 'today.json');
@@ -1335,54 +1276,9 @@ add('TR-11', 'A deleted file, a bracket before the answer and a path with a spac
   return { ok: Boolean(spaced) && list[0].id === 'X' && !status.out.includes('ENOENT'), detail: status.out.slice(0, 200) };
 });
 
-add('SC-5', 'Ordinary terms are not absolute claims; "sole" and a quoted "only" are', async () => {
-  const { absoluteWords } = await load('scope.js');
-  const plain = ['The volume is read-only.', 'It awaits Promise.all here.', 'Sends no-store.', 'Retries at most 5 times.', 'Runs `for (;;) all()`.'].flatMap((x) => absoluteWords(x));
-  const caught = ['The "only" route.', 'The sole route.', 'Used exclusively here.'].every((x) => absoluteWords(x).length === 1);
-  const eg = await shopWith((a) => { a.behaviour[0].statement = 'An outside service, e.g. Stripe, is called with `a; b`.'; });
-  return { ok: plain.length === 0 && caught && eg.code === 0, detail: `${plain} | ${eg.out}` };
-});
-
 // ---------- Plan 1.9: facts keep their meaning ----------
 
 const eff = (b, over = {}) => ({ id: b[0].id.replace('BEH-', 'EFF-'), part: b[0].part, scope: 'cited_lines', importance: 'high', follows_from: [b[0].id], statement: 'When Stripe answers with an error, `charge` throws before the order is saved.', ...over });
-
-add('EF-1', 'An effect may not reach past its facts, use absolute words, or rest on nothing', async () => {
-  const w = (over) => shopWith((a) => { a.effects = [eff(a.behaviour, over(a))]; });
-  const good = await w(() => ({}));
-  const wide = await w(() => ({ scope: 'project' }));
-  const abs = await w(() => ({ statement: 'When Stripe fails, every order is lost for good.' }));
-  const none = await w(() => ({ follows_from: ['BEH-nope-9'] }));
-  const example = await shopWith((a) => { a.effects = [eff(a.behaviour, { statement: 'After one failed first connection, messages passed to `sendMessage` are lost until the process restarts, and its callers see no error.' })]; });
-  return { ok: example.code === 0 && good.code === 0 && expectFail(wide, 'further than any fact') && expectFail(abs, '"every"') && expectFail(none, 'does not have'), detail: [good, wide, abs, none].map((x) => x.out.trim().split('\n')[0]).join(' | ') };
-});
-
-add('EF-2', 'An effect waits for its facts, carries them to the Verifier, reopens when one changes, and is shown first', async () => {
-  const { project, plan } = await mergedShop();
-  const id = plan.parts[0].id;
-  const file = path.join(project, 'architecture', 'data', 'areas', `${id}.json`);
-  const area = readJson(file);
-  area.effects = [eff(area.behaviour)];
-  writeJson(file, area);
-  script('parts.js', project, 'merge');
-  const verify = await load('verify_claims.js');
-  const [e, f] = [area.effects[0].id, area.behaviour[0].id];
-  const batch = () => { script('verify_claims.js', project, 'prepare', '--area', id); const d = path.join(project, 'architecture', 'verify'); return fs.readdirSync(d).flatMap((x) => readJson(path.join(d, x)).packets); };
-  const early = batch().some((x) => x.id === e);
-  for (const b of area.behaviour) await supportedTwice(project, b.id);
-  const packet = batch().find((x) => x.id === e);
-  await supportedTwice(project, e);
-  const open = () => verify.verificationProblems(project).filter((x) => x.startsWith(e)).length;
-  const closed = open() === 0;
-  (await load('render.js')).renderPhase1(project);
-  const page = fs.readFileSync(path.join(project, 'architecture', 'current-system-inventory.md'), 'utf8');
-  area.behaviour[0].statement = 'If Stripe answers with an error the charge call rejects.';
-  writeJson(file, area);
-  const reopened = open() === 1;
-  const carries = JSON.stringify(packet?.evidence ?? '').includes(f) && packet.evidence.some((x) => x.type === 'code');
-  const first = page.indexOf('## What it means') > 0 && page.indexOf('## What it means') < page.indexOf('## When an outside call fails');
-  return { ok: !early && carries && closed && reopened && first, detail: JSON.stringify({ early, carries, closed, reopened, first }) };
-});
 
 add('EF-3', 'Prepare never calls a rejected claim done', async () => {
   const project = factShop();
@@ -1403,7 +1299,7 @@ async function auditable() {
   const verify = await load('verify_claims.js');
   const closeAll = async () => { for (const pass of ['one', 'two']) recordAs(project, await answerFile(project, verify.collectClaims(project).map((c) => ({ id: c.id, verdict: 'supported', reason: `shown ${pass}` })))); };
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-audit-'));
-  const plant = (t, effects = 3) => Array.from({ length: 10 }, (_, i) => ({ part: 'PART-sqlite', scope: 'file', claim: `Plant ${t} ${i} holds.`, evidence: [EV.sqlite], ...(i < effects ? { follows_from: [area.behaviour[0].id] } : {}) }));
+  const plant = (t, effects = 3) => Array.from({ length: 10 }, (_, i) => ({ part: 'PART-sqlite', claim: `Plant ${t} ${i} holds.`, evidence: [EV.sqlite], ...(i < effects ? { follows_from: [area.behaviour[0].id] } : {}) }));
   writeJson(path.join(out, 'planted.json'), { false: plant('f'), true: plant('t') });
   const audit = (cmd, ...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'audit.js'), cmd, ...args, '--project', project, '--out', out], { encoding: 'utf8' }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
   // The checker answers as the labels say, unless told to disagree with some of them.
@@ -1448,7 +1344,7 @@ add('AU-1', 'The audit refuses open claims, a sample with no effects, and "owner
   const drawn = a.sample();
   const key = readJson(path.join(a.out, 'KEY.json')).rows;
   const packets = readJson(path.join(a.out, 'packets.json'));
-  const alike = packets.every((p) => /^PART-[a-z-]+ \(in /.test(p.claim));
+  const alike = packets.every((p) => /^PART-[a-z-]+( \(in [a-z ]+\))?: /.test(p.claim));
   const answers = (tag, wrong, over = {}) => {
     const f = path.join(a.out, `${tag}.json`);
     writeJson(f, key.map((r) => ({ id: r.id, verdict: r.type === 'false' || wrong(r) ? 'wrong' : 'correct', failing_words: 'PART', reason: tag, decided_by: 'src/db/index.js:1', quote: 'better-sqlite3', ...over })));
@@ -1541,19 +1437,6 @@ add('AU-5', 'A saved run is refused when an id, a part or a cited file is missin
   fs.rmSync(path.join(project, 'src', 'services', 'payments.js'));
   const file = doctor(ids, plan.parts[0].id);
   return { ok: ids.length === 30 && good.code === 0 && good.out.includes('USABLE') && expectFail(id, 'BEH-nope-1') && expectFail(part, 'AREA-nope') && expectFail(file, 'not here') && inter.code === 0 && !('clarity' in copy.owner_answers[0]), detail: [ids.length, good, id, part, file, inter].map((x) => (x.out ? `${x.code} ${x.out.trim().slice(0, 120)}` : x)).join(' | ') };
-});
-
-add('RS-4', 'A web or gap claim may say "every" only when its quote does', async () => {
-  const runner = await R();
-  const r = goodResearch();
-  r.seen[0].statement = 'Every checkout is one page';
-  const bad = await runner.CHECKS.research_done({ p: runner.paths(researchedShop(r)) });
-  const { quotedWordProblems } = await load('scope.js');
-  const quoted = quotedWordProblems('x', 'Every plan has it', [{ quote: 'Every plan includes checkout' }]);
-  const gaps = await load('gaps.js');
-  const project = huntedShop({ 'round-1-A.json': [{ ...finding('GAP-1A-1', 'medium'), what: 'Every order is lost.' }], 'round-1-B.json': [] });
-  const gap = await gaps.gapProblems(project, noVerify);
-  return { ok: bad.some((x) => x.includes('"every"')) && !quoted.length && gap.some((x) => x.includes('"every"')), detail: [...bad, ...gap].join(' | ') };
 });
 
 add('AU-6', 'Every voided auditor is named at once; a trap shown to be unfair is left out; two models may audit', async () => {

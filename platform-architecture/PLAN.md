@@ -1,6 +1,6 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 2.0
+Version: 2.1
 Status: Approved
 Approved by: Robles ("New direction. Precision is good (96%). The remaining problem is completeness. ... Do not ask me to approve each fix.")
 Approved on: 2026-12-17
@@ -651,3 +651,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.8 | 2026-12-21 | Claims carry a scope and re-run searches; one fact per claim; every written sentence is judged; verdicts must be checkable and match a saved answer; audit rules (`IMPROVEMENT-PLAN.md`) | Two scored runs at 73.3%: claims said more than their proof, and invented verdicts could pass | Robles ("we can start implementing") |
 | 1.9 | 2026-12-21 | Effects: what the facts add up to, verified, audited and shown first; the meaning check; fixes to the runbook and the audit tool from an independent review; every kind of claim, missed problems and a second model in the test | One short fact per claim lost the point of the finding | Robles ("yes improve it") |
 | 2.0 | 2026-12-21 | One finding holds the fact, its condition and its consequence; the short limits and required effects are removed; the meaning measure separates lost meaning from coverage | The first pilot: 61 of 61 correct, 2 of 45 important findings kept their meaning | Robles (asked for the meaning to be kept, and for the work to go on overnight) |
+| 2.1 | 2026-12-22 | The writing rules of 1.8 to 2.0 are removed; the new Verifier and the checks on verdicts stay; the gates in `BEST-PRACTICES.md` come before any further test | The second pilot failed its meaning check, by the rule set before it ran | Rule agreed on 2026-12-21; the gates and the new design wait for Robles |

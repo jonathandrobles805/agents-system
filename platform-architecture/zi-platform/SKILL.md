@@ -66,7 +66,7 @@ Repeat until the runner reaches the approval step. If `next` says Phase 1 has no
 | `scripts/dependency_health.js` | Asks the npm registry whether each package is current, outdated or unmaintained (step 1.3) |
 | `scripts/gaps.js` | The Gap Hunter rounds and the overlap estimate (`list`, `status`, `estimate`) |
 | `scripts/verify_claims.js` | Builds the Verifier's batches and records its verdicts (`prepare`, `record`, `status`, `run-cli`) |
-| `scripts/scope.js` | Finds every line with a text, and refuses a claim that says more than its searches show (`search`) |
+| `scripts/scope.js` | Used by the other scripts to repeat a Verifier's searches; no commands |
 | `scripts/runner.js` | The steps, the checks, the saved progress and the owner's approval |
 | `scripts/inspect_project.js` | The project map and the five scans (`map`, `scan`) |
 | `scripts/check_proof.js` | Confirms every quote and that no secret was copied |

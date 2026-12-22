@@ -1,3 +1,5 @@
+> **Done, 2026-12-22: failed.** Kept as a record. Do not run it again. See `LESSONS.md`.
+
 # Pilot 2: whole findings
 
 For the agent on the owner's Mac. The owner is asleep: ask nothing. Follow this to the end, or to a STOP.

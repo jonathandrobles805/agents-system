@@ -93,13 +93,6 @@
           "type": "array"
         }
       }
-    },
-    "effects": {
-      "type": "array",
-      "items": {
-        "$ref": "architecture.json#/$defs/effect"
-      },
-      "description": "Optional, for what several answers add up to together. Most parts need none."
     }
   }
 }
