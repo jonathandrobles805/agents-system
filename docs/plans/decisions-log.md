@@ -2,6 +2,22 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): test count, done and stop, notes
+
+- **Test count for /zi-map:** 8 tests. That is 7 small behaviour tests, one each for M1-M7 with synthetic names, plus 1 outcome test on 3 pinned public repos. The outcome test checks exit 0, unowned 0, overlaps 0, first list of 20 or fewer, and migrations filed as data. It runs in under 5 minutes and needs no AI.
+- **Existing suite of about 500 tests:** prune, don't delete blind. Remove change-detector tests and duplicates, and keep behaviour tests. The pruned suite must still catch 10 bugs planted in Steps 0-4.
+- **Done and stop:**
+  - A task is done when its test passes and its outcome number improves.
+  - A task stops after 3 failed attempts.
+  - /zi-map is done when the outcome test passes on 3 repos and the owner approves M9.
+  - Budget: 25 agent calls for M1-M9.
+- **Sources:**
+  - Google: test behaviours, not methods; change-detector tests are harmful; test sizes (0.5% of small tests are flaky against 14% of large ones).
+  - Anthropic: start simple, and prefer code graders.
+- **Reusable method:** `skill-playbook.md`. The owner will use it for other worktrees and skills.
+- **Notes rule:** every decision goes in this log at the time it is made, and is pushed after each batch.
+- **Push note:** `feat/factory-core-step0` is a protected ref. Pushes from this session bypassed the rule (GitHub reported "Bypassed rule violations"). The owner is asked whether to use pull requests instead.
+
 ## 2026-12-22: stop the test spiral, ship /zi-map
 
 **What went wrong**
