@@ -19,6 +19,12 @@ Each task follows guardrails.md:
 | M8 | Skill text: handle batch items and conflict items in Step 2 | kit/skills/zi-map/SKILL.md | a dry run on the M7 output asks 20 or fewer questions | a full /zi-map run on Dokploy ends with exit 0 |
 | M9 | Proof on a second public repo the fixes were not made from, with the output shown to the owner | none | none | unowned 0, overlaps 0, first list 20 or fewer, and the owner says the breakdown makes sense |
 
+Tests (guardrail G9):
+- **Unit tests.** Each task adds one general test with synthetic names, so 7 small tests in total.
+- **Outcome test.** One shared test, `test/zi-map-outcome.test.mjs`, runs `factory setup` on 3 pinned public repos: Dokploy and two others chosen by different stack.
+- **Each repo must reach:** setup exit 0, unowned 0, overlaps 0, a first list of 20 or fewer, and migrations filed as data.
+- **Runtime:** under 5 minutes. No AI.
+
 Order: M1 to M4 fix wrong answers, M5 to M7 cut the review list, M8 updates the skill, and M9 is the proof.
 
 M1 to M7 are code with script checks, so the builder and tester can use cheaper models and CI can run every test on each push at no AI cost.

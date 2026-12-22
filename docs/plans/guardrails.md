@@ -13,4 +13,5 @@ The sources are Anthropic's "Building effective agents" (start from the simplest
 | G5 | **Bounded fix loop.** An independent tester writes the test, and it is locked by hash. The builder gets at most 3 attempts and a set cost. If it still fails, stop and report. | `scripts/check-locked-tests.sh` in CI |
 | G6 | **Build-to-measure ratio.** Every round ships at least one fix. A round that only changed tests or evals is followed by a fix-only round. | Round log |
 | G7 | **Done means it works on a real repo.** A task ends with a run on a real public repository, with the output shown to the owner. | Task done condition |
+| G9 | **Short, real tests.** One general test per behaviour (for example "a folder of the same kind gives one item"), never one test per bug instance. The main proof is an outcome test: run the skill on 2 to 3 pinned real public repos and check a few outcome numbers. No test may hard-code a path or name from the repo it was fixed from. | Review checklist; fixtures use synthetic names |
 | G8 | **No claim beyond the evidence.** Every result states n and its range. "100% sure" is never claimed from a sample. | Report template |
