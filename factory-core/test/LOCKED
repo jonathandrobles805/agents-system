@@ -2,3 +2,4 @@
 5facf6e628a9554e595d573489735eb7a80bfddebdc5a7344b69c1f6f41dfd16  test/outcome-repos.json
 88506e2ca1e479c4c72a50c0545469c4fbf4731d312d795e09a59b77b1b05edb  test/zi-map-m1-overlap.test.js
 b6b7edf7e1d357e57e446736bd8e8fd822f63327c21f89e9f0c73c5bb450949c  test/zi-map-m2-deps.test.js
+db898ad6022c69bce00b616ae5ae2e48fbd8696d8bbe8f586129334b88a0ea6a  test/intake-assumed.test.js
