@@ -2,6 +2,23 @@
 
 This log is for a new session or branch: read it first. It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 (later): M1 done
+- **Fix:** lib/init.js applyPlacements, +3 lines. A move now carries the old owner's exclusions under the moved folder to the new owner. The builder got it on attempt 1 of 3.
+- **Checks:**
+  - The M1 test passes.
+  - npm test: 470 passed, 0 failed, 3 skipped (the skips are the outcome test running without its cache).
+  - Locked tests are unchanged.
+  - The outcome test is no worse.
+  - The real run-2 repo copy now exits 3, not 1.
+- **Planted bugs:** 2 mutants in the changed lines, both caught by the M1 test.
+- **Calls so far:** 4 of the 25 budget (outcome tester, M1 tester, which was resumed once, and the M1 builder).
+
+## 2026-12-22 (later): M1 re-scoped from evidence
+- **What the analysis claimed:** init writes overlaps and exits 0. That was partly wrong. The run-2 harness ran `init --force` directly, without `factory setup`. Run through setup, the same repo exits 1 with `failed: sections`, so nothing passes silently.
+- **The real product bug:** after a folder `move`, the old owner's exclusions are not carried over (ladder.js:470-472, init.js:382-384). A new file then matches two sections, and /zi-map gets a hard error instead of an answer.
+- **M1 test (locked, f34d07d):** re-running after a move exits 0 or 3, never 1, and has no overlaps. The file has one owner, or there is one open item naming both sections.
+- **Test change before the builder started:** the tester's first version asserted one particular design (exit 3 with an item). It was revised to assert the behaviour instead (G9) and relocked.
+
 ## 2026-12-22 (later): Step 1 done, outcome test
 - **Pinned repos:** Dokploy at 4f69559, Documenso at 1af8027 (AGPL) and Outline at f13e4e0 (BSL 1.1). Only their SHAs are stored; no third-party code is in this repo.
 - **Test:** test/zi-map-outcome.test.js, written by an independent tester and locked in test/LOCKED. It runs in 39 seconds.

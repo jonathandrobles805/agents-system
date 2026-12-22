@@ -376,9 +376,12 @@ function applyPlacements({ entries, paths }, decisions) {
     // An unplaced folder ("dir/") is placed whole.
     const p = e.pattern.endsWith('/') ? `${e.pattern}**` : e.pattern;
     if (d.action === 'move' && !paths[d.to]) throw new Error(`factory/decisions.json: ${d.item} moves to "${d.to}", which is not a section`);
+    // Exclusions the old owner holds under a moved folder gave those files to another section: they move with it.
+    const under = d.action === 'move' && e.section && p.endsWith('/**') ? paths[e.section].filter((x) => x.startsWith(`!${p.slice(0, -2)}`) && !paths[d.to].includes(x.slice(1))) : [];
     if (d.action !== 'confirm' && e.section) without(e.section, p);
     if (d.action === 'drop') for (const s of Object.keys(paths)) without(s, `!${p}`);
     if (d.action === 'move') {
+      for (const x of under) if (!paths[d.to].includes(x)) paths[d.to].push(x);
       if (e.section && paths[e.section].some((x) => !x.startsWith('!'))) paths[e.section].push(`!${p}`);
       without(d.to, `!${p}`);
       paths[d.to].unshift(p);
