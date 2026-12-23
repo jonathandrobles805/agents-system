@@ -202,3 +202,34 @@ test('roles are found in any language, and in an unread language no empty sectio
   assert.deepEqual(names(inv, 'roles'), ['UserRole (the list of them)', 'isAdmin', 'is_moderator?', 'is_superuser']);
   for (const id of ['server', 'jobs', 'payments', 'login']) assert.equal(status(inv, id), 'could not read', id);
 });
+
+// ---------- six projects never seen, 23 December ----------
+
+test('controllers of other makers, GraphQL in code, fastify.route and knex migrations are read', () => {
+  const inv = inventory({
+    'package.json': '{}',
+    'src/a.ts': "import { Controller, Get, Post } from '@overnightjs/core';\n@Controller('v1')\nexport class A {\n  @Get(':id')\n  one() {}\n  @Post(['x', 'y'])\n  two() {}\n}",
+    'src/team.ts': "import { Mutation, Query } from '@nestjs/graphql';\nexport class T {\n  @Mutation(() => Team, { description: 'a (b)' })\n  @UseGuards(Guard)\n  async createTeam() {}\n  @Query(() => [Team], { name: 'teams' })\n  list() {}\n}",
+    'src/r.ts': "import fastify from 'fastify';\nserver.route({ method: 'GET', url: '/:id/tags', handler });\nserver.route({\n  method: ['PUT', 'POST'],\n  url: '/b',\n});",
+    'db/migrations/1_a.ts': "export async function up(knex) { await knex.schema.createTable(TableName.Users, (t) => {}); await knex.schema.createTable('old', (t) => {}); }\nexport async function down(knex) { await knex.schema.dropTable(TableName.Users); }",
+    'db/migrations/2_b.ts': "export async function up(knex) { await knex.schema.dropTableIfExists('old'); await knex.schema.renameTable('Users', 'people'); }",
+  });
+  assert.deepEqual(names(inv, 'apis'), ['GET /:id/tags', 'GET /v1/:id', 'mutation createTeam', 'POST /b', 'POST /v1/x', 'POST /v1/y', 'PUT /b', 'query teams'].sort());
+  assert.deepEqual(names(inv, 'tables'), ['people']);
+});
+
+test('a list that misses files in an unread language says it is not complete', () => {
+  const files = { 'package.json': '{}', 'app/api/a/route.ts': 'export async function GET() {}' };
+  for (let i = 0; i < 6; i += 1) files[`agent/a${i}.rs`] = 'fn main() {}';
+  assert.match(inventory(files).sections.find((s) => s.id === 'apis').partly, /not complete: 6 rust files/);
+});
+
+test('tRPC names come from the router, whatever the procedure is called, and a second database is listed', () => {
+  const inv = inventory({
+    'package.json': '{}', 'schema.prisma': 'model User {\n  id Int @id\n}',
+    'ch/1.sql': 'CREATE TABLE IF NOT EXISTS traces (id String) ENGINE = MergeTree() ORDER BY id;', 'tb/views.datasource': 'SCHEMA >',
+    'trpc/ai.ts': "export const aiRouter = createTRPCRouter({\n  one: withPermission('ai', 'read:(x')\n    .input(z.object({ id: z.string() }))\n    .query(async () => { return db.query('x'); }),\n  create: adminProcedure.mutation(() => 1),\n});\nexport const single = publicProcedure.query(() => 1);",
+  });
+  assert.deepEqual(names(inv, 'apis'), ['mutation create', 'query one', 'query single']);
+  assert.deepEqual(names(inv, 'tables'), ['User', 'traces', 'views']);
+});

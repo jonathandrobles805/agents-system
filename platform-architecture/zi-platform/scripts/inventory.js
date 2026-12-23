@@ -207,6 +207,28 @@ export function takeInventory(project, map) {
     for (const [name, [f, l]] of now) table(name, f, l, 'SQL');
   }
 
+  // A second database beside the first: ClickHouse is known by its ENGINE, Tinybird by its file type.
+  const second = new Map();
+  each(live.filter((f) => f.path.endsWith('.sql')).sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true })), /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"]?\w+[`"]?\.)?[`"]?(\w+)[`"]?([^;]*)|\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:[`"]?\w+[`"]?\.)?[`"]?(\w+)/gi, (m, f, l) => { if (m[3]) second.delete(m[3]); else if (/\bENGINE\s*=?\s*\w*(MergeTree|Log|Memory|Distributed)/i.test(m[2])) second.set(m[1], [f, l]); });
+  for (const [name, [f, l]] of second) if (!found.get('tables').has(name)) table(name, f, l, 'ClickHouse');
+  for (const f of map.files) if (f.path.endsWith('.datasource')) table(posix.basename(f.path, '.datasource'), f, 1, 'Tinybird');
+
+  // knex migrations are a history too: only what goes forward counts, not the way back.
+  if (!found.get('tables').size) {
+    const now = new Map();
+    const steps = live.filter((f) => f.js && /(^|\/)migrations?\//.test(f.path)).sort((a, b) => posix.basename(a.path).localeCompare(posix.basename(b.path), 'en', { numeric: true }));
+    for (const f of steps) {
+      const back = f.code.search(/\bfunction\s+down\b|\bdown\s*=|\bexports\.down\b/);
+      each([{ ...f, code: back < 0 ? f.code : f.code.slice(0, back) }], /\.(createTable(?:IfNotExists)?|dropTable(?:IfExists)?|renameTable)\(\s*(?:['"`](\w+)['"`]|([\w$.]+))(?:\s*,\s*(?:['"`](\w+)['"`]|([\w$.]+)))?/g, (m, _, l) => {
+        const name = (m[2] ?? m[3]).split('.').pop();
+        if (m[1].startsWith('create')) now.set(name, [f, l]);
+        else now.delete(name);
+        if (m[1] === 'renameTable') now.set((m[4] ?? m[5] ?? name).split('.').pop(), [f, l]);
+      });
+    }
+    for (const [name, [f, l]] of now) table(name, f, l, 'knex');
+  }
+
   // ---------- APIs ----------
   const api = (name, f, line, how) => add('apis', name, f.path, line, { how });
   const join = (...p) => `/${p.join('/')}`.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
@@ -219,16 +241,45 @@ export function takeInventory(project, map) {
     if (route) each1(/\bexport\s+(?:async\s+)?(?:function|const|let|var)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\bexport\s*(?:const\s*)?\{([^}]*)\}/g, (m, _, l) => { for (const v of m[1] ? [m[1]] : m[2].match(/\b(GET|POST|PUT|PATCH|DELETE)\b/g) ?? []) api(`${v} ${join((route[1] ?? '').replace(/\([^/]*\)\//g, ''))}`, f, l, 'Next.js'); });
     const page = f.path.match(/(?:^|\/)pages\/(api\/.*?)(?:\/index)?\.[jt]sx?$/);
     if (page && /\bexport\s+default\b/.test(f.code)) api(`ANY ${join(page[1])}`, f, 1, 'Next.js');
-    if (/\/trpc|trpc/i.test([...f.uses].join(' ') + f.path) || /\bprocedure\b|Procedure\b/.test(f.code)) each1(/\.(query|mutation|subscription)\(/g, (m, _, l) => {
-      // The name is the last `name:` before it at the start of this entry, or the exported constant.
-      const before = f.code.slice(Math.max(0, m.index - 3000), m.index);
-      const name = [...before.matchAll(/(?:^|[{,]\s*|\bconst\s+)([\w$]+)\s*(?::|=)\s*[\w$.]*(?:[pP]rocedure\b|authed\w*)/g)].pop()?.[1];
-      if (name) api(`${m[1]} ${name}`, f, l, 'tRPC');
-    });
-    if (uses(/^@nestjs\/common$/)) {
-      const base = f.code.match(/@Controller\(\s*(?:['"`]([^'"`]*)['"`])?/)?.[1] ?? '';
-      each1(/@(Get|Post|Put|Patch|Delete|All)\(\s*(?:['"`]([^'"`]*)['"`])?\s*\)/g, (m, _, l) => api(`${m[1].toUpperCase()} ${join(base, m[2] ?? '')}`, f, l, 'NestJS'));
+    // tRPC: the name is the key in router({ ... }), or the constant, whatever the procedure itself is called.
+    if (/trpc/i.test([...f.uses].join(' ') + f.path) || /\bprocedure\b|Procedure\b|[rR]outer\(\s*\{/.test(f.code)) {
+      const flat = f.code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\[\s\S])*`/g, (x) => x[0] + x.slice(1, -1).replace(/[^\n]/g, '_') + x[0]);
+      each1(/\.(query|mutation|subscription)\(/g, (m, _, l) => {
+        let depth = 0;
+        let start = null; // where this entry begins
+        for (let k = m.index - 1; k >= 0 && m.index - k < 60_000; k -= 1) {
+          const c = flat[k];
+          if (')]}'.includes(c)) depth += 1;
+          else if ('([{'.includes(c)) {
+            if (depth) { depth -= 1; continue; }
+            if (c !== '{' || !/[rR]outer\(\s*$/.test(flat.slice(Math.max(0, k - 40), k))) return;
+            const key = flat.slice(start ?? k + 1, m.index).match(/^\s*(?:['"]?)([\w$]+)['"]?\s*:/)?.[1];
+            if (key) api(`${m[1]} ${key}`, f, l, 'tRPC');
+            return;
+          } else if (!depth && c === ',' && start === null) start = k + 1;
+          else if (!depth && c === '=' && flat[k + 1] !== '>' && !/[=!<>]/.test(flat[k - 1])) {
+            const name = flat.slice(Math.max(0, k - 200), k).match(/\bconst\s+([\w$]+)[^=;]*$/)?.[1];
+            if (name && /[pP]rocedure\b|authed\w*/.test(flat.slice(k, m.index))) api(`${m[1]} ${name}`, f, l, 'tRPC');
+            return;
+          }
+        }
+      });
     }
+    // @Controller('x') with @Get('y'): NestJS and others that write it the same way.
+    if (uses(/^(@nestjs\/common|@overnightjs\/core|routing-controllers|tsoa|@tsoa\/runtime|@tsed\/.*|inversify-express-utils)$/)) {
+      const bases = [...f.code.matchAll(/@(?:Controller|JsonController|Route)\(\s*(?:\{[^}]*?\bpath\s*:\s*)?(?:['"`]([^'"`]*)['"`])?/g)];
+      each1(/@(Get|Post|Put|Patch|Delete|All)\(\s*(\[[^\]]*\]|['"`][^'"`]*['"`])?[^)\n]*\)/g, (m, _, l) => {
+        const base = bases.filter((b) => b.index < m.index).pop()?.[1] ?? '';
+        for (const at of m[2]?.match(/(?<=['"`])[^'"`,\]]+(?=['"`])/g) ?? ['']) api(`${m[1].toUpperCase()} ${join(base, at)}`, f, l, 'controller');
+      });
+    }
+    // fastify.route({ method: 'GET', url: '/x' })
+    if (uses(/fastify/) || /\b[Ff]astify/.test(f.code)) each1(/(?<![\w$])[\w$]+\.route\(\s*\{/g, (m, _, l) => {
+      const inside = f.code.slice(m.index, m.index + 1500);
+      const url = inside.match(/\b(?:url|path)\s*:\s*(?:['"`]([^'"`]*)['"`]|([\w$.]+))/);
+      const method = inside.match(/\bmethod\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/);
+      if (url && method) for (const v of method[1].match(/\w+/g)) api(`${v.toUpperCase()} ${url[1] === undefined ? `(address made in code: ${url[2]})` : join(url[1])}`, f, l, 'server route');
+    });
   }
   each(live.filter((f) => /\.(graphqls?|gql)$/.test(f.path)), /^(?:extend\s+)?type\s+(Query|Mutation|Subscription)\b[^{]*\{([\s\S]*?)^\}/gm, (m, f) => {
     const at = m.index + m[0].indexOf('{') + 1;
@@ -243,6 +294,17 @@ export function takeInventory(project, map) {
     });
     for (const x of open.matchAll(/^\s*(\w+)\s*:/gm)) api(`${m[1].toLowerCase()} ${x[1]}`, f, lineOf(f.code, at + x.index + x[0].indexOf(x[1])), 'GraphQL');
   });
+  // GraphQL written in code: @Mutation(() => Team, {...}) createTeam(). Beside a schema file it would count twice.
+  if (![...found.get('apis').values()].some((x) => x.how === 'GraphQL')) for (const f of live.filter((x) => x.js && [...x.uses].some((u) => /^(@nestjs\/graphql|type-graphql)$/.test(u)))) {
+    each([f], /@(Query|Mutation|Subscription)\(/g, (m, _, l) => {
+      const past = (from) => { let depth = 0; for (let k = from; k < f.code.length; k += 1) { if (f.code[k] === '(') depth += 1; else if (f.code[k] === ')') { depth -= 1; if (!depth) return k + 1; } } return f.code.length; };
+      let at = past(m.index + m[0].length - 1);
+      const given = f.code.slice(m.index, at).match(/\bname\s*:\s*['"](\w+)['"]/)?.[1];
+      for (let more; (more = f.code.slice(at).match(/^\s*@\w+\(/)); ) at = past(at + more[0].length - 1);
+      const name = given ?? f.code.slice(at).match(/^\s*(?:(?:public|private|protected|async)\s+)*(\w+)\s*[(<]/)?.[1];
+      if (name) api(`${m[1].toLowerCase()} ${name}`, f, l, 'GraphQL in code');
+    });
+  }
   const py = live.filter((f) => f.python);
   each(py.filter((f) => /urls?(\/|\.py$)|\/urls\//.test(f.path) || f.uses.has('django')), /(?<![\w.])(?:re_path|path|url)\(\s*r?(['"])([^'"\n]*)\1\s*,(?!\s*include\b)/g, (m, f, l) => { if (/urlpatterns/.test(f.code)) api(`ANY /${m[2]}`, f, l, 'Django'); });
   each(py, /^[ \t]*@[\w.]+\.(route|get|post|put|patch|delete|websocket)\(\s*r?['"]([^'"]*)['"]/gm, (m, f, l) => api(`${m[1] === 'route' ? 'ANY' : m[1].toUpperCase()} ${join(m[2])}`, f, l, 'Python route'));
@@ -318,16 +380,20 @@ export function takeInventory(project, map) {
 
   // A language this script has no rules for: an empty list says nothing about it.
   const all = map.files.filter((f) => codeLanguage(f.path) && !TEST.test(f.path));
+  const unread = [];
   for (const language of new Set(all.map((f) => codeLanguage(f.path)))) {
     if (RULES_FOR.has(language)) continue;
     const n = all.filter((f) => codeLanguage(f.path) === language).length;
+    if (n >= 5 && !/^(sql|shell|bash|css|html)$/.test(language)) unread.push(`${n} ${language} files`);
     if (n >= 20 && n >= all.length * 0.1) for (const [id] of SECTIONS) if (id !== 'hosting' && id !== 'commands') sign(id, `${n} ${language} files, a language it has no rules for`);
   }
 
   const sections = SECTIONS.map(([id, title]) => {
     const items = [...found.get(id).values()].sort((a, b) => (id === 'addresses' ? (a.how ? 1 : 0) - (b.how ? 1 : 0) : (a.own ? 1 : 0) - (b.own ? 1 : 0)) || b.places - a.places || a.name.localeCompare(b.name));
     const why = items.length ? null : signs.get(id) ?? null;
-    return { id, title, status: items.length ? 'found' : why ? 'could not read' : 'not found', why, items };
+    // Tables and APIs may also be in a language it has no rules for: then the list is not complete, and it says so.
+    const partly = items.length && unread.length && /^(tables|apis)$/.test(id) ? `not complete: ${unread.join(', ')} have no rules yet` : null;
+    return { id, title, status: items.length ? 'found' : why ? 'could not read' : 'not found', why, partly, items };
   });
   const unexplained = [...strange.values(), ...endings.values()].sort((a, b) => (a.what === b.what ? b.files - a.files || a.name.localeCompare(b.name) : a.what === 'package' ? -1 : 1));
   return { sections, unexplained };
