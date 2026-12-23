@@ -12,7 +12,7 @@ Every part, after building it.
 3. The first time, open the report. Check that `skill-used` passed and the script ran. If not, stop: the scores don't count yet.
 4. Start a fresh agent. Give it only `SPEC.md` and the finished files. Ask: "Which rules are broken or not tested? Quote the line and the rule."
 5. Fix what it found. If you changed a file, repeat from step 1.
-6. Show the user the report below. Then stop until they say "next".
+6. Show the user the report below. Then stop until they say "next". For a hard skill, update `PROGRESS.md` and do the next part in a new chat.
 
 ## Blank template
 ```bash

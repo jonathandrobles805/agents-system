@@ -23,10 +23,10 @@ GRADERS = ("regex", "tool_used", "tool_order", "file_exists", "llm", "baseline")
 VAGUE = re.compile(
     r"\b(good|better|best|nice|clean|professional|proper|properly|appropriate|"
     r"high[- ]quality|user[- ]friendly)\b", re.I)
-SECTIONS = ("Goal", "Must do", "Must never", "Unknowns", "Allowed files")
+SECTIONS = ("Goal", "Level", "Must do", "Must never", "Unknowns", "Allowed files")
 PROOF_RUNS = 3  # one run is too noisy to trust; 3 is the eval command's own default
 CARD = ("Input", "Output", "Hands to", "Done when", "Script or instructions",
-        "Tools and packages", "Script tests", "Evals", "Must never")
+        "Tools and packages", "Script tests", "Evals", "Must never", "Your role")
 HEADINGS = ("Goal", "Steps", "Must do", "Must never", "Tools", "Example", "Final check")
 FINAL = ("all-parts", "on-direct", "on-reworded", "off-unrelated")
 IGNORED = {"__pycache__", ".pytest_cache", ".DS_Store", ".git"}
@@ -182,6 +182,13 @@ def read_spec(skill):
             bad.append(f'SPEC.md: part {n} must say "script, because ..." or '
                        '"instructions, because ...".')
         checked.append((f"part {n} Done when", card.get("done when", "")))
+    level = " ".join(sections.get("level", []))
+    if level and not re.match(r"(easy|hard), because \w", level, re.I):
+        bad.append('SPEC.md: Level must say "easy, because ..." or "hard, because ...".')
+    elif level.lower().startswith("easy") and len(parts) >= 3:
+        bad.append(f"SPEC.md: {len(parts)} parts makes this a hard skill. Change Level to hard.")
+    if level.lower().startswith("hard"):
+        bad += check_hard_plan(skill)
     for where, text in checked:
         m = VAGUE.search(text)
         if m:
@@ -191,6 +198,51 @@ def read_spec(skill):
 
 
 # ---------- checks ----------
+
+def plan_file(skill, name):
+    """Text of plans/<skill>/<name> in the project folder, or "" if there is none."""
+    path = skill.parent.parent.parent / "plans" / skill.name / name
+    return read(path) if path.is_file() else ""
+
+
+def check_hard_plan(skill):
+    """Research, design and progress must exist before a hard skill's plan passes."""
+    bad, where = [], f"plans/{skill.name}/"
+    text = plan_file(skill, "RESEARCH.md")
+    answers = re.split(r"^## ", text, flags=re.M)[1:]
+    if not answers:
+        bad.append(f"{where}RESEARCH.md is missing or empty. Do hard page 1.")
+    elif not any(a.lower().startswith("what do others use") for a in answers):
+        bad.append(f'{where}RESEARCH.md does not answer "What do others use, and does it fit us?".')
+    for a in answers:
+        if not re.search(r"^- Source:\s*[^\s\[]", a, re.M):
+            bad.append(f'{where}RESEARCH.md: "{a.splitlines()[0]}" has no source.')
+    text = plan_file(skill, "ARCHITECTURE.md")
+    summary = re.search(r"^\|\s*Layer\s*\|\s*How we do it\s*\|\s*What you see\s*\|\s*It passes when\s*\|"
+                        r"\s*\n\|[-:| ]+\n((?:\|.*\n?)+)", text, re.M | re.I)
+    rows = [[c.strip() for c in r.strip().strip("|").split("|")]
+            for r in (summary[1].splitlines() if summary else [])]
+    if not rows or any(len(r) != 4 or not all(r) or any(map(placeholder, r)) for r in rows):
+        bad.append(f"{where}ARCHITECTURE.md needs a full summary table: "
+                   "Layer, How we do it, What you see, It passes when.")
+    phases = re.split(r"^## (?=Phase \d)", text, flags=re.M)[1:]
+    if not phases:
+        bad.append(f"{where}ARCHITECTURE.md has no phases. Do hard page 2.")
+    for p in phases:
+        if not re.search(r"^```mermaid\s*\n\s*\S.*?^```", p, re.M | re.S):
+            bad.append(f'{where}ARCHITECTURE.md: "{p.splitlines()[0]}" has no diagram.')
+    if not re.search(r"^# Next\s*\n+- [^\[\s]", plan_file(skill, "PROGRESS.md"), re.M):
+        bad.append(f'{where}PROGRESS.md needs a "# Next" line, so a new chat can continue.')
+    return bad
+
+
+def plan_check_missing(skill):
+    """Why building a hard skill can't start yet, or None."""
+    if not re.search(r"^# Level\s*\n+hard", read(skill / "SPEC.md"), re.I | re.M) or \
+            re.search(r"^Verdict: PASS\s*$", plan_file(skill, "PLAN-CHECK.md"), re.M):
+        return None
+    return (f"plans/{skill.name}/PLAN-CHECK.md has no \"Verdict: PASS\". "
+            "Another AI must check the plan first (hard page 3).")
 
 def started_parts(files):
     return sorted({int(m[1]) for m in map(EVAL.fullmatch, files) if m})
@@ -364,6 +416,9 @@ def check(skill, final=False):
     started = started_parts(files)
     if files == ["SPEC.md"]:
         return bad, "SPEC.md only, waiting for approval"
+    unchecked = plan_check_missing(skill) if (skill / "SPEC.md").is_file() else None
+    if unchecked:
+        bad.append(unchecked)
     for f in files:
         m = EVAL.fullmatch(f)
         if f not in allowed | {"SPEC.md", "SKILL.md", MANIFEST} and \
@@ -446,6 +501,9 @@ def before_write(path):
             return None
         if n != max(started, default=0) + 1:
             return "deny", f"Build one part at a time. Part {max(started, default=0) + 1} is next."
+        unchecked = plan_check_missing(skill)
+        if unchecked:
+            return "deny", unchecked
         if n == 1:
             return "ask", f"Start building {skill.name}? Say yes only if you approve its SPEC.md."
         problems, _ = check(skill)

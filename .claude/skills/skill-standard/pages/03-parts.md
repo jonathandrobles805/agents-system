@@ -4,7 +4,7 @@
 Always, once per skill. The cards go at the end of `SPEC.md`.
 
 ## Pieces
-1 card per part. Each card has 9 lines, and none can be blank.
+1 card per part. Each card has 10 lines, and none can be blank.
 
 ## Steps
 1. List the jobs in the order they happen.
@@ -12,7 +12,8 @@ Always, once per skill. The cards go at the end of `SPEC.md`.
 3. Check that each part uses the original input or an earlier part's output.
 4. Choose script or instructions. Same input must give the same output: script. Needs reading, choosing or writing: instructions.
 5. If a line does not apply, write `not needed, because [reason]`.
-6. Run the [checker](checker.md). Then stop and ask the user to approve `SPEC.md`.
+6. Before the user reviews it, ask: "What can we remove, combine or automate?" Fix what doesn't change the idea. Put the rest in `NOTES.md` for a yes or no.
+7. Run the [checker](checker.md). Easy: stop and ask the user to approve `SPEC.md`. Hard: do [hard page 3](hard-3-plan-check.md) first.
 
 ## Blank template
 ```markdown
@@ -26,6 +27,7 @@ Always, once per skill. The cards go at the end of `SPEC.md`.
 - Script tests: normal, bad, edge
 - Evals: normal, edge, must-not
 - Must never: [rule from the list above]
+- Your role: [approve, decide or nothing, and what]
 ```
 
 ## Finished example
@@ -41,6 +43,7 @@ Add to: `SPEC.md`
 - Script tests: normal, bad, edge
 - Evals: normal, edge, must-not
 - Must never: guess a number
+- Your role: fix the broken rows it names
 
 # Part 2: Write the summary
 - Input: part 1 output
@@ -52,6 +55,7 @@ Add to: `SPEC.md`
 - Script tests: not needed, because there is no script
 - Evals: normal, edge, must-not
 - Must never: give a reason that is not in the data
+- Your role: read the summary before sending it
 ```
 
 ## Wrong example
@@ -61,10 +65,11 @@ Add to: `SPEC.md`
 ## Can't miss
 - [ ] One job, one input, one output per part
 - [ ] Each part can be tested alone
+- [ ] The user's role is clear on every card
 - [ ] No blank lines on any card
 
 ## Proof
-The checker says PASS and the user approves `SPEC.md`. Then go to page 4.
+The checker says PASS and the user approves `SPEC.md`. Easy: go to page 4. Hard: go to hard page 3.
 
 ---
 

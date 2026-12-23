@@ -1,25 +1,28 @@
 # Page 2: Plan
 
 ## When to use it
-Always, once per skill, after page 1.
+Always, once per skill, after page 1. For a hard skill, after [hard page 2](hard-2-architecture.md).
 
 ## Pieces
-- `SPEC.md` in the skill folder: 5 sections here, plus the part cards from page 3
+- `SPEC.md` in the skill folder: 6 sections here, plus the part cards from page 3
 - `plans/<skill-name>/NOTES.md`: problems and suggestions, kept out of the plan
 
 ## Steps
-1. Start a fresh agent. Give it only `GOAL.md`, this page and page 3.
+1. Start a fresh agent. Give it only `GOAL.md`, this page and page 3. For a hard skill, add `RESEARCH.md` and `ARCHITECTURE.md`.
 2. Tell it: "Turn GOAL.md into SPEC.md. Keep the user's idea. Put anything wrong, missing or better in NOTES.md, with evidence. Do not change the idea yourself."
-3. Show the user each note. They answer yes or no.
-4. Get an answer to every line under "What I don't know yet": from evidence, or from the user. Write it under Unknowns.
-5. Put only the yes answers into `SPEC.md`.
-6. Do page 3, then stop for approval.
+3. Easy skill: also ask "Does a tool already do this?" Put the answer and its source in `NOTES.md`.
+4. Show the user each note. They answer yes or no.
+5. Get an answer to every line under "What I don't know yet": from evidence, or from the user. Write it under Unknowns.
+6. Put only the yes answers into `SPEC.md`.
+7. Do page 3, then stop for approval.
 
 ## Blank template
 `SPEC.md`
 ```markdown
 # Goal
 [One sentence: input → output]
+# Level
+[easy or hard], because [reason]
 # Must do
 - [Can be answered yes or no]
 # Must never
@@ -45,6 +48,9 @@ File: `SPEC.md`
 ```markdown
 # Goal
 Pasted sales rows → one total per region and a short summary
+
+# Level
+easy, because it has 2 parts and connects to nothing
 
 # Must do
 - Print one total for every region

@@ -6,7 +6,8 @@
 
 | File | It fails when |
 |---|---|
-| `SPEC.md` | A section or card line is empty, a vague word is used, a "must never" has nothing to stop it, or an unknown has no answer |
+| `SPEC.md` | A section or card line is empty, a vague word is used, a "must never" has nothing to stop it, an unknown has no answer, or 3 or more parts are called easy |
+| Hard skills | Research has no sources or no "What do others use" answer, the architecture has no summary table or a phase has no diagram, `PROGRESS.md` has no next step, or another AI hasn't passed the plan |
 | Evals | A part has fewer than 3, or one has no time limit or grader |
 | `SKILL.md` | A heading is missing, empty or out of order, the name doesn't match the folder, "Use" is missing from the description, it has 500 lines or more, or a file it mentions doesn't exist |
 | Scripts | One has no normal, bad or edge test, a test has no note about what it catches, or the tests fail or take over 60 seconds |

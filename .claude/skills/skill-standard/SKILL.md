@@ -1,18 +1,24 @@
 ---
 name: skill-standard
-description: The rule book for building skills, in 10 pages. Use every time the user asks to plan, create, build, change, split, test or fix a skill, before writing any file.
+description: The rule book for building skills, in 10 pages, plus 3 for hard skills. Use every time the user asks to plan, create, build, change, split, test or fix a skill, before writing any file.
 ---
 # Goal
 A user's idea → a tested skill with the same files, sections and checks every time
 
 # Steps
-Open one page at a time and finish it before opening the next.
+Open one page at a time and finish it before opening the next. See the [diagram](DIAGRAM.md).
+
+If the user says "Continue <skill-name>", read `plans/<skill-name>/PROGRESS.md` first and do only what is under Next.
 
 | When | Page | You build |
 |---|---|---|
 | Once | [1. Goal](pages/01-goal.md) | The user's own words |
+| Hard only | [Research](pages/hard-1-research.md) | Facts with sources |
+| Hard only | [Architecture](pages/hard-2-architecture.md) | 1 diagram per phase |
 | Once | [2. Plan](pages/02-plan.md) | `SPEC.md` and `NOTES.md` |
-| Once | [3. Part cards](pages/03-parts.md) | The parts, then **stop for approval** |
+| Once | [3. Part cards](pages/03-parts.md) | The parts |
+| Hard only | [Plan check](pages/hard-3-plan-check.md) | Another AI's verdict |
+| Once | | **Stop for approval** |
 | Each part | [4. Evals](pages/04-evals.md) | 3 evals |
 | Each part | [5. Scripts](pages/05-scripts.md) | A script, if needed |
 | Each part | [6. Script tests](pages/06-script-tests.md) | 3 tests per script |
@@ -24,6 +30,8 @@ Open one page at a time and finish it before opening the next.
 What the checker tests: [checker](pages/checker.md)
 
 # Must do
+- Keep every file short. Each line must earn its place
+- For a hard skill, do one step per chat and update `PROGRESS.md` before you stop
 - Tell the user which page you are on
 - Build in `.claude/skills/<skill-name>/` of this project, because the hook only checks skills there
 - Create and change skill files with Write and Edit, not terminal commands

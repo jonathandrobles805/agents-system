@@ -19,7 +19,8 @@ Always, after the last part passes, **and again after every later change**. Part
 3. If it does not start, add the user's words to the description. If it starts too often, make the description narrower.
 4. Run the final check.
 5. Try it on 1 real job with the user. If something goes wrong, turn it into a new eval case, fix the skill and run everything again.
-6. Changing the skill later: update `SPEC.md` first, then the evals, then the skill. Repeat page 9 for each part you touched, then this page.
+6. After the real job, ask: "Where did we wait, repeat work or fix things by hand?" Suggest the 1 change that saves the most time. The user decides.
+7. Changing the skill later: update `SPEC.md` first, then the evals, then the skill. Repeat page 9 for each part you touched, then this page.
 
 ## Blank template
 Grader for `on-direct` and `on-reworded`:
@@ -67,6 +68,7 @@ max: 0
 - [ ] All 4 evals pass, 3 runs each
 - [ ] Tested on every model the user will use
 - [ ] Tried on 1 real job
+- [ ] Wasted time checked
 
 ## Proof
 The final check says `PASS` and `FINISHED`, and the user approves. The skill is done.
