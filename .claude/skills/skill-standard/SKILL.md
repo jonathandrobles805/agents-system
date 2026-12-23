@@ -1,6 +1,18 @@
 ---
 name: skill-standard
 description: The rule book for building skills, in 10 pages, plus 3 for hard skills. Use every time the user asks to plan, create, build, change, split, test or fix a skill, before writing any file.
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit|NotebookEdit|Bash"
+      hooks:
+        - type: command
+          command: 'python3 "${CLAUDE_PROJECT_DIR}/.claude/skills/skill-standard/check_skill.py" --hook'
+          timeout: 120
+  Stop:
+    - hooks:
+        - type: command
+          command: 'python3 "${CLAUDE_PROJECT_DIR}/.claude/skills/skill-standard/check_skill.py" --hook'
+          timeout: 300
 ---
 # Goal
 A user's idea → a tested skill with the same files, sections and checks every time
@@ -33,7 +45,7 @@ What the checker tests: [checker](pages/checker.md)
 - Keep every file short. Each line must earn its place
 - For a hard skill, do one step per chat and update `PROGRESS.md` before you stop
 - Tell the user which page you are on
-- Build in `.claude/skills/<skill-name>/` of this project, because the hook only checks skills there
+- Build in `skill-drafts/<skill-name>/` of this project, because the hook only checks skills there. Never write in `.claude/`: the user installs the finished skill
 - Create and change skill files with Write and Edit, not terminal commands
 - Show real output as proof
 - After any later change, repeat page 9 for that part, then page 10

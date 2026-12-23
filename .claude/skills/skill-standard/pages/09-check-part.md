@@ -16,8 +16,8 @@ Every part, after building it.
 
 ## Blank template
 ```bash
-python3 .claude/skills/skill-standard/check_skill.py .claude/skills/<skill-name>
-claude plugin eval .claude/skills/<skill-name> --case "partN-*" --runs 3 --ablation with-without --no-publish
+python3 .claude/skills/skill-standard/check_skill.py skill-drafts/<skill-name>
+claude plugin eval skill-drafts/<skill-name> --case "partN-*" --runs 3 --ablation with-without --no-publish
 ```
 If the part has a script, always add `--allow-tools Bash` at the end. Add Write or Edit if a case needs them.
 

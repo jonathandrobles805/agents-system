@@ -54,7 +54,7 @@ input_match: "[skill-name]"
 ```
 Step 4:
 ```bash
-claude plugin eval .claude/skills/<skill-name> --case "partN-*" --runs 1 --ablation none --no-publish
+claude plugin eval skill-drafts/<skill-name> --case "partN-*" --runs 1 --ablation none --no-publish
 ```
 If the part has a script, always add `--allow-tools Bash` at the end. Bash in evals works on Mac, on Linux with `bubblewrap` and `socat`, and on Windows only inside WSL2.
 
