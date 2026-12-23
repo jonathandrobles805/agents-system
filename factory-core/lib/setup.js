@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { configPath, readJson } from './repo.js';
-import { init } from './init.js';
+import { capReview, init } from './init.js';
 import { checkSections } from './sections.js';
 import { checkCards } from './cards.js';
 import { buildAll, mapFile, mapProblems, readMap, serialize } from './map/build.js';
@@ -27,7 +27,7 @@ const hardOn = (errors) => {
   if (errors.length) throw new Error(errors.join('\n'));
 };
 
-// Files no section owns, one line per folder; a folder init already listed is not listed again.
+// Files no section owns, one line per folder; a folder init listed (or a person settled) is not listed again.
 function unownedLines(errors, initReview) {
   const listed = initReview.map((i) => /^needs a section: (\S+)/.exec(i.text)?.[1]).filter(Boolean);
   const files = errors.map((e) => UNOWNED.exec(e)?.[1]).filter((f) => f && !listed.some((d) => f === d || f.startsWith(d)));
@@ -71,7 +71,7 @@ export async function setup(root) {
     }
   };
   try {
-    const { review, stale } = await step('init', () => init(root, { force: existsSync(configPath(root, 'sections.json')) }));
+    const { review, items, stale } = await step('init', () => init(root, { force: existsSync(configPath(root, 'sections.json')) }));
     result.notes.push(...stale);
     const sections = await step('sections', () => {
       const r = checkSections(root);
@@ -106,7 +106,7 @@ export async function setup(root) {
       const problems = [...mapProblems(map), ...coverageProblems(map, coverage, coverage, settings).filter((p) => !/not read and no reason written/.test(p))];
       // Written by people: a malformed allow entry and a declared link to nothing are theirs to settle.
       hardOn(problems.filter((p) => !/^settings\.json: |^declared link/.test(p)));
-      result.review = [...review, ...unownedLines(sections.errors, review), ...problems.map((text) => ({ id: null, text })), ...unread.items.filter((i) => !i.settled)];
+      result.review = capReview([...review, ...unownedLines(sections.errors, items), ...problems.map((text) => ({ id: null, text })), ...unread.items.filter((i) => !i.settled)]);
       result.exit = result.review.length || sections.errors.length ? 3 : 0;
     });
   } catch (err) {

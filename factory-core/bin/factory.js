@@ -192,18 +192,25 @@ const commands = {
       console.log(formatReview(list));
       return true;
     }
-    const item = list.items.find((i) => i.id === id);
-    if (!item) usageError(`no review item "${id}"; "factory review" lists them`);
+    // A batch is settled by settling each member, exactly as if each were answered on its own.
+    const { batchMembers } = await import('../lib/init.js');
+    const found = list.items.find((i) => i.id === id);
+    const items = found ? [found] : id.startsWith('batch:') ? batchMembers(id, list.items) : [];
+    if (!items.length) usageError(`no review item "${id}"; "factory review" lists them`);
     const action = verb?.replace('-', '_');
-    const d = { item: id, action, ...{ move: { to: rest[0] }, drop_paths: { paths: rest }, allow_unread: { reason: rest.join(' ') } }[action] };
-    const problem = decisionError(d);
-    if (problem) usageError(problem);
+    if (!found && action === 'drop_paths') usageError(`${id} is a batch; drop paths from its members one by one`);
     const sections = readJson(configPath(root, 'sections.json'))?.sections || {};
-    if (action === 'move' && !Object.hasOwn(sections, d.to)) usageError(`"${d.to}" is not a section (${Object.keys(sections).join(', ')})`);
-    const unknown = action === 'drop_paths' ? rest.filter((p) => !item.paths.includes(p)) : [];
-    if (unknown.length) usageError(`${id} has no path ${unknown.join(', ')} (it has: ${item.paths.join(', ')})`);
-    recordDecision(root, d);
-    console.log(`recorded: ${JSON.stringify(d)} in factory/decisions.json; run "factory setup" to apply it`);
+    const ds = items.map((item) => {
+      const d = { item: item.id, action, ...{ move: { to: rest[0] }, drop_paths: { paths: rest }, allow_unread: { reason: rest.join(' ') } }[action] };
+      const problem = decisionError(d);
+      if (problem) usageError(problem);
+      if (action === 'move' && !Object.hasOwn(sections, d.to)) usageError(`"${d.to}" is not a section (${Object.keys(sections).join(', ')})`);
+      const unknown = action === 'drop_paths' ? rest.filter((p) => !item.paths.includes(p)) : [];
+      if (unknown.length) usageError(`${id} has no path ${unknown.join(', ')} (it has: ${item.paths.join(', ')})`);
+      return d;
+    });
+    for (const d of ds) recordDecision(root, d);
+    for (const d of ds) console.log(`recorded: ${JSON.stringify(d)} in factory/decisions.json; run "factory setup" to apply it`);
     return true;
   },
 

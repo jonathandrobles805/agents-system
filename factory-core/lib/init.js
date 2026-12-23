@@ -330,7 +330,7 @@ function reviewItems({ entries, conflicts, unread, cards, empty }, decisions) {
   for (const e of entries.filter((x) => x.status === 'unplaced')) {
     const dir = e.pattern.endsWith('/*') ? e.pattern.slice(0, -2) : null;
     const text = dir ? `needs a section: ${dir}/ (${fileCount(e.files)} directly in it)` : `needs a section: ${e.pattern}${e.pattern.endsWith('/') ? ` (${fileCount(e.files)})` : ''}`;
-    items.push({ rank: 1, files: e.files, id: ref(e.pattern), text, settled: e.decision });
+    items.push({ rank: 1, files: e.files, id: ref(e.pattern), text, settled: e.decision, unit: { kind: 'needs', named: e.pattern } });
   }
   for (const [file, list] of Map.groupBy(unread, (u) => u.file)) {
     const first = list[0];
@@ -344,10 +344,10 @@ function reviewItems({ entries, conflicts, unread, cards, empty }, decisions) {
   for (const c of conflicts) {
     const over = c.over.map((o) => `${o.section} (${where(o.evidence[0])})`).join(', ');
     const id = entries.some((e) => e.pattern === `${c.path}/**`) ? ref(`${c.path}/**`) : `conflict:${c.path}`;
-    items.push({ rank: 3, files: c.files, id, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${c.note ? `; ${c.note}` : ''}`, settled: settledBy(id) });
+    items.push({ rank: 3, files: c.files, id, unit: { kind: 'conflict', section: c.chosen.section }, text: `conflict: ${c.path}/ (${fileCount(c.files)}) -> ${c.chosen.section} (${where(c.chosen.evidence[0])}) over ${over}${c.note ? `; ${c.note}` : ''}`, settled: settledBy(id) });
   }
   for (const e of entries.filter((x) => (x.status === 'proposed' || x.decision) && x.section && x.files && !conflictPaths.has(x.pattern))) {
-    items.push({ rank: 3, files: e.files, id: ref(e.pattern), text: `proposed: ${e.section}: ${e.pattern} (${fileCount(e.files)}; ${where(e.evidence[0])})`, settled: e.decision });
+    items.push({ rank: 3, files: e.files, id: ref(e.pattern), text: `proposed: ${e.section}: ${e.pattern} (${fileCount(e.files)}; ${where(e.evidence[0])})`, settled: e.decision, unit: { kind: 'proposal', section: e.section, reason: e.evidence[0]?.note ?? '' } });
   }
   for (const [section, card] of Object.entries(cards)) {
     // Rules of one tag in one section (init's own and a proposed one) are one item: a decision settles them all.
@@ -364,7 +364,80 @@ function reviewItems({ entries, conflicts, unread, cards, empty }, decisions) {
     }
   }
   items.sort((a, b) => a.rank - b.rank || b.files - a.files || cmp(a.text, b.text));
-  return items.map(({ rank, files, ...i }) => i);
+  return items.map(({ rank, files, unit, ...i }) => {
+    if (unit) unitOf.set(i, { ...unit, files });
+    return i;
+  });
+}
+
+// ---------- the cap: at most 20 items, batches that list every member ----------
+// A list over the cap is folded, coarser at each level, until it fits: sibling folders
+// with no section and proposals of one section and reason (1), then one batch per
+// section or top folder (2), then per kind (3). A large unit (20 files or more) is never
+// batched; if that is still too many, only the largest units stay alone (4), and the
+// batch id says how large its members are ("~<files>": fewer than that).
+// A batch id names its members by rule, so "factory review <batch id>" finds them again.
+const unitOf = new WeakMap();
+const LARGE = 20;
+const slug = (s) => s.replace(/[^\w./-]+/g, '-').replace(/^-|-$/g, '');
+function unit(i) {
+  if (unitOf.has(i)) return unitOf.get(i);
+  const files = Number(/\((\d+) files?\b/.exec(i.text)?.[1] ?? 0);
+  const named = /^needs a section: (\S+)/.exec(i.text)?.[1];
+  return named ? { kind: 'needs', named, files } : { kind: i.id ? i.id.split(':')[0] : 'fix', files };
+}
+function parentOf(p) {
+  if (p.endsWith('/*')) return p.slice(0, -1);
+  const s = p.replace(/\/$/, '');
+  return s.includes('/') ? s.slice(0, s.lastIndexOf('/') + 1) : './';
+}
+function batchKey(i, level, large = LARGE) {
+  const u = unit(i);
+  if (u.files >= large) return null;
+  if (level === 4) return batchKey(i, 3, Infinity) && `${batchKey(i, 3, Infinity)}~${large}`;
+  if (u.kind === 'needs') return [null, `batch:needs:${parentOf(u.named)}`, `batch:needs-under:${parentOf(u.named).split('/')[0]}/`, 'batch:needs'][level];
+  if (u.kind === 'proposal') return level === 1 ? `batch:place:${u.section}:${slug(u.reason)}` : `batch:place:${u.section}`;
+  if (level === 1) return null;
+  return u.kind === 'conflict' ? `batch:conflict:${u.section}` : `batch:${u.kind}`;
+}
+function patternsOf(i) {
+  if (i.paths) return i.paths;
+  const named = i.id ? /^(?:place|root|conflict):(.+)$/.exec(i.id)?.[1] : unit(i).named;
+  if (!named) return [];
+  if (named === './') return ['*'];
+  if (named.endsWith('/')) return [`${named}**`];
+  return i.id?.startsWith('conflict:') ? [`${named}/**`] : [named];
+}
+function batchItem(key, list) {
+  const files = list.reduce((n, i) => n + unit(i).files, 0);
+  const members = list.map((i) => i.id ?? i.text);
+  const named = members.map((m) => m.replace(/^(place|root|conflict):/, '')).join(', ');
+  const [, kind, section, reason] = key.replace(/~\d+$/, '').split(':');
+  const u = unit(list[0]);
+  const text =
+    kind === 'needs' || kind === 'needs-under'
+      ? `needs a section (${list.length} folders under ${section ?? 'the repo'}, ${fileCount(files)}): ${named}`
+      : kind === 'place'
+        ? `proposed: ${section}: accept the ${list.length} proposals for ${section} (${fileCount(files)}; ${reason ? u.reason : 'several reasons'}): ${named}`
+        : kind === 'conflict'
+          ? `conflict: ${list.length} folders (${fileCount(files)}) -> ${section}: ${named}`
+          : kind === 'fix'
+            ? `${list.length} items to fix by hand: ${members.join(' | ')}`
+            : `${kind}: ${list.length} items: ${named}`;
+  return { id: kind === 'fix' ? null : key, text, members, paths: [...new Set(list.flatMap(patternsOf))] };
+}
+export function capReview(items, max = 20) {
+  let out = items;
+  const fold = (level, large) => [...Map.groupBy(items, (i, n) => batchKey(i, level, large) ?? n)].map(([key, list]) => (list.length > 1 ? batchItem(key, list) : list[0]));
+  for (let level = 1; out.length > max && level <= 3; level++) out = fold(level);
+  const sizes = items.map((i) => unit(i).files).filter((n) => n >= LARGE).sort((a, b) => b - a);
+  for (let keep = sizes.length - 1; out.length > max && keep >= 0; keep--) out = fold(4, sizes[keep] + 1);
+  return out;
+}
+// The unsettled items a batch id stands for, at whichever level it was made.
+export function batchMembers(id, items) {
+  const large = /~(\d+)$/.exec(id)?.[1];
+  return items.filter((i) => !i.settled && i.id && (large ? batchKey(i, 4, Number(large)) === id : [1, 2, 3].some((l) => batchKey(i, l) === id)));
 }
 
 // ---------- a person's decisions, applied after the proposals ----------
