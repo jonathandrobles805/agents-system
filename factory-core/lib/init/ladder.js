@@ -168,6 +168,25 @@ const PLATFORM_FILES = ['**/Dockerfile', '**/Dockerfile.*', '**/*.Dockerfile', '
 const ASSET_FILE = /\.(png|jpe?g|gif|svg|webp|ico|pdf|txt|csv|drawio|excalidraw)$/i;
 const SQL_FILE = /\.sql$/i;
 
+// Migration folders, by content, at any depth: a folder named migration(s),
+// db/migrate, alembic/versions, one of two or more numbered .sql files, or one
+// with a _journal.json (in it or in its meta/). Outermost only.
+const MIGRATION_DIR = /(^|\/)(migrations?|db\/migrate|alembic\/versions)$/i;
+export function migrationDirs(files) {
+  const found = new Set();
+  const numbered = new Map();
+  for (const f of files) {
+    for (const d of parentsOf(f)) if (MIGRATION_DIR.test(d)) found.add(d);
+    const dir = f.slice(0, Math.max(f.lastIndexOf('/'), 0));
+    const base = f.slice(f.lastIndexOf('/') + 1);
+    if (base === '_journal.json' && dir) found.add(dir.endsWith('/meta') ? dir.slice(0, -5) : dir === 'meta' ? '' : dir);
+    if (/^\d{4,}_[^/]*\.sql$/i.test(base)) numbered.set(dir, (numbered.get(dir) || 0) + 1);
+  }
+  for (const [d, n] of numbered) if (n >= 2) found.add(d);
+  found.delete('');
+  return [...found].filter((d) => !parentsOf(d).some((p) => found.has(p))).sort(cmp);
+}
+
 const statusOf = (tier) => (tier <= CONFIRMED_MAX_TIER ? 'confirmed' : 'proposed');
 export const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // The folders above a path, outermost first: "a/b/c" -> ["a", "a/b"].
@@ -260,6 +279,9 @@ export function propose(files, opts = {}) {
   for (const c of claims) claimsAt.set(c.path, [...(claimsAt.get(c.path) || []), c]);
   // Folders above an explicit claim: the walk goes as deep as the claim, past MAX_DEPTH.
   const claimAncestors = new Set([...claimsAt.keys()].flatMap(parentsOf));
+  const explicitAncestors = new Set(claimAncestors);
+  const migrations = new Set(migrationDirs(files));
+  for (const d of migrations) for (const p of parentsOf(d)) claimAncestors.add(p);
   const deeper = (node, depth) => depth < MAX_DEPTH || claimAncestors.has(node.path);
   // Folders that hold units: their units decide, not the container's files.
   const unitAncestors = new Set(units.flatMap((u) => parentsOf(u.root)));
@@ -286,7 +308,7 @@ export function propose(files, opts = {}) {
   };
   const kindClaim = (node, unit) => {
     const s = node.stats;
-    if (!s.code || unitAncestors.has(node.path) || claimAncestors.has(node.path)) return null;
+    if (!s.code || unitAncestors.has(node.path) || explicitAncestors.has(node.path)) return null;
     if (s.docs > 0 && s.code === s.asset) {
       return { section: 'knowledge', tier: 4, evidence: [{ file: `${node.path}/`, note: `only documents and images (${s.docs + s.asset} files)` }] };
     }
@@ -322,6 +344,8 @@ export function propose(files, opts = {}) {
         const s = packageNameSection(unit.root, unit.name);
         if (s) list.push({ section: s, tier: 5, evidence: [{ file: unit.manifests[0], note: `package name "${unit.name || unit.root.split('/').pop()}"` }] });
       }
+      // A migration folder is data wherever it is, even inside a UI.
+      if (migrations.has(node.path) && !['data', 'quality', 'knowledge'].includes(inherited)) list.push({ section: 'data', tier: 2, evidence: [{ file: `${node.path}/`, note: 'migration folder (by name or content)' }] });
       const fixed = fixedFolder(node, inherited);
       if (fixed) list.push({ section: fixed.section, tier: 2, evidence: [{ file: `${node.path}/`, note: fixed.note }] });
       const k = fixed ? null : folderSection(node, inherited);
