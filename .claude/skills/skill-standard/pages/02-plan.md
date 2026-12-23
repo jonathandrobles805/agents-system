@@ -4,7 +4,7 @@
 Always, once per skill, after page 1. For a hard skill, after [hard page 2](hard-2-architecture.md).
 
 ## Pieces
-- `SPEC.md` in the skill folder: 6 sections here, plus the part cards from page 3
+- `skill-drafts/<skill-name>/SPEC.md`: 6 sections here, plus the part cards from page 3
 - `plans/<skill-name>/NOTES.md`: problems and suggestions, kept out of the plan
 
 ## Steps

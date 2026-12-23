@@ -17,10 +17,10 @@ Always, after the last part passes, **and again after every later change**. Part
 1. Write the 4 evals.
 2. Run every eval on each model the user will use.
 3. If it does not start, add the user's words to the description. If it starts too often, make the description narrower.
-4. Run the final check.
+4. Run the final check. When it says FINISHED, ask the user to install the skill with the last command below. Claude never installs it.
 5. Try it on 1 real job with the user. If something goes wrong, turn it into a new eval case, fix the skill and run everything again.
 6. After the real job, ask: "Where did we wait, repeat work or fix things by hand?" Suggest the 1 change that saves the most time. The user decides.
-7. Changing the skill later: update `SPEC.md` first, then the evals, then the skill. Repeat page 9 for each part you touched, then this page.
+7. Changing the skill later: work in `skill-drafts/`, update `SPEC.md` first, then the evals, then the skill. Repeat page 9 for each part you touched, then this page, and install it again.
 
 ## Blank template
 Grader for `on-direct` and `on-reworded`:
@@ -35,8 +35,12 @@ Grader for `off-unrelated`: add `min: 0` and `max: 0`.
 
 If the skill has a script, always add `--allow-tools Bash` at the end, as on page 9.
 ```bash
-claude plugin eval .claude/skills/<skill-name> --model <model> --runs 3 --ablation none --no-publish
-python3 .claude/skills/skill-standard/check_skill.py --final .claude/skills/<skill-name>
+claude plugin eval skill-drafts/<skill-name> --model <model> --runs 3 --ablation none --no-publish
+python3 .claude/skills/skill-standard/check_skill.py --final skill-drafts/<skill-name>
+```
+The user installs it:
+```bash
+mkdir -p .claude/skills && cp -R skill-drafts/<skill-name> .claude/skills/
 ```
 
 ## Finished example

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 
 TEST_LIMIT = 60  # seconds, for all script tests of one skill together
 MANIFEST = ".claude-plugin/plugin.json"
+DRAFTS = "skill-drafts"  # skills are built here; the user installs them in .claude/skills
 KINDS = ("normal", "edge", "must-not")
 GRADERS = ("regex", "tool_used", "tool_order", "file_exists", "llm", "baseline")
 VAGUE = re.compile(
@@ -35,6 +37,11 @@ FINAL_EVAL = re.compile(rf"evals/({'|'.join(FINAL)})/(prompt\.md|graders/[^/]+\.
 
 
 # ---------- reading ----------
+
+def project_of(skill):
+    """The project folder that holds skill-drafts/<skill> or .claude/skills/<skill>."""
+    return skill.parent.parent if skill.parent.name == DRAFTS else skill.parent.parent.parent
+
 
 def read(path):
     return path.read_text(encoding="utf-8-sig", errors="replace")
@@ -73,7 +80,7 @@ def placeholder(text):
 
 def open_questions(skill):
     """Lines under "What I don't know yet" in plans/<skill>/GOAL.md, if that file exists."""
-    goal = skill.parent.parent.parent / "plans" / skill.name / "GOAL.md"
+    goal = project_of(skill) / "plans" / skill.name / "GOAL.md"
     if not goal.is_file():
         return []
     m = re.search(r"^#+ What I don.t know yet[ \t]*\n(.*?)(?=^#|\Z)", read(goal), re.S | re.M | re.I)
@@ -201,7 +208,7 @@ def read_spec(skill):
 
 def plan_file(skill, name):
     """Text of plans/<skill>/<name> in the project folder, or "" if there is none."""
-    path = skill.parent.parent.parent / "plans" / skill.name / name
+    path = project_of(skill) / "plans" / skill.name / name
     return read(path) if path.is_file() else ""
 
 
@@ -390,8 +397,13 @@ def run_tests(skill):
     if not (skill / "tests").is_dir():
         return []
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    has = subprocess.run([sys.executable, "-c", "import pytest"], capture_output=True)
+    pytest = [sys.executable, "-m", "pytest"] if not has.returncode else [shutil.which("pytest")]
+    if not pytest[0]:
+        return ["pytest is not installed, so the tests did not run. On a Mac, run: "
+                "brew install pytest. Elsewhere: python3 -m pip install pytest"]
     p = subprocess.Popen(
-        [sys.executable, "-m", "pytest", "tests/", "-x", "-q", "-p", "no:cacheprovider"],
+        [*pytest, "tests/", "-x", "-q", "-p", "no:cacheprovider"],
         cwd=skill, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
     try:
@@ -403,9 +415,6 @@ def run_tests(skill):
             p.kill()
         p.communicate()
         return [f"tests/ took over {TEST_LIMIT} seconds and was stopped. Make the tests faster."]
-    if "No module named pytest" in out:
-        return ["pytest is not installed, so the tests did not run. "
-                f"Run: {sys.executable} -m pip install pytest"]
     return [f"tests/ failed. Fix one cause and rerun:\n{out[-1500:].strip()}"] if p.returncode else []
 
 
@@ -451,10 +460,12 @@ def check(skill, final=False):
 # ---------- hook ----------
 
 def locate(path):
-    """Return (skill folder, path inside it) for a file under .claude/skills/."""
+    """Return (skill folder, path inside it) for a file in skill-drafts/ or .claude/skills/."""
     path = Path(os.path.realpath(path))
     p = path.parts
     for i in range(len(p) - 3, 0, -1):
+        if p[i] == DRAFTS:
+            return Path(*p[:i + 2]), "/".join(p[i + 2:])
         if p[i - 1:i + 1] == (".claude", "skills"):
             return Path(*p[:i + 2]), "/".join(p[i + 2:])
     return None, None
@@ -478,6 +489,11 @@ def before_write(path):
     if skill.name == "skill-standard":
         return "ask", "This changes the skill-standard rules or checker. Allow it?"
     has_spec = (skill / "SPEC.md").is_file()
+    if skill.parent.name != DRAFTS:
+        if (skill / "SKILL.md").is_file() and not has_spec:
+            return None  # an installed skill older than these rules
+        return "deny", (f"Build and change skills in {DRAFTS}/{skill.name}/. "
+                        "The user installs the finished skill.")
     if not has_spec:
         if rel == "SPEC.md" or (skill / "SKILL.md").is_file():
             return None  # first step of a new skill, or a skill older than these rules
@@ -534,7 +550,8 @@ def before_write(path):
 
 def before_bash(command, cwd):
     """Ask when a shell command looks like it changes files in a skill folder."""
-    if ".claude/skills" not in command + " " + Path(cwd).as_posix():
+    where = command + " " + Path(cwd).as_posix()
+    if ".claude/skills" not in where and DRAFTS not in where:
         return None
     plain = re.sub(r"[\d&]*>+\s*(&\d|/dev/null)", " ", command)
     if re.search(r">|\b(tee|cp|mv|rm|ln|touch|install|rsync|patch|truncate|dd|unzip|tar)\b"
@@ -554,7 +571,7 @@ def fingerprint(skill):
 def before_stop(event):
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".")
     block, tell = [], []
-    for spec in sorted((root / ".claude" / "skills").glob("*/SPEC.md")):
+    for spec in sorted((root / DRAFTS).glob("*/SPEC.md")):
         skill = spec.parent.resolve()
         memo = Path(tempfile.gettempdir()) / (
             "skill-standard-" + hashlib.sha256(str(skill).encode()).hexdigest()[:16] + ".json")

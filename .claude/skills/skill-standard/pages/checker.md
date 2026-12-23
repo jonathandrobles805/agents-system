@@ -25,11 +25,11 @@ The reviewer on page 9 and the user check these.
 ## How to run it
 
 ```bash
-python3 .claude/skills/skill-standard/check_skill.py .claude/skills/<skill-name>
-python3 .claude/skills/skill-standard/check_skill.py --final .claude/skills/<skill-name>
+python3 .claude/skills/skill-standard/check_skill.py skill-drafts/<skill-name>
+python3 .claude/skills/skill-standard/check_skill.py --final skill-drafts/<skill-name>
 ```
 
-It needs `pytest`. In Claude Code, the hook also runs the first command when Claude stops.
+It needs `pytest`. On a Mac, run `brew install pytest`. In Claude Code, the hook starts when you use `/skill-standard`, and also runs the first command when Claude stops.
 
 ---
 
