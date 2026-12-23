@@ -20,11 +20,11 @@ In order. A step is done when its test passes and the result is written here.
 | Step | What we do | It passes when | Done |
 |---|---|---|---|
 | **0.1** | Take the private project's names out of our tests | A search finds none. All tests still pass | Yes: 52 of 52 |
-| **0.2** | Save the work outside this workspace | The owner has a copy, and with his yes it is on a GitHub branch | Copy sent. GitHub: waiting for his yes |
-| **1.1** | Install scip-typescript and Backstage's checker in the workspace, without running install scripts | Each does its job with the network off. With the network on, a recorder shows every address it tries to reach, and the list is written here | |
-| **1.2** | Index one public project (Outline) | Done in 10 minutes. A checker that did not run it opens 20 random links: all are real | |
-| **1.3** | Compare with our own links | Each kind of difference is explained. The better one is kept for this job | |
-| **1.4** | Follow one action, from the button to the database | A checker opens every step: a real file and line. Gaps are shown, not hidden | |
+| **0.2** | Save the work outside this workspace | The owner has a copy, and with his yes it is on a GitHub branch | Done 23 Dec: branch wt/phase-1-parts |
+| **1.1** | Install scip-typescript and Backstage's checker in the workspace, without running install scripts | Each does its job with the network off. With the network on, a recorder shows every address it tries to reach, and the list is written here | Done 23 Dec: both work with the network off. Recorder with the network on: 0 addresses |
+| **1.2** | Index one public project (Outline) | Done in 10 minutes. A checker that did not run it opens 20 random links: all are real | Done 23 Dec: 2 min 16 s, 20 of 20 links real. Checked by a script, not yet by a separate checker |
+| **1.3** | Compare with our own links | Each kind of difference is explained. The better one is kept for this job | Done 23 Dec: SCIP finds all our links but 2, and more uses. SCIP is kept for following, ours for the picture |
+| **1.4** | Follow one action, from the button to the database | A checker opens every step: a real file and line. Gaps are shown, not hidden | Done 23 Dec, all 105 actions of Outline: 29 are called sure, and a separate checker found those 29 paths right. 38 looked complete at first, so guesses and menus are now marked. The main table is not claimed: nearest was right only 19 of 32 times, so all tables are listed. Open: addresses made in code (29 or more actions) are shown as gaps, not followed |
 | **STOP** | **The owner looks at that one action** | He understands it | |
 | **2.1** | Try the inventory on 6 projects never seen: 4 TypeScript, 2 in other languages, and again on the 5 of the first blind test | All 4 TypeScript projects reach 95% of the real tables and APIs; what is left is marked "could not read". The others say "could not read" wherever something exists. Login, roles, hosting and tests are right or "could not read". One silent "not found" fails the step | |
 | **2.2** | A project with its own `architecture/` folder or inventory: read it, compare, and write ours in another folder | The gaps are listed. Its files are unchanged. Needs the owner's yes for the new folder name | |
