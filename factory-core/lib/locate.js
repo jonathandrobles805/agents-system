@@ -10,6 +10,7 @@ import { join, posix, relative } from 'node:path';
 import { impact, indexMap, isTest } from './impact.js';
 import { ARROW, MAP_ID } from './intake/check.js';
 import { parseChange } from './intake/facts.js';
+import { migrationDirs } from './init/ladder.js';
 import { readMap } from './map/build.js';
 import { belowSyntactic, languageOf, readText } from './map/coverage.js';
 import { ID, importTable, matchParen, skipString } from './map/extract.js';
@@ -230,6 +231,7 @@ const near = (d, targets) => Math.max(0, ...targets.map((t) => ((i) => (i < 0 ? 
 function migrationsDir(all, targets) {
   const dirs = [...new Set(all.flatMap((f) => /^(.*?(?:^|\/)migrations)\//.exec(f)?.[1] ?? []))];
   if (!dirs.length) dirs.push(...all.filter((f) => /(?:^|\/)schema\.prisma$/.test(f)).map((f) => posix.join(posix.dirname(f), 'migrations')));
+  if (!dirs.length) dirs.push(...migrationDirs(all));
   return dirs.sort((a, b) => near(b, targets) - near(a, targets) || (a < b ? -1 : 1))[0] ?? null;
 }
 
