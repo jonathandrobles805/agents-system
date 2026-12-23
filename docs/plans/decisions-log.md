@@ -2,6 +2,13 @@
 
 This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 22:50: lessons (owner review of the one-hour push)
+1. **Fix what the user will see first.** In the hour, fixes were spread across Steps 1-4, while the most visible failure, /zi-map asking 158 questions instead of 20 or fewer, was left open.
+2. **Under a deadline, go deep on one result.** One finished, visible result is worth more than five partial ones.
+3. **Count tests by value, not by number.** Each test must catch a bug no other test catches, proven with planted bugs. Otherwise it is cut.
+4. **Say early when a deadline cannot be met,** and name the one result that will be finished inside it.
+5. **Short answers lead with what is not done.**
+
 ## 2026-12-22 16:38: track E merged, hour closed
 - **Track E fix:** locate places `<new migration>` in the content-detected migration folder, +2 lines (e163178), on the first attempt.
 - **Full suite:** 490 tests, 487 passed, 0 failed, 3 skipped. Locked tests unchanged.
