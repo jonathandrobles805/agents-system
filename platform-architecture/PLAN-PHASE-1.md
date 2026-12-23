@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** at step 0.2. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
+**Now:** 1.1 to 1.4 done; at step 5.2. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
 
 ## The design
 | Layer | Job | With |
@@ -35,9 +35,9 @@ In order. A step is done when its test passes and the result is written here.
 | **4.1** | Find what the code cannot answer, and ask 3 at a time: the 7 topics of the diagram, and up to 3 products he likes, with links | On the shop project with written answers: every topic is answered or "unknown", in his own words. Nothing is asked that the code shows | |
 | **4.2** | The path for only an idea, with no code | A made-up idea with written answers gives the same files, with no invented code facts | |
 | **4.3** | Sort everything: facts with proof; guesses and conflicts apart. Ask again once, then "unknown" | A script opens the proof of every fact. A planted conflict (README against code) lands in open questions | |
-| **5.1** | A script ranks the files: money, keys, login and permissions first, then real actions, then odd findings | The list says why each file is on it | |
-| **5.2** | AI reads that list only, within a limit set before it starts | Two projects with 5 planted problems each: the shop, and one never seen, where a separate agent plants them and keeps the answers apart. At least 4 of 5 found in each. After a failure, the next try uses a new project that nobody has seen | |
-| **5.3** | A second AI checks each reported problem, and we look again once A checker opens the proof of every problem. Each one says where it is, what it causes and how sure we are. Not proven: follow that action again once, then it goes to open questions | |
+| **5.1** | A script ranks the files: money, keys, login and permissions first, then real actions, then odd findings | The list says why each file is on it | Built 23 Dec: `scripts/reading_list.js`, 4 tests. Every file on the list says why, and every file left out is counted. Weak point: see 5.2 |
+| **5.2** | AI reads that list only, within a limit set before it starts | Two projects with 5 planted problems each: the shop, and one never seen, where a separate agent plants them and keeps the answers apart. At least 4 of 5 found in each. After a failure, the next try uses a new project that nobody has seen | **Not passed.** 23 Dec, two projects never seen: 4 of 5, then 3 of 5 planted problems. All 5 on the list were found, and 2 of the 5 in other files, because a reader followed the code there. The 3 missed were in files the limit left out. So reading works; choosing within a limit does not find everything. List and limit improved since, not yet tried on a new project. Waiting for the owner: one limited round, or rounds until all files with a sign are read |
+| **5.3** | A second AI checks each reported problem, and we look again once | A checker opens the proof of every problem. Each one says where it is, what it causes and how sure we are. Not proven: follow that action again once, then it goes to open questions | Built 23 Dec: `agents/problem-checker.md`. It refused 4 of 4 false reports that were mixed in, and marked 9 of 89 real reports as partly true or unsure. Not built yet: looking again once |
 | **5.4** | Compare layer 5 with plain Claude: same model, same two projects, 3 runs each, 12 runs, 10 minutes at most for each | See "What better means" below | |
 | **5.5** | Run again after a change | Only changed files, and what uses them, are read again | |
 | **6.1** | Write the six files for Phase 2: inventory, project overview, products he likes, findings, open questions, problems | A script finds no missing file, no fact without proof, and no fix | |
