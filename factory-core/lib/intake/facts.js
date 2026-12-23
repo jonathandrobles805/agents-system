@@ -144,7 +144,7 @@ function match(name, { map, files, resolve, rowsFor }) {
 }
 
 // The consumers a goal names (the check holds goals to the same rule); the rest is counted per section.
-// Up to CONSUMERS_MAX in all, every one. Past it: the targets' own folder, impact's must_review and its
+// Up to CONSUMERS_MAX in all, every one. Past it: the targets' direct consumers in their own folder, impact's must_review and its
 // CAP top-ranked consumers, and every test that uses a target or a direct consumer beyond what a barrel
 // re-exports (a cut by rank drops tests a change breaks first).
 export function named(ids, r) {
@@ -154,7 +154,7 @@ export function named(ids, r) {
   const files = new Set(all.map((f) => f.file));
   const top = new Set([...r.must_review.map((m) => m.file), ...r.candidates.map((c) => c.file).filter((f) => files.has(f)).slice(0, CAP)]);
   const near = new Set(ids.map((t) => posix.dirname(t)));
-  return (f) => near.has(posix.dirname(f.file)) || top.has(f.file) || (isTest(f.file) && firsthand.has(f.via) && !f.weak);
+  return (f) => (f.direct && near.has(posix.dirname(f.file))) || top.has(f.file) || (isTest(f.file) && firsthand.has(f.via) && !f.weak);
 }
 
 // What impact could not read, counted: files per reason, unresolved callers per kind, text mentions per
