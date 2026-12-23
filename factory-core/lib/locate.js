@@ -32,6 +32,8 @@ const SYMBOL_BONUS = 0.5;
 // A slice wider than this is a section, not a slice: a use inside one reads CLAMP lines from its own line instead.
 const MAX_SLICE = 150;
 const CLAMP = 60;
+// A declaration the goal changes is read whole up to this many lines; past it, CLAMP lines from its head.
+const DECL_MAX = 400;
 // Verify only lists every pool file past the budget, in rank order; the first this many Should budgets are its top slice.
 const VERIFY_BUDGETS = 4;
 const EVIDENCE_BONUS = 0.25;
@@ -161,7 +163,7 @@ function uses(code, locals) {
     range ||= b ? [head(b[0]) + clean.slice(head(b[0])).search(/\S/), b[1]] : [m.index, m.index];
     const [a, b2] = range.map(lineOf);
     const at = lineOf(m.index);
-    out.push({ offset: m.index, symbol: locals.get(m[0]), at, lines: b2 - a + 1 > MAX_SLICE ? [at, Math.min(b2, at + CLAMP - 1)] : [a, b2], decl });
+    out.push({ offset: m.index, symbol: locals.get(m[0]), at, lines: b2 - a + 1 > (decl ? DECL_MAX : MAX_SLICE) ? [at, Math.min(b2, at + CLAMP - 1)] : [a, b2], decl });
   }
   return out;
 }
@@ -295,9 +297,15 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const excluded = (f) => outPaths.has(f.toLowerCase()) || (!named.evidence.has(f) && (allIn(nameWords(f)) || f.split('/').some((x) => idWords(x).some((w) => kinds.includes(w)))
     || [...(CODE_EXT.test(f) ? readText(join(root, f)) ?? '' : '').matchAll(/\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|interface|type)\s+([\w$]+)/g)].some((m) => allIn(idWords(m[1])))));
   const names = [...symbols.keys()].filter((n) => !MAP_ID.test(n));
+  // A member (a field, a method) no target exports by name: only a file that imports a target can use it, so text elsewhere is no use or mention.
+  const exported = (n) => targets.some((t) => new RegExp(`\\bexport\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${escape(n)}(?![\\w$])|\\bexport\\s*\\{[^}]*(?<![\\w$])${escape(n)}(?![\\w$])`).test(CODE_EXT.test(t) ? readText(join(root, t)) ?? '' : ''));
+  // A route or procedure a target defines (`rpc:trpc:alphaGet`) is public by its id: callers reach it with no import.
+  const packNodes = new Set(targets.flatMap((t) => g.outOf(t).filter((e) => e.producer?.startsWith('pack:')).map((e) => e.to)));
+  const packed = (n) => [...packNodes].some((id) => id.endsWith(`.${n}`) || id.endsWith(`:${n}`));
+  const members = new Set(names.filter((n) => !n.includes('.') && !exported(n) && !packed(n)));
   // Files no link reaches that name a changed symbol or a target's module: configs, JSON, generated code outside the map.
   const all = listFiles(root);
-  const mentioned = new Set(findMentions(root, [...new Set([...names.map(local).filter((w) => w.length >= 3), ...targets.flatMap(mentionTerms)])], all)
+  const mentioned = new Set(findMentions(root, [...new Set([...names.filter((n) => !members.has(n)).map(local).filter((w) => w.length >= 3), ...targets.flatMap(mentionTerms)])], all)
     .map((m) => m.file).filter((f) => f !== relative(root, goalPath)));
   const ranked = new Set(rankedFiles(r));
   // Words the Implementation rows quote: in a target, their declarations are lines to read too.
@@ -329,7 +337,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     const around = (n) => blocks.filter(([a, b]) => a <= n && n <= b).map(([a, b]) => (b - a + 1 > MAX_SLICE ? [n, Math.min(b, n + CLAMP - 1)] : [a, b]));
     const lines = code.split('\n');
     const at = [...(named.cited.get(f) ?? []), ...lines.flatMap((l, i) => (quotedWords.some((w) => new RegExp(`(?<![\\w$])${escape(w)}(?![\\w$])`).test(l)) ? [i + 1] : []))].flatMap(around);
-    const head = (pick) => blocks.filter(([, , t]) => pick(t.split('{')[0])).map(([a, b]) => [a, Math.min(b, a + CLAMP - 1)]);
+    const head = (pick) => blocks.filter(([, , t]) => pick(t.split('{')[0])).map(([a, b]) => [a, b - a + 1 > DECL_MAX ? a + CLAMP - 1 : b]);
     return at.length ? at : ((h) => (h.length ? h : head((t) => /\bexport\s+(?:default\s+)?(?:function|const)\s+[A-Z]/.test(t) && /\.[jt]sx$/.test(f))))(head((t) => named.words.has(singular(BLOCK_NAME.exec(t)?.[1] ?? ''))));
   };
   const outputs = generatorOutputs(root, all);
@@ -354,6 +362,8 @@ export function locate(root, goalPath, { probe = false } = {}) {
   const files = new Set([...targets, ...surfaces, ...locales, ...named.planned, ...named.evidence, ...mentioned, ...ranked, ...r.candidates.map((c) => c.file), ...r.unknown.files.map((f) => f.file), ...r.unknown.mentions.map((m) => m.file),
     ...(p.lines?.keys() ?? []), ...(reshapes ? Object.keys(map.nodes).filter(barrel) : [])]);
   const found = new Map(); // file -> { symbols, lines }
+  // Files that neither are a target nor import one: a changed name there is text alone (`type`, `id`), never a Must.
+  const textOnly = new Set();
   const hit = (file, symbol, lines) => {
     const u = found.get(file) ?? found.set(file, { symbols: new Set(), lines: [] }).get(file);
     u.symbols.add(symbol);
@@ -366,15 +376,15 @@ export function locate(root, goalPath, { probe = false } = {}) {
     // The names f takes from a target: an edge's names (through a barrel), else the imports whose path names the target's module.
     // The changed symbols too, by name and under an alias (`import { a as b }`).
     const edges = g.outOf(f, 'imports').filter((e) => targets.includes(e.to));
+    if (!targets.includes(f) && !edges.length) textOnly.add(f);
     const taken = new Set([...edges.flatMap((e) => e.names ?? []), ...symbols.keys()]);
     const mods = new Set(edges.map((e) => moduleName(e.to)));
-    const locals = new Map([...names.map((n) => [local(n), n]), ...(targets.includes(f) ? implNames.map((n) => [n, n]) : []), ...[...importTable(code)].filter(([, e]) => taken.has(e.imported) || mods.has(moduleName(e.spec)))
+    const locals = new Map([...names.filter((n) => !textOnly.has(f) || !members.has(n)).map((n) => [local(n), n]), ...(targets.includes(f) ? implNames.map((n) => [n, n]) : []), ...[...importTable(code)].filter(([, e]) => taken.has(e.imported) || mods.has(moduleName(e.spec)))
       .map(([as, e]) => [as, ['*', 'default'].includes(e.imported) ? as : e.imported])]);
     if (locals.size) for (const u of uses(code, locals)) hit(f, u.symbol, u.lines);
   }
   // Route strings, event names and keys: the map's own edges, with their lines. A route or procedure a target defines
   // is changed when its id ends in a changed name (`rpc:trpc:polls.comments.add` for `comments.add`).
-  const packNodes = new Set(targets.flatMap((t) => g.outOf(t).filter((e) => e.producer?.startsWith('pack:')).map((e) => e.to)));
   const changed = new Set([...symbols.keys()].filter((n) => map.nodes[n]));
   for (const id of packNodes) if (names.some((n) => id.endsWith(`.${n}`) || id.endsWith(`:${n}`))) changed.add(id);
   for (const id of changed) {
@@ -385,16 +395,29 @@ export function locate(root, goalPath, { probe = false } = {}) {
       const key = id.split(/[.:]/).pop();
       const body = code && new RegExp(`^${ID}$`).test(key) ? uses(code, new Map([[key, id]])).find((x) => x.decl && x.at === line)?.lines : null;
       hit(file, id, body ?? [line, line]);
+      textOnly.delete(file);
       files.add(file);
     }
   }
+  // A target the Implementation asks to use a name it neither declares nor imports, one another listed file exports: its import lines.
+  const exportsName = (n) => [...files].some((x) => CODE_EXT.test(x) && new RegExp(`\\bexport\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${escape(n)}(?![\\w$])`).test(readText(join(root, x)) ?? ''));
+  const importHeader = (f) => {
+    const code = CODE_EXT.test(f) ? readText(join(root, f)) : null;
+    if (code === null) return null;
+    const imports = importTable(code);
+    const declared = new Set(uses(code, new Map(implNames.map((n) => [n, n]))).filter((u) => u.decl).map((u) => u.symbol));
+    if (!implNames.some((n) => !imports.has(n) && !declared.has(n) && exportsName(n))) return null;
+    const clean = stripComments(code);
+    const ends = [...clean.matchAll(/^\s*import\b[^;'"]*?(?:['"][^'"\n]*['"])\s*;?|^\s*(?:const|let|var)\b[^;\n=]*=\s*require\s*\([^)]*\)\s*;?/gm)].map((m) => m.index + m[0].length);
+    return [1, ends.length ? lineIndex(code)(Math.max(...ends) - 1) : 1];
+  };
   const impactScore = new Map(r.candidates.map((c) => [c.file, c.p ?? c.score]));
   const linked = (f) => targets.some((t) => g.outOf(f).some((e) => e.to === t) || g.outOf(t).some((e) => e.to === f));
   const entries = [...files].sort().map((file) => {
     const node = map.nodes[file];
     const u = found.get(file);
     const syms = [...(u?.symbols ?? [])].sort();
-    const ops = syms.filter((s) => BREAKS.has(symbols.get(s)?.op)).map((s) => `${symbols.get(s).op} ${s}`);
+    const ops = textOnly.has(file) ? [] : syms.filter((s) => BREAKS.has(symbols.get(s)?.op)).map((s) => `${symbols.get(s).op} ${s}`);
     const precise = p.lines?.get(file);
     let [cls, why, pool] = targets.includes(file) ? ['Must change', 'a target of the goal']
       : generated(file) && (linked(file) || u || mentioned.has(file)) ? ['Regenerate', 'a generated file made from a target: regenerate it, never edit it']
@@ -423,6 +446,7 @@ export function locate(root, goalPath, { probe = false } = {}) {
     let lines = merge([...(precise ?? []), ...(u?.lines ?? [])]);
     if (!lines.length && cls === 'Must change') lines = merge(fallback(file));
     if (!lines.length && cls === 'Must change') lines = merge(blockLines(file));
+    if (targets.includes(file)) { const h = importHeader(file); if (h) lines = merge([...lines, h]); }
     const slice = !lines.length && cls === 'Must change' ? { lines, located: false, why: `${why}; not located: no use of a changed name and no line the goal cites` } : { lines };
     return { file, class: cls, symbols: syms, evidence, why, ...slice, ...(pool ? { score, promoted } : {}) };
   });
