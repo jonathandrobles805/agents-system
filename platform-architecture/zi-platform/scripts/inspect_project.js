@@ -14,15 +14,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JS_EXTENSIONS, jsImports, lineOf, makeResolver, pyImports, pythonRoots, resolveJs } from './links.js';
 
 // Folders skipped wherever they are: installed packages and version control.
 const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
 // Folders skipped only at the project root, where they hold build output or tools. Deeper down, a folder with one of
 // these names can be real code (for example src/build/), so it is read.
-const ROOT_SKIP = new Set(['architecture', '.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', 'target', '.turbo', '.cache']);
+const ROOT_SKIP = new Set(['.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', 'target', '.turbo', '.cache']);
 // A line this long, or an average this long, is generated or minified code. It is listed but never read or cited.
 const MINIFIED_LINE = 5000;
 const MINIFIED_AVERAGE = 400;
@@ -30,13 +30,11 @@ const MINIFIED_AVERAGE = 400;
 const MAX_READ_BYTES = 1_000_000;
 const LANGUAGES = {
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
-  '.ts': 'typescript', '.tsx': 'typescript', '.py': 'python', '.go': 'go', '.rs': 'rust', '.rb': 'ruby',
+  '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.py': 'python', '.go': 'go', '.rs': 'rust', '.rb': 'ruby',
   '.java': 'java', '.kt': 'kotlin', '.php': 'php', '.cs': 'csharp', '.swift': 'swift',
   '.sql': 'sql', '.prisma': 'prisma', '.html': 'html', '.vue': 'vue', '.svelte': 'svelte',
   '.json': 'json', '.yml': 'yaml', '.yaml': 'yaml', '.toml': 'toml', '.md': 'markdown',
 };
-const JS_EXTENSIONS = ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs'];
-const BUILTINS = new Set(builtinModules);
 const DB_LIBRARIES = {
   'better-sqlite3': 'SQLite', sqlite3: 'SQLite', pg: 'PostgreSQL', postgres: 'PostgreSQL', mysql: 'MySQL', mysql2: 'MySQL',
   mongodb: 'MongoDB', mongoose: 'MongoDB', redis: 'Redis', ioredis: 'Redis', '@prisma/client': 'Prisma', prisma: 'Prisma',
@@ -55,7 +53,37 @@ const HOSTING_FILES = {
 const toPosix = (p) => p.split(path.sep).join('/');
 const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
-export function listFiles(project) {
+// Folders that tools fill with built files. Beside a package.json they are never source, even when they are committed.
+const BUILT = new Set(['dist', 'storybook-static', 'coverage', '.next', '.nuxt', '.turbo', '.svelte-kit']);
+
+const SKILL_OUTPUT = ['.state', 'data', 'map.json', 'scan.json', 'today.json'];
+
+// Why a folder is not read, or null when it is.
+function whyLeftOut(dir, name, depth, siblings) {
+  const full = path.join(dir, name);
+  // A project can have its own architecture/ folder. It is the skill's only when it holds a file or folder the skill makes.
+  if (name === 'architecture' && depth === 0) return SKILL_OUTPUT.some((f) => fs.existsSync(path.join(full, f))) ? 'the output of this skill' : null;
+  if (depth === 0 && name === '.claude') return 'settings of the Claude tool, and copies of the project it works in (worktrees)';
+  if (depth === 0 && ROOT_SKIP.has(name)) return `${name} at the top of a project holds built files or the files of a tool, not source`;
+  if (BUILT.has(name) && siblings.has('package.json')) return 'built files, made from the source';
+  const link = path.join(full, '.git');
+  if (fs.existsSync(link) && fs.statSync(link).isFile() && /worktrees\//.test(fs.readFileSync(link, 'utf8'))) return 'a second copy of this repository (a git worktree)';
+  return null;
+}
+
+// Every file git would keep, or null when git cannot say. What a project tells git to ignore is not its source.
+function gitFiles(project) {
+  const r = spawnSync('git', ['-C', project, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 500_000_000 });
+  const list = r.status === 0 ? r.stdout.split('\0').filter(Boolean) : [];
+  if (!list.length) return null;
+  const kept = new Set(list);
+  // A submodule is one entry in git's list; everything in it belongs to the project.
+  const modules = list.filter((f) => fs.existsSync(path.join(project, f, '.git'))).map((f) => `${f.replace(/\/$/, '')}/`);
+  // An environment file is ignored on purpose, and its values must still be watched for.
+  return (f) => kept.has(f) || isEnvFile(f) || modules.some((m) => f.startsWith(m));
+}
+
+export function listFiles(project, leftOut = []) {
   const out = [];
   const walk = (dir, depth = 0) => {
     let entries;
@@ -65,16 +93,27 @@ export function listFiles(project) {
       console.error(`Cannot read ${dir}: ${error.code}. It is left out of the map.`);
       return;
     }
+    const siblings = new Set(entries.map((e) => e.name));
     for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        leftOut.push({ path: toPosix(path.relative(project, full)), files: 0, why: 'a shortcut to another place' });
+        continue;
+      }
       if (entry.isDirectory()) {
-        if (!ALWAYS_SKIP.has(entry.name) && !(depth === 0 && ROOT_SKIP.has(entry.name))) walk(full, depth + 1);
+        if (ALWAYS_SKIP.has(entry.name)) continue;
+        const why = whyLeftOut(dir, entry.name, depth, siblings);
+        if (why) leftOut.push({ path: toPosix(path.relative(project, full)), files: countFiles(full), why });
+        else walk(full, depth + 1);
       } else if (entry.isFile()) out.push(toPosix(path.relative(project, full)));
     }
   };
   walk(project);
-  return out.sort();
+  const keep = gitFiles(project);
+  if (!keep) return out.sort();
+  const ignored = out.filter((f) => !keep(f));
+  if (ignored.length) leftOut.push({ path: 'ignored by git', files: ignored.length, why: 'the project tells git to ignore them' });
+  return out.filter(keep).sort();
 }
 
 function readText(project, file) {
@@ -133,96 +172,6 @@ export function readEnv(project, file) {
     return {};
   }
 }
-const lineOf = (text, index) => text.slice(0, index).split('\n').length;
-
-function packageName(spec) {
-  if (spec.startsWith('node:') || BUILTINS.has(spec.split('/')[0])) return null;
-  return spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
-}
-
-function candidatesFor(base) {
-  const out = [base, ...JS_EXTENSIONS.map((e) => base + e), ...JS_EXTENSIONS.map((e) => `${base}/index${e}`)];
-  // TypeScript code imports './x.js' when the file on disk is './x.ts'.
-  const m = base.match(/^(.*)\.(m|c)?jsx?$/);
-  if (m) out.push(`${m[1]}.ts`, `${m[1]}.tsx`, `${m[1]}.mts`, `${m[1]}.cts`);
-  return out;
-}
-
-function resolveJs(project, fromFile, spec, files) {
-  const base = toPosix(path.normalize(path.join(path.dirname(fromFile), spec)));
-  return candidatesFor(base).find((c) => files.has(c)) ?? null;
-}
-
-// tsconfig files allow comments and trailing commas. Strings are skipped, so "**/*.ts" is not read as a comment.
-function stripJsonComments(text) {
-  let out = '';
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j;
-    } else if (ch === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i += 1;
-      out += '\n';
-    } else if (ch === '/' && text[i + 1] === '*') {
-      i = text.indexOf('*/', i + 2);
-      if (i < 0) break;
-      i += 1;
-    } else out += ch;
-  }
-  return out.replace(/,(\s*[}\]])/g, '$1');
-}
-
-// Path aliases from tsconfig.json or jsconfig.json, such as "@/*": ["./src/*"].
-function loadAliases(project, files) {
-  const aliases = [];
-  for (const name of ['tsconfig.json', 'jsconfig.json']) {
-    if (!files.has(name)) continue;
-    try {
-      const options = JSON.parse(stripJsonComments(fs.readFileSync(path.join(project, name), 'utf8'))).compilerOptions ?? {};
-      const baseUrl = options.baseUrl ?? '.';
-      for (const [pattern, targets] of Object.entries(options.paths ?? {})) {
-        aliases.push({ prefix: pattern.replace(/\*$/, ''), wildcard: pattern.endsWith('*'), targets: targets.map((t) => toPosix(path.normalize(path.join(baseUrl, t.replace(/\*$/, ''))))) });
-      }
-    } catch {
-      console.error(`${name} could not be read; its path aliases are not used.`);
-    }
-  }
-  return aliases;
-}
-
-function resolveAlias(spec, aliases, files) {
-  for (const a of aliases) {
-    if (a.wildcard ? !spec.startsWith(a.prefix) : spec !== a.prefix) continue;
-    const rest = a.wildcard ? spec.slice(a.prefix.length) : '';
-    for (const target of a.targets) {
-      const found = candidatesFor(toPosix(path.normalize(target + rest))).find((c) => files.has(c));
-      if (found) return found;
-    }
-    return null;
-  }
-  return undefined;
-}
-
-function jsImports(project, file, text, files, aliases = []) {
-  const found = [];
-  const pattern = /(?:\bimport\s+(?:[^'"`;]*?\s+from\s+)?|\brequire\s*\(\s*|\bimport\s*\(\s*)['"]([^'"\n]+)['"]/g;
-  for (const m of text.matchAll(pattern)) {
-    const spec = m[1];
-    const item = { spec, line: lineOf(text, m.index) };
-    const aliased = spec.startsWith('.') ? undefined : resolveAlias(spec, aliases, files);
-    if (spec.startsWith('.')) item.resolved = resolveJs(project, file, spec, files);
-    else if (aliased !== undefined) item.resolved = aliased;
-    else {
-      const pkg = packageName(spec);
-      if (pkg) item.package = pkg;
-    }
-    found.push(item);
-  }
-  return found;
-}
 
 function jsExports(text) {
   const names = new Set();
@@ -235,26 +184,6 @@ function jsExports(text) {
   for (const m of text.matchAll(/\bexport\s*\{([^}]*)\}/g)) m[1].split(',').map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean).forEach((n) => names.add(n));
   if (/\bexport\s+default\b/.test(text)) names.add('default');
   return [...names].sort();
-}
-
-function pyImports(project, file, text, files) {
-  const found = [];
-  for (const m of text.matchAll(/^[ \t]*(?:from[ \t]+([.\w]+)[ \t]+import|import[ \t]+([\w.]+))/gm)) {
-    const spec = m[1] ?? m[2];
-    const item = { spec, line: lineOf(text, m.index) };
-    if (spec.startsWith('.')) {
-      const up = spec.match(/^\.+/)[0].length - 1;
-      const rest = spec.slice(up + 1).replaceAll('.', '/');
-      const dir = toPosix(path.normalize(path.join(path.dirname(file), '../'.repeat(up), rest)));
-      item.resolved = [`${dir}.py`, `${dir}/__init__.py`].find((c) => files.has(c)) ?? null;
-    } else {
-      const local = [`${spec.replaceAll('.', '/')}.py`, `${spec.replaceAll('.', '/')}/__init__.py`].find((c) => files.has(c));
-      if (local) item.resolved = local;
-      else item.package = spec.split('.')[0];
-    }
-    found.push(item);
-  }
-  return found;
 }
 
 const pyExports = (text) => [...text.matchAll(/^(?:def|class|async def)\s+([A-Za-z]\w*)/gm)].map((m) => m[1]).sort();
@@ -313,12 +242,71 @@ function readPackages(project, files) {
   return packages;
 }
 
+// ---------- coverage: every file is accounted for ----------
+
+// The one list of what counts as code, used by the coverage and the picture.
+const CODE = {
+  '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript', '.ts': 'typescript', '.tsx': 'typescript',
+  '.mts': 'typescript', '.cts': 'typescript', '.py': 'python', '.java': 'java', '.kt': 'kotlin', '.kts': 'kotlin', '.scala': 'scala',
+  '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.php': 'php', '.cs': 'csharp', '.swift': 'swift', '.dart': 'dart', '.ex': 'elixir', '.exs': 'elixir',
+  '.vue': 'vue', '.svelte': 'svelte', '.astro': 'astro', '.c': 'c', '.h': 'c', '.cc': 'cpp', '.cpp': 'cpp', '.hpp': 'cpp',
+};
+export const codeLanguage = (file) => CODE[path.posix.extname(file)] ?? null;
+// Package lists the scanner has no reader for. Without this, a Maven project would be reported as having 0 packages.
+const PACKAGES_NOT_READ = /(^|\/)(pom\.xml|build\.gradle(\.kts)?|Gemfile|composer\.json|Pipfile|setup\.py|mix\.exs|Package\.swift|pubspec\.yaml|[^/]+\.csproj|requirements[^/]+\.txt|requirements\/[^/]+\.txt)$/;
+
+function countFiles(dir) {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) n += ALWAYS_SKIP.has(e.name) ? 0 : countFiles(path.join(dir, e.name));
+    else if (e.isFile()) n += 1;
+  }
+  return n;
+}
+
+function buildCoverage(project, entries, leftOut) {
+  const add = (o, key) => { o[key] = (o[key] ?? 0) + 1; };
+  const c = { total: 0, links_read: {}, links_not_read: {}, not_code: 0, not_opened: {}, left_out: leftOut.filter((l) => l.why !== 'the output of this skill').sort((a, b) => b.files - a.files), packages_not_read: [], own_package_links_not_followed: 0 };
+  const own = new Set();
+  for (const e of entries) {
+    const language = codeLanguage(e.path);
+    if (e.not_read) add(c.not_opened, e.not_read);
+    else if (!language) c.not_code += 1;
+    else add(e.imports ? c.links_read : c.links_not_read, language);
+    if (PACKAGES_NOT_READ.test(e.path)) c.packages_not_read.push(e.path);
+    if (path.posix.basename(e.path) === 'package.json') {
+      try {
+        own.add(JSON.parse(fs.readFileSync(path.join(project, e.path), 'utf8')).name);
+      } catch { /* readPackages already reports a package.json that is not valid */ }
+    }
+  }
+  for (const e of entries) for (const i of e.imports ?? []) if (i.package && !i.resolved && own.has(i.package)) c.own_package_links_not_followed += 1;
+  c.total = entries.length + c.left_out.reduce((n, l) => n + l.files, 0);
+  return c;
+}
+
+// The coverage in plain sentences, used by the map command and the picture.
+export function coverageLines(c) {
+  const list = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}: ${n}`).join(', ');
+  const left = c.left_out.reduce((n, l) => n + l.files, 0);
+  const lines = [`${c.total - left} files belong to the project${left ? ` (${left} more were left out)` : ''}. Code files whose links were read: ${list(c.links_read) || 'none'}.`];
+  if (Object.keys(c.links_not_read).length) lines.push(`LINKS NOT READ in ${list(c.links_not_read)}. How these files connect is unknown.`);
+  if (c.own_package_links_not_followed) lines.push(`${c.own_package_links_not_followed} links between this repository's own packages are not followed yet, so connections are missing.`);
+  if (c.packages_not_read.length) lines.push(`PACKAGES NOT READ in ${c.packages_not_read.length} files, such as ${c.packages_not_read.slice(0, 3).join(', ')}.`);
+  if (c.left_out.length) lines.push(`Left out: ${c.left_out.slice(0, 5).map((l) => `${l.path} (${l.files}, ${l.why})`).join('; ')}${c.left_out.length > 5 ? `; and ${c.left_out.length - 5} more folders or shortcuts` : ''}.`);
+  for (const [why, n] of Object.entries(c.not_opened)) lines.push(`${n} files not opened: ${why}.`);
+  lines.push(`${c.not_code} other files are not code (documents, settings, images).`);
+  return lines;
+}
+
 // ---------- the map ----------
 
 export function buildMap(project) {
-  const fileList = listFiles(project);
+  const leftOut = [];
+  const fileList = listFiles(project, leftOut);
   const files = new Set(fileList);
-  const aliases = loadAliases(project, files);
+  const resolve = makeResolver(project, files);
+  const roots = pythonRoots(files);
   // Every line gitleaks flags is withheld: never quoted, shown to the Verifier or citable as evidence.
   // gitleaks reports in a different order on each run (it scans in parallel), so the lines are sorted: the same
   // project must always give the same map, or step 1.2 could never confirm it.
@@ -351,10 +339,10 @@ export function buildMap(project) {
       continue;
     }
     if (JS_EXTENSIONS.includes(ext)) {
-      entry.imports = jsImports(project, file, text, files, aliases);
+      entry.imports = jsImports(file, text, files, resolve);
       entry.exports = jsExports(text);
     } else if (ext === '.py') {
-      entry.imports = pyImports(project, file, text, files);
+      entry.imports = pyImports(file, text, files, roots);
       entry.exports = pyExports(text);
     } else if (ext === '.html') {
       entry.imports = [...text.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => ({ spec: m[1], line: lineOf(text, m.index) }));
@@ -387,6 +375,8 @@ export function buildMap(project) {
     files: entries,
     packages,
     withheld,
+    coverage: buildCoverage(project, entries, leftOut),
+    own_packages: entries.filter((e) => path.posix.basename(e.path) === 'package.json' && e.path !== 'package.json').map((e) => path.posix.dirname(e.path)),
     not_found_in_imports: packages.filter((p) => p.imported === false).map((p) => p.name),
     unknown_imports: entries.flatMap((e) => (e.imports ?? []).filter((i) => i.resolved === null).map((i) => `${e.path}:${i.line} ${i.spec}`)),
   };
@@ -555,7 +545,7 @@ function scanHostingAndTests(project, map) {
     for (const imp of t.imports ?? []) if (imp.resolved) tested.add(imp.resolved);
     const text = readText(project, t.path) ?? '';
     for (const m of text.matchAll(/require\(\s*['"](\.[^'"]+)['"]/g)) {
-      const resolved = resolveJs(project, t.path, m[1], new Set(map.files.map((x) => x.path)));
+      const resolved = resolveJs(t.path, m[1], new Set(map.files.map((x) => x.path)));
       if (resolved) tested.add(resolved);
     }
   }
@@ -680,6 +670,7 @@ function main() {
     }
     write(path.join(arch, 'map.json'), map);
     console.log(`Map written: ${map.file_count} files, ${map.packages.length} packages, ${map.withheld.length} secret lines withheld.`);
+    coverageLines(map.coverage).forEach((l) => console.log(l));
     if (map.not_found_in_imports.length) console.log(`Not found in imports (may still be used by config, scripts or generated code): ${map.not_found_in_imports.join(', ')}`);
     if (map.unknown_imports.length) console.log(`Imports that could not be resolved, so where they lead is unknown: ${map.unknown_imports.length}`);
     return 0;

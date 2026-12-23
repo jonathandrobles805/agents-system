@@ -147,7 +147,7 @@ const textCache = new Map();
 function committedText(project) {
   if (!textCache.has(project)) {
     const texts = [];
-    for (const file of listFiles(project).filter((f) => !isEnvFile(f))) {
+    for (const file of listFiles(project).filter((f) => !isEnvFile(f) && !f.startsWith('architecture/'))) {
       try {
         const full = path.join(project, file);
         if (fs.statSync(full).size > 1_000_000) continue;
