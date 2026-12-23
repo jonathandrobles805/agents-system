@@ -17,12 +17,14 @@ import tempfile
 from pathlib import Path
 
 TEST_LIMIT = 60  # seconds, for all script tests of one skill together
+MANIFEST = ".claude-plugin/plugin.json"
 KINDS = ("normal", "edge", "must-not")
 GRADERS = ("regex", "tool_used", "tool_order", "file_exists", "llm", "baseline")
 VAGUE = re.compile(
     r"\b(good|better|best|nice|clean|professional|proper|properly|appropriate|"
     r"high[- ]quality|user[- ]friendly)\b", re.I)
-SECTIONS = ("Goal", "Must do", "Must never", "Allowed files")
+SECTIONS = ("Goal", "Must do", "Must never", "Unknowns", "Allowed files")
+PROOF_RUNS = 3  # one run is too noisy to trust; 3 is the eval command's own default
 CARD = ("Input", "Output", "Hands to", "Done when", "Script or instructions",
         "Tools and packages", "Script tests", "Evals", "Must never")
 HEADINGS = ("Goal", "Steps", "Must do", "Must never", "Tools", "Example", "Final check")
@@ -67,6 +69,16 @@ def frontmatter(text):
 
 def placeholder(text):
     return bool(re.fullmatch(r"\W*\[[^\]]*\]\W*", text)) or "TODO" in text
+
+
+def open_questions(skill):
+    """Lines under "What I don't know yet" in plans/<skill>/GOAL.md, if that file exists."""
+    goal = skill.parent.parent.parent / "plans" / skill.name / "GOAL.md"
+    if not goal.is_file():
+        return []
+    m = re.search(r"^#+ What I don.t know yet[ \t]*\n(.*?)(?=^#|\Z)", read(goal), re.S | re.M | re.I)
+    lines = [x.strip(" \t-*") for x in (m[1] if m else "").splitlines()]
+    return [x for x in lines if x and not re.fullmatch(r"(none|nothing)\W*", x, re.I)]
 
 
 def read_spec(skill):
@@ -117,6 +129,15 @@ def read_spec(skill):
         if not m or not re.match(r"\W*(hook|script|eval)s?\b", m[2], re.I) \
                 or placeholder(m[1]) or placeholder(m[2]):
             bad.append(f'SPEC.md: Must never needs "→ stopped by: hook, script or eval": {item}')
+    answered = [i for i in bullets("unknowns") if not re.fullmatch(r"none\W*", i, re.I)]
+    for item in answered:
+        m = re.match(r"(.+?)\s*(?:→|->)\s*(.+?),?\s*decided by:\s*(\S.*)$", item, re.I)
+        if not m or any(map(placeholder, m.groups())):
+            bad.append(f'SPEC.md: Unknowns needs "→ [answer], decided by: [user or evidence]": {item}')
+    asked = open_questions(skill)
+    if len(answered) < len(asked):
+        bad.append(f"SPEC.md: GOAL.md has {len(asked)} unknown(s) but only {len(answered)} "
+                   "answered under Unknowns. Get an answer for each one.")
     for item in bullets("allowed files"):
         if re.fullmatch(r"none\W*", item, re.I):
             continue
@@ -212,7 +233,7 @@ def check_evals(skill, names):
             elif kind_of == "llm" and not all(
                     re.search(rf"^\W*{w} if\s+(?!\[)\S", body, re.M) for w in ("PASS", "FAIL")):
                 bad.append(f'{where}: write a "PASS if ..." line and a "FAIL if ..." line.')
-        if name in FINAL[1:]:
+        if name in FINAL[1:] or name.endswith("-normal"):
             wanted = [f for f in map(frontmatter, map(read, graders)) if f[0]
                       and f[0].get("type") == "tool_used" and f[0].get("tool") == "Skill"]
             off = name.startswith("off")
@@ -233,8 +254,9 @@ def has_passing_result(skill, name):
             data = json.loads(read(path))
             for case in data["cases"]:
                 runs = case["arms"]["with"]
-                if case["name"] == name and runs and all(
-                        r["score"] >= 1 and not r.get("error") for r in runs):
+                if case["name"] == name and len(runs) >= PROOF_RUNS and all(
+                        r["score"] >= 1 and not r.get("error")
+                        and all(g["passed"] for g in r.get("graders", [])) for r in runs):
                     return True
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
@@ -344,7 +366,7 @@ def check(skill, final=False):
         return bad, "SPEC.md only, waiting for approval"
     for f in files:
         m = EVAL.fullmatch(f)
-        if f not in allowed | {"SPEC.md", "SKILL.md"} and \
+        if f not in allowed | {"SPEC.md", "SKILL.md", MANIFEST} and \
                 not (m and int(m[1]) in parts) and not FINAL_EVAL.fullmatch(f):
             bad.append(f"{f} is not in Allowed files. Remove it, or ask the user to add it.")
     if not started:
@@ -366,7 +388,7 @@ def check(skill, final=False):
     if final and not bad:
         for name in [e for n in parts for e in part_evals(n)] + list(FINAL):
             if not has_passing_result(skill, name):
-                bad.append(f"{name}: no passing eval result since the last change. Run the evals.")
+                bad.append(f"{name}: no pass in {PROOF_RUNS} runs since the last change. Run the evals.")
     summary = f"part {max(started, default=0)} of {len(parts)}"
     return bad, "FINISHED" if final and not bad else summary
 
@@ -442,7 +464,7 @@ def before_write(path):
         if problems:
             return "deny", "Finish every part before page 10:\n- " + "\n- ".join(problems)
         return "ask", part_status(skill, parts[-1]) + " Start the whole-skill check?"
-    if rel != "SKILL.md" and rel not in allowed:
+    if rel not in allowed | {"SKILL.md", MANIFEST}:
         return "deny", f"{rel} is not in Allowed files in SPEC.md. Ask the user first."
     started = started_parts(files)
     problems = check_evals(skill, part_evals(max(started))) if started else ["No evals yet."]

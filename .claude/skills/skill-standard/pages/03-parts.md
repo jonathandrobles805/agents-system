@@ -12,7 +12,7 @@ Always, once per skill. The cards go at the end of `SPEC.md`.
 3. Check that each part uses the original input or an earlier part's output.
 4. Choose script or instructions. Same input must give the same output: script. Needs reading, choosing or writing: instructions.
 5. If a line does not apply, write `not needed, because [reason]`.
-6. Run the checker. Then stop and ask the user to approve `SPEC.md`.
+6. Run the [checker](checker.md). Then stop and ask the user to approve `SPEC.md`.
 
 ## Blank template
 ```markdown

@@ -14,7 +14,7 @@ Every part that has a script. Skip it if there is no script.
 
 ## Steps
 1. Work out the right answer by hand first.
-2. Write the 3 tests.
+2. Write the 3 tests. Test the full promise: if the plan says "every", use more than one.
 3. In each test, write one line that names the mistake it catches. If you can't name one, delete the test.
 4. Run them. Fix one cause at a time.
 5. If the same failure comes back, stop and tell the user.
@@ -48,10 +48,10 @@ def test_normal():
         0, "North: 150.00\nSouth: 20.00\n")
 
 
-def test_bad_number():
-    """Catches a guessed or skipped number."""
-    code, text = run("region,amount\nNorth,100\nNorth,abc\n")
-    assert code == 1 and "Row 3" in text
+def test_bad_rows():
+    """Catches a guessed number, or naming only the first broken row."""
+    code, text = run("region,amount\nNorth,100\nNorth,abc\nSouth,xyz\n")
+    assert code == 1 and "Broken rows: 3, 4." in text
 
 
 def test_edge_no_rows():
@@ -67,6 +67,7 @@ def test_edge_no_rows():
 ## Can't miss
 - [ ] normal, bad and edge
 - [ ] Exact answers, worked out by hand
+- [ ] Every "must do" the script promises has a test
 - [ ] No internet, no AI calls, no waiting
 - [ ] All tests finish within 60 seconds
 

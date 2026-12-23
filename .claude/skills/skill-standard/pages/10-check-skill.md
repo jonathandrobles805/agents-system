@@ -1,7 +1,7 @@
 # Page 10: Check the whole skill
 
 ## When to use it
-Always, once, after the last part passes. Parts can work alone and still fail together.
+Always, after the last part passes, **and again after every later change**. Parts can work alone and still fail together.
 
 ## Pieces
 4 more evals, in the same format as page 4:
@@ -19,6 +19,7 @@ Always, once, after the last part passes. Parts can work alone and still fail to
 3. If it does not start, add the user's words to the description. If it starts too often, make the description narrower.
 4. Run the final check.
 5. Try it on 1 real job with the user. If something goes wrong, turn it into a new eval case, fix the skill and run everything again.
+6. Changing the skill later: update `SPEC.md` first, then the evals, then the skill. Repeat page 9 for each part you touched, then this page.
 
 ## Blank template
 Grader for `on-direct` and `on-reworded`:
@@ -31,9 +32,9 @@ input_match: "[skill-name]"
 ```
 Grader for `off-unrelated`: add `min: 0` and `max: 0`.
 
-As on page 9, add `--allow-tools Bash` (or the others) at the end if a case needs it.
+If the skill has a script, always add `--allow-tools Bash` at the end, as on page 9.
 ```bash
-claude plugin eval .claude/skills/<skill-name> --model <model> --runs 1 --ablation none --no-publish
+claude plugin eval .claude/skills/<skill-name> --model <model> --runs 3 --ablation none --no-publish
 python3 .claude/skills/skill-standard/check_skill.py --final .claude/skills/<skill-name>
 ```
 
@@ -63,7 +64,7 @@ max: 0
 - Fix: write what a user would say without knowing the skill's name.
 
 ## Can't miss
-- [ ] All 4 evals pass
+- [ ] All 4 evals pass, 3 runs each
 - [ ] Tested on every model the user will use
 - [ ] Tried on 1 real job
 

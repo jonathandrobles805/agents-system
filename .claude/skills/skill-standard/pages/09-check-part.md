@@ -7,18 +7,21 @@ Every part, after building it.
 4 checks, in this order: checker, evals, reviewer, user.
 
 ## Steps
-1. Run the checker. Fix one cause at a time until it says PASS.
-2. Tell the user that evals count toward their plan usage. Then run them. This compares the results with and without the skill.
-3. Start a fresh agent. Give it only `SPEC.md` and the finished files. Ask: "Which rules are broken? Quote the line and the rule."
-4. Fix what it found. If you changed a file, repeat from step 1.
-5. Show the user the report below. Then stop until they say "next".
+1. Run the checker. Fix one cause at a time until it says PASS. [What it checks](checker.md).
+2. Tell the user that evals count toward their plan usage. Then run them, 3 times each. This compares the results with and without the skill. While fixing, use `--runs 1`.
+3. The first time, open the report. Check that `skill-used` passed and the script ran. If not, stop: the scores don't count yet.
+4. Start a fresh agent. Give it only `SPEC.md` and the finished files. Ask: "Which rules are broken or not tested? Quote the line and the rule."
+5. Fix what it found. If you changed a file, repeat from step 1.
+6. Show the user the report below. Then stop until they say "next".
 
 ## Blank template
 ```bash
 python3 .claude/skills/skill-standard/check_skill.py .claude/skills/<skill-name>
-claude plugin eval .claude/skills/<skill-name> --case "partN-*" --runs 1 --ablation with-without --no-publish
+claude plugin eval .claude/skills/<skill-name> --case "partN-*" --runs 3 --ablation with-without --no-publish
 ```
-If a case needs Bash, Write or Edit, add `--allow-tools Bash` (or the others) at the end.
+If the part has a script, always add `--allow-tools Bash` at the end. Add Write or Edit if a case needs them.
+
+If `skill-used` fails on a clear request, first improve the description. If the skill still doesn't load, add `.claude-plugin/plugin.json` with `{"name": "<skill-name>"}` and run again. Its command may then become `/<skill-name>:<skill-name>`.
 
 ```markdown
 Part N: [name]
@@ -46,6 +49,7 @@ Part 1: Add up sales
 
 ## Can't miss
 - [ ] Real output, not a summary
+- [ ] 3 runs for the final proof, not 1
 - [ ] The reviewer did not build the part
 - [ ] The same failure twice: stop and tell the user
 

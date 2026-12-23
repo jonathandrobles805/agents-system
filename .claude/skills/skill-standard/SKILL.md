@@ -19,13 +19,16 @@ Open one page at a time and finish it before opening the next.
 | Each part | [7. SKILL.md](pages/07-skill-md.md) | The skill itself |
 | Each part | [8. Extra files](pages/08-extra-files.md) | Hooks and references, if needed |
 | Each part | [9. Check the part](pages/09-check-part.md) | Proof, then **stop for "next"** |
-| Once | [10. Check the whole skill](pages/10-check-skill.md) | Final proof |
+| Once, and after every change | [10. Check the whole skill](pages/10-check-skill.md) | Final proof |
+
+What the checker tests: [checker](pages/checker.md)
 
 # Must do
 - Tell the user which page you are on
 - Build in `.claude/skills/<skill-name>/` of this project, because the hook only checks skills there
 - Create and change skill files with Write and Edit, not terminal commands
 - Show real output as proof
+- After any later change, repeat page 9 for that part, then page 10
 
 # Must never
 - Skip a page without writing "not needed, because [reason]"

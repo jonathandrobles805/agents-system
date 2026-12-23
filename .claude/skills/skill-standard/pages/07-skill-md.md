@@ -56,7 +56,12 @@ Pasted sales rows → one total per region and a short summary
 - `scripts/total.py`: run it, do not add the numbers yourself. Needs Python, no packages.
 
 # Example
-Input: North 100, North 50, South 20
+Input:
+
+region,amount
+North,100
+North,50
+South,20
 
 Output:
 
@@ -77,7 +82,7 @@ North is highest at 150.00. South is lowest at 20.00.
 ## Can't miss
 - [ ] All 7 headings, in order, none empty
 - [ ] Under 500 lines
-- [ ] A real example, not a made-up shape
+- [ ] A real example, in the exact format the script reads
 - [ ] One word for one thing all the way through
 - [ ] Nothing that goes out of date, such as prices or "this year"
 - [ ] Every file it mentions exists
