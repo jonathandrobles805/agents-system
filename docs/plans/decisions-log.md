@@ -2,6 +2,15 @@
 
 This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 15:47: one-hour push, 4 parallel tracks (owner asked for 0-4 in 1 hour)
+- **Honest scope:** the full 0-4 estimate is 13-19 hours of serial work. In one hour, 4 tracks run in parallel in separate git worktrees (fast/a to fast/d). Each keeps the rules: an independent tester, a locked test, a builder with at most 3 attempts.
+  - A, Step 0: M3 migrations by content, plus M6 no tags on generated files.
+  - B, Step 2: triage lanes for contract, migration, domain and secrets.
+  - C, Step 3: locate focus on importers, import header, whole declaration.
+  - D, Step 1: intake `[assumed]` rows, question budget, bounded Consumers.
+- **Step 4** is re-checked after A and C. M4, M5, M7, M8 and M9 stay open.
+- **Merge rule:** a track merges only if its test passes, the full suite stays green and the locked tests are unchanged.
+
 ## 2026-12-22 (later): code compared with the specialist repos
 - **Repos read:** aider, dependency-cruiser, nx, github-linguist and hmarr/codeowners.
 - **Gaps:** 8, each needing a few lines in an existing file. They fold into M3, M6, M7 and M8, and the table is in zi-map-prior-art.md.
