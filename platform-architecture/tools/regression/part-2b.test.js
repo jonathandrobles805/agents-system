@@ -194,3 +194,11 @@ test('tables of other TypeScript tools: @Table from any library, Kysely types, S
   assert.deepEqual(names(inventory({ 'k.ts': "import { Kysely } from 'kysely';\nexport interface Database {\n  person: PersonTable\n  'audit.log': Log;\n}\ninterface PersonTable { id: number }\nnew Kysely<Database>({});" }), 'tables'), ['audit.log', 'person']);
   assert.deepEqual(names(inventory({ 'db.types.ts': 'export type Database = {\n  public: {\n    Tables: {\n      orders: {\n        Row: {\n          id: number\n        }\n      }\n      items: {\n        Row: { id: number }\n      }\n    }\n    Views: {}\n  }\n}' }), 'tables'), ['items', 'orders']);
 });
+
+test('roles are found in any language, and in an unread language no empty section says "not found"', () => {
+  const files = { 'package.json': '{}', 'a.ts': 'export enum UserRole { Admin }\nconst x: { isAdmin?: boolean } = {};\nif (!user.isAdmin) throw 1;', 'm.py': 'if user.is_superuser: pass' };
+  for (let i = 0; i < 30; i += 1) files[`app/c${i}.rb`] = i ? 'class A; end' : 'return unless @user.is_moderator?';
+  const inv = inventory(files);
+  assert.deepEqual(names(inv, 'roles'), ['UserRole (the list of them)', 'isAdmin', 'is_moderator?', 'is_superuser']);
+  for (const id of ['server', 'jobs', 'payments', 'login']) assert.equal(status(inv, id), 'could not read', id);
+});

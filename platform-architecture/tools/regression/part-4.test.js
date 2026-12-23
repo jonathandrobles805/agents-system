@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { buildMap } from '../../zi-platform/scripts/inspect_project.js';
 import { takeInventory } from '../../zi-platform/scripts/inventory.js';
-import { readingList, shareOut } from '../../zi-platform/scripts/reading_list.js';
+import { readHistory, readingList, shareOut } from '../../zi-platform/scripts/reading_list.js';
 
 const files = {
   'package.json': '{"name":"x"}',
@@ -46,4 +47,23 @@ test('every code file is accounted for, also when the limit is reached', () => {
 test('the shares hold every file once', () => {
   const r = list();
   assert.deepEqual(shareOut(r.read, 2).flat().map((f) => f.file).sort(), r.read.map((f) => f.file).sort());
+});
+
+test('a file that was repaired often goes up, and without a history the list says so', () => {
+  assert.equal(list().history, false);
+  const history = new Map([['src/color.ts', { changes: 9, repairs: 6, people: new Set(['a']) }]]);
+  const r = list({ history });
+  assert.equal(r.history, true);
+  assert.ok(r.read.find((f) => f.file === 'src/color.ts').why.includes('repaired 6 times in a year'));
+});
+
+test('the history is read from git: repairs are counted, a change of everything is not', () => {
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { stdio: 'ignore' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'start');
+  for (let i = 0; i < 20; i += 1) { fs.appendFileSync(path.join(dir, 'src/color.ts'), '\n'); git('commit', '-qam', i % 2 ? 'fix: color' : 'new color'); }
+  const h = readHistory(dir);
+  assert.equal(h.get('src/color.ts').repairs, 10);
+  fs.rmSync(path.join(dir, '.git'), { recursive: true });
 });

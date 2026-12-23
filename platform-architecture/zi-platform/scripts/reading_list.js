@@ -1,7 +1,10 @@
 // The files an AI should read to look for problems, in order, within a limit. Every code file is scored by this script.
-// Money, keys, login and permissions first, then real actions, then odd findings. What is left out is counted and named.
+// Risk = how bad it would be (money, keys, login, permissions, stored data) x how likely it is (changed often, repaired
+// before). An estimate from words and history. Measured on 4 projects against the repairs of the next 6 months: the top
+// 20% of the code held 20 to 41% of them, and luck gives 20%. So the list aims at harm; it cannot promise to find all.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { readable } from './links.js';
 import { TEST } from './screens.js';
 
@@ -24,11 +27,48 @@ const ODD = [
   [/\b(mock|fake|dummy|placeholder|hard-?coded)(Data|Balance|User|Price|Response|s)?\b/gi, 'may show made-up data'],
   [/dangerouslySetInnerHTML|\beval\(|\$queryRawUnsafe|\bexec\(/g, 'a risky way of writing'],
 ];
+// [the words in the code, how many are needed, points, why it matters]
+const MORE = [
+  [/\b(e-?mail|phone(Number)?|birth(day|date)|passport|kyc|ssn|iban|home_?address|full_?name)\b/gi, 3, 1.5, 'personal data'],
+  [/\b(formData|multer|upload\w*|FileReader|parseCsv|DOMParser|unzip|deep_?link\w*|Linking\.|postMessage|onMessage)\b/gi, 1, 1.5, 'takes in files or messages from outside'],
+  [/\b(sendTransaction|broadcast\w*|sendRawTransaction|writeContract|hardDelete\w*|deleteMany|refunds?|payouts?|DROP TABLE|unlink|rmSync)\b/g, 1, 2, 'something that cannot be undone'],
+  [/\b(\$transaction|mutex|lock\w*|FOR UPDATE|queue\w*|retry\w*|retries|idempoten\w*|Promise\.(all|race)\w*)\b/gi, 1, 1.5, 'work at the same time, or tried again'],
+  [/\b(openai|anthropic|generateText|chatCompletion\w*|llm|systemPrompt)\b/gi, 1, 1, 'uses AI'],
+  [/\b(NODE_ENV|__DEV__|isDev\w*|testnet|mainnet|sandbox|featureFlag\w*|isFeatureEnabled)\b/g, 1, 0.75, 'behaves differently in test and real use'],
+];
+
+// What the project's own history says: how often each file changed in the last year, how often to repair something, by how many people.
+export function readHistory(project) {
+  let log;
+  try {
+    if (execFileSync('git', ['-C', project, 'rev-parse', '--show-prefix'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()) return null;
+    log = execFileSync('git', ['-C', project, '-c', 'core.quotepath=off', 'log', '--no-merges', '--since=1 year ago', '--name-only', '--format=%x01%an%x02%s'], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { return null; }
+  const seen = new Map();
+  let commits = 0;
+  for (const part of log.split('\x01').slice(1)) {
+    const [head, ...names] = part.split('\n');
+    const [who, subject] = head.split('\x02');
+    const files = names.filter(Boolean);
+    if (!files.length || files.length > 60) continue; // a move or a new format of everything says nothing about one file
+    commits += 1;
+    const repair = /\b(fix(e[sd])?|bug(fix)?|hotfix|revert|regression|crash)\b/i.test(subject);
+    for (const f of files) {
+      const h = seen.get(f) ?? { changes: 0, repairs: 0, people: new Set() };
+      h.changes += 1;
+      if (repair) h.repairs += 1;
+      h.people.add(who);
+      seen.set(f, h);
+    }
+  }
+  return commits >= 20 ? seen : null;
+}
+
 const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|migrations|locales?|i18n|translations|fixtures|seeds?|stories|public|vendor)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
 
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
-export function readingList(project, map, inventory, { chars = 1_200_000, eachAtMost = 150_000 } = {}) {
+export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, history = readHistory(project) } = {}) {
   const apis = new Set(inventory.sections.find((s) => s.id === 'apis')?.items?.map((i) => i.file) ?? []);
   const usedBy = new Map();
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved) usedBy.set(i.resolved, (usedBy.get(i.resolved) ?? 0) + 1);
@@ -66,12 +106,19 @@ export function readingList(project, map, inventory, { chars = 1_200_000, eachAt
     if (leaves) { points += 1; why.push('calls something outside'); }
     if (count(code, TIMED) && acts) { points += 1.5; why.push('works with time limits or a schedule'); }
     for (const [pattern, name] of ODD) { const n = count(name.startsWith('a note') ? raw : code, pattern); if (n) { points += 0.75; why.push(name); } }
+    for (const [pattern, need, worth, name] of MORE) if (count(code, pattern) >= need) { points += worth; why.push(name); }
     // Shared code that waits for something or keeps something can be wrong for everyone, whatever words it uses.
     const waits = count(code, /\bawait\b|\.then\(/g);
     if (waits && (usedBy.get(f.path) ?? 0) >= 5) { points += 2; why.push('shared code that waits for something'); }
     // What runs on the server for every user matters more than a page or a script that someone starts by hand.
     if (/\.[jt]sx$/.test(f.path) && !receives && !(writes || waits > 2)) points *= 0.5;
     if (/(^|\/)scripts?\//.test(f.path)) points *= 0.4;
+    // ---------- how likely a mistake is ----------
+    const h = history?.get(f.path);
+    let likely = 0;
+    if (h?.repairs) { likely += Math.min(h.repairs * 0.4, 2); why.push(`repaired ${h.repairs} ${h.repairs === 1 ? 'time' : 'times'} in a year`); }
+    if (h && h.changes >= 5) { likely += Math.min(Math.log2(h.changes) / 4, 1.5); why.push(`changed ${h.changes} times in a year`); }
+    points = points * (1 + likely) + likely * 2;
     const users = usedBy.get(f.path) ?? 0;
     if (points && users >= 5) { points *= 1 + Math.min(Math.log10(users) / 4, 0.5); why.push(`used by ${users} files`); }
     if (points) scored.push({ file: f.path, points: Math.round(points * 10) / 10, chars: raw.length, why });
@@ -86,7 +133,7 @@ export function readingList(project, map, inventory, { chars = 1_200_000, eachAt
   for (const s of scored) {
     if (s.points && s.chars <= eachAtMost && used + s.chars <= chars) { read.push(s); used += s.chars; } else later.push(s);
   }
-  return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), set_aside: setAside, could_not_read: cannot, chars: used };
+  return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), history: Boolean(history), set_aside: setAside, could_not_read: cannot, chars: used };
 }
 
 // Groups of about the same size for readers that work side by side. Files of one folder stay together.

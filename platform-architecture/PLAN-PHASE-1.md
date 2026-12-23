@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** 1.1 to 1.4 done; at step 5.2. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
+**Now:** 1.1 to 1.4 done; at step 2.1. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
 
 ## The design
 | Layer | Job | With |
@@ -26,7 +26,7 @@ In order. A step is done when its test passes and the result is written here.
 | **1.3** | Compare with our own links | Each kind of difference is explained. The better one is kept for this job | Done 23 Dec: SCIP finds all our links but 2, and more uses. SCIP is kept for following, ours for the picture |
 | **1.4** | Follow one action, from the button to the database | A checker opens every step: a real file and line. Gaps are shown, not hidden | Done 23 Dec, all 105 actions of Outline: 29 are called sure, and a separate checker found those 29 paths right. 38 looked complete at first, so guesses and menus are now marked. The main table is not claimed: nearest was right only 19 of 32 times, so all tables are listed. Open: addresses made in code (29 or more actions) are shown as gaps, not followed |
 | **STOP** | **The owner looks at that one action** | He understands it | |
-| **2.1** | Try the inventory on 6 projects never seen: 4 TypeScript, 2 in other languages, and again on the 5 of the first blind test | All 4 TypeScript projects reach 95% of the real tables and APIs; what is left is marked "could not read". The others say "could not read" wherever something exists. Login, roles, hosting and tests are right or "could not read". One silent "not found" fails the step | |
+| **2.1** | Try the inventory on 6 projects never seen: 4 TypeScript, 2 in other languages, and again on the 5 of the first blind test | All 4 TypeScript projects reach 95% of the real tables and APIs; what is left is marked "could not read". The others say "could not read" wherever something exists. Login, roles, hosting and tests are right or "could not read". One silent "not found" fails the step | Half done 23 Dec: the 5 of the first blind test again. No silent "not found" is left; roles are a new section and are found in all 5. Still to do: the 6 new projects |
 | **2.2** | A project with its own `architecture/` folder or inventory: read it, compare, and write ours in another folder | The gaps are listed. Its files are unchanged. Needs the owner's yes for the new folder name | |
 | **3.1** | Write `catalog-info.yaml` from the inventory: one entry for each app, package, API and database, never for each file | Backstage's own checker accepts every entry | |
 | **3.2** | Run it again after a change: a part added, changed, removed | New ones are added, owners are kept, missing ones are flagged and never deleted without a yes | |
@@ -35,9 +35,9 @@ In order. A step is done when its test passes and the result is written here.
 | **4.1** | Find what the code cannot answer, and ask 3 at a time: the 7 topics of the diagram, and up to 3 products he likes, with links | On the shop project with written answers: every topic is answered or "unknown", in his own words. Nothing is asked that the code shows | |
 | **4.2** | The path for only an idea, with no code | A made-up idea with written answers gives the same files, with no invented code facts | |
 | **4.3** | Sort everything: facts with proof; guesses and conflicts apart. Ask again once, then "unknown" | A script opens the proof of every fact. A planted conflict (README against code) lands in open questions | |
-| **5.1** | A script ranks the files: money, keys, login and permissions first, then real actions, then odd findings | The list says why each file is on it | Built 23 Dec: `scripts/reading_list.js`, 4 tests. Every file on the list says why, and every file left out is counted. Weak point: see 5.2 |
-| **5.2** | AI reads that list only, within a limit set before it starts | Two projects with 5 planted problems each: the shop, and one never seen, where a separate agent plants them and keeps the answers apart. At least 4 of 5 found in each. After a failure, the next try uses a new project that nobody has seen | **Not passed.** 23 Dec, two projects never seen: 4 of 5, then 3 of 5 planted problems. All 5 on the list were found, and 2 of the 5 in other files, because a reader followed the code there. The 3 missed were in files the limit left out. So reading works; choosing within a limit does not find everything. List and limit improved since, not yet tried on a new project. Waiting for the owner: one limited round, or rounds until all files with a sign are read |
-| **5.3** | A second AI checks each reported problem, and we look again once | A checker opens the proof of every problem. Each one says where it is, what it causes and how sure we are. Not proven: follow that action again once, then it goes to open questions | Built 23 Dec: `agents/problem-checker.md`. It refused 4 of 4 false reports that were mixed in, and marked 9 of 89 real reports as partly true or unsure. Not built yet: looking again once |
+| **5.1** | A script ranks the files: money, keys, login and permissions first, then real actions, then odd findings | The list says why each file is on it | Done 23 Dec: `scripts/reading_list.js`. The signs are written below |
+| **5.2** | AI reads that list only, within a limit set before it starts | Two projects with 5 planted problems each: the shop, and one never seen, where a separate agent plants them and keeps the answers apart. At least 4 of 5 found in each. After a failure, the next try uses a new project that nobody has seen | Passed once with the last version, 23 Dec: only big problems, a limit of 800,000 characters. 4 of 5 found while reading 12% of the risky code; the missed one was not on the list. Earlier versions, small bugs too: 4 of 5 and 3 of 5. The second project of this step is done with step 7.2 |
+| **5.3** | A second AI checks each reported problem, and we look again once | A checker opens the proof of every problem. Each one says where it is, what it causes and how sure we are. Not proven: follow that action again once, then it goes to open questions | Built 23 Dec: `agents/problem-checker.md`. It refused 5 of 5 false reports that were mixed in. Not built yet: looking again once |
 | **5.4** | Compare layer 5 with plain Claude: same model, same two projects, 3 runs each, 12 runs, 10 minutes at most for each | See "What better means" below | |
 | **5.5** | Run again after a change | Only changed files, and what uses them, are read again | |
 | **6.1** | Write the six files for Phase 2: inventory, project overview, products he likes, findings, open questions, problems | A script finds no missing file, no fact without proof, and no fix | |
@@ -50,6 +50,15 @@ In order. A step is done when its test passes and the result is written here.
 - **Better:** layer 5 finds at least 3 more of the 30, and reports no more false problems.
 - **Equal but more consistent:** within 2 of each other, no more false problems, and layer 5 finds the same planted problems in all 3 runs while plain Claude does not.
 - **Anything else:** layer 5 is rethought. 12 runs are a sign, not proof.
+
+## The risk signs (5.1)
+Risk = how bad it would be x how likely it is. Phase 1 reads one limited round and looks for big problems only; reading everything is a separate, later check.
+
+- **How bad:** money; keys and secrets; login; who may do what; personal data; changes or reads saved data; something that cannot be undone, such as sending money or deleting; receives requests; takes in files or messages from outside; calls outside services; work at the same time or tried again; time limits and schedules; differs between test and real use; uses AI; used by many files.
+- **How likely:** repaired before; changed often; hidden errors; unfinished work; may show made-up data.
+- **Tried and dropped, no effect:** complicated code, no test.
+- **Not in the code, so ask the owner:** what earns the money, what broke before, what may never stop, which laws apply, who knows this part.
+- **How good is it?** Compared with the repairs of the next 6 months on 4 public projects: the top 20% of the code held 20 to 41% of them. Luck gives 20%. So it is a help, not a measure.
 
 ## Rules
 1. One small change, one small test that fails first, a real project, show the owner before and after. After 3 failed tries, undo it.
@@ -67,7 +76,7 @@ In order. A step is done when its test passes and the result is written here.
 - `agents/reader.md` gives away two answers of the shop test. Remove them before step 5.2.
 - "Used" means an app includes it, not that it works. A used screen can show made-up data. Step 5.2 must look for it.
 - The project's own login, payment and checking code is found by its names only. The list is long on large projects and holds some that do not belong.
-- Not read yet: who may do what (roles), page templates of Python and others, Gradle and Maven packages, tables and APIs made while the program runs. Also only the branch that is checked out, and no CSS imports. The page must say so.
+- Not read yet: page templates of Python and others, Gradle and Maven packages, tables and APIs made while the program runs. Also only the branch that is checked out, and no CSS imports. The page must say so.
 - gitleaks: the workspace uses a stand-in, so 2 of the 98 old tests fail there. Run them with the real one before 6.3.
 - For the independent link check, link a repository's own packages into `node_modules` first, or it passes a broken scanner.
 

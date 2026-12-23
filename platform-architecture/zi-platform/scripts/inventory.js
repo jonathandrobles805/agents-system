@@ -43,7 +43,7 @@ const PACKAGES = {
 const SECTIONS = [
   ['tables', 'Database tables and stored records'], ['apis', 'APIs: the doors other programs use'], ['server', 'Server frameworks'], ['cache', 'Fast temporary storage (cache)'],
   ['jobs', 'Work in the background: jobs and queues'], ['live', 'Live connections'], ['login', 'Login, sessions and passwords'], ['security', 'Protection and encryption'],
-  ['permissions', 'Permissions the app asks for (from its manifest)'], ['powers', 'Browser and device features the code uses'], ['payments', 'Payments'], ['blockchain', 'Blockchain and wallets'], ['ai', 'AI services'], ['messages', 'Email, messages and notifications'],
+  ['roles', 'Who may do what: roles and checks in the code'], ['permissions', 'Permissions the app asks for (from its manifest)'], ['powers', 'Browser and device features the code uses'], ['payments', 'Payments'], ['blockchain', 'Blockchain and wallets'], ['ai', 'AI services'], ['messages', 'Email, messages and notifications'],
   ['addresses', 'Outside addresses in the code'], ['calls', 'Tools that call other systems'], ['settings', 'Settings read when it runs (names only)'], ['stored_on_device', "Data kept on the person's device"],
   ['files_storage', 'File uploads and file storage'], ['documents', 'Documents, images and exports'], ['measuring', 'Analytics and feature switches'], ['watching', 'Logs and error reports'],
   ['languages', 'Languages and regions'], ['checking', 'Checking of input'], ['native', 'Phone, desktop and browser-extension parts'], ['hosting', 'Hosting and automation'], ['testing', 'Tests'], ['previews', 'Screen previews (Storybook)'], ['commands', 'Commands to run, build and start'],
@@ -295,6 +295,14 @@ export function takeInventory(project, map) {
   each(live.filter((f) => f.path.endsWith('.rs')), /#\[(program|account)\][\s\S]{0,200}?\b(?:mod|struct)\s+(\w+)/g, (m, f, l) => add('blockchain', `on-chain ${m[1]} ${m[2]}`, f.path, l));
   each(live.filter((f) => f.path.endsWith('.sol')), /^\s*(?:abstract\s+)?contract\s+(\w+)/gm, (m, f, l) => add('blockchain', `contract ${m[1]}`, f.path, l));
 
+  // ---------- who may do what: the names that check it, in any language ----------
+  const role = (name, f, l) => add('roles', name, f.path, l);
+  each(code, /(?<![\w$])((?:is|has|can|require|check|ensure|assert|verify|must|only)_?(?:[A-Z_]?\w*?)(?:[Aa]dmin|[Mm]oderator|[Ss]uper_?[Uu]ser|[Oo]wner|[Rr]oles?|[Pp]ermissions?|[Pp]rivileges?)(?:\w*)\??)(?![\w$])/g, (m, f, l) => role(f.path.endsWith('.rb') ? m[1] : m[1].replace(/\?$/, ''), f, l));
+  each(code, /(?<![\w$.])(can\?|authorize!?|Gate::\w+|adminProcedure|protectedProcedure|defineAbility\w*|createMongoAbility)(?=[\s(])/g, (m, f, l) => role(m[1], f, l));
+  each(code, /@(Roles|Authenticated|PreAuthorize|Secured|UseGuards|permission_required|login_required|RequirePermissions?)\b/g, (m, f, l) => role(`@${m[1]}`, f, l));
+  each(live, /\b(?:enum|class|type|model)\s+(\w*(?:Role|Permission)s?)\b/g, (m, f, l) => role(`${m[1]} (the list of them)`, f, l));
+  each(code, /\bclass\s+(\w+Policy)\b/g, (m, f, l) => role(m[1], f, l));
+
   // ---------- hosting, tests, commands ----------
   for (const f of map.files) if ((HOSTING.test(f.path) || /^(\.husky|\.githooks)\/[a-z-]+$|^lefthook\.ya?ml$/.test(f.path))) add('hosting', f.path, f.path, 1);
   const tests = map.files.filter((f) => TEST.test(f.path) && /\.([cm]?[jt]sx?|py|java|kt|go|rb|swift)$/.test(f.path) && !/\.(stories|story|mock)\./.test(f.path) && !/(^|\/)(stories|__mocks__|\.storybook)\//.test(f.path));
@@ -313,7 +321,7 @@ export function takeInventory(project, map) {
   for (const language of new Set(all.map((f) => codeLanguage(f.path)))) {
     if (RULES_FOR.has(language)) continue;
     const n = all.filter((f) => codeLanguage(f.path) === language).length;
-    if (n >= 20 && n >= all.length * 0.1) for (const id of ['tables', 'apis']) sign(id, `${n} ${language} files, a language it has no rules for`);
+    if (n >= 20 && n >= all.length * 0.1) for (const [id] of SECTIONS) if (id !== 'hosting' && id !== 'commands') sign(id, `${n} ${language} files, a language it has no rules for`);
   }
 
   const sections = SECTIONS.map(([id, title]) => {
