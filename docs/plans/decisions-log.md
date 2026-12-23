@@ -2,6 +2,16 @@
 
 This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 16:38: track E merged, hour closed
+- **Track E fix:** locate places `<new migration>` in the content-detected migration folder, +2 lines (e163178), on the first attempt.
+- **Full suite:** 490 tests, 487 passed, 0 failed, 3 skipped. Locked tests unchanged.
+- **Step 4 replay:** plan --check now passes on 7 of 8 run-2 items (run 2 was 5 of 8).
+  - Item-4 still fails: `access-control.ts` belongs to no section.
+  - It is not a plan bug. Re-running setup with the new code opened review items that nobody answered in this replay (setup exit 3).
+  - It closes when the person answers the review list, which is M5 and M7.
+- **Still open:** M4, M5, M7 (review list of 20 or fewer, today 158/87/161), M8 skill text, M9 owner proof, and each later step's own outcome test with owner approval.
+- **Agent calls this push:** 10 (5 testers and 5 builders). The total is past the original 25 budget, because the owner widened the scope to Steps 0-4.
+
 ## 2026-12-22 16:35: one-hour push results
 - **Merged:** tracks A to D after verification. In the main tree the full suite ran 489 tests: 486 passed, 0 failed, 3 skipped (the outcome test without its cache). Locked tests unchanged.
 - **Before and after:** proof.sh shows every fix's locked test failing before the fix and passing after it: M1, M2, M3/M6, triage, locate and intake.
