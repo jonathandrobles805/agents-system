@@ -21,7 +21,7 @@ import { createClassifier, readAttributes, workspaceDirs } from './map/classify.
 import { DEFAULT_RISK_TAGS } from './sections.js';
 import { DEFAULT_IGNORED_EVENTS } from './map/extract.js';
 import { COCHANGE_DEFAULTS } from './map/cochange.js';
-import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf } from './init/ladder.js';
+import { SECTION_ORDER, propose, packageNameSection, cmp, parentsOf, migrationDirs } from './init/ladder.js';
 import { gatherEvidence, ownerClaims } from './init/evidence.js';
 import { isTest } from './impact.js';
 import { isCode } from './map/coverage.js';
@@ -34,23 +34,25 @@ const RISK_WORDS = [
   ['secrets', /^(?:secrets?|credentials?|vault|kms|env|crypto|encrypt(?:ion)?|decrypt(?:ion)?|signatures?)$/],
   ['migrations', /^migrations?$/],
 ];
-const MIGRATION = /(^|\/)[^/]*migrations?[^/]*(\/|$)/i;
+// Generated files carry a marker in their first lines (as GitHub Linguist reads them).
+const GENERATED = /@generated\b|Code generated .* DO NOT EDIT/;
+const isGenerated = (text) => GENERATED.test((text || '').split('\n', 5).join('\n'));
 // What impact's isTest calls a test, as patterns: a proposed folder rule never tags its tests.
 const NOT_TESTS = ['!**/__tests__/**', '!**/__mocks__/**', '!**/e2e/**', '!**/test/**', '!**/tests/**', '!**/*.test.*', '!**/*.spec.*', '!**/*.e2e.*'];
 const wordsOf = (seg) => seg.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').toLowerCase().split(/[^a-z0-9]+/);
 
 // Proposed risk rules for a section's code files (not tests, docs or images), by path words and by
 // what a file says (riskOf): a person reviews them, like the other proposals.
-function riskProposals(files, given, riskOf) {
+function riskProposals(files, given, riskOf, read, migrations) {
   const found = new Map();
   const add = (tag, f, pattern, why) => {
     if (given.some((r) => r.tags.includes(tag) && matchesAny(f, r.paths))) return;
     if (!found.has(tag)) found.set(tag, new Map());
     found.get(tag).set(pattern, why);
   };
-  for (const f of files.filter((x) => isCode(x) && !isTest(x))) {
+  for (const f of files.filter((x) => isCode(x) && !isTest(x) && !isGenerated(read(x)))) {
     // A migration records old changes: it is tagged migrations only, whatever its name says.
-    const migration = MIGRATION.test(f);
+    const migration = migrations.some((d) => f.startsWith(`${d}/`));
     const segs = f.split('/');
     segs.forEach((seg, i) => {
       for (const [tag, re] of RISK_WORDS) {
@@ -409,19 +411,21 @@ function applyToCard(card, section, decisions) {
 
 // ---------- the files init writes ----------
 
-function card(id, sectionPaths, files, ev, verifyOf) {
+function card(id, sectionPaths, files, ev, verifyOf, read) {
   const owned = files.filter((f) => matchesAny(f, sectionPaths));
   const risk = [];
   const plain = sectionPaths.filter((p) => !p.startsWith('!'));
   if (id === 'security' && plain.length) risk.push({ paths: plain, tags: ['auth'] });
-  if (id === 'data' && files.some((f) => /(^|\/)migrations\//.test(f))) {
-    risk.push({ paths: ['**/migrations/**'], tags: ['migrations'] });
+  const migrations = migrationDirs(files);
+  if (id === 'data' && migrations.length) {
+    const other = migrations.filter((d) => !/(^|\/)migrations$/.test(d)).map((d) => `${d}/**`);
+    risk.push({ paths: [...(other.length < migrations.length ? ['**/migrations/**'] : []), ...other], tags: ['migrations'] });
   }
   if (id === 'platform' && files.some((f) => /(^|\/)\.env[^/]*$/.test(f))) {
     risk.push({ paths: ['**/.env*'], tags: ['secrets'] });
   }
   // Docs describe risky code without being it (MDX even counts as code).
-  if (id !== 'knowledge') risk.push(...riskProposals(owned, risk, ev.riskOf));
+  if (id !== 'knowledge') risk.push(...riskProposals(owned, risk, ev.riskOf, read, migrations));
   return {
     section: id,
     owner_agent: `${id}-agent`,
@@ -499,7 +503,8 @@ export function init(root, { force = false, check = false } = {}) {
   const keep = keptFromExisting(useExisting ? existing.value : null, prov.value);
 
   const decisions = readDecisions(root);
-  const ev = gatherEvidence(files, reader(root));
+  const read = reader(root);
+  const ev = gatherEvidence(files, read);
   const result = placeAll(files, ev, keep);
   applyPlacements(result, decisions);
   const sectionsDoc = sectionsDocument(result, useExisting ? existing.value : null, keep, ignore, vendored);
@@ -507,7 +512,7 @@ export function init(root, { force = false, check = false } = {}) {
   const verifyOf = verifier(root, ev.units);
   // A card is a person's once written: decisions are applied to it as it is on disk.
   const onDisk = Object.fromEntries(SECTION_ORDER.map((s) => [s, readJsonFile(join(root, `factory/cards/${s}.json`))]));
-  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, onDisk[s].text === null ? card(s, result.paths[s], files, ev, verifyOf) : onDisk[s].value]));
+  const cards = Object.fromEntries(SECTION_ORDER.map((s) => [s, onDisk[s].text === null ? card(s, result.paths[s], files, ev, verifyOf, read) : onDisk[s].value]));
   for (const s of SECTION_ORDER) if (cards[s]) cards[s] = applyToCard(cards[s], s, decisions);
   const decided = SECTION_ORDER.filter((s) => cards[s] && onDisk[s].value && json(cards[s]) !== json(onDisk[s].value));
   const empty = [
