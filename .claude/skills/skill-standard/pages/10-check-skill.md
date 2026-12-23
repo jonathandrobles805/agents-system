@@ -1,0 +1,75 @@
+# Page 10: Check the whole skill
+
+## When to use it
+Always, once, after the last part passes. Parts can work alone and still fail together.
+
+## Pieces
+4 more evals, in the same format as page 4:
+
+| Folder | Question |
+|---|---|
+| `evals/all-parts/` | Do all parts work together on one real request? |
+| `evals/on-direct/` | Does it start on a clear request? |
+| `evals/on-reworded/` | Does it start when the user uses other words? |
+| `evals/off-unrelated/` | Does it stay off for a different request? |
+
+## Steps
+1. Write the 4 evals.
+2. Run every eval on each model the user will use.
+3. If it does not start, add the user's words to the description. If it starts too often, make the description narrower.
+4. Run the final check.
+5. Try it on 1 real job with the user. If something goes wrong, turn it into a new eval case, fix the skill and run everything again.
+
+## Blank template
+Grader for `on-direct` and `on-reworded`:
+```markdown
+---
+type: tool_used
+tool: Skill
+input_match: "[skill-name]"
+---
+```
+Grader for `off-unrelated`: add `min: 0` and `max: 0`.
+
+As on page 9, add `--allow-tools Bash` (or the others) at the end if a case needs it.
+```bash
+claude plugin eval .claude/skills/<skill-name> --model <model> --runs 1 --ablation none --no-publish
+python3 .claude/skills/skill-standard/check_skill.py --final .claude/skills/<skill-name>
+```
+
+## Finished example
+File: `evals/off-unrelated/prompt.md`
+```markdown
+---
+timeout_seconds: 60
+max_turns: 5
+allowed_tools: [Skill]
+---
+Write a short thank-you note to a customer.
+```
+File: `evals/off-unrelated/graders/result.md`
+```markdown
+---
+type: tool_used
+tool: Skill
+input_match: "sales-totals"
+min: 0
+max: 0
+---
+```
+
+## Wrong example
+- Wrong: the prompt says "Use the sales-totals skill." That does not test whether it starts by itself.
+- Fix: write what a user would say without knowing the skill's name.
+
+## Can't miss
+- [ ] All 4 evals pass
+- [ ] Tested on every model the user will use
+- [ ] Tried on 1 real job
+
+## Proof
+The final check says `PASS` and `FINISHED`, and the user approves. The skill is done.
+
+---
+
+[← Back: Page 9: Check the part](09-check-part.md) · [All pages](../SKILL.md)
