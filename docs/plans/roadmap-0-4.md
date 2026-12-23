@@ -12,7 +12,7 @@ The gaps listed for each step are the ones found so far. The outcome test is the
 
 | step | skill or command | status | known gaps (source) | done when |
 |---|---|---|---|---|
-| 0 Map | `/zi-map`, `factory setup` | **in progress**: M1, M2, M3, M6 done; M4, M5, M7, M8, M9 open | M3-M8 (zi-map-tasks.md), the 8 gaps from the specialist-code comparison (zi-map-prior-art.md) | outcome test green on 3 repos, owner approves M9 |
+| 0 Map | `/zi-map`, `factory setup` | **ready for the owner's test (M9)**: M1-M3 and M5-M8 done, outcome test 22 of 22 green; M4 open | M3-M8 (zi-map-tasks.md), the 8 gaps from the specialist-code comparison (zi-map-prior-art.md) | outcome test green on 3 repos, owner approves M9 |
 | 1 Intake | `/zi-start`, `factory intake check` | **first fixes done**: assumed rows, question budget, bounded Consumers | over-asking on clear requests, the Consumers cap bends goals, fact questions asked as decisions (fix-round1/intake-setup.md, causes 1-5) | its own outcome test (planned when Step 0 is done), owner approves |
 | 2 Triage | `factory triage` | **first fixes done**: contract, migration and Domain lanes, secrets review | lanes too low: sections counted from impact only; contracts, migrations and secrets missed (fix-round1/triage-plan.md) | lane agreement on real items, no under-triage, owner approves |
 | 3 Locate | `factory locate` | **first fixes done**: importers-only matching, import header, whole declarations; new-migration placement done | file lists too long (bare field names), ranges miss lines, Drizzle migrations missed (fix-round1/locate.md) | focus 3x or less, Must hunks 0.80 or more, recall 0.60 or more on real items |

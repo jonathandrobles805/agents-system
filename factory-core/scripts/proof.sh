@@ -10,7 +10,8 @@ M2 test/zi-map-m2-deps.test.js e65a5e3
 M3 test/zi-map-m3-migrations.test.js 0dc0067
 T2 test/triage-lanes.test.js a0b2cd8
 L3 test/locate-focus.test.js f2d68e0
-I1 test/intake-assumed.test.js eece4da"
+I1 test/intake-assumed.test.js eece4da
+M7 test/zi-map-m7-review-cap.test.js 499aed8"
 while read -r task file fix; do
   for rev in "$fix^" "$fix"; do
     wt="$(mktemp -d)"; git -C "$repo" worktree add -q --detach "$wt" "$rev"

@@ -2,6 +2,25 @@
 
 This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-23 00:10: M5/M7 done, /zi-map outcome test green
+- **Test:** 7ac6071, by an independent tester, locked. A synthetic repo that gave 32 items now gives 20 or fewer. Nothing is lost, the planted wrong pick stays visible, and a batch confirm settles every member.
+- **Fix:** 499aed8 (+98/-18), init.js capReview/batchMembers, setup.js and bin/factory.js. The builder took 3 of 3 attempts.
+- **Verified in the main tree:**
+  - factory-core: 491 tests, 488 passed, 0 failed, 3 skipped.
+  - Root kit suite: 702 passed, 0 failed.
+  - Locked tests unchanged.
+  - Planted bug (cap removed): the m7 test fails.
+- **Outcome test: 22 of 22 pass.** First review lists:
+  - dokploy 158 -> 10
+  - documenso 87 -> 19
+  - outline 161 -> 20
+- **M8:** zi-map SKILL.md Step 2 now asks in ranked order, up to 4 per card, with one question per batch. It no longer splits down to single files.
+- **Open:**
+  - M4 (child folders after a move).
+  - M9, the owner's real run.
+  - The owner approving Steps 1-4.
+  - Pruning the test suite.
+
 ## 2026-12-22 22:50: lessons (owner review of the one-hour push)
 1. **Fix what the user will see first.** In the hour, fixes were spread across Steps 1-4, while the most visible failure, /zi-map asking 158 questions instead of 20 or fewer, was left open.
 2. **Under a deadline, go deep on one result.** One finished, visible result is worth more than five partial ones.

@@ -14,7 +14,7 @@ factory setup --json
 If `factory --help` fails, tell the human factory-core is not installed and stop. If the result has `failed`, show the step and its `error` and stop: that is a fault to fix, not a question to ask. Otherwise report in two lines: each step's time from `steps` (rank train is the slow one), `notes`, and how many items `review` holds.
 
 ## Step 2: settle the review list, one group at a time
-Run `factory review`: every item with its id and every path in full. Group the open items by kind and section (`place:` per section, `risk:` per tag, `contract:`, `unread:`, `root:`, `empty:`) and ask one AskUserQuestion per group, largest first, with the evidence each item prints and a recommended answer. A group of more than 4 items is split by pattern (folder patterns, then name globs, then single files). Never answer for the human.
+Run `factory review`: every item with its id and every path in full. The list holds 20 items or fewer, already ranked by impact. Ask about them in that order, up to 4 questions per AskUserQuestion card, each with the evidence the item prints and a recommended answer. A `batch:` item is one question: confirm accepts every member it lists. Open its members one by one only when the human asks to. Never answer for the human.
 
 Record each answer with `factory review <id> <action>`. It writes only `factory/decisions.json`, which setup applies on every run, so an answer sticks:
 - `confirm`: the item is right as proposed.
