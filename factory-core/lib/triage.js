@@ -35,6 +35,10 @@ const KEPT = /\b(?:still|stays?|remains?)\b/i;
 const ENTRY = /route|endpoint|url|link|page|webhook/i;
 const NO_LOGIN = /\b(?:no login|without (?:a )?(?:login|logging in|signing in|an account)|unauthenticated|anonymous|tokens?|signed|one-time|magic links?|public|webhooks?)\b/i;
 // A card rule a person accepted, or one init proposed from what the file does, means the file itself defines or enforces the tag.
+// Code that reads a secret, by content not path: a private key, a key file, a vault read.
+const SECRET_READ = /private[_-]?key|BEGIN [A-Z ]*PRIVATE KEY|\bid_(?:rsa|ed25519|ecdsa)\b|\.(?:pem|p12|pfx)\b|\bvault[_-]?(?:key|token|secret)|\bvault\.(?:read|get|kv)/i;
+// A Contract row's type or name that other code or clients call: a public contract.
+const PUBLIC = /\b(?:route|endpoint|api|event|webhook|topic|queue|graphql|rpc|procedure|message)s?\b|^`?(?:GET|POST|PUT|PATCH|DELETE)\s/i;
 const ENFORCES = (r) => r.status !== 'proposed' || /defines or enforces|declares/i.test(r.evidence ?? '');
 export const PATH = /[\w@.-]+(?:\/[\w@.[\]-]+)+\.\w+/g;
 // A field's text without its [verified: …] or [decided: …] tag and what follows it.
@@ -53,6 +57,8 @@ export function decide(goal, r, reviewers, prev = null) {
   const rows = [
     [3, [
       [goal.changeType === 'migration', 'change type is migration'],
+      [Boolean(goal.migration), `Compatibility declares a schema migration: ${goal.migration}`],
+      [(goal.declaredContracts ?? []).length > 0, `the Contract table declares a new or changed contract: ${(goal.declaredContracts ?? []).join(', ')}`],
       [crossed.size >= 2, `${crossed.size} contracts crossed`],
       [r.outside_consumers.length > 0, `${r.outside_consumers.length} outside consumer(s) affected`],
       [n >= 3, `${n} sections touched`],
@@ -113,12 +119,14 @@ export function readGoal(root, goalPath) {
   const breaking = (sections.get('Compatibility')?.fields ?? []).some((f) => /^(?:Class:\s*breaking|Breaking:\s*(?:yes|accepted|true))\b/i.test(f.text));
   // A Contract row that adds, removes or renames changes the contract's surface; `change` keeps the shape (a retype only when breaking, as locate reads it).
   const contractChanged = (sections.get('Contract')?.fields ?? []).some((f) => /^(?:add|remove)|→/i.test(f.cells?.change ?? ''));
-  return { sections, lines, fields, targets, named, breaking, contractChanged };
+  // A decided Migration row that is not "none" declares a schema migration.
+  const migration = (sections.get('Compatibility')?.fields ?? []).map((f) => /^Migration:\s*(.*)$/i.exec(untagged(f.text))?.[1].trim()).find((v) => v && !NO_CHANGE.test(v) && !/^no\b/i.test(v)) ?? null;
+  return { sections, lines, fields, targets, named, breaking, contractChanged, migration };
 }
 
 /** Triage of the goal file at `goalPath`; `prevPath`: an earlier triage.json; `r`: the impact of its targets, when already run. Throws on anything it cannot read. */
 export function triage(root, goalPath, prevPath = null, r = null) {
-  const { sections, fields, targets, named, breaking, contractChanged } = readGoal(root, goalPath);
+  const { sections, fields, targets, named, breaking, contractChanged, migration } = readGoal(root, goalPath);
   const value = (re) => fields.map((f) => re.exec(f.text)?.[1].toLowerCase()).find(Boolean) ?? null;
   let prev = null;
   if (prevPath) {
@@ -132,7 +140,9 @@ export function triage(root, goalPath, prevPath = null, r = null) {
   const tree = loadSections(root);
   const files = [...new Set([...targets, ...named])].sort();
   // A file no section owns is reported as "(no section)", never dropped from the count.
-  const touched = [...new Set(files.map((f) => classify(tree, f).section ?? '(no section)').filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
+  // The sections the Domain field names count too, when sections.json has them.
+  const domain = (value(/^Domain:\s*(.+)$/i) ?? '').split(/[,;/]|\band\b/).map((d) => untagged(` ${d}`).trim()).filter((d) => tree.nodes.has(d));
+  const touched = [...new Set([...files.map((f) => classify(tree, f).section ?? '(no section)'), ...domain].filter((s) => !UNCOUNTED.some((u) => isWithin(s, u))))].sort();
   const all = (sections.get('Security and privacy')?.fields ?? []).map((f) => {
     const t = untagged(f.text);
     const v = t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : t;
@@ -144,6 +154,8 @@ export function triage(root, goalPath, prevPath = null, r = null) {
   // The first row that names each tag, in ROW_TAGS order.
   const rowTags = Object.entries(ROW_TAGS).map(([tag, re]) => [tag, rows.find((x) => names(x, re))?.key]).filter(([, row]) => row)
     .map(([tag, row]) => ({ tag, reason: `Security and privacy names a${tag === 'auth' ? 'n' : ''} ${tag} change: ${row}` }));
+  const secretFile = files.find((f) => { try { return SECRET_READ.test(readFileSync(join(root, f), 'utf8')); } catch { return false; } });
+  if (secretFile) rowTags.push({ tag: 'secrets', reason: `${secretFile} reads a secret (private key, key file or vault)` });
   const impl = fields.filter((f) => /^Implementation:/i.test(f.text)).map((f) => untagged(f.text).replace(/^Implementation:\s*/i, ''));
   const added = (sections.get('Contract')?.fields ?? []).filter((f) => /^add/i.test(f.cells?.change ?? '')).map((f) => f.cells.name.replace(/`/g, ''));
   const open = [...rows.map((x) => x.key === x.v ? x.v : `${x.key}: ${x.v}`), ...impl].find((t) => NO_LOGIN.test(t));
@@ -166,7 +178,9 @@ export function triage(root, goalPath, prevPath = null, r = null) {
       : `card risk tag ${tag} on ${on.join(', ')}: overridden by the verified Security and privacy row "${row}"`);
     return enforcing.length > 0;
   });
-  const goal = { changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, files, sections: touched, rowTags, notes };
+  // Contract rows that add, remove or rename a public contract (a route, event, API…), not an internal function.
+  const declaredContracts = (sections.get('Contract')?.fields ?? []).filter((f) => /^(?:add|remove)|→/i.test(f.cells?.change ?? '') && PUBLIC.test(`${f.cells?.type ?? ''} ${f.cells?.name ?? ''}`)).map((f) => (f.cells?.name ?? '').replace(/`/g, ''));
+  const goal = { declaredContracts, changeType: value(/^Change type:\s*(\w+)/i), compatibility: breaking ? 'breaking' : 'additive', contractChanged, migration, files, sections: touched, rowTags, notes };
   return decide(goal, { ...impacted, risk_tags: Object.fromEntries(kept) }, { ...DEFAULT_REVIEWERS, ...tree.riskReviewers }, prev);
 }
 
