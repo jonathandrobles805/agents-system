@@ -1,0 +1,41 @@
+{
+  "_comment": "Every number the research skill uses. Scripts read this file; no number is written inside a script. Change one line, then rerun the evals.",
+  "grid": {
+    "options_min": 2,
+    "options_max": 4,
+    "wants_min": 2,
+    "want_and_second_order_cells_max": 20,
+    "musts_max": 8
+  },
+  "search": {
+    "searches_per_question": 8,
+    "levels_max": 3,
+    "rounds_max": 3,
+    "level_1_searches": 3,
+    "level_2_extra_searches": 5
+  },
+  "run": {
+    "new_subquestions_max": 2,
+    "retries_after_failed_check": 2
+  },
+  "chase": {
+    "depth": 1,
+    "links_max": 10
+  },
+  "screen": {
+    "keep_if_confidence_below": 0.7,
+    "drop_rate_alarm_above": 0.9,
+    "drop_rate_alarm_at_zero": true
+  },
+  "freshness_days": {
+    "version": 7,
+    "price": 7,
+    "docs": 90,
+    "api": 90,
+    "principle": 365,
+    "book": 365
+  },
+  "ledger": {
+    "lock_timeout_seconds": 10
+  }
+}
