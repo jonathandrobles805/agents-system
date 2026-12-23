@@ -12,11 +12,11 @@ The gaps listed for each step are the ones found so far. The outcome test is the
 
 | step | skill or command | status | known gaps (source) | done when |
 |---|---|---|---|---|
-| 0 Map | `/zi-map`, `factory setup` | **in progress**: M1 and M2 done | M3-M8 (zi-map-tasks.md), the 8 gaps from the specialist-code comparison (zi-map-prior-art.md) | outcome test green on 3 repos, owner approves M9 |
-| 1 Intake | `/zi-start`, `factory intake check` | waiting | over-asking on clear requests, the Consumers cap bends goals, fact questions asked as decisions (fix-round1/intake-setup.md, causes 1-5) | its own outcome test (planned when Step 0 is done), owner approves |
-| 2 Triage | `factory triage` | waiting | lanes too low: sections counted from impact only; contracts, migrations and secrets missed (fix-round1/triage-plan.md) | lane agreement on real items, no under-triage, owner approves |
-| 3 Locate | `factory locate` | waiting | file lists too long (bare field names), ranges miss lines, Drizzle migrations missed (fix-round1/locate.md) | focus 3x or less, Must hunks 0.80 or more, recall 0.60 or more on real items |
-| 4 Plan | `factory plan`, `--check` | waiting | the 3 check failures came from Steps 0 and 3 (overlaps, unplaced migrations), not from plan.js (fix-round1/triage-plan.md) | `plan --check` passes on real items after Steps 0 and 3 are fixed |
+| 0 Map | `/zi-map`, `factory setup` | **in progress**: M1, M2, M3, M6 done; M4, M5, M7, M8, M9 open | M3-M8 (zi-map-tasks.md), the 8 gaps from the specialist-code comparison (zi-map-prior-art.md) | outcome test green on 3 repos, owner approves M9 |
+| 1 Intake | `/zi-start`, `factory intake check` | **first fixes done**: assumed rows, question budget, bounded Consumers | over-asking on clear requests, the Consumers cap bends goals, fact questions asked as decisions (fix-round1/intake-setup.md, causes 1-5) | its own outcome test (planned when Step 0 is done), owner approves |
+| 2 Triage | `factory triage` | **first fixes done**: contract, migration and Domain lanes, secrets review | lanes too low: sections counted from impact only; contracts, migrations and secrets missed (fix-round1/triage-plan.md) | lane agreement on real items, no under-triage, owner approves |
+| 3 Locate | `factory locate` | **first fixes done**: importers-only matching, import header, whole declarations; new-migration placement in progress | file lists too long (bare field names), ranges miss lines, Drizzle migrations missed (fix-round1/locate.md) | focus 3x or less, Must hunks 0.80 or more, recall 0.60 or more on real items |
+| 4 Plan | `factory plan`, `--check` | **6 of 8 pass on the run-2 replay**; items 4 and 9 wait for the locate fix | the 3 check failures came from Steps 0 and 3 (overlaps, unplaced migrations), not from plan.js (fix-round1/triage-plan.md) | `plan --check` passes on real items after Steps 0 and 3 are fixed |
 
 Rules for every step (guardrails.md):
 - At most 3 attempts per fix.

@@ -2,6 +2,15 @@
 
 This log is for a new session or branch: read it first, after roadmap-0-4.md (the one-page order of Steps 0-4). It records what was decided and why, so the same path is not walked again. Newest entries are at the top.
 
+## 2026-12-22 16:35: one-hour push results
+- **Merged:** tracks A to D after verification. In the main tree the full suite ran 489 tests: 486 passed, 0 failed, 3 skipped (the outcome test without its cache). Locked tests unchanged.
+- **Before and after:** proof.sh shows every fix's locked test failing before the fix and passing after it: M1, M2, M3/M6, triage, locate and intake.
+- **Outcome on 3 repos:** migrations are now filed as data in all 3. The first review list is still too long: dokploy 158, documenso 87, outline 161. That is M5 and M7.
+- **Step 4 replay** (run-2 goals, new code):
+  - plan --check now passes on 6 of 8 items. Item-3 is fixed; in run 2 it was 5 of 8.
+  - Items 4 and 9 still fail. The `<new migration>` placeholder is not placed in a Drizzle folder. This is a locate cause, fixed in track E (tester 0219dc8).
+- **Worktree note:** worktrees lack node_modules, so 16 tests skip there. Every number is re-verified in the main tree.
+
 ## 2026-12-22 15:47: one-hour push, 4 parallel tracks (owner asked for 0-4 in 1 hour)
 - **Honest scope:** the full 0-4 estimate is 13-19 hours of serial work. In one hour, 4 tracks run in parallel in separate git worktrees (fast/a to fast/d). Each keeps the rules: an independent tester, a locked test, a builder with at most 3 attempts.
   - A, Step 0: M3 migrations by content, plus M6 no tags on generated files.
