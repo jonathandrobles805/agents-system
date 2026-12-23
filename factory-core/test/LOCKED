@@ -7,3 +7,4 @@ b6b7edf7e1d357e57e446736bd8e8fd822f63327c21f89e9f0c73c5bb450949c  test/zi-map-m2
 c7ffa243a57c8ea51b94b1c85ef4b86ef5fa0e0b56957ec3ed6fc564de9d8d92  test/zi-map-m3-migrations.test.js
 db898ad6022c69bce00b616ae5ae2e48fbd8696d8bbe8f586129334b88a0ea6a  test/intake-assumed.test.js
 5ded4ac3ec4d5f71fd1c5ed1861038c55bdd617c8f9ce8fae2f8b34562f002c8  test/locate-new-migration.test.js
+25500811b3b4802ad3256d8d1aff675a9e49ffe96548c593173eec9f8ad650c5  test/zi-map-m7-review-cap.test.js
