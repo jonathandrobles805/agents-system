@@ -25,6 +25,10 @@ const REFUSED = /not one of my decisions/i;
 const DELEGATED = /\bso:\s*\S/;
 // Values the agent estimates and the human reviews at approval: the only rows a [proposed] tag may hold.
 const PROPOSABLE = /^(?:Change type|Size|One PR|Implementation):/;
+// Rows an agent default ([assumed]) may never hold: they are not reversible after merge.
+const NOT_ASSUMABLE = /^`?(?:auth|pii|secrets|tenant|Breaking|Migration)`?\s*:/i;
+// Questions a request may ask (## Decisions entries): clear, then vague.
+const BUDGET = { clear: 1, vague: 5 };
 // An open point written as prose, which no tag marks: an agreed goal holds none.
 const OPEN_TEXT = /\b(still open|open points?|TBD)\b/i;
 const DECIDED = /^([^,]+),\s*\d{4}-\d{2}-\d{2}(?:,\s*([DR]\d+))?$/;
@@ -32,7 +36,7 @@ const CHANGE_TYPES = ['feature', 'fix', 'refactor', 'config', 'security', 'migra
 // The commands C2 may re-run: they only read. Value: the flags each accepts.
 const READ_ONLY = { impact: ['--json'], sections: [], cards: [], packs: ['--json'], 'map skips': ['--reason', '--json'], 'intake facts': ['--json', '--change'] };
 // A tag's value may hold brackets of its own: file-based routes (`src/api/[id]/route.ts`).
-const TAG = /\[(verified|decided|proposed|open|accepted):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
+const TAG = /\[(verified|decided|proposed|open|accepted|assumed):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/g;
 // A code span (CommonMark): n backticks, text that may hold shorter runs (``a `b` c``), n backticks.
 const SPAN = '(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)';
 // A [verified] tag and the text it quotes.
@@ -199,6 +203,8 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
       for (const t of main) {
         if (t.kind === 'proposed' && !(name === 'Change type and size' && PROPOSABLE.test(bare(f)))) out.C1.push(`${at}: [proposed] is only for Change type, Size, One PR and Implementation; this field needs [verified], [decided] or [open]`);
         else if (t.kind === 'proposed' && !/^[^,]*\S[^,]*,\s*\S/.test(t.value)) out.C1.push(`${at}: [proposed: ${t.value}] needs who proposes it and why: [proposed: <who>, <why>]`);
+        if (t.kind === 'assumed' && NOT_ASSUMABLE.test(bare(f))) out.C1.push(`${at}: [assumed] is not for auth, pii, secrets, tenant, Breaking or Migration rows: ask, and tag it [decided: name, date, D<n>]`);
+        else if (t.kind === 'assumed' && !/^[^,]*\S[^,]*,\s*\S/.test(t.value)) out.C1.push(`${at}: [assumed: ${t.value}] needs the option and why: [assumed: <option>, <why>]`);
         if (t.kind === 'open') out.C1.push(`${at}: still open: ${t.value}`);
         if (t.kind === 'decided' && !DECIDED.test(t.value)) out.C1.push(`${at}: [decided: ${t.value}] needs a name and a date (YYYY-MM-DD)`);
         if (t.kind === 'verified' && !/^factory\s+\S/.test(t.value) && !/^[^\s:]+:\d+(-\d+)?$/.test(t.value)) out.C1.push(`${at}: [verified: ${t.value}] is neither path:line nor factory <command>`);
@@ -282,6 +288,13 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
     return words[1] === 'impact' ? JSON.stringify(sorted(new Set(words.slice(2).filter((w) => !w.startsWith('-'))))) : null;
   };
   for (const t of fields('Consumers').map((f) => impactTargets(tagOf(f))).filter(Boolean)) runs.push(JSON.parse(t));
+  // A run that counts consumers ("- section <id>: <n> more") may not drop a contract target: fewer targets hide consumers.
+  const own = runs.length && (contractFiles.length || contractIds.length || defined.length) ? runs[0] : [];
+  for (const r of new Set(fields('Consumers').filter((f) => SUMMARY.test(bare(f))).map((f) => impactTargets(tagOf(f))).filter(Boolean))) {
+    const t = JSON.parse(r);
+    const dropped = t.some((x) => own.includes(x)) ? own.filter((x) => !t.includes(x)) : [];
+    if (dropped.length) out.C3.push(`C3: factory impact ${t.join(' ')} drops contract target${dropped.length > 1 ? 's' : ''} ${list(dropped)}: cite every target in one impact run`);
+  }
   const listed = new Set(fields('Consumers').map(consumerPath));
   const reached = [];
   if (sections.has('Consumers') && !runs.length) out.C3.push('C3: nothing to run factory impact on: tag a contract row [verified: path:line], or a consumer [verified: factory impact <file>]');
@@ -325,7 +338,14 @@ export function checkGoal(root, text, { cache = new Map() } = {}) {
   const long = `name what factory intake facts names, and count the rest as "- section <id>: <n> more"`;
   if (fields('Consumers').length > 2 * CONSUMERS_MAX) out.C3.push(`C3: ## Consumers has ${fields('Consumers').length} lines, past ${2 * CONSUMERS_MAX}: ${long}`);
   else if (fields('Consumers').length > CONSUMERS_MAX) warnings.push(`## Consumers has ${fields('Consumers').length} lines: ${long}`);
-  if (lines.some((l) => /^\s*[-*]\s+Request:\s*vague\b/i.test(l)) && !fields('Decisions').length) warnings.push('the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer');
+  const kind = lines.map((l) => /^\s*[-*]\s+Request:\s*(clear|vague)\b/i.exec(l)?.[1].toLowerCase()).find(Boolean);
+  const asked = fields('Decisions').length;
+  if (kind && asked > BUDGET[kind]) {
+    const msg = `the request is ${kind} and ## Decisions has ${asked} entries, past its question budget of ${BUDGET[kind]}: tag reversible defaults [assumed: <option>, <why>] instead of asking`;
+    if (asked > BUDGET[kind] + 1) out.C9.push(`C9: ${msg}`);
+    else warnings.push(msg);
+  }
+  if (kind === 'vague' && !asked) warnings.push('the request is marked vague but ## Decisions is empty: walk the decision checklist and ask what the code cannot answer');
 
   // C4: compatibility from the rule table (AIP-180, Stripe), and a decided row for a break.
   if (sections.has('Contract') && contract.length && !['name', 'change'].every((k) => sections.get('Contract').header?.includes(k))) out.C4.push('C4: the Contract table needs the columns Name, Type, Nullable, Example, Change');
