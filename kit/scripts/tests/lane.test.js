@@ -820,6 +820,13 @@ test('lane.js template prints a kit template with slug, date and commit; agents 
     assert.equal(r.returncode, 0, `${name}: ${r.stderr}`);
     assert.doesNotMatch(r.stdout.split('\n').filter((l) => !/\bby:/i.test(l)).join('\n'), /\{\{(slug|date)\}\}/, name);
   }
+  // the platform file and a brief (decision 0020): their header is filled; a `{{date}}` in a source tag is the day the
+  // owner answered, so it stays for the session to write
+  for (const name of ['platform', 'brief']) {
+    r = runScript('lane.js', ['template', name, '--slug', 'refund-route', '--repo', root]);
+    assert.equal(r.returncode, 0, `${name}: ${r.stderr}`);
+    assert.match(r.stdout, new RegExp(`^- Date: ${today}$`, 'm'), name);
+  }
   // only header lines are filled: the agreement line keeps its placeholders for the person deciding, and the spec's
   // approval line asks nobody to fill it (kit lane merge records the owner's yes, hardening plan D1)
   r = runScript('lane.js', ['template', 'spec', '--slug', 'refund-route', '--repo', root]);

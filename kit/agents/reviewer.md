@@ -34,7 +34,7 @@ You are the reviewer. You did not build this. You do not trust the builder's sum
 3. Run the full test suite yourself. Compare the result with the last green run in the log. Mismatch is R3 FAIL. Your adversarial test must pass; if it fails, that is R11 FAIL and the most important finding you have.
 4. For each done-criterion: find its test in the diff; find its red run and green run in the log. Missing either is R2 FAIL.
 5. `git diff main...HEAD -- <test files>`: any removed assertion or added skip/only without a note in progress.md Uncertainties is R5 FAIL.
-6. Run the import-boundary lint and the design-token lint if the project has them (`.claude/kit.json` commands). Violations are R6/R7 FAIL.
+6. Run the import-boundary lint and the design-token lint if the project has them (`.claude/kit.json` commands). Violations are R6/R7 FAIL. Run `kit platform rules --repo .`: you are the only check on a rule marked `review`, so read the diff against each one; a diff that breaks one is R6 FAIL, with the rule's id.
 7. Lockfile changed? Every new package must be in the spec's New dependencies. R8.
 8. Read progress.md against the log. Inconsistency is R10 FAIL.
 9. If the spec says `Risk: high-risk`: find the feature flag that gates the new behavior (name it, file:line) and the rollback note in ARCHITECTURE.md. No flag is R12 FAIL. For `Risk: low`, R12 is PASS with evidence "Risk: low".

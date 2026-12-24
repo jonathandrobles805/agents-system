@@ -27,13 +27,26 @@
       "Bash(kit lane wip *)",
       "Bash(kit ci_guards_present *)",
       "Bash(kit kit_status *)",
-      "Bash(kit validate_docs *)"
+      "Bash(kit validate_docs *)",
+      "Bash(kit platform brief-check *)",
+      "Bash(kit platform brief-lock *)",
+      "Bash(kit platform brief-new *)",
+      "Bash(kit platform check *)",
+      "Bash(kit platform drift *)",
+      "Bash(kit platform profile *)",
+      "Bash(kit platform reasoning *)",
+      "Bash(kit platform rules *)",
+      "Bash(kit platform scan *)",
+      "Bash(kit platform validate *)"
     ],
     "ask": [
       "Bash(kit lane merge *)",
       "Bash(kit lane resume-all *)",
       "Bash(kit lane signoff *)",
       "Bash(kit lane resolve *)",
+      "Bash(kit platform approve *)",
+      "Bash(kit platform brief-lock * --amend*)",
+      "Bash(kit platform install-hook *)",
       "Bash(kit bootstrap *)"
     ],
     "deny": [

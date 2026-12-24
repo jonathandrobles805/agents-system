@@ -17,7 +17,7 @@ export const HEDGE_WORDS = new RegExp(
 );
 export const PLACEHOLDER = /\{\{[^}]*\}\}/;
 
-export const TAG_VERIFIED_LINES = /\[verified:\s*([^\]\s:]+):(\d+)(?:-(\d+))?\]/;
+export const TAG_VERIFIED_LINES = /\[verified:\s*((?:[^\][\s:]|\[[^\][\s:]*\])+):(\d+)(?:-(\d+))?\]/; // a path may hold brackets: app/[id]/page.tsx
 export const TAG_VERIFIED_CMD = /\[verified:\s*cmd\]/;
 export const TAG_DOCS = /\[docs:\s*(\S+)\s*@\s*([^\]]+)\]/;
 export const TAG_INFERRED = /\[inferred:\s*from\s+([^\]]+)\]/;
@@ -1029,7 +1029,7 @@ export function feedbackBlock(reason) {
   return 0;
 }
 
-/** Modified or untracked files under docs/ and LESSONS.md, per git status. */
+/** Modified or untracked files under docs/ and the decisions folder (kit.json paths.decisions), and LESSONS.md, per git status. */
 export function changedDocs(root) {
   let out;
   try {
@@ -1038,10 +1038,11 @@ export function changedDocs(root) {
     return [];
   }
   const paths = [];
+  const decisions = `${decisionsRoot(root)}/`;
   for (const line of splitlines(out)) {
     let rel = line.slice(3).trim();
     if (rel.includes(' -> ')) rel = rel.slice(rel.indexOf(' -> ') + 4);
-    if ((rel.startsWith('docs/') && rel.endsWith('.md')) || rel === 'LESSONS.md') paths.push(path.join(root, rel));
+    if (((rel.startsWith('docs/') || rel.startsWith(decisions)) && rel.endsWith('.md')) || rel === 'LESSONS.md') paths.push(path.join(root, rel));
   }
   return paths;
 }

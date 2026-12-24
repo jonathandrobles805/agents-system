@@ -8,7 +8,7 @@ allowed-tools: Read, Write, Bash, AskUserQuestion
 Start a feature. The human said: $ARGUMENTS
 
 ## Step 1: understand before anything else
-Read `ROADMAP.md`, `ARCHITECTURE.md`, and skim `docs/goals/` so you do not propose something that exists or conflicts. Then ask, one question at a time, only what is still unclear:
+Read `ROADMAP.md`, `ARCHITECTURE.md`, `docs/platform/PLATFORM.md` if it exists (its rules are constraints of every goal), and skim `docs/goals/` so you do not propose something that exists or conflicts. Then ask, one question at a time, only what is still unclear:
 - What does the end state look like when this is done? (observable, not "it works")
 - Who or what benefits, and how will they notice?
 - What is explicitly not part of this?

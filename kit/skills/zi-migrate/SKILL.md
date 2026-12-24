@@ -11,6 +11,8 @@ A data or schema migration. The human said: $ARGUMENTS
 
 Always high risk. Impact analysis, plan, approval, backup, execute, verify, restore validation.
 
+If `docs/platform/PLATFORM.md` does not exist, tell the human that `/zi-platform` should run before a migration is researched: without it, nothing fixes what the new system must satisfy. Continue without it only if they say so. Print the counting queries with `kit platform profile --repo .` and ask them to run these on the real database and paste the counts: blanks, repeats and table sizes decide how the migration must work. Ask what the migration is for, and write the answer in the goal; research starts from it.
+
 Profile `migration`: `start → research → plan → approve → lane → test → build → review → wait-merge → done`. Human pauses: approve, wait-merge. Risk is forced to **high** by this profile.
 
 ## Step 1: classify, then start

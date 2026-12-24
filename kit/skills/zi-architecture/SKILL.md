@@ -9,7 +9,7 @@ A change to the declared architecture or design model. The human said: $ARGUMENT
 
 ## What this kind of work is
 
-Research, propose, critique, human approval; the approved model is then implemented as ordinary lanes. The only route that may change `architecture/model.yaml` or `design/system.yaml`.
+Research, propose, critique, human approval; the approved model is then implemented as ordinary lanes. The only route that may change `architecture/model.yaml` or `design/system.yaml`. It does not change the platform rules: if the proposal breaks one in `docs/platform/PLATFORM.md`, stop and tell the human to re-run `/zi-platform` first.
 
 Profile `architecture`: `start → research → plan → approve → lane → build → review → wait-merge → done`. Human pauses: approve, wait-merge.
 
