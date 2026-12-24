@@ -1,0 +1,118 @@
+// The end of Phase 1: six files with everything, one page to read, and the owner's yes or no.
+//   node summary.js make PROJECT                              write the files and the page
+//   node summary.js approve PROJECT --by NAME --said "WORDS"  only after the owner said yes in the chat
+//   node summary.js reject PROJECT --note "WORDS"             the owner said no: keep why
+//   node summary.js status PROJECT                            does the yes still hold?
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { buildMap } from './inspect_project.js';
+import { takeInventory } from './inventory.js';
+import { findScreens } from './screens.js';
+import { check, FOLDER, read, TOPICS } from './interview.js';
+
+const NAMES = {
+  main_jobs: 'What people do with it', users_now_and_in_3_years: 'Size, now and in 3 years', must_feel_instant: 'Must feel instant', if_it_is_down: 'If it stops working',
+  private_data: 'Private data', changes_most_often: 'Changes most often', budget_laws_and_what_must_stay: 'Budget, laws, what must stay',
+};
+const DATA = ['discover.json', 'problems.json', 'followed.json', 'catalog-info.yaml'];
+const FILES = ['current-system-inventory.md', 'project-overview.md', 'reference-platforms.md', 'findings.md', 'open-questions.md', 'initial-assessment.md', 'summary.md'];
+const at = (project, name) => path.join(project, FOLDER, name);
+const has = (project, name) => fs.existsSync(at(project, name));
+const json = (project, name) => JSON.parse(fs.readFileSync(at(project, name), 'utf8'));
+const line = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').trim();
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const proof = (list) => (list ?? []).map((p) => (p.answer ? `${p.answer}: "${line(p.quote)}"` : `\`${p.file}:${p.line}\``)).join(', ');
+
+export function make(project) {
+  const d = read(project);
+  const wrong = check(project);
+  if (wrong.length) throw new Error(`The interview is not finished:\n${wrong.join('\n')}`);
+  const built = d.path === 'existing';
+  if (built && !has(project, 'problems.json')) throw new Error('problems.json is missing: look for problems first (problems.js).');
+  const found = built ? json(project, 'problems.json') : { problems: [], left_out: [], no_sign: 0, could_not_read: [] };
+  const map = built ? buildMap(project) : null;
+  const inv = built ? takeInventory(project, map) : { sections: [], unexplained: [] };
+  const screens = built ? findScreens(project, map).screens : [];
+  const section = (id) => inv.sections.find((s) => s.id === id);
+  const name = path.basename(path.resolve(project));
+  const out = {};
+
+  out['current-system-inventory.md'] = built ? [`# What exists in ${name}`, '', 'From the code only. A name shows that something is there, not that it works.', '',
+    ...inv.sections.flatMap((s) => [`## ${s.title}`, '', s.status === 'found' ? `${count(s.items.length, 'item')}${s.partly ? `, ${s.partly}` : ''}.` : s.status === 'could not read' ? `**Could not read:** ${s.why}.` : 'Not found.', '',
+      ...(s.items.length ? ['| Name | First seen |', '|---|---|', ...s.items.map((i) => `| ${line(i.name)} | \`${i.file}:${i.line}\` |`), ''] : [])]),
+    `## Screens`, '', screens.length ? '' : 'Not found.', ...(screens.length ? ['| Screen | Used | File |', '|---|---|---|', ...screens.map((s) => `| ${line(s.name)} | ${s.status} | \`${s.file}:${s.line}\` |`)] : [])].join('\n') : null;
+
+  const topic = (t) => { const v = d.topics[t]; return `${line(v.short)}${v.status === 'partly' ? ` **Not known:** ${line(v.missing)}.` : v.status === 'unknown' ? ' **Not known yet.**' : ''}`; };
+  out['project-overview.md'] = [`# What the owner wants for ${name}`, '', '| Topic | Answer | In whose words |', '|---|---|---|', ...Object.keys(TOPICS).map((t) => `| ${NAMES[t]} | ${topic(t)} | ${proof(d.topics[t].proof)} |`), '',
+    '## Wishes', '', 'Wishes are not decisions. They are weighed later.', '', ...(d.wishes.length ? d.wishes.map((w) => `- ${line(w.text)} (${proof(w.proof)})`) : ['None.']), '',
+    '## Every answer, word for word', '', ...d.answers.flatMap((a) => [`**${a.id}. ${line(a.question)}**`, '', `> ${line(a.answer)}`, ''])].join('\n');
+  out['reference-platforms.md'] = [`# Products the owner likes`, '', ...(d.products.length ? d.products.map((p) => `- [${line(p.name)}](${p.url}): ${proof(p.proof)}`) : ['None named.'])].join('\n');
+  out['findings.md'] = [`# Facts, with proof`, '', ...(d.facts.length ? d.facts.map((f) => `- ${line(f.text)} (${proof(f.proof)})`) : ['None beside the inventory and the answers.'])].join('\n');
+  const openTopics = Object.keys(TOPICS).filter((t) => ['partly', 'unknown'].includes(d.topics[t].status));
+  const openConflicts = d.conflicts.filter((c) => c.status === 'unknown');
+  out['open-questions.md'] = ['# Not known yet', '', '## From the 7 topics', '', ...(openTopics.length ? openTopics.map((t) => `- ${NAMES[t]}: ${line(d.topics[t].missing ?? d.topics[t].short)}`) : ['None.']), '',
+    '## Guesses, not proven', '', ...(d.guesses.length ? d.guesses.map((g) => `- ${line(g.text)}. Why: ${line(g.why)}`) : ['None.']), '',
+    '## Two sides that disagree', '', ...(d.conflicts.length ? d.conflicts.flatMap((c) => [`- **${line(c.text)}** ${c.status === 'settled' ? `Settled by ${proof(c.settled_by)}` : 'Still open'}`, ...c.sides.map((s) => `  - ${line(s.says)} (${proof(s.proof)})`)]) : ['None.'])].join('\n');
+  out['initial-assessment.md'] = built ? ['# Problems', '', 'What is wrong today, and how sure we are. No fixes in this phase.', '', ...(found.problems.length ? found.problems.flatMap((p) => [`## ${line(p.title)}`, '', `- **Where:** \`${p.file}:${p.line}\``, `- **What happens:** ${line(p.what_happens)}`, `- **Cause:** ${line(p.cause)}`, `- **Harm:** ${p.harm}`, `- **How sure:** ${p.sure}${p.checker_said ? `. ${line(p.checker_said)}` : ''}`, '']) : ['None found in the files that were read.', '']),
+    '## What was not read', '', `Read by AI: ${count(found.read.length, 'file')}. ${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} left out, and ${count(found.no_sign, 'file')} showed no sign.`, '', ...found.left_out.map((f) => `- \`${f}\``)].join('\n')
+    : ['# Problems', '', 'Nothing is built, so there is nothing to check yet. What could go wrong is in `open-questions.md`.'].join('\n');
+
+  // ---------- the one page ----------
+  const things = [];
+  if (built) {
+    const parts = has(project, 'catalog-info.yaml') ? (fs.readFileSync(at(project, 'catalog-info.yaml'), 'utf8').match(/^kind: Component$/gm) ?? []).length : 0;
+    if (parts) things.push(count(parts, 'part'));
+    if (screens.length) things.push(`${count(screens.length, 'screen')} (${screens.filter((s) => s.status === 'used').length} used)`);
+    for (const [id, one] of [['apis', 'API'], ['tables', 'table']]) things.push(section(id).status === 'could not read' ? `${one}s: could not read` : count(section(id).items.length, one));
+  }
+  const first = (id, n, of = (i) => i.name) => [...new Set((section(id)?.items ?? []).filter((i) => i.how !== 'probably only a link' && !i.own).map(of).filter(Boolean))].slice(0, n);
+  const made = [...first('server', 2), ...first('tables', 2, (i) => i.how), ...first('payments', 2), ...first('hosting', 2)].map(line);
+  const TOP = 5;
+  const top = found.problems.slice(0, TOP);
+  const questions = [...openTopics.map((t) => `${NAMES[t]}: ${line(d.topics[t].missing ?? 'not known')}`), ...openConflicts.map((c) => line(c.text)), ...d.guesses.map((g) => `Not proven: ${line(g.text)}`)];
+  const settled = d.conflicts.filter((c) => c.status === 'settled');
+  const partly = inv.sections.filter((s) => s.partly).map((s) => `${s.title}: ${s.partly}`);
+  const followed = has(project, 'followed.json') ? json(project, 'followed.json') : null;
+  out['summary.md'] = [`# ${name}: what we understood`, '',
+    ...(built ? ['## What exists', '', `${things.join(', ')}.${made.length ? ` Seen in the code: ${[...new Set(made)].join(', ')}.` : ''}`, ...(partly.length ? ['', ...partly.map((p) => `- ${p}`)] : []), ''] : ['Nothing is built yet.', '']),
+    ...(followed ? ['## One action, followed', '', followed.steps.map((s) => line(s.name)).join(' → '), ''] : []),
+    '## What you want', '', ...Object.keys(TOPICS).map((t) => `- **${NAMES[t]}:** ${line(d.topics[t].short)}`), ...(d.wishes.length ? [`- **Wishes, not decided:** ${d.wishes.map((w) => line(w.text)).join('; ')}`] : []), ...(d.products.length ? [`- **You like:** ${d.products.map((p) => line(p.name)).join(', ')}`] : []), '',
+    ...(built ? [`## Biggest problems${found.problems.length > TOP ? ` (${TOP} of ${found.problems.length}, the rest is in initial-assessment.md)` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${p.sure}, \`${p.file}:${p.line}\`)`) : ['None found in the files that were read.']), ''] : []),
+    ...(settled.length ? ['## Where two sides disagreed', '', ...settled.map((c) => `- ${line(c.text)}: ${c.sides.map((s) => line(s.says).replace(/\.$/, '')).join(' / ')}. Settled by ${c.settled_by[0].answer ? 'you' : 'the code'}: ${proof([c.settled_by[0]])}`), ''] : []),
+    `## Not known yet${questions.length > TOP + 1 ? ` (${TOP + 1} of ${questions.length}, the rest is in open-questions.md)` : ''}`, '', ...(questions.length ? questions.slice(0, TOP + 1).map((q) => `- ${q}`) : ['Nothing open.']), '',
+    ...(built ? ['## Not read', '', `The AI read ${count(found.read.length, 'file')} for problems. ${found.left_out.length ? `${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} not read, so there can be more problems.` : 'No file with a sign of risk was left out. There can still be problems it did not see.'}${found.could_not_read.length ? ` ${count(found.could_not_read.length, 'file')} could not be opened.` : ''}`, ''] : []),
+    '**Is this right? Say yes, or say what is wrong.** Nothing was changed or fixed.'].join('\n');
+
+  for (const [file, text] of Object.entries(out)) if (text) fs.writeFileSync(at(project, file), `${text.trimEnd()}\n`); else fs.rmSync(at(project, file), { force: true });
+  return out['summary.md'];
+}
+
+const fingerprint = (project) => crypto.createHash('sha256').update([...DATA, ...FILES].map((f) => `${f}\0${has(project, f) ? fs.readFileSync(at(project, f), 'utf8') : ''}`).join('\0')).digest('hex');
+const history = (project) => (has(project, 'approval.json') ? json(project, 'approval.json') : []);
+
+export function decide(project, entry) {
+  if (!has(project, 'summary.md')) throw new Error('There is no summary yet. Run: summary.js make PROJECT');
+  if (entry.yes && (!entry.by?.trim() || !entry.said?.trim())) throw new Error('A yes needs the name of the owner and the words the owner typed.');
+  if (!entry.yes && !entry.note?.trim()) throw new Error('Write what the owner says is wrong.');
+  fs.writeFileSync(at(project, 'approval.json'), `${JSON.stringify([...history(project), { ...entry, when: new Date().toISOString(), of: fingerprint(project) }], null, 1)}\n`);
+}
+
+export function status(project) {
+  const last = history(project).at(-1);
+  if (!last) return 'not approved yet';
+  if (!last.yes) return `not approved: ${last.note}`;
+  return last.of === fingerprint(project) ? `approved by ${last.by}` : 'the results changed after the yes: show the page again and ask for a new yes';
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  const [command, folder, ...rest] = process.argv.slice(2);
+  const option = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1]; };
+  const project = path.resolve(folder ?? '.');
+  try {
+    if (command === 'make') console.log(make(project));
+    else if (command === 'approve') { decide(project, { yes: true, by: option('by'), said: option('said') }); console.log(status(project)); } else if (command === 'reject') { decide(project, { yes: false, note: option('note') }); console.log('Kept. Correct it, then make the page again.'); } else if (command === 'status') console.log(status(project));
+    else { console.error('Usage: summary.js make|approve|reject|status PROJECT'); process.exitCode = 1; }
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

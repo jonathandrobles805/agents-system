@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** 1.1 to 1.4 done; 2.1, 3.x and 4.x done; next is 6.1 and 6.2, the one-page summary. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
+**Now:** 1.1 to 1.4 done; 2.1, 3.x, 4.x, 6.1 and 6.2 done; next is 6.3, one command. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
 
 ## The design
 | Layer | Job | With |
@@ -40,8 +40,8 @@ In order. A step is done when its test passes and the result is written here.
 | **5.3** | A second AI checks each reported problem, and we look again once | A checker opens the proof of every problem. Each one says where it is, what it causes and how sure we are. Not proven: follow that action again once, then it goes to open questions | Built 23 Dec: `agents/problem-checker.md`. It refused 5 of 5 false reports that were mixed in. Not built yet: looking again once |
 | **5.4** | Compare layer 5 with plain Claude: same model, same two projects, 3 runs each, 12 runs, 10 minutes at most for each | See "What better means" below | |
 | **5.5** | Run again after a change | Only changed files, and what uses them, are read again | |
-| **6.1** | Write the six files for Phase 2: inventory, project overview, products he likes, findings, open questions, problems | A script finds no missing file, no fact without proof, and no fix | |
-| **6.2** | One page: what exists, the problems, what was not read, yes or no. "No" leads to a correction | A later change to the results asks for a new yes | |
+| **6.1** | Write the six files for Phase 2: inventory, project overview, products he likes, findings, open questions, problems | A script finds no missing file, no fact without proof, and no fix | Done 23 Dec: `scripts/problems.js` and `scripts/summary.js`. A wrong quote is dropped, and a problem that no second AI checked stops the list. The files have no place for a fix |
+| **6.2** | One page: what exists, the problems, what was not read, yes or no. "No" leads to a correction | A later change to the results asks for a new yes | Done 23 Dec: one page, under 400 words on the shop project, and a page for the idea. A yes needs the words of the owner; a later change to the results asks for a new yes; a no is kept with its reason |
 | **6.3** | Connect all of it to the skill: one command first asks if anything is built, picks the path, and runs steps 1 to 6. The old long run stays in git but no longer starts | On the shop project, from start to approval, in under 1 hour | |
 | **7.1** | The owner's project, all layers, with the network off for every tool that reads it | He and his agent find no important mistake | |
 | **7.2** | One project never seen, and one idea without code | The same. Then the goal above is reached | |

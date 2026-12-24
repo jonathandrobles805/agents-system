@@ -98,4 +98,4 @@ Plain words, short messages, at most three questions at a time. The owner gets, 
 - `initial-assessment.md`: the problems, with where, effect and how sure. No fixes yet
 - A one-page summary in the chat, then the request to approve
 
-**Being built, do not use yet:** [agents/problem-finder.md](agents/problem-finder.md) and [agents/problem-checker.md](agents/problem-checker.md) find and check problems; [agents/inventory-checker.md](agents/inventory-checker.md) looks for what the inventory missed; [references/interview.md](references/interview.md) asks what the owner wants. No step starts them until their test passes.
+**Being built, do not use yet:** [agents/problem-finder.md](agents/problem-finder.md) and [agents/problem-checker.md](agents/problem-checker.md) find and check problems; [agents/inventory-checker.md](agents/inventory-checker.md) looks for what the inventory missed; [references/interview.md](references/interview.md) asks what the owner wants; `scripts/problems.js` and `scripts/summary.js` make the list of problems and the one page. No step starts them until their test passes.
