@@ -2,7 +2,7 @@
 export interface PPart { dir: string; name: string; type: string; owner: string | null }
 export interface PFile {
   path: string; part: number; role: 'code' | 'test' | 'settings' | 'document' | 'other' | 'outside' | 'closed'; lines: number; owner: string | null;
-  uses: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'left out' | null;
+  uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'left out' | null;
 }
 export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string }
 export interface PData {
@@ -11,6 +11,8 @@ export interface PData {
   counts: Record<string, { title: string; n: number; status: string }>; screens: number;
   /** The disk, listed a second time by another tool, against what is shown here. Null: it could not be done on this computer. */
   check?: { files: number; folders: number; missing: string[]; twice: string[]; deleted: string[] } | null;
+  /** The links: every import, checked by SCIP when it is installed. `nowhere`: imports of files that are not here. */
+  links?: { scip: string | null; read: number; not_read: string[]; imports: number; compared: number; confirmed: number; also: number; nowhere: { file: string; line: number; to: string }[]; unread: Record<string, number> };
   /** Kinds of files the skill has no name for. */
   unknown?: { kind: string; n: number; files: string[] }[];
 }
@@ -29,9 +31,10 @@ export interface Level { boxes: Box[]; links: Link[]; outside: { usedBy: number;
 export const HARMS = ['high', 'medium', 'low'] as const;
 export const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
-export function usersOf(d: PData): number[][] {
+/** Who uses each file: by an import, or with `also` only behind an index file or an object. */
+export function usersOf(d: PData, also = false): number[][] {
   const out: number[][] = d.files.map(() => []);
-  d.files.forEach((f, i) => f.uses.forEach((u) => out[u]?.push(i)));
+  d.files.forEach((f, i) => (also ? f.also ?? [] : f.uses).forEach((u) => out[u]?.push(i)));
   return out;
 }
 
@@ -69,7 +72,7 @@ export function settle(d: PData, dir: string): string {
 }
 
 /** What one step of the map shows. '' is the whole project: its parts. Any other value is a folder: its folders and files. */
-export function levelOf(d: PData, dir: string, tests = false): Level {
+export function levelOf(d: PData, dir: string, tests = false, also = false): Level {
   const codeOf = (i: number) => d.files[i]!.role === 'code' || (tests && d.files[i]!.role === 'test');
   const boxes = new Map<string, Box>();
   const at = new Map<number, string>();
@@ -120,7 +123,7 @@ export function levelOf(d: PData, dir: string, tests = false): Level {
   }
   const links = new Map<string, Link>();
   const outside = { usedBy: 0, uses: 0 };
-  d.files.forEach((f, i) => f.uses.forEach((u) => {
+  d.files.forEach((f, i) => (also && f.also ? [...f.uses, ...f.also] : f.uses).forEach((u) => {
     const [a, b] = [at.get(i), at.get(u)];
     if (!codeOf(i) || !codeOf(u)) return;
     if (a && b) { if (a !== b) { const k = `${a}\0${b}`; const l = links.get(k); if (l) l.n += 1; else links.set(k, { from: a, to: b, n: 1 }); } } else if (a) outside.uses += 1; else if (b) outside.usedBy += 1;

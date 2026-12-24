@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildMap } from '../../zi-platform/scripts/inspect_project.js';
 import { takeInventory } from '../../zi-platform/scripts/inventory.js';
-import { follow, makeIndex } from '../../zi-platform/scripts/follow.js';
+import './zi_home.js';
+import { follow } from '../../zi-platform/scripts/follow.js';
+import { connect, indexOf, ready } from '../../zi-platform/scripts/connections.js';
 
 const files = {
   'package.json': '{"name":"x"}', 'tsconfig.json': '{"compilerOptions":{"jsx":"react-jsx","experimentalDecorators":true},"include":["**/*"]}',
@@ -27,8 +29,9 @@ for (const [name, text] of Object.entries(files)) {
   fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
   fs.writeFileSync(path.join(dir, name), text);
 }
-const skip = process.env.ZI_SCIP ? false : 'ZI_SCIP is not set';
-const index = skip ? null : makeIndex(dir);
+const skip = ready() ? false : 'ZI_SCIP is not set to a folder with the pinned SCIP';
+if (!skip) connect(dir);
+const index = skip ? null : indexOf(dir);
 const go = (name) => follow({ project: dir, index, inventory: takeInventory(dir, buildMap(dir)), start: name });
 
 test('from the button to the database, across the API, each step a real line', { skip }, async () => {

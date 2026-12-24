@@ -15,11 +15,23 @@ function packageName(spec) {
   return spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
 }
 
-function candidatesFor(base) {
+function candidatesFor(name) {
+  const base = name.replace(/\?[\w&=,.-]*$/, ''); // './x.toml?raw': how to load it, not a part of the name
   const out = [base, ...JS_EXTENSIONS.map((e) => base + e), ...JS_EXTENSIONS.map((e) => posix.join(base, `index${e}`))];
   // TypeScript code imports './x.js' when the file on disk is './x.ts'.
   const m = base.match(/^(.*)\.(m|c)?jsx?$/);
   if (m) out.push(`${m[1]}.ts`, `${m[1]}.tsx`, `${m[1]}.mts`, `${m[1]}.cts`);
+  out.push(`${base}.d.ts`);
+  return out;
+}
+
+// The script of a page component (.vue, .svelte, .astro); everything else is made blank, so line numbers stay the same.
+export function scriptOf(file, text) {
+  const parts = [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => [m.index + m[0].indexOf('>') + 1, m[1].length]);
+  const front = file.endsWith('.astro') && text.match(/^\s*---\n([\s\S]*?)\n---/);
+  if (front) parts.push([front[0].indexOf('---') + 3, front[1].length + 1]);
+  let out = text.replace(/[^\n]/g, ' ');
+  for (const [at, n] of parts) out = out.slice(0, at) + text.slice(at, at + n) + out.slice(at + n);
   return out;
 }
 

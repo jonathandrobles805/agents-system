@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JS_EXTENSIONS, jsImports, lineOf, makeResolver, pyImports, pythonRoots, resolveJs } from './links.js';
+import { JS_EXTENSIONS, jsImports, lineOf, makeResolver, pyImports, pythonRoots, resolveJs, scriptOf } from './links.js';
 
 // Folders skipped wherever they are: installed packages and version control.
 const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
@@ -342,6 +342,8 @@ export function buildMap(project) {
     if (JS_EXTENSIONS.includes(ext)) {
       entry.imports = jsImports(file, text, files, resolve);
       entry.exports = jsExports(text);
+    } else if (['.vue', '.svelte', '.astro'].includes(ext)) {
+      entry.imports = jsImports(file, scriptOf(file, text), files, resolve);
     } else if (ext === '.py') {
       entry.imports = pyImports(file, text, files, roots);
       entry.exports = pyExports(text);

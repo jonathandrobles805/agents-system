@@ -19,6 +19,7 @@ import { finish, prepare, toCheck } from './problems.js';
 import { make, status } from './summary.js';
 import { folderOf, makeFolder, moveIn } from './store.js';
 import { writeDashboardData } from './dashboard_data.js';
+import { choice, ready } from './connections.js';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const at = (project, ...p) => path.join(folderOf(project), ...p);
@@ -88,10 +89,11 @@ export function go(project, { again = false, more = false } = {}) {
       say(`LOOKED at every file. For the owner: /zi-dashboard, tab Project, shows every file and what uses what (without the kit: ${at(project, 'picture.html')}). ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
+    const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${SKILL}/scripts/follow.js ${project} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; project folder ${project}${input ? `; ${input}` : ''}; write to ${output}`);
     if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
-    if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', '', at(project, 'followed.json'));
-    else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', '', at(project, 'followed.json')); }
+    if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
+    else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', FOLLOW, at(project, 'followed.json')); }
     const found = some(work, 'found');
     const groups = some(work, 'group');
     for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}`, path.join(work, `found-${n}.json`));
@@ -109,10 +111,15 @@ export function go(project, { again = false, more = false } = {}) {
   // The dashboard follows every step: its file is made again each time, from the disk as it is now.
   if (data.path === 'existing') {
     const map = buildMap(project);
-    const { check: all, unknown } = writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens);
+    const { check: all, unknown, links } = writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens);
     if (!all) say('NOTE: this computer has no tool to list the disk a second time, so say "not checked" when the owner asks if every file is there.');
     else if (all.missing.length || all.twice.length) say(`INCOMPLETE: the dashboard misses ${all.missing.length} and shows ${all.twice.length} twice. Tell the owner, by name: ${[...all.missing, ...all.twice].slice(0, 20).join(', ')}`);
     else say(`COMPLETE: ${all.files} files and ${all.folders} folders are on the disk, and the dashboard shows each once (listed by two tools).`);
+    if (links.scip?.startsWith('failed')) say(`NOTE: SCIP could not read this project (${links.scip.slice(8)}). The links come from our own script only: tell the owner.`);
+    else if (links.scip) say(`LINKS: ${links.imports} imports; ${links.confirmed} of the ${links.compared} that SCIP can see too are confirmed by it, and it found ${links.also} more behind index files and objects.${links.not_read.length ? ` SCIP could not read ${links.not_read.length} files: ${links.not_read.slice(0, 5).join(', ')}` : ''}`);
+    else if (choice() === null && map.files.some((f) => /\.[cm]?[jt]sx?$/.test(f.path))) say(`TOOL. Ask the owner once, in plain words: may SCIP be installed? It is a free, open tool that makes the links between files exact. About 40 MB, once, in ~/.claude/zi-platform/tools on this computer, never in a project; it sends nothing anywhere. Yes: node ${SKILL}/scripts/connections.js install --said "THEIR WORDS". No: node ${SKILL}/scripts/connections.js no --said "THEIR WORDS". Everything else goes on without it.`);
+    if (links.nowhere.length) say(`NOWHERE: ${links.nowhere.length} imports lead to files that are not in the project. They can be parts not moved here yet, files made by a build, or mistakes. Tell the owner how many and the main ones: ${links.nowhere.slice(0, 8).map((n) => `${n.to} (${n.file}:${n.line})`).join('; ')}`);
+    if (Object.keys(links.unread).length) say(`LINKS NOT READ for: ${Object.entries(links.unread).map(([k, n]) => `${k} (${n} files)`).join(', ')}. The dashboard shows these files without arrows; say so.`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
   }
 

@@ -13,7 +13,7 @@ hooks:
 
 Understand the project and what the owner wants first; design second; choose technology last. This version runs **Phase 1, Discover**. Phases 2 to 4 are not built yet: when Phase 1 is approved, say so and stop.
 
-`SKILL_FOLDER` means `${CLAUDE_SKILL_DIR}`. `PROJECT` is the folder of the owner's project. Node 22 or newer and gitleaks are needed; nothing else is installed.
+`SKILL_FOLDER` means `${CLAUDE_SKILL_DIR}`. `PROJECT` is the folder of the owner's project. Node 22 or newer and gitleaks are needed. One outside tool, SCIP, makes the links between files exact; the command says when to ask the owner for it, and it is installed only after a yes, outside every project.
 
 ## One command
 

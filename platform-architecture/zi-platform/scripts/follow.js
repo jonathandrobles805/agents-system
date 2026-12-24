@@ -4,31 +4,22 @@
 // "what does this code use?" again and again, crosses from the app to the server by the address that is called, and stops
 // at a table. It shows a real line for each step, and says where it could not go on.
 //
-// SCIP is not part of the skill: ZI_SCIP is the folder it is installed in (npm i @sourcegraph/scip-typescript).
+//   node follow.js PROJECT NAME     NAME is the function or component the action starts with
+//
+// SCIP is an outside tool: connections.js installs it, only after the owner said yes, and makes the index.
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { connect, indexOf, toolsDir } from './connections.js';
+import { buildMap } from './inspect_project.js';
+import { takeInventory } from './inventory.js';
 
-const HOME = process.env.ZI_SCIP ?? process.cwd();
+const HOME = toolsDir();
 const need = createRequire(path.join(HOME, 'x.js'));
 const MAX_DEPTH = 14;
 const MAX_VISITS = 4000;
-
-// Runs SCIP with the network off where the system can do that (Linux), and writes only to a temporary folder.
-export function makeIndex(project) {
-  const main = path.join(HOME, 'node_modules/@sourcegraph/scip-typescript/dist/src/main.js');
-  if (!fs.existsSync(main)) throw new Error('scip-typescript is not installed. Set ZI_SCIP to the folder it is installed in.');
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-scip-')), 'index.scip');
-  const args = ['--max-old-space-size=6000', main, 'index', '--cwd', project, '--output', out, '--no-progress-bar'];
-  const offline = process.platform === 'linux' && spawnSync('unshare', ['-rn', 'true']).status === 0;
-  const r = offline ? spawnSync('unshare', ['-rn', process.execPath, ...args], { encoding: 'utf8' }) : spawnSync(process.execPath, args, { encoding: 'utf8' });
-  if (!fs.existsSync(out)) throw new Error(`SCIP could not read the project: ${(r.stderr || r.stdout || '').slice(-300)}`);
-  return out;
-}
 
 // SCIP's own libraries can only be loaded as modules, so the way in is read from their package file.
 async function load(name) {
@@ -244,4 +235,15 @@ export async function follow({ project, index, inventory, start }) {
   if (near.length > 1) gap(best.file, best.usedAt, `${near.length} tables are used here: which one matters most must be read in the code`);
   steps.push(...best.way, { kind: 'table', name: best.table.name, file: best.table.file, line: best.line, text: best.text });
   return { steps, others, touches, gaps, sure, tables: near, reached: 'the database' };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  const [folder, start] = process.argv.slice(2);
+  try {
+    if (!folder || !start) throw new Error('Usage: follow.js PROJECT NAME');
+    const project = fs.realpathSync(folder);
+    const map = buildMap(project);
+    if (!connect(project, map)) throw new Error('SCIP is not installed, so nothing was followed. Read the code instead.');
+    console.log(JSON.stringify(await follow({ project, index: indexOf(project), inventory: takeInventory(project, map), start }), null, 1));
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

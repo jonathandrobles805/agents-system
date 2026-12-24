@@ -7,6 +7,7 @@ import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
 import { folderOf } from './store.js';
+import { connect, joined } from './connections.js';
 
 const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
@@ -138,11 +139,15 @@ export function dashboardData(project, map, inventory, screens) {
   const discover = json(path.join(dir, 'discover.json'));
   const drop = new Set((discover?.same_problem ?? []).flatMap(([, ...rest]) => rest));
   const against = new Map((discover?.against_owner ?? []).map((a) => [a.id, a.proof?.[0]?.quote]));
+  const scip = connect(project, map);
+  const links = joined(map, scip?.failed ? null : scip);
   const git = (...a) => { try { return execFileSync('git', ['-C', project, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
+  for (const l of links.also) (rows[index.get(l.from)].also ??= []).push(index.get(l.to));
   const all = [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))];
   return {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
+    links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
     problems: (problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })),
     searched: Boolean(problems),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),

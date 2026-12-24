@@ -1,0 +1,1 @@
+{"name":"zi-platform-tools","private":true,"description":"Outside tools of zi-platform. Installed once in ~/.claude/zi-platform/tools, only after the owner said yes; never in a project.","dependencies":{"@sourcegraph/scip-typescript":"0.6.2"}}

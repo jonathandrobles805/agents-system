@@ -23,7 +23,7 @@ const readPlace = (): Place => {
 };
 const goTo = (p: Place) => { location.hash = `#/project/${p.view}/${encodeURIComponent(p.dir)}/${encodeURIComponent(p.sel)}`; };
 
-interface Ctx { d: PData; p: Place; go: (p: Partial<Place>) => void; users: number[][]; problems: Map<string, PProblem[]>; index: Map<string, number> }
+interface Ctx { d: PData; p: Place; go: (p: Partial<Place>) => void; users: number[][]; also: number[][]; problems: Map<string, PProblem[]>; index: Map<string, number> }
 
 const problemsIn = (c: Ctx, files: number[]) => files.flatMap((i) => c.problems.get(c.d.files[i]!.path) ?? []).sort((a, b) => HARMS.indexOf(a.harm) - HARMS.indexOf(b.harm));
 const worst = (list: PProblem[]) => HARMS.find((h) => list.some((p) => p.harm === h));
@@ -35,7 +35,8 @@ function MapView({ c }: { c: Ctx }) {
   const start = useMemo(() => (d.parts.length > 1 ? '' : settle(d, '')), [d]);
   const p = c.p.dir ? c.p : { ...c.p, dir: start };
   const [tests, setTests] = useState(false);
-  const level = useMemo(() => levelOf(d, p.dir, tests), [d, p.dir, tests]);
+  const [also, setAlso] = useState(true);
+  const level = useMemo(() => levelOf(d, p.dir, tests, also), [d, p.dir, tests, also]);
   const rows = useMemo(() => rowsOf(level), [level]);
   const [all, setAll] = useState(false);
   // A folder with hundreds of loose files is a list, not a drawing: the most used ones are drawn, the rest is one click away.
@@ -73,6 +74,7 @@ function MapView({ c }: { c: Ctx }) {
         <button className="plink" disabled={p.dir === start} onClick={() => go({ dir: '', sel: '' })}>{d.name}</button>
         {crumbs.map(([name, dir]) => <span key={dir}><i>/</i><button className="plink" disabled={dir === p.dir} onClick={() => go({ dir, sel: '' })}>{name}</button></span>)}
         <label className="pcheck"><input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} /> Include tests</label>
+        {d.links?.also ? <label className="pcheck" title="Found by SCIP: used through an index file or an object, without an import of the file itself"><input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} /> Indirect links</label> : null}
         <span className="pnote">{plural(level.boxes.length, 'box', 'boxes')}{p.dir ? ` · used by ${plural(level.outside.usedBy, 'link')} from outside · uses ${plural(level.outside.uses, 'link')} outside` : ''}</span>
       </nav>
       <svg className="pmap" viewBox={`0 0 ${width} ${Math.max(y - GY + 12, H + 16)}`} style={{ maxWidth: width * 1.25 }} role="group" aria-label={`Map of ${p.dir || d.name}`} onClick={(e) => { if (e.target === e.currentTarget) go({ sel: '' }); }}>
@@ -112,17 +114,19 @@ function MapView({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ folders
-const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['unread', 'Risky, not read by AI'], ['neverread', 'Code not read by AI'], ['unknown', 'Unknown kind'], ['outside', 'Not analysed']];
+const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['nowhere', 'Imports a missing file'], ['unread', 'Risky, not read by AI'], ['neverread', 'Code not read by AI'], ['unknown', 'Unknown kind'], ['outside', 'Not analysed']];
 function useFilter(c: Ctx, filter: string, query: string) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
+    const lost = new Set((c.d.links?.nowhere ?? []).map((n) => n.file));
     const strange = new Set((c.d.unknown ?? []).flatMap((u) => u.files));
     return (i: number) => {
       const f = c.d.files[i]!;
       if (q && !f.path.toLowerCase().includes(q)) return false;
       if (filter === 'problems') return c.problems.has(f.path);
-      if (filter === 'unused') return f.role === 'code' && !c.users[i]!.length;
+      if (filter === 'unused') return f.role === 'code' && !c.users[i]!.length && !c.also[i]!.length;
       if (filter === 'untested') return f.role === 'code' && !f.tests;
+      if (filter === 'nowhere') return lost.has(f.path);
       if (filter === 'unread') return f.ai === 'left out';
       if (filter === 'neverread') return f.role === 'code' && f.ai !== 'read';
       if (filter === 'unknown') return strange.has(f.path);
@@ -243,13 +247,21 @@ function ProblemCard({ c, x, open }: { c: Ctx; x: PProblem; open: boolean }) {
 }
 // Is everything here? Two tools listed the disk; this says whether they agree.
 function Complete({ c }: { c: Ctx }) {
-  const { check, unknown } = c.d;
+  const { check, unknown, links } = c.d;
+  const unread = Object.entries(links?.unread ?? {});
   const wrong = check ? [...check.missing, ...check.twice] : [];
   return (
     <>
       <h3 className="cap">Is everything here?</h3>
       {!check ? <p className="muted">Not checked: this computer has no second tool to list the disk.</p> : wrong.length ? <><p className="pwarn">No. {check.missing.length} missing, {check.twice.length} shown twice:</p><ul className="plist">{wrong.slice(0, 20).map((w) => <li key={w} className="src">{w}</li>)}</ul></> : <p>Yes. The disk was listed a second time, with another tool: {plural(check.files, 'file')} and {plural(check.folders, 'folder')}, each shown once.</p>}
       {check?.deleted.length ? <p className="muted">{plural(check.deleted.length, 'file')} deleted on the disk, still in git: {check.deleted.slice(0, 5).join(', ')}{check.deleted.length > 5 ? '…' : ''}</p> : null}
+      {links ? <>
+        <h3 className="cap">Are the links right?</h3>
+        {links.scip?.startsWith('failed') ? <p className="pwarn">SCIP could not read this project ({links.scip.slice(8)}). The links come from the import lines only.</p> : links.scip ? <p>{links.confirmed.toLocaleString('en')} of {links.compared.toLocaleString('en')} links are confirmed by a second tool, SCIP {links.scip}. It found {plural(links.also, 'more link')} that no import line shows.</p> : <p className="muted">Read from the import lines only. SCIP is not installed, so links behind an index file are missing.</p>}
+        {links.not_read.length ? <p className="pwarn">SCIP could not read {plural(links.not_read.length, 'file')}: {links.not_read.slice(0, 5).join(', ')}</p> : null}
+        {unread.length ? <p className="muted">Links not read for: {unread.map(([k, n]) => `${k} (${plural(n, 'file')})`).join(', ')}.</p> : null}
+        {links.nowhere.length ? <><h3 className="cap">Imports that lead nowhere ({links.nowhere.length})</h3><p className="muted">The code asks for a file that is not here: not moved yet, made by a build, or a mistake.</p><ul className="plist">{links.nowhere.slice(0, 15).map((n) => <li key={`${n.file}${n.line}${n.to}`}><button className="plink src" onClick={() => c.go({ sel: n.file })}>{n.to}</button></li>)}</ul>{links.nowhere.length > 15 ? <p className="muted">All of them: Folders, “Imports a missing file”.</p> : null}</> : null}
+      </> : null}
       {unknown?.length ? <><h3 className="cap">Kinds of files the skill does not know</h3><ul className="plist">{unknown.slice(0, 20).map((u) => <li key={u.kind}><button className="plink src" onClick={() => c.go({ sel: u.files[0]! })}>{u.kind}</button> · {plural(u.n, 'file')}</li>)}</ul></> : null}
     </>
   );
@@ -306,6 +318,7 @@ function Inspect({ c }: { c: Ctx }) {
     </>
   );
   const found = c.problems.get(path) ?? [];
+  const lost = (d.links?.nowhere ?? []).filter((n) => n.file === path);
   const role = { code: 'code file', test: 'test', settings: 'settings', document: 'document', other: 'other file' }[f.role as 'code'];
   return (
     <>
@@ -313,7 +326,7 @@ function Inspect({ c }: { c: Ctx }) {
       <div className="kv"><span>file</span><span className="src">{path}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai === 'read' ? 'read for problems' : f.role !== 'code' ? 'not read: not code' : f.ai === 'left out' ? 'risky, not read yet' : 'no sign of risk, not read'}</span></div>
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a><button onClick={() => { const dir = path.split('/').slice(0, -1).join('/'); go({ view: 'map', dir, sel: path }); }} disabled={f.role !== 'code' && f.role !== 'test'}>Show on the map</button></div>
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
-      {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." /></> : null}
+      {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." />{c.also[i]!.length ? <List c={c} title="Used indirectly by" files={c.also[i]!} empty="" /> : null}{f.also?.length ? <List c={c} title="Uses indirectly" files={f.also} empty="" /> : null}{lost.length ? <><h3 className="cap">Imports that lead nowhere ({lost.length})</h3><ul className="plist">{lost.map((n) => <li key={`${n.line}${n.to}`}><a className="plink src" href={code(d, path, n.line)}>{n.to}</a></li>)}</ul></> : null}</> : null}
     </>
   );
 }
@@ -333,7 +346,7 @@ export function ProjectTab() {
     return () => { on = false; };
   }, [shown, s.live, s.root, s.status]);
   const d = got.root === s.root ? got.d : null;
-  const c = useMemo<Ctx | null>(() => (d ? { d, p, users: usersOf(d), problems: problemsByFile(d), index: new Map(d.files.map((f, i) => [f.path, i])), go: () => {} } : null), [d]); // eslint-disable-line react-hooks/exhaustive-deps -- p and go are added below, so the counts are not made again on every click
+  const c = useMemo<Ctx | null>(() => (d ? { d, p, users: usersOf(d), also: usersOf(d, true), problems: problemsByFile(d), index: new Map(d.files.map((f, i) => [f.path, i])), go: () => {} } : null), [d]); // eslint-disable-line react-hooks/exhaustive-deps -- p and go are added below, so the counts are not made again on every click
   if (!shown) return <div id="project" hidden></div>;
   const ctx: Ctx | null = c ? { ...c, p, go: (n) => goTo({ ...p, ...n }) } : null;
   const view = VIEWS.find(([v]) => v === p.view)!;

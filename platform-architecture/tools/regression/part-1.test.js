@@ -20,8 +20,8 @@ const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 
 test('a language whose links are not read is named with its count', () => {
   const c = buildMap(make({ 'A.java': '', 'B.java': '', 'c.js': '', 'D.vue': '' })).coverage;
-  assert.deepEqual(c.links_not_read, { java: 2, vue: 1 });
-  assert.deepEqual(c.links_read, { javascript: 1 });
+  assert.deepEqual(c.links_not_read, { java: 2 });
+  assert.deepEqual(c.links_read, { javascript: 1, vue: 1 });
 });
 
 test('every file is in exactly one group, also the ones left out', () => {
