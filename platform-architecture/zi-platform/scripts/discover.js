@@ -1,0 +1,136 @@
+// The one command of Phase 1. Run it again and again: it does every step a script can do, and says what is next.
+//   node discover.js PROJECT                                   go on
+//   node discover.js PROJECT --start existing --said "WORDS"   something is built, and the owner said yes to AI reading the code
+//   node discover.js PROJECT --start idea                      nothing is built
+//   node discover.js PROJECT --again                           look at the code again; answers and owners stay
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildMap, codeLanguage } from './inspect_project.js';
+import { takeInventory } from './inventory.js';
+import { findScreens } from './screens.js';
+import { branchOf, drawPage } from './picture.js';
+import { makeCatalog, updateCatalog } from './catalog.js';
+import { checkCode, loadGuard } from './check_proof.js';
+import { check, FOLDER, next, read, shown, start } from './interview.js';
+import { finish, prepare, toCheck } from './problems.js';
+import { make, status } from './summary.js';
+
+const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const at = (project, ...p) => path.join(project, FOLDER, ...p);
+const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
+const some = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.`).test(f)).map((f) => Number(f.match(/\d+/)[0])).sort((a, b) => a - b) : []);
+// One number for the state of the code: it changes when any code file changes.
+function print(project, map) {
+  const h = crypto.createHash('sha256');
+  for (const f of map.files) if (codeLanguage(f.path)) h.update(f.path).update('\0').update(fs.readFileSync(path.join(project, f.path)));
+  return h.digest('hex');
+}
+
+// ---------- what scripts can do: look at everything ----------
+function look(project) {
+  const map = buildMap(project);
+  const inventory = takeInventory(project, map);
+  const name = path.basename(project);
+  fs.mkdirSync(at(project, 'work'), { recursive: true });
+  fs.writeFileSync(at(project, '.gitignore'), 'work/\n');
+  fs.writeFileSync(at(project, 'picture.html'), drawPage(map, name, { screens: findScreens(project, map), inventory, branch: branchOf(project), made: new Date().toLocaleString('sv').slice(0, 16) }));
+  const file = at(project, 'catalog-info.yaml');
+  fs.writeFileSync(file, updateCatalog(makeCatalog(project, map, inventory, name), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').file);
+  for (const f of ['followed.json', 'problems.json', 'work/inventory-check.json', 'work/joined.json']) fs.rmSync(at(project, f), { force: true });
+  const list = prepare(project);
+  save(at(project, 'work', 'inventory-list.json'), inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
+  const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
+  save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
+  return list;
+}
+
+function followedWrong(project) {
+  const f = json(at(project, 'followed.json'));
+  if (!f.action || !Array.isArray(f.steps) || f.steps.length < 2) return ['needs an action and at least two steps'];
+  const guard = loadGuard(project);
+  const cache = new Map();
+  return f.steps.map((s) => (s.name ? checkCode(project, { label: s.name, evidence: s }, cache, guard) : 'a step has no name')).filter(Boolean);
+}
+
+// ---------- what is next ----------
+export function go(project, { again = false } = {}) {
+  const out = [];
+  const say = (...lines) => out.push(...lines);
+  if (!fs.existsSync(at(project, 'discover.json'))) {
+    const n = buildMap(project).files.filter((f) => codeLanguage(f.path)).length;
+    say(`NEW. ${n ? `${n} code files are here, so something is built.` : 'No code files are here. Ask the owner: is anything built, or is it only an idea?'}`);
+    if (n) say('Tell the owner in one or two sentences: the AI reads the files that matter most, and those are sent to Anthropic. Nothing in the project is changed; everything is written to zi-architecture/. Ask for a yes.', `After the yes: node ${SKILL}/scripts/discover.js PROJECT --start existing --said "THEIR WORDS"`);
+    if (!n) say(`Only an idea: node ${SKILL}/scripts/discover.js PROJECT --start idea`);
+    return out;
+  }
+  const data = read(project);
+  const work = at(project, 'work');
+  let waiting = 0;
+  if (data.path === 'existing') {
+    if (again || !fs.existsSync(at(project, 'look.json'))) {
+      const l = look(project);
+      say(`LOOKED at every file. For the owner: ${at(project, 'picture.html')} shows what exists. ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
+    } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
+    const agents = [];
+    const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; project folder ${project}${input ? `; ${input}` : ''}; write to ${output}`);
+    if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
+    if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', '', at(project, 'followed.json'));
+    else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', '', at(project, 'followed.json')); }
+    const found = some(work, 'found');
+    const groups = some(work, 'group');
+    for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}`, path.join(work, `found-${n}.json`));
+    if (groups.every((g) => found.includes(g)) && !fs.existsSync(at(project, 'problems.json'))) {
+      if (!fs.existsSync(path.join(work, 'joined.json'))) toCheck(project);
+      const done = some(work, 'verdict');
+      const open = some(work, 'check').filter((c) => !done.includes(c));
+      for (const n of open) task(`Second check ${n}`, 'problem-checker.md', `the reports ${path.join(work, `check-${n}.json`)}`, path.join(work, `verdict-${n}.json`));
+      if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.`); }
+    }
+    waiting = agents.length;
+    if (waiting) say('', 'AGENTS. Start each of these that is not running yet, as a fresh agent, side by side, in the background. Do not do their work yourself, and do not wait for them before you ask the owner:', ...agents);
+  }
+
+  // ---------- the owner ----------
+  const todo = next(data);
+  if (todo.length) {
+    const now = todo.slice(0, 3);
+    let code = {};
+    if (data.path === 'existing' && now.some((n) => n.kind === 'topic')) try { code = shown(project); } catch { /* the look already said why */ }
+    say('', `ASK THE OWNER now, how: ${SKILL}/references/interview.md. One message, these at most (${todo.length} left in all):`);
+    now.forEach((n, i) => { say(`${i + 1}. [${n.topic ?? n.kind}] ${n.about}`); if (n.kind === 'topic' && code[n.topic]?.length) say(`   The code already shows, so do not ask for it: ${code[n.topic].join('; ')}`); });
+    say(`Save the answers: node ${SKILL}/scripts/interview.js add PROJECT FILE. Then run this command again.`);
+    return out;
+  }
+  if (waiting) { say('', 'The owner has answered everything. Wait for the agents, then run this command again.'); return out; }
+  const own = data.path === 'existing' ? json(at(project, 'look.json')).own_architecture_files : [];
+  if (!data.sorted) {
+    say('', `SORT what you know into facts, guesses and conflicts (${SKILL}/references/interview.md, "Sorting").${data.path === 'existing' ? ` Read ${at(project, 'problems.json')} too: which problems go against what the owner said, and which are the same one twice.` : ''} Then: node ${SKILL}/scripts/interview.js add PROJECT FILE, with "sorted": true in it.`);
+    if (own.length) say(`The project has its own architecture files: ${own.slice(0, 20).join(', ')}${own.length > 20 ? ` and ${own.length - 20} more` : ''}. Read them, never change them. Where they and the code disagree, that is a conflict.`);
+    return out;
+  }
+  const wrong = check(project);
+  if (wrong.length) { say('', 'CORRECT these, with interview.js add:', ...wrong.map((w) => `- ${w}`)); return out; }
+  const before = status(project);
+  if (before.startsWith('approved')) { say(`DONE: ${before}. Phase 1 is finished. The next phases are not built yet: say so and stop.`); return out; }
+  const page = make(project);
+  if (before.startsWith('not approved:')) say(`The owner said no before: ${before.slice(14)}. Check that this page answers it.`);
+  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', `- yes: node ${SKILL}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${SKILL}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
+  return out;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  const [folder, ...rest] = process.argv.slice(2);
+  const option = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1] ?? ''; };
+  try {
+    if (!folder || folder.startsWith('--')) throw new Error('Usage: discover.js PROJECT [--start existing --said "WORDS" | --start idea | --again]');
+    const project = fs.realpathSync(folder);
+    if (option('start')) {
+      if (option('start') === 'existing' && !option('said')?.trim()) throw new Error('AI reading sends files to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
+      start(project, option('start'), option('said'));
+    }
+    console.log(go(project, { again: rest.includes('--again') }).join('\n').trim());
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

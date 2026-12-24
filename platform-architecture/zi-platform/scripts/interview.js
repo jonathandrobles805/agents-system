@@ -40,10 +40,10 @@ function write(project, data) {
   fs.renameSync(`${file}.new`, file);
 }
 
-export function start(project, kind) {
+export function start(project, kind, said) {
   if (!['existing', 'idea'].includes(kind)) throw new Error('Say existing (something is built) or idea (nothing is built).');
   if (fs.existsSync(fileOf(project))) throw new Error('Already started. Go on with: interview.js next PROJECT');
-  write(project, { path: kind, round: 0, answers: [], topics: {}, products: null, wishes: [], facts: [], guesses: [], conflicts: [] });
+  write(project, { path: kind, ...(said ? { yes_to_ai_reading: said } : {}), round: 0, answers: [], topics: {}, products: null, wishes: [], facts: [], guesses: [], conflicts: [] });
 }
 
 // What the code already shows about a topic. The question starts from it, so the owner is never asked for it.
@@ -87,7 +87,7 @@ export function next(data) {
 
 export function add(project, batch) {
   const data = read(project);
-  const extra = Object.keys(batch).filter((k) => !LISTS.includes(k) && k !== 'topics');
+  const extra = Object.keys(batch).filter((k) => !LISTS.includes(k) && !['topics', 'sorted', 'against_owner', 'same_problem'].includes(k));
   if (extra.length) throw new Error(`Not understood: ${extra.join(', ')}. Use ${LISTS.join(', ')}, topics.`);
   const answers = batch.answers ?? [];
   if (new Set(answers.map((a) => same(a.question))).size > 3) throw new Error('More than three questions in one message. Ask at most three.');
@@ -115,6 +115,8 @@ export function add(project, batch) {
     const at = data[k].findIndex((y) => same(y.text) === same(x.text));
     if (at < 0) data[k].push(x); else data[k][at] = x;
   }
+  for (const k of ['against_owner', 'same_problem']) if (batch[k]) data[k] = batch[k];
+  if (batch.sorted === true) data.sorted = true;
   write(project, data);
   return data;
 }
@@ -169,6 +171,13 @@ export function check(project) {
     if (!['open', 'settled', 'unknown'].includes(c.status)) problems.push(`Conflict "${c.text}": status is open, settled or unknown.`);
     if (c.status === 'settled') proven(`Conflict "${c.text}", how it was settled`, c.settled_by, both);
   }
+  const list = path.join(project, FOLDER, 'problems.json');
+  const ids = new Set(fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')).problems.map((p) => p.id) : []);
+  for (const a of data.against_owner ?? []) {
+    if (!ids.has(a.id)) problems.push(`against_owner: there is no problem ${a.id}.`);
+    proven(`against_owner ${a.id}`, a.proof, ['owner']);
+  }
+  for (const group of data.same_problem ?? []) if (!Array.isArray(group) || group.length < 2 || group.some((i) => !ids.has(i))) problems.push(`same_problem: ${JSON.stringify(group)} must be two or more ids from problems.json.`);
   const whole = fs.readFileSync(fileOf(project), 'utf8');
   for (const f of fs.readdirSync(project).filter((n) => /^\.env(\.|$)/.test(n) && !/example|sample|template/.test(n))) for (const l of fs.readFileSync(path.join(project, f), 'utf8').split('\n')) {
     const value = l.match(/^\s*(?:export\s+)?\w+\s*=\s*["']?([^"'\s#]{8,})/)?.[1];

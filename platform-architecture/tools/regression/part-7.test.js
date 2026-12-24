@@ -47,6 +47,7 @@ const ready = () => {
   return dir;
 };
 
+
 test('six files and one page, short, with the problem and where it is', () => {
   const dir = ready();
   const page = make(dir);
@@ -73,4 +74,19 @@ test('without problems looked for there is no page; an idea needs none', () => {
   const dir = project('idea');
   assert.match(make(dir), /Nothing is built yet/);
   assert.ok(!fs.existsSync(path.join(dir, 'zi-architecture', 'current-system-inventory.md')));
+});
+
+test('a problem that breaks the words of the owner comes first, and one found twice is one', () => {
+  const dir = project();
+  prepare(dir);
+  put(dir, 'work/found-1.json', { read: ['pay.js'], not_read: [], problems: [problem('First', 3, 'await charge('), problem('Second', 4, 'db.order.create'), problem('Second again', 4, 'db.order.create')] });
+  toCheck(dir);
+  put(dir, 'work/verdict-1.json', ['P1', 'P2', 'P3'].map((id) => ({ id, verdict: 'confirmed', reason: 'ok', harm: id === 'P1' ? 'high' : 'medium' })));
+  finish(dir);
+  add(dir, { same_problem: [['P2', 'P3']], against_owner: [{ id: 'P3', proof: [{ answer: 'A4', quote: 'words on if_it_is_down' }] }] });
+  const page = make(dir);
+  assert.match(page, /1\. \*\*Second\*\*.*You said: "words on if_it_is_down"\n2\. \*\*First/);
+  assert.doesNotMatch(page, /Second again/);
+  add(dir, { against_owner: [{ id: 'P9', proof: [{ answer: 'A4', quote: 'never said' }] }] });
+  assert.throws(() => make(dir), /no problem P9[\s\S]*does not contain "never said"/);
 });

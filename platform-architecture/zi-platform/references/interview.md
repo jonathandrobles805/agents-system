@@ -30,5 +30,7 @@ You ask, the owner answers, a script keeps the rules. Everything goes into `zi-a
 - **facts**: `{text, proof}`. The code or the owner's own words prove it. A README is not proof of what the code does. What the owner believes about the code is not proof either.
 - **guesses**: `{text, why, status}`. Likely, not proven. `open` means it matters, so ask; `not_asked` means it matters little; `unknown` means asked and nobody knows.
 - **conflicts**: `{text, sides: [{says, proof}, {says, proof}], status, settled_by}`. README against code, the owner against the code, or two answers against each other, such as "addresses are private" and "show them to everyone". Say both sides to the owner and ask. `settled` needs `settled_by`, a proof. When it is only about what the code does today, the code settles it, and the owner is still told.
+- **against_owner**: `[{ "id": "P31", "proof": [{ "answer": "A5", "quote": "never lose an email" }] }]`. Problems from `problems.json` that break something the owner said must never happen, or must work. They go to the top of the page. Only a real break, not everything about the same subject. The most serious first is not your job; the page does that.
+- **same_problem**: `[["P2", "P27"]]`. The same cause, found by two readers. The first one is kept.
 
 Write in the owner's language, short, without technical words the owner did not use.
