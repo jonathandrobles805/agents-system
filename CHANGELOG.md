@@ -5,6 +5,7 @@ All notable changes to the kit. Each entry names the decision or lesson that cau
 ## [0.3.0] - unreleased
 
 ### Added (dashboard: the Project tab)
+- **Every file and folder is on the map, and it is checked on every run.** The disk is listed a second time by another tool; a file that is missing, there twice, or deleted but still in git is named. Each folder says how much of its code the AI has read. Kinds of files the skill does not know are named instead of passed over.
 - **The dashboard shows the open project's own files, not only the kit.** A map from the parts to each file, a folder tree with owners (CODEOWNERS or OWNERS), and the problems found by the zi-platform skill. `GET /api/project` serves one file that the skill writes outside the project (`~/.claude/zi-platform/<name>-<hash>/dashboard.json`), and only for a project this server serves. The other tabs and their style are unchanged.
 
 ### Added (hardening plan Steps 5 and 6, run alongside Step 4b)

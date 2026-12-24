@@ -2,7 +2,7 @@
 // code by scripts, or is a result that was already saved. No AI writes it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
@@ -37,13 +37,19 @@ export function notAnalysed(project, map) {
   const above = new Set(map.files.flatMap((f) => f.path.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
   const known = new Map((map.coverage?.left_out ?? []).map((l) => [l.path, l.why]));
   const out = [];
-  const entries = (dir) => { try { return fs.readdirSync(path.join(project, dir), { withFileTypes: true }); } catch { return []; } };
+  // Another repository that is linked here (a submodule) is an empty folder until someone downloads it.
+  let linked = [];
+  try { linked = [...fs.readFileSync(path.join(project, '.gitmodules'), 'utf8').matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)].map((m) => m[1]); } catch { /* none */ }
+  const locked = new Set();
+  const entries = (dir) => { try { return fs.readdirSync(path.join(project, dir), { withFileTypes: true }); } catch { locked.add(dir); return []; } };
   const inside = (dir) => {
     const list = [];
     const todo = [dir];
     while (todo.length && list.length <= COUNT_AT_MOST) for (const e of entries(todo.pop())) { const p = `${e.parentPath ? path.relative(project, e.parentPath).split(path.sep).join('/') : dir}/${e.name}`; if (e.isDirectory()) todo.push(p); else list.push(p); }
     return list;
   };
+  const noFiles = (p) => out.push({ path: p, role: 'closed', why: locked.has(p) ? 'this computer does not let us open it' : linked.some((l) => l === p || l.startsWith(`${p}/`)) ? 'another repository, linked here and not downloaded' : 'an empty folder', count: 0 });
+  const empties = (dir) => { for (const e of entries(dir)) if (e.isDirectory()) { const p = `${dir}/${e.name}`; if (inside(p).length) empties(p); else noFiles(p); } };
   const walk = (dir) => {
     for (const e of entries(dir)) {
       const p = dir ? `${dir}/${e.name}` : e.name;
@@ -52,14 +58,52 @@ export function notAnalysed(project, map) {
       else {
         const why = p === 'zi-architecture' ? 'old results of this skill, not needed any more' : TOOLS[e.name] ?? (BUILT.test(e.name) ? 'built from the source' : known.get(p) ?? 'git ignores it');
         const list = inside(p);
-        if (!list.length) continue;
+        if (!list.length) { noFiles(p); continue; }
         if (TOOLS[e.name] || list.length > LIST_AT_MOST) out.push({ path: p, role: 'closed', why, count: list.length, ...(list.length > COUNT_AT_MOST ? { more: true } : {}) });
-        else for (const f of list) out.push({ path: f, role: 'outside', why });
+        else { for (const f of list) out.push({ path: f, role: 'outside', why }); empties(p); }
       }
     }
   };
   walk('');
   return out;
+}
+
+// Is everything here, and only once? The disk is listed a second time by another tool (find), and git is asked too. Git
+// alone is not enough: it does not name what the project ignores, nor empty folders. Null: no such tool on this computer.
+export function completeness(project, shown) {
+  const closed = shown.filter((f) => f.role === 'closed').map((f) => f.path);
+  const skip = closed.flatMap((c, i) => [...(i ? ['-o'] : []), '-path', `./${c.replace(/[\\*?[\]]/g, '\\$&')}`]);
+  const list = (...kind) => {
+    const r = spawnSync('find', ['.', ...(skip.length ? ['(', ...skip, ')', '-prune', '-o'] : []), ...kind, '-print0'], { cwd: project, encoding: 'utf8', maxBuffer: 1_000_000_000 });
+    return r.error || r.stdout === null ? null : r.stdout.split('\0').filter((p) => p && p !== '.').map((p) => p.slice(2).normalize('NFC'));
+  };
+  const files = list('!', '-type', 'd');
+  const folders = list('-type', 'd');
+  if (!files || !folders) return null;
+  const count = new Map();
+  for (const f of shown) { const p = f.path.normalize('NFC'); count.set(p, (count.get(p) ?? 0) + 1); }
+  const above = new Set([...count.keys()].flatMap((f) => f.split('/').map((_, i, a) => a.slice(0, i + 1).join('/'))));
+  const git = spawnSync('git', ['-C', project, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 500_000_000 });
+  const tracked = git.status === 0 ? git.stdout.split('\0').filter(Boolean) : [];
+  return {
+    files: files.length, folders: folders.length + closed.length,
+    missing: [...files.filter((f) => !count.has(f)), ...folders.filter((f) => !above.has(f))],
+    twice: [...count].filter(([, n]) => n > 1).map(([f]) => f),
+    deleted: tracked.filter((f) => !above.has(f.normalize('NFC')) && !closed.some((c) => f.startsWith(`${c}/`)) && !fs.existsSync(path.join(project, f))),
+  };
+}
+
+// Kinds of files that need no explaining. Any other kind is named to the owner instead of being passed over.
+const KNOWN = /\.(png|jpe?g|gif|svg|webp|avif|ico|icns|bmp|tiff?|psd|ai|fig|sketch|heic|woff2?|ttf|otf|eot|mp[34]|m4[av]|mov|webm|wav|ogg|pdf|docx?|xlsx?|pptx?|csv|tsv|zip|gz|tgz|tar|7z|jar|css|s[ac]ss|less|styl|html?|xml|xsd|xslt?|json[c5l]?|ya?ml|toml|ini|cfg|conf|config|properties|env|lock|sum|mod|txt|md|mdx|rst|adoc|po|pot|mo|strings|arb|snap|map|patch|diff|log|sh|bash|zsh|fish|bat|cmd|ps1|sql|prisma|graphqls?|gql|proto|ejs|hbs|mustache|pug|njk|liquid|j2|tmpl|tpl|twig|blade|erb|plist|entitlements|pbxproj|xc\w+|storyboard|xib|gradle|pro|keystore|jks|pem|crt|cer|key|pub|wasm|so|dylib|dll|exe|bin|db|sqlite3?|tf|tfvars|hcl|nix|mk|cmake|service|webmanifest|har|http|cast|gitkeep|keep|example|sample|template|dist|local|bak|orig)$/i;
+export function unknownKinds(files) {
+  const kinds = new Map();
+  for (const f of files) {
+    if (roleOf(f) !== 'other' || KNOWN.test(f)) continue;
+    const kind = path.posix.extname(f) || path.posix.basename(f);
+    if (!path.posix.extname(f) && /^(\..+|[A-Z][A-Z_-]+|Dockerfile|Makefile|Procfile|Caddyfile|Jenkinsfile|Brewfile|Vagrantfile|Justfile|justfile)$/.test(kind)) continue;
+    kinds.set(kind, [...(kinds.get(kind) ?? []), f]);
+  }
+  return [...kinds].map(([kind, list]) => ({ kind, n: list.length, files: list })).sort((a, b) => b.n - a.n);
 }
 
 const roleOf = (f) => (TEST.test(f) ? 'test' : /\.config\.\w+$|(^|\/)(package(-lock)?\.json|tsconfig[\w.-]*\.json|\.[\w.-]+|[\w-]+\.lock|pnpm-(lock|workspace)\.yaml)$/.test(f) ? 'settings' : codeLanguage(f) ? 'code' : /\.(mdx?|txt|rst)$/i.test(f) ? 'document' : 'other');
@@ -95,10 +139,10 @@ export function dashboardData(project, map, inventory, screens) {
   const drop = new Set((discover?.same_problem ?? []).flatMap(([, ...rest]) => rest));
   const against = new Map((discover?.against_owner ?? []).map((a) => [a.id, a.proof?.[0]?.quote]));
   const git = (...a) => { try { return execFileSync('git', ['-C', project, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
+  const all = [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))];
   return {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
-    parts, files: [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))],
-    left_out: map.coverage?.left_out ?? [],
+    parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
     problems: (problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })),
     searched: Boolean(problems),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),
@@ -108,6 +152,8 @@ export function dashboardData(project, map, inventory, screens) {
 
 export function writeDashboardData(project, map, inventory, screens) {
   const file = path.join(folderOf(project), 'dashboard.json');
-  fs.writeFileSync(`${file}.new`, JSON.stringify(dashboardData(project, map, inventory, screens)));
+  const data = dashboardData(project, map, inventory, screens);
+  fs.writeFileSync(`${file}.new`, JSON.stringify(data));
   fs.renameSync(`${file}.new`, file);
+  return data;
 }

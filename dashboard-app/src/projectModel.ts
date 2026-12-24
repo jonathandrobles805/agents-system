@@ -8,11 +8,21 @@ export interface PProblem { id: string; title: string; file: string; line: numbe
 export interface PData {
   name: string; root: string; made: string; branch: string | null; commit: string | null;
   parts: PPart[]; files: PFile[]; problems: PProblem[]; searched: boolean;
-  left_out: { path: string; files: number; why: string }[];
   counts: Record<string, { title: string; n: number; status: string }>; screens: number;
+  /** The disk, listed a second time by another tool, against what is shown here. Null: it could not be done on this computer. */
+  check?: { files: number; folders: number; missing: string[]; twice: string[]; deleted: string[] } | null;
+  /** Kinds of files the skill has no name for. */
+  unknown?: { kind: string; n: number; files: string[] }[];
 }
 
-export interface Box { key: string; name: string; note: string; files: number[]; open: boolean; owner: string | null; why?: string }
+/** How much of the code in these files the AI has read, or null when there is no code or nobody has read yet. */
+export function readBy(d: PData, files: number[]): { read: number; of: number } | null {
+  const code = files.filter((i) => d.files[i]!.role === 'code');
+  return d.searched && code.length ? { read: code.filter((i) => d.files[i]!.ai === 'read').length, of: code.length } : null;
+}
+export const readWords = (r: { read: number; of: number }) => (r.read === r.of ? 'all read' : r.read ? `${r.read} of ${r.of}` : 'not read');
+
+export interface Box { key: string; name: string; note: string; files: number[]; open: boolean; owner: string | null; why?: string; quiet?: string }
 export interface Link { from: string; to: string; n: number }
 export interface Level { boxes: Box[]; links: Link[]; outside: { usedBy: number; uses: number } }
 
@@ -35,41 +45,26 @@ export function problemsByFile(d: PData): Map<string, PProblem[]> {
 export const isOutside = (f: PFile) => f.role === 'outside' || f.role === 'closed';
 export const countOf = (d: PData, files: number[]) => files.reduce((n, i) => n + (d.files[i]!.count ?? 1), 0);
 
-/** The folders directly in `dir` that hold nothing but files that were not analysed. Installed packages and hidden folders are left to the Folders view. */
-export function outsideIn(d: PData, dir: string): Map<string, number[]> {
-  const out = new Map<string, number[]>();
-  const mixed = new Set<string>();
-  d.files.forEach((f, i) => {
-    if (dir && !f.path.startsWith(`${dir}/`)) return;
-    const rest = dir ? f.path.slice(dir.length + 1) : f.path;
-    const cut = rest.indexOf('/');
-    const name = cut < 0 ? (f.role === 'closed' ? rest : '') : rest.slice(0, cut);
-    if (!name || name.startsWith('.') || name === 'node_modules') return;
-    if (!isOutside(f)) mixed.add(name); else if (out.has(name)) out.get(name)!.push(i); else out.set(name, [i]);
-  });
-  for (const m of mixed) out.delete(m);
-  return new Map([...out].map(([n, l]) => [dir ? `${dir}/${n}` : n, l]));
-}
+/** The box for the files that lie loose in a folder and are not code: README, settings, tests. */
+export const LOOSE = '\0loose';
 
 const oneOwner = (d: PData, files: number[]) => {
   const who = new Set(files.map((i) => d.files[i]!.owner));
   return who.size === 1 ? [...who][0]! : who.size ? 'several' : null;
 };
 
-/** The folder shown when `dir` is opened: a step where nearly everything is in one folder is skipped (apps/web → apps/web/src). */
+/** The folder shown when `dir` is opened: a step that holds one single folder and nothing else is skipped. */
 export function settle(d: PData, dir: string): string {
   for (;;) {
-    const heads = new Map<string, number>();
-    let all = 0;
-    for (const f of d.files) if (f.role === 'code' && (!dir || f.path.startsWith(`${dir}/`))) {
+    const heads = new Set<string>();
+    for (const f of d.files) if (!dir || f.path.startsWith(`${dir}/`)) {
       const rest = dir ? f.path.slice(dir.length + 1) : f.path;
       const cut = rest.indexOf('/');
-      all += 1;
-      if (cut > 0) heads.set(rest.slice(0, cut), (heads.get(rest.slice(0, cut)) ?? 0) + 1);
+      if (cut < 0) return dir;
+      heads.add(rest.slice(0, cut));
     }
-    const [name, n] = [...heads].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
-    if (!n || n < all * 0.9 || outsideIn(d, dir).size) return dir;
-    dir = dir ? `${dir}/${name}` : name;
+    if (heads.size !== 1) return dir;
+    dir = dir ? `${dir}/${[...heads][0]}` : [...heads][0]!;
   }
 }
 
@@ -97,7 +92,32 @@ export function levelOf(d: PData, dir: string, tests = false): Level {
     const cut = rest.indexOf('/');
     if (cut < 0) put(i, f.path, rest, false); else put(i, `${dir ? `${dir}/` : ''}${rest.slice(0, cut)}`, `${rest.slice(0, cut)}/`, true);
   });
-  for (const [key, files] of outsideIn(d, dir)) boxes.set(key, { key, name: `${key.split('/').pop()}/`, note: '', files, open: true, owner: null, why: d.files[files[0]!]!.why ?? 'not analysed' });
+  // Everything else on the disk has a place too, so nothing is missing without a word: folders without code, folders that
+  // were not analysed, and in one box the loose files of this step.
+  const holds = new Set([...boxes.keys()].flatMap((k) => k.split('/').map((_, n, a) => a.slice(0, n + 1).join('/'))));
+  const rest = new Map<string, number[]>();
+  d.files.forEach((f, i) => {
+    if (at.has(i) || (dir && !f.path.startsWith(`${dir}/`))) return;
+    const bits = f.path.split('/');
+    const folders = f.role === 'closed' ? bits.length : bits.length - 1;
+    let key = `${dir}${LOOSE}`;
+    for (let n = dir ? dir.split('/').length + 1 : 1; n <= folders; n += 1) {
+      const k = bits.slice(0, n).join('/');
+      if (boxes.has(k)) return;
+      if (!holds.has(k)) { key = k; break; }
+    }
+    if (rest.has(key)) rest.get(key)!.push(i); else rest.set(key, [i]);
+  });
+  const NAMES = { code: 'code', test: 'tests', settings: 'settings', document: 'documents', other: 'other files', outside: '', closed: '' };
+  for (const [key, files] of rest) {
+    const loose = key.endsWith(LOOSE);
+    const inside = files.filter((i) => !isOutside(d.files[i]!));
+    const roles = new Map<string, number>();
+    for (const i of inside) roles.set(d.files[i]!.role, (roles.get(d.files[i]!.role) ?? 0) + 1);
+    const most = [...roles].sort((a, b) => b[1] - a[1])[0]?.[0] as PFile['role'] | undefined;
+    const name = loose ? (boxes.size ? 'other files here' : 'files here') : `${dir ? key.slice(dir.length + 1) : key}/`;
+    boxes.set(key, { key, name, note: '', files, open: true, owner: null, ...(loose ? { quiet: 'not code' } : most ? { quiet: NAMES[most] } : { why: d.files[files[0]!]!.why ?? 'not analysed' }) });
+  }
   const links = new Map<string, Link>();
   const outside = { usedBy: 0, uses: 0 };
   d.files.forEach((f, i) => f.uses.forEach((u) => {
@@ -106,7 +126,8 @@ export function levelOf(d: PData, dir: string, tests = false): Level {
     if (a && b) { if (a !== b) { const k = `${a}\0${b}`; const l = links.get(k); if (l) l.n += 1; else links.set(k, { from: a, to: b, n: 1 }); } } else if (a) outside.uses += 1; else if (b) outside.usedBy += 1;
   }));
   for (const b of boxes.values()) {
-    if (b.why) { b.note = plural(countOf(d, b.files), 'file'); continue; }
+    if (b.why) { b.note = b.files.length === 1 && d.files[b.files[0]!]!.count === 0 ? 'empty' : plural(countOf(d, b.files), 'file'); continue; }
+    if (b.quiet) { b.note = `${b.quiet} · ${plural(countOf(d, b.files), 'file')}`; b.owner = oneOwner(d, b.files); continue; }
     const part = !dir && manyParts ? d.parts.find((p) => p.dir === b.key) : null;
     b.owner = part?.owner ?? oneOwner(d, b.files);
     b.note = b.open ? `${part ? `${part.type} · ` : ''}${plural(b.files.length, 'file')}` : b.key === '\0top' ? plural(b.files.length, 'file') : plural(d.files[b.files[0]!]!.lines, 'line');
@@ -142,8 +163,11 @@ export function rowsOf(level: Level): string[][] {
     const middle = (k: string) => { const u = level.links.filter((l) => l.to === k && place.has(l.from)); return u.length ? u.reduce((s, l) => s + place.get(l.from)! * l.n, 0) / u.reduce((s, l) => s + l.n, 0) : 0.5; };
     sorted[r]!.sort((a, b) => middle(a) - middle(b));
   }
-  const alone = level.boxes.filter((b) => !linked.has(b.key)).map((b) => b.key).sort();
-  return alone.length ? [...sorted, alone] : sorted;
+  // Below what is connected: code that nothing here uses, folders without code, folders that were not analysed.
+  const others = level.boxes.filter((b) => !linked.has(b.key));
+  const last = (k: string) => (k.endsWith(LOOSE) ? 2 : k.startsWith('.') ? 1 : 0);
+  const names = (list: Box[]) => list.map((b) => b.key).sort((a, b) => last(a) - last(b) || (a < b ? -1 : 1));
+  return [...sorted, names(others.filter((b) => !b.why && !b.quiet)), names(others.filter((b) => b.quiet)), names(others.filter((b) => b.why))].filter((r) => r.length);
 }
 
 export interface TreeRow { path: string; name: string; depth: number; folder: boolean; files: number[] }

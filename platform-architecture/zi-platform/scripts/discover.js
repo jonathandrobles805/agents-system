@@ -109,7 +109,11 @@ export function go(project, { again = false, more = false } = {}) {
   // The dashboard follows every step: its file is made again each time, from the disk as it is now.
   if (data.path === 'existing') {
     const map = buildMap(project);
-    writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens);
+    const { check: all, unknown } = writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens);
+    if (!all) say('NOTE: this computer has no tool to list the disk a second time, so say "not checked" when the owner asks if every file is there.');
+    else if (all.missing.length || all.twice.length) say(`INCOMPLETE: the dashboard misses ${all.missing.length} and shows ${all.twice.length} twice. Tell the owner, by name: ${[...all.missing, ...all.twice].slice(0, 20).join(', ')}`);
+    else say(`COMPLETE: ${all.files} files and ${all.folders} folders are on the disk, and the dashboard shows each once (listed by two tools).`);
+    if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
   }
 
   // ---------- the owner ----------
