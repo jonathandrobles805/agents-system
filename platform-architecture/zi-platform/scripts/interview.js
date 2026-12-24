@@ -1,5 +1,5 @@
 // What the owner wants, in the owner's own words. Claude asks and writes; this script keeps the rules and the file.
-//   node interview.js start PROJECT existing|idea   begin (writes zi-architecture/discover.json)
+//   node interview.js start PROJECT existing|idea   begin (writes discover.json, see store.js for where)
 //   node interview.js next PROJECT                  what to ask now, three questions at most, with what the code already shows
 //   node interview.js add PROJECT FILE              save one round: { answers, topics, products, wishes, facts, guesses, conflicts }
 //   node interview.js check PROJECT                 is everything answered, proven, and in the right list?
@@ -10,8 +10,8 @@ import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { readHistory } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
+import { folderOf, makeFolder } from './store.js';
 
-export const FOLDER = 'zi-architecture';
 export const TOPICS = {
   main_jobs: 'The main jobs people do with it, and what earns the money',
   users_now_and_in_3_years: 'How many users or orders now, and in 3 years (numbers)',
@@ -23,7 +23,7 @@ export const TOPICS = {
 };
 const LISTS = ['answers', 'products', 'wishes', 'facts', 'guesses', 'conflicts'];
 const same = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-const fileOf = (project) => path.join(project, FOLDER, 'discover.json');
+const fileOf = (project) => path.join(folderOf(project), 'discover.json');
 
 export function read(project) {
   const file = fileOf(project);
@@ -32,9 +32,7 @@ export function read(project) {
 }
 
 function write(project, data) {
-  const dir = path.join(project, FOLDER);
-  fs.mkdirSync(dir, { recursive: true });
-  if (fs.realpathSync(dir) !== path.join(fs.realpathSync(project), FOLDER)) throw new Error(`${FOLDER} points to another place. Nothing was written.`);
+  makeFolder(project);
   const file = fileOf(project);
   fs.writeFileSync(`${file}.new`, `${JSON.stringify(data, null, 2)}\n`);
   fs.renameSync(`${file}.new`, file);
@@ -116,7 +114,7 @@ export function add(project, batch) {
     if (at < 0) data[k].push(x); else data[k][at] = x;
   }
   for (const k of ['against_owner', 'same_problem']) if (batch[k]) data[k] = batch[k];
-  if (batch.sorted === true) data.sorted = true;
+  if (typeof batch.sorted === 'boolean') data.sorted = batch.sorted;
   write(project, data);
   return data;
 }
@@ -171,7 +169,7 @@ export function check(project) {
     if (!['open', 'settled', 'unknown'].includes(c.status)) problems.push(`Conflict "${c.text}": status is open, settled or unknown.`);
     if (c.status === 'settled') proven(`Conflict "${c.text}", how it was settled`, c.settled_by, both);
   }
-  const list = path.join(project, FOLDER, 'problems.json');
+  const list = path.join(folderOf(project), 'problems.json');
   const ids = new Set(fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')).problems.map((p) => p.id) : []);
   for (const a of data.against_owner ?? []) {
     if (!ids.has(a.id)) problems.push(`against_owner: there is no problem ${a.id}.`);

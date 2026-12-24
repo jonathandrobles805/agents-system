@@ -230,6 +230,58 @@
   .dview pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;overflow:auto}
   .dnosum{color:var(--amber)}
 </style>
+<style>
+  /* the Project tab: the open project's own files */
+  #project{display:grid;grid-template-columns:200px minmax(0,1fr) 360px;height:calc(100% - 48px)}
+  #project .insp h3{margin:18px 0 6px}
+  #project .insp p{font-size:13px;margin:6px 0}
+  .plink{background:none;border:0;padding:0;color:var(--text2);text-align:left;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+  .plink:hover{background:none;color:var(--text)}
+  .plink:disabled{opacity:1;color:var(--text);text-decoration:none}
+  .plink.src{font:11px/1.6 var(--mono);word-break:break-all}
+  .pcrumbs{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-bottom:12px}
+  .pcrumbs i{color:var(--muted);font-style:normal;margin-right:8px}
+  .pnote{color:var(--muted);font-size:12px;margin-left:8px}
+  .pcheck{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);margin-left:12px}
+  .pcheck input{margin:0;padding:0}
+  .pmap{display:block;width:100%;height:auto;margin:0 auto}
+  .pmap .edge.pquiet{stroke:var(--edge);opacity:.5}
+  .pmap .popen{font-size:15px}
+  .pbadge rect{fill:var(--panel2);stroke:var(--line2)}
+  .pbadge.high rect{fill:var(--bad-bg);stroke:var(--bad-bd)}.pbadge.medium rect{fill:var(--you-bg);stroke:var(--you-bd)}
+  .node .pbadge text{font:500 11px var(--mono)}
+  .node .pbadge.high text{fill:var(--red)}.node .pbadge.medium text{fill:var(--amber)}
+  .pfoot{font-size:12px;margin-top:12px}
+  .pbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
+  .pbar input{width:260px}
+  .pbar .chip[aria-pressed=true]{background:var(--panel2);color:var(--text)}
+  .ptree{width:100%;border-collapse:collapse;font-size:13px}
+  .ptree th{position:sticky;top:0;z-index:1;background:var(--bg);text-align:left;font-weight:500;font-size:12px;color:var(--muted);padding:6px 10px 6px 6px;border-bottom:1px solid var(--line)}
+  .ptree th.num{font:500 12px var(--sans)}
+  .ptree td{padding:0 10px 0 0;border-bottom:1px solid var(--line);vertical-align:baseline}
+  .ptree tr{cursor:pointer}
+  .ptree tbody tr:hover{background:var(--panel)}
+  .ptree tr.sel{background:var(--panel2)}
+  .ptree .num{text-align:right;font-family:var(--mono);font-size:12px;white-space:nowrap}
+  .ptree td .chip{margin:0}
+  .prow{background:none;border:0;border-radius:4px;padding:3px 6px;text-align:left;color:var(--text2)}
+  .prow:hover{background:none}
+  .prow.dir{color:var(--text);font-weight:500}
+  .pcaret{display:inline-block;width:16px;color:var(--muted)}
+  .pprob td{padding-top:6px;padding-bottom:6px}
+  .pprob .src{min-width:180px}
+  .pagainst{color:var(--amber);font-size:12px;padding:0 6px}
+  .insp .pagainst{padding:0}
+  .pwarn{border:1px solid var(--you-bd);background:var(--you-bg);border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13px}
+  .plist{list-style:none;margin:0;padding:0;font-size:12px}
+  .plist li{padding:2px 0}
+  .insp details.vio summary{cursor:pointer;font-size:13px;font-weight:500}
+  .pbtn{display:inline-block;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);text-decoration:none}
+  .pbtn:hover{background:var(--panel2);border-color:var(--edge)}
+  .pbtn:focus-visible,.plink:focus-visible,.prow:focus-visible{outline:2px solid var(--text2);outline-offset:2px}
+  @media (max-width:1500px){#project{grid-template-columns:150px minmax(0,1fr) 320px}}
+  @media (max-width:900px){#project{grid-template-columns:1fr;height:auto;overflow:auto;position:absolute;inset:48px 0 0}#project .side{border-right:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 14px}#project .side .cap{display:none}#project .vi{width:auto}#project .vp{overflow-x:auto}#project .insp{border-left:0;border-top:1px solid var(--line)}}
+</style>
 </head>
 <body>
 <!-- The static shell: what the original paints before its script runs (register #5, 80a). React replaces it on its first render with the same markup. display:contents keeps #arch and #worktrees sizing against body (#76). -->
@@ -240,6 +292,7 @@
     <button class="tab" role="tab" id="tab-arch" data-tab="arch">Architecture Canvas</button>
     <button class="tab" role="tab" id="tab-worktrees" data-tab="worktrees">Worktrees</button>
     <button class="tab" role="tab" id="tab-board" data-tab="board">Board</button>
+    <button class="tab" role="tab" id="tab-project" data-tab="project">Project</button>
   </nav>
   <span class="grow"></span>
   <select id="projectSel" aria-label="Project" hidden></select>

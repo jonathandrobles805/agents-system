@@ -10,7 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { findScreens } from './screens.js';
-import { check, FOLDER, read, TOPICS } from './interview.js';
+import { check, read, TOPICS } from './interview.js';
+import { folderOf } from './store.js';
 
 const NAMES = {
   main_jobs: 'What people do with it', users_now_and_in_3_years: 'Size, now and in 3 years', must_feel_instant: 'Must feel instant', if_it_is_down: 'If it stops working',
@@ -18,7 +19,7 @@ const NAMES = {
 };
 const DATA = ['discover.json', 'problems.json', 'followed.json', 'catalog-info.yaml', 'work/inventory-check.json'];
 const FILES = ['current-system-inventory.md', 'project-overview.md', 'reference-platforms.md', 'findings.md', 'open-questions.md', 'initial-assessment.md', 'summary.md'];
-const at = (project, name) => path.join(project, FOLDER, name);
+const at = (project, name) => path.join(folderOf(project), name);
 const has = (project, name) => fs.existsSync(at(project, name));
 const json = (project, name) => JSON.parse(fs.readFileSync(at(project, name), 'utf8'));
 const line = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').trim();
@@ -67,6 +68,9 @@ export function make(project) {
     '## What was not read', '', `Read by AI: ${count(found.read.length, 'file')}. ${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} left out, and ${count(found.no_sign, 'file')} showed no sign.`, '', ...found.left_out.map((f) => `- \`${f}\``)].join('\n')
     : ['# Problems', '', 'Nothing is built, so there is nothing to check yet. What could go wrong is in `open-questions.md`.'].join('\n');
 
+  const table = found.problems.length ? ['| # | Problem | Harm | How sure | File |', '|---|---|---|---|---|', ...found.problems.map((p, i) => `| ${i + 1} | ${line(p.title)} | ${p.harm} | ${p.sure} | \`${p.file}:${p.line}\` |`)] : [];
+  if (built && table.length) out['initial-assessment.md'] = out['initial-assessment.md'].replace('No fixes in this phase.\n', `No fixes in this phase.\n\n${table.join('\n')}\n`);
+
   // ---------- the one page ----------
   const things = [];
   if (built) {
@@ -89,7 +93,7 @@ export function make(project) {
     ...(built ? ['## What exists', '', `${things.join(', ')}.${made.length ? ` Seen in the code: ${[...new Set(made)].join(', ')}.` : ''}`, ...(partly.length ? ['', ...partly.map((p) => `- ${p}`)] : []), ''] : ['Nothing is built yet.', '']),
     ...(followed ? [`## One action, followed: ${line(followed.action)}`, '', ...followed.steps.map((s, i) => `${i + 1}. ${line(s.name)} (\`${s.file}:${s.line}\`)`), ...(followed.gaps?.length ? ['', `Not followed: ${followed.gaps.slice(0, 2).map((g) => line(g).replace(/\.$/, '')).join('; ')}`] : []), ''] : []),
     '## What you want', '', ...Object.keys(TOPICS).map((t) => `- **${NAMES[t]}:** ${line(d.topics[t].short)}`), ...(d.wishes.length ? [`- **Wishes, not decided:** ${d.wishes.map((w) => line(w.text)).join('; ')}`] : []), ...(d.products.length ? [`- **You like:** ${d.products.map((p) => line(p.name)).join(', ')}`] : []), '',
-    ...(built ? [`## Biggest problems${found.problems.length > top.length ? ` (${top.length} of ${found.problems.length}, the rest is in initial-assessment.md)` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${p.sure}, \`${p.file}:${p.line}\`)${p.against ? `. You said: "${line(p.against[0].quote)}"` : ''}`) : ['None found in the files that were read.']), ''] : []),
+    ...(built ? [`## Biggest problems${found.problems.length > top.length ? ` (${top.length} of ${found.problems.length})` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${p.sure}, \`${p.file}:${p.line}\`)${p.against ? `. You said: "${line(p.against[0].quote)}"` : ''}`) : ['None found in the files that were read.']), '', ...(found.problems.length > top.length ? ['## All problems, by name and file', '', 'What happens and why is in `initial-assessment.md`.', '', ...table, ''] : [])] : []),
     ...(settled.length ? ['## Where two sides disagreed', '', ...settled.map((c) => `- ${line(c.text)}: ${c.sides.map((s) => line(s.says).replace(/\.$/, '')).join(' / ')}. Settled by ${c.settled_by[0].answer ? 'you' : 'the code'}: ${proof([c.settled_by[0]])}`), ''] : []),
     `## Not known yet${questions.length > TOP + 1 ? ` (${TOP + 1} of ${questions.length}, the rest is in open-questions.md)` : ''}`, '', ...(questions.length ? questions.slice(0, TOP + 1).map((q) => `- ${q}`) : ['Nothing open.']), '',
     ...(built ? ['## Not read', '', `The AI read ${count(found.read.length, 'file')} for problems. ${found.left_out.length ? `${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} not read, so there can be more problems.` : 'No file with a sign of risk was left out. There can still be problems it did not see.'}${found.could_not_read.length ? ` ${count(found.could_not_read.length, 'file')} could not be opened.` : ''}`, ''] : []),

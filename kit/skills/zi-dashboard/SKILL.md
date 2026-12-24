@@ -13,4 +13,6 @@ sleep 1; tail -2 .claude/session/dashboard.log
 ```
 Tell the human the URL (default http://127.0.0.1:8765/). For a static copy that CI can publish: `kit kit_status --repo . --out status.json` next to `index.html`.
 
-Everything on the page is read from files and git; nothing on it is an agent's claim.
+The **Project** tab shows the project's own files: the map, the folders and the problems. Its data comes from `/zi-platform`, which keeps it outside the project, in `~/.claude/zi-platform/`. Without it the tab says what to run.
+
+Everything on the page is read from files and git; nothing on it is an agent's claim, except the problems on the Project tab: an AI found those, a second one checked them, and each shows how sure it is.

@@ -1,14 +1,30 @@
 # The interview: what the owner wants
 
-You ask, the owner answers, a script keeps the rules. Everything goes into `zi-architecture/discover.json`. Change nothing else in the project. In this phase: no fixes, no technology advice, no code, also when the owner asks for it. Say it will be weighed later, and save it as a wish.
+You ask, the owner answers, a script keeps the rules. Everything goes into `discover.json` in the results folder, outside the project. Add nothing to the project. In this phase: no fixes, no technology advice, no code, also when the owner asks for it. Say it will be weighed later, and save it as a wish.
 
 ## The loop
 
 1. Is anything built? Look, or ask. Then `node SKILL_FOLDER/scripts/interview.js start PROJECT existing` (or `idea`).
 2. `interview.js next PROJECT` says what to ask now and what the code already shows.
-3. Ask **at most three questions** in one message. Plain words, one idea in each, easy to answer in one line. Start from what the code shows: "I see payments go through Stripe. What must stay as it is?" Never ask for what the code shows. Do not suggest answers.
+3. Ask **at most three questions** in one message, each **direct**: about one thing in this project, called by the name the owner sees on the screen, answerable in a few words. Give 2 to 4 answers to pick from, and always "something else" and "I don't know". Never ask the topic itself, and never ask for what the code shows. If you have a tool that shows questions with choices (AskUserQuestion), use it, three questions at most.
 4. Save the round in a file and run `interview.js add PROJECT FILE`. Then go to 2, until nothing is left.
 5. Sort what you know, `add` it, and run `interview.js check PROJECT` until it passes.
+
+## Direct questions
+
+Look at the screens and actions of the project first. Turn each topic into a question about them:
+
+| Topic | Too broad | Direct |
+|---|---|---|
+| Main jobs, money | What are the main jobs, what earns money? | "I see Book, Reviews and Chat. Which one do you want people to use most?" and "Where should the money come from: a fee on each booking, a monthly plan, or nothing yet?" |
+| Size | How many users now and in 3 years? | "How many people use it today: nobody yet, under 100, under 10,000, or more?" Then the same for 3 years |
+| Instant | What must feel instant? | "When someone searches for a room, how long may the list take: 1 second, 3 seconds, or is 5 fine?" |
+| If it is down | What happens if it is down? | "If the server stops for an hour, can guests still see the booking they paid for? Must they?" |
+| Private | What data is private? | "You save the email and the address of each user. Who in your team may see them: nobody, only you, or support too?" |
+| Changes | What changes most often? | "What will you change most in the next months: the rooms, the look, or the prices?" |
+| Budget, laws, must stay | Budget, laws, what must stay? | "How much may all servers cost a month: 50, 200 or 1,000 dollars?" "In which countries are your users?" "May the login provider change, or must it stay?" |
+
+These are examples: use the real names of this project. A topic can take two or three direct questions; ask the one that changes the design most first. A picked choice is the owner's answer: save the question with its choices, and the words that were picked. A choice nobody picked is never an answer.
 
 ## One round
 

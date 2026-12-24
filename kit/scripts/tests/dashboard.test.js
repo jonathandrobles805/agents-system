@@ -190,3 +190,34 @@ test('the dashboard watches the lane store, so a stage move refreshes it (harden
   assert.equal(runScript('lane.js', ['start', 'refund-route', '--repo', root]).returncode, 0);
   assert.ok(S.watchedFiles([root]).includes(path.join(root, '.claude', 'session', 'lanes', 'refund-route.json')));
 });
+
+test('the Project tab gets the data of the open project only, and says so when there is none', { timeout: 60000 }, async (t) => {
+  setEnv(t, 'KIT_STATUS_NO_GH', '1');
+  setEnv(t, 'ZI_HOME', tmpPath(t));
+  const { root } = project(t);
+  const file = S.projectDataFile(root);
+  assert.ok(path.relative(root, file).startsWith('..'), 'the data is outside the project');
+  assert.ok(S.watchedFiles([root]).includes(file), 'a new look refreshes the page');
+  // the skill finds the same place with its own copy of the rule
+  const { folderOf } = await import('../../../platform-architecture/zi-platform/scripts/store.js');
+  assert.equal(path.dirname(file), folderOf(root));
+
+  const port = await freePort();
+  const httpd = S.serve([root], port, false, 0.2);
+  await once(httpd, 'listening');
+  try {
+    const url = `http://127.0.0.1:${port}/api/project`;
+    let [code, body] = await get(url);
+    assert.equal(code, 404);
+    assert.match(body.error, /run \/zi-platform/);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"name":"demo","files":[]}');
+    [code, body] = await get(url);
+    assert.deepEqual([code, body.name], [200, 'demo']);
+    [code] = await get(`${url}?project=another`);
+    assert.equal(code, 404, 'a project this server does not serve is never read');
+  } finally {
+    httpd.close();
+    httpd.closeAllConnections?.();
+  }
+});

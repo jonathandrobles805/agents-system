@@ -68,7 +68,7 @@ const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|migrati
 
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
-export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, history = readHistory(project) } = {}) {
+export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, history = readHistory(project), skip = new Set() } = {}) {
   const apis = new Set(inventory.sections.find((s) => s.id === 'apis')?.items?.map((i) => i.file) ?? []);
   const usedBy = new Map();
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved) usedBy.set(i.resolved, (usedBy.get(i.resolved) ?? 0) + 1);
@@ -112,7 +112,9 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (waits && (usedBy.get(f.path) ?? 0) >= 5) { points += 2; why.push('shared code that waits for something'); }
     // What runs on the server for every user matters more than a page or a script that someone starts by hand.
     if (/\.[jt]sx$/.test(f.path) && !receives && !(writes || waits > 2)) points *= 0.5;
-    if (/(^|\/)scripts?\//.test(f.path)) points *= 0.4;
+    if (/(^|\/)(scripts?|tools?|docs?|bench(marks)?|examples?|playground|demo)\/|\.(harness|bench)\.|(^|\/)[^/]*\.config\./.test(f.path)) points *= 0.1;
+    // Small files that make or keep keys hold the whole project. They are never left for later because they are short.
+    else if (/(^|\/)[^/]*(vault|crypt|keyring|mnemonic|secret|sign-?in|session|permission|polic(y|ies)|auth)[^/]*(\/[^/]*)*\.[cm]?[jt]s$/i.test(f.path) && points) points += 8;
     // ---------- how likely a mistake is ----------
     const h = history?.get(f.path);
     let likely = 0;
@@ -131,6 +133,7 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
   const later = [];
   let used = 0;
   for (const s of scored) {
+    if (skip.has(s.file)) continue; // read in an earlier round
     if (s.points && s.chars <= eachAtMost && used + s.chars <= chars) { read.push(s); used += s.chars; } else later.push(s);
   }
   return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), history: Boolean(history), set_aside: setAside, could_not_read: cannot, chars: used };

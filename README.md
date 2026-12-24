@@ -48,9 +48,11 @@ Plants the 19 faults from the spec (unread edit, out-of-spec edit, deleted asser
 
 ## Dashboard
 
-`/zi-dashboard` (or `node ~/.claude/kit/dashboard/server.js --all`) opens a live page with two tabs.
+`/zi-dashboard` (or `node ~/.claude/kit/dashboard/server.js --all`) opens a live page.
 
 **Architecture Canvas** shows the kit and the open project as one map, in five views: *System* (every command, agent, hook, check, script and CI job in layers, with the real edges between them), *Agents* (what each agent may touch, which hooks guard it, where a human pause sits), *Pipeline* (the `/zi-run` stages in order, which agents and commands run in each, and the pauses), *Dependencies* (pick any component and see everything a change to it can break, plus the test files and CI jobs that would run), and *Activity* (the hook event stream, this project's installed hooks against the kit's, and every map violation). Selecting a component opens an inspector with its purpose, its connections with the file and line behind each one, its tests, and its git history, and can link straight to the file on GitHub. The kit is shared; the state shown is per project, never mixed between projects.
+
+**Project** shows the open project's own files, down to each one: *Map* (what uses what, from the parts to the files), *Folders* (every file with its owner, who uses it and its tests) and *Problems* (what `/zi-platform` found, each with its file, harm and how sure it is). Nothing is written into the project: the data is in `~/.claude/zi-platform/`.
 
 **Worktrees** shows every feature's position on the pipeline, what needs you, each lane's criteria, drift, review state, and a button that opens Claude in a lane's worktree.
 

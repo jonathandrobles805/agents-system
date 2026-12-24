@@ -1,8 +1,8 @@
 // From many readers to one list of problems. Claude starts the agents; this script shares out the files, opens every quote,
 // and lets nothing through that a second AI did not check.
-//   node problems.js prepare PROJECT   writes zi-architecture/work/group-N.txt, one for each reader (agents/problem-finder.md -> found-N.json)
+//   node problems.js prepare PROJECT   writes work/group-N.txt, one for each reader (agents/problem-finder.md -> found-N.json)
 //   node problems.js to-check PROJECT  joins found-N.json, writes check-N.json (agents/problem-checker.md -> verdict-N.json)
-//   node problems.js finish PROJECT    writes zi-architecture/problems.json
+//   node problems.js finish PROJECT    writes problems.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,31 +10,42 @@ import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
-import { FOLDER } from './interview.js';
+import { folderOf } from './store.js';
 
 const HARM = ['high', 'medium', 'low'];
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const work = (project) => path.join(project, FOLDER, 'work');
+const work = (project) => path.join(folderOf(project), 'work');
 const numbered = (dir, name) => fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.(json|txt)$`).test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
 const clear = (dir, name) => { for (const f of numbered(dir, name)) fs.rmSync(path.join(dir, f)); };
 
-export function prepare(project) {
+// more: read the files that earlier rounds left out. What was found before stays, with the same ids.
+export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_000 } = {}) {
   const dir = work(project);
   fs.mkdirSync(dir, { recursive: true });
+  const done = path.join(folderOf(project), 'problems.json');
+  const earlier = path.join(dir, 'earlier.json');
+  if (more && !fs.existsSync(done)) throw new Error('The first round is not finished yet: there is no problems.json.');
+  if (more) save(earlier, json(done)); else fs.rmSync(earlier, { force: true });
+  const skip = new Set(more ? json(earlier).read : []);
   for (const n of ['group', 'found', 'check', 'verdict']) clear(dir, n);
+  fs.rmSync(path.join(dir, 'joined.json'), { force: true });
+  fs.rmSync(done, { force: true });
   const map = buildMap(project);
-  const list = readingList(project, map, takeInventory(project, map));
-  const groups = shareOut(list.read, Math.min(6, Math.max(1, Math.ceil(list.chars / 130_000)))).filter((g) => g.length);
+  const list = readingList(project, map, takeInventory(project, map), { chars, skip, ...(more ? { eachAtMost: 400_000 } : {}) });
+  const groups = shareOut(list.read, Math.min(more ? 10 : 6, Math.max(1, Math.ceil(list.chars / 130_000)))).filter((g) => g.length);
   groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
   save(path.join(dir, 'list.json'), { read: list.read.map((f) => f.file), left_out: list.not_read.map((f) => f.file), no_sign: list.no_sign.length, ...list.set_aside, could_not_read: list.could_not_read });
-  return { groups: groups.length, files: list.read.length, left_out: list.not_read.length };
+  const left = list.not_read.reduce((n, f) => n + f.chars, 0);
+  return { groups: groups.length, files: list.read.length, left_out: list.not_read.length, rounds_left: Math.ceil(left / 1_300_000) };
 }
 
 export function toCheck(project) {
   const dir = work(project);
   const all = [];
   const notes = [];
+  const before = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')).problems : [];
+  const first = Math.max(0, ...before.map((p) => Number(p.id.slice(1)))) + 1;
   const guard = loadGuard(project);
   const cache = new Map();
   for (const g of numbered(dir, 'group')) {
@@ -47,8 +58,8 @@ export function toCheck(project) {
     for (const p of r.problems) {
       const wrong = checkCode(project, { label: p.title, evidence: p }, cache, guard);
       if (wrong) notes.push({ dropped: p.title, why: wrong });
-      else if (all.some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === p.title.toLowerCase())) continue;
-      else all.push({ id: `P${all.length + 1}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
+      else if ([...before, ...all].some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === p.title.toLowerCase())) continue;
+      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
     }
   }
   clear(dir, 'check');
@@ -69,12 +80,15 @@ export function finish(project) {
     const v = verdicts.get(p.id);
     return { ...p, harm: HARM.includes(v.harm) ? v.harm : p.harm, sure: SURE[v.verdict], checker_said: v.reason };
   });
+  const old = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { read: [], refused: 0, problems: [] };
+  const fresh = kept.length;
+  kept.push(...old.problems);
   const order = (p) => HARM.indexOf(p.harm) * 3 + Object.values(SURE).indexOf(p.sure);
   kept.sort((a, b) => order(a) - order(b));
   const list = json(path.join(dir, 'list.json'));
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
-  save(path.join(project, FOLDER, 'problems.json'), { read: list.read.filter((f) => !missed.includes(f)), left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read, refused: problems.length - kept.length + notes.filter((n) => n.dropped).length, problems: kept });
-  return { kept: kept.length, refused: problems.length - kept.length };
+  save(path.join(folderOf(project), 'problems.json'), { read: [...old.read, ...list.read.filter((f) => !missed.includes(f))], left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read, refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
+  return { kept: fresh, refused: problems.length - fresh };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

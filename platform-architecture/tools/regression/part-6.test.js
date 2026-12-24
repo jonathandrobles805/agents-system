@@ -1,5 +1,6 @@
 // Layer 4: the interview. Run: node --test tools/regression/part-6.test.js
 import test from 'node:test';
+import './zi_home.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { add, check, next, read, shown, start, TOPICS } from '../../zi-platform/scripts/interview.js';
 import { buildMap } from '../../zi-platform/scripts/inspect_project.js';
+
+import { folderOf } from '../../zi-platform/scripts/store.js';
 
 const make = (kind = 'existing') => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part6-'));

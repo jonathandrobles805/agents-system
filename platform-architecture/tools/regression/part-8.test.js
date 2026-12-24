@@ -1,6 +1,7 @@
 // The one command, from start to approval, with written answers in place of the agents and the owner.
 // Run: node --test tools/regression/part-8.test.js
 import test from 'node:test';
+import './zi_home.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -11,11 +12,13 @@ import { go } from '../../zi-platform/scripts/discover.js';
 import { add, start, TOPICS } from '../../zi-platform/scripts/interview.js';
 import { decide } from '../../zi-platform/scripts/summary.js';
 
+import { folderOf } from '../../zi-platform/scripts/store.js';
+
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SCRIPT = path.join(ROOT, 'zi-platform/scripts/discover.js');
 const copy = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part8-'))); fs.cpSync(path.join(ROOT, 'test-projects/shop-api'), d, { recursive: true }); return d; };
-const put = (d, f, data) => fs.writeFileSync(path.join(d, 'zi-architecture', f), JSON.stringify(data));
-const hashes = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.parentPath.includes('zi-architecture')).map((e) => path.join(e.parentPath, e.name)).sort().map((f) => f + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')).join();
+const put = (d, f, data) => fs.writeFileSync(path.join(folderOf(d), f), JSON.stringify(data));
+const hashes = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name)).sort().map((f) => f + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')).join();
 const answerAll = (d) => {
   const keys = Object.keys(TOPICS);
   for (let i = 0; i < keys.length; i += 3) add(d, { answers: keys.slice(i, i + 3).map((t) => ({ topic: t, question: `${t}?`, answer: `words on ${t}`, clear: true })) });
@@ -28,7 +31,7 @@ test('nothing is read by AI before the owner said yes', () => {
   assert.match(go(d).join('\n'), /something is built[\s\S]*Ask for a yes/);
   const r = spawnSync(process.execPath, [SCRIPT, d, '--start', 'existing'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.ok(!fs.existsSync(path.join(d, 'zi-architecture')));
+  assert.ok(!fs.existsSync(folderOf(d)));
 });
 
 test('from start to approval, and the project is not changed', () => {
@@ -50,8 +53,8 @@ test('from start to approval, and the project is not changed', () => {
   assert.match(page, /One action, followed: Pay[\s\S]*1\. Presses Pay[\s\S]*Charged before saved/);
   assert.match(page, /4 APIs \(and about 5 more that the rules missed\)/);
   assert.equal(guard(d, 'Write', { file_path: path.join(d, 'src/server.js') }), 2, 'read only before the yes');
-  assert.equal(guard(d, 'Write', { file_path: path.join(d, 'zi-architecture/approval.json') }), 2, 'no yes by hand');
-  assert.equal(guard(d, 'Write', { file_path: path.join(d, 'zi-architecture/round.json') }), 0);
+  assert.equal(guard(d, 'Write', { file_path: path.join(folderOf(d), 'approval.json') }), 2, 'no yes by hand');
+  assert.equal(guard(d, 'Write', { file_path: path.join(folderOf(d), 'round.json') }), 0);
   decide(d, { yes: false, note: 'wrong budget' });
   assert.match(go(d).join('\n'), /said no before: wrong budget/);
   decide(d, { yes: true, by: 'Ana', said: 'yes' });
@@ -78,4 +81,18 @@ test('an idea goes straight to the questions', () => {
   answerAll(d);
   add(d, { sorted: true });
   assert.match(go(d).join('\n'), /Nothing is built yet/);
+});
+
+test('nothing is added to the project; results of the first version are copied out, and the old folder stays', () => {
+  const d = copy();
+  const before = hashes(d);
+  start(d, 'existing', 'yes');
+  go(d);
+  assert.equal(hashes(d), before);
+  const e = copy();
+  fs.mkdirSync(path.join(e, 'zi-architecture/work'), { recursive: true });
+  fs.cpSync(folderOf(d), path.join(e, 'zi-architecture'), { recursive: true });
+  assert.match(go(e).join('\n'), /MOVED[\s\S]*Ask the owner before you delete it/);
+  assert.ok(fs.existsSync(path.join(folderOf(e), 'discover.json')) && fs.existsSync(path.join(e, 'zi-architecture/discover.json')));
+  assert.doesNotMatch(go(e).join('\n'), /MOVED/);
 });

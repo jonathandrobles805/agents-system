@@ -16,7 +16,7 @@ const STATE = 'zi-platform/state';
 // Backstage allows letters, digits, - _ . and 63 characters.
 const clean = (name) => name.replace(/^@/, '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^[-_.]+/, '').slice(0, 63).replace(/[-_.]+$/, '') || 'part';
 
-function partsOf(project, map) {
+export function partsOf(project, map) {
   const code = map.files.filter((f) => codeLanguage(f.path) && !TEST.test(f.path));
   const dirs = [...new Set(map.files.filter((f) => PACKAGE_FILE.test(f.path) && !/(^|\/)(node_modules|examples?|fixtures?|templates?|tests?|__tests__)\//.test(f.path)).map((f) => posix.dirname(f.path)))]
     .filter((d) => d !== '.').sort((a, b) => b.length - a.length);
@@ -94,7 +94,7 @@ const scalar = (block, key) => {
   if (raw.startsWith('"')) try { return JSON.parse(raw); } catch { return raw; }
   return raw.replace(/^'(.*)'$/, '$1').replace(/\s+#.*$/, '');
 };
-const readBlocks = (file) => file.split(/^---[ \t]*$/m).map((b) => b.replace(/^(\s*#[^\n]*\n)+/, '').trim()).filter(Boolean).map((block) => {
+export const readBlocks = (file) => file.split(/^---[ \t]*$/m).map((b) => b.replace(/^(\s*#[^\n]*\n)+/, '').trim()).filter(Boolean).map((block) => {
   const spec = block.slice(block.search(/^spec:/m)).split(/^ {2}definition:/m)[0];
   return { block, kind: block.match(/^kind:\s*(\w+)/m)?.[1], name: scalar(block, 'name'), from: scalar(block, FROM), state: scalar(block, STATE), owner: scalar(spec, 'owner'), lifecycle: scalar(spec, 'lifecycle') };
 });

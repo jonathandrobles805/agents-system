@@ -21,13 +21,15 @@ Understand the project and what the owner wants first; design second; choose tec
 node ${CLAUDE_SKILL_DIR}/scripts/discover.js PROJECT
 ```
 
-Run it, do what it says, and run it again, until it says DONE. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place in `zi-architecture/`, so a new session goes on where the last one stopped.
+With `--more` it reads the files that were left out and adds what it finds. With `--again` it looks at changed code again.
+
+Run it, do what it says, and run it again, until it says DONE. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place, so a new session goes on where the last one stopped.
 
 When it lists agents, start them side by side in the background, each fresh, with exactly the instructions file, input and output it names. Ask the owner the questions while they work. Run the command again after each round of answers and when agents finish.
 
 ## Rules
 
-1. **Change nothing outside `zi-architecture/`.** No fixes, no technology advice, no application code in this phase, also when the owner asks. Save it as a wish. The project's own `architecture/` folder is read, never written.
+1. **Add nothing to the project and change nothing in it.** All results are kept outside it, in `~/.claude/zi-platform/`. Your own temporary files go in the `work` folder there. No fixes, no technology advice, no application code in this phase, also when the owner asks. Save it as a wish. The project's own `architecture/` folder is read, never written.
 2. **Only the owner approves.** Run `summary.js approve` only after the owner typed yes in the chat, with those words in `--said`.
 3. **No claim without proof**: a file, line and exact quote, or the owner's own words. The scripts open each one.
 4. **The writer never checks its own work.** Reading, following and checking are done by the agents the command names, not by you.
@@ -36,9 +38,9 @@ When it lists agents, start them side by side in the background, each fresh, wit
 
 ## What the owner sees
 
-Plain words, short messages, three questions at most. First what was found in one or two sentences, with the picture; then the questions; then the one page with yes or no. No talk about scripts, agents or files unless asked.
+Plain words, short messages, three direct questions at most, about things in this project, with choices to pick from. First what was found in one or two sentences, and where to see it: `/zi-dashboard`, tab **Project** (map, folders and problems, down to each file); then the questions; then the one page with yes or no. No talk about scripts, agents or files unless asked.
 
-In `zi-architecture/`: `summary.md` (the page), `picture.html`, `catalog-info.yaml` (the parts, in Backstage's format; owners stay "unknown" until the owner says who), and the details: `current-system-inventory.md`, `project-overview.md`, `reference-platforms.md`, `findings.md`, `open-questions.md`, `initial-assessment.md`.
+In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.yaml` (the parts, in Backstage's format; owners stay "unknown" until the owner says who), and the details behind them.
 
 ## Files
 

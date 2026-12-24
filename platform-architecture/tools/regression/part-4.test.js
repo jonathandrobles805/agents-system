@@ -67,3 +67,14 @@ test('the history is read from git: repairs are counted, a change of everything 
   assert.equal(h.get('src/color.ts').repairs, 10);
   fs.rmSync(path.join(dir, '.git'), { recursive: true });
 });
+
+test('a short file that keeps keys is read before a long script', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part4-'));
+  const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
+  put('package.json', '{}');
+  put('src/safe/key-secret.ts', 'export async function open(k: CryptoKey) { return crypto.subtle.decrypt("AES", k, b); }');
+  put('scripts/clean-up.mjs', 'const secret = 1, encrypt = 2, decrypt = 3, password = 4, session = 5;\nawait db.user.delete({}); await db.user.update({}); await fetch("x");\n'.repeat(40));
+  const m = buildMap(d);
+  const r = readingList(d, m, takeInventory(d, m));
+  assert.equal(r.read[0].file, 'src/safe/key-secret.ts');
+});

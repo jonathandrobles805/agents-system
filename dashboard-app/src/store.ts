@@ -90,7 +90,7 @@ export const statesOf = (s: Snap): Map<string, NodeState> =>
   (s.arch && s.V && s.idx ? s.V.nodeStates(s.arch.manifest, s.idx, { git: s.arch.git, overlay: overlayOf(s), lastEventAt: s.lastEventAt, now: s.now }) : new Map());
 
 // ------------------------------------------------------------------------------------------------ data (index.html:243-280)
-async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json() as Promise<T>;
@@ -133,10 +133,11 @@ async function seedEvents() {
 // ------------------------------------------------------------------------------------------------ routing (index.html:287-300)
 function parseHash() {
   const [, tab, view, id] = location.hash.split('/');
+  if (tab === 'project') return { tab: 'project', view: 'system', id: null };
   return { tab: tab === 'worktrees' ? 'worktrees' : tab === 'board' ? 'board' : 'arch', view: VIEWS.some((v) => v[0] === view) ? view : 'system', id: id ? decodeURIComponent(id) : null };
 }
 function go({ tab = S.tab, view = S.view, id = S.selected }: { tab?: string; view?: string; id?: string | null } = {}) {
-  const h = tab === 'worktrees' ? '#/worktrees' : tab === 'board' ? '#/board' : `#/arch/${view}${id ? '/' + encodeURIComponent(id) : ''}`;
+  const h = tab === 'worktrees' ? '#/worktrees' : tab === 'board' ? '#/board' : tab === 'project' ? '#/project' : `#/arch/${view}${id ? '/' + encodeURIComponent(id) : ''}`;
   if (location.hash === h) render(); else location.hash = h;
 }
 export function onHashChange() {
@@ -203,7 +204,7 @@ function renderBoard() {
 }
 function render() {
   renderChrome();
-  if (S.tab === 'arch') renderArch(); else if (S.tab === 'board') renderBoard(); else renderWorktrees();
+  if (S.tab === 'arch') renderArch(); else if (S.tab === 'board') renderBoard(); else if (S.tab === 'worktrees') renderWorktrees(); // the Project tab keeps its own state (Project.tsx)
 }
 
 async function loadHistory(id: string) {

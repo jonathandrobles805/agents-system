@@ -14,11 +14,13 @@
  *   GET  /api/workflows         every route's stages, stage agents and human stages (kit/workflows/*.json)
  *   GET  /api/lane-files/<slug>?project=NAME             the lane's own files that exist: path, size, verdict
  *   GET  /api/lane-file/<slug>?project=NAME&path=REL     one of them, read-only; any other path is refused (403)
+ *   GET  /api/project?project=NAME   the project's own files, parts and problems (dashboard.json of the zi-platform skill)
  *   GET  /api/stream            Server-Sent Events: {"type":"status"} on any change, {"type":"architecture"} when the kit's files change, {"type":"event","lane":slug} per new event line
  *   POST /api/open/<slug>?project=NAME     open a terminal running `claude` in the lane worktree (localhost only)
  *
  * Everything shown is read from files and git. The server never asks an agent anything.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -54,6 +56,7 @@ export const DOC = [
   '  GET  /api/workflows         every route\'s stages, stage agents and human stages (kit/workflows/*.json)',
   '  GET  /api/lane-files/<slug>?project=NAME             the lane\'s own files that exist: path, size, verdict',
   '  GET  /api/lane-file/<slug>?project=NAME&path=REL     one of them, read-only; any other path is refused (403)',
+  '  GET  /api/project?project=NAME   the project\'s own files, parts and problems (dashboard.json of the zi-platform skill)',
   '  GET  /api/stream            Server-Sent Events: {"type":"status"} on any change, {"type":"architecture"} when the kit\'s files change, {"type":"event","lane":slug} per new event line',
   '  POST /api/open/<slug>?project=NAME     open a terminal running `claude` in the lane worktree (localhost only)',
   '',
@@ -108,6 +111,22 @@ function listDir(dir, keep) {
   return names.filter(keep).sort(byName).map((n) => path.join(dir, n));
 }
 
+/**
+ * Where the zi-platform skill keeps its results for a project: outside the project, in
+ * ~/.claude/zi-platform/<name>-<hash of the real path>/. The same rule as folderOf in zi-platform/scripts/store.js.
+ */
+export function projectDataFile(root) {
+  let real = root;
+  try {
+    real = fs.realpathSync(root);
+  } catch {
+    // a project that is gone has no data either
+  }
+  const home = process.env.ZI_HOME || path.join(os.homedir(), '.claude', 'zi-platform');
+  const id = crypto.createHash('sha256').update(real).digest('hex').slice(0, 8);
+  return path.join(home, `${path.basename(real).replace(/[^\w.-]+/g, '-')}-${id}`, 'dashboard.json');
+}
+
 export function watchedFiles(repos) {
   const files = [];
   for (const r of repos) {
@@ -118,6 +137,7 @@ export function watchedFiles(repos) {
     if (K.isDir(research)) files.push(...listDir(research, (n) => n.endsWith('.md')));
     // the lane store: lane.js advance writes each lane's stage there, and kit_status reads it
     files.push(...listDir(L.storeDir(r), (n) => n.endsWith('.json')));
+    files.push(projectDataFile(r));
     const kit = K.loadKitJson(r);
     const lanes = kit.lanes ?? {};
     for (const [slug, info] of Object.entries(lanes)) {
@@ -599,6 +619,16 @@ async function doGet(state, req, res, u, q) {
   if (u.path === '/api/workflows') {
     if (!originAllowed(req)) return sendJson(res, 403, { error: 'cross-site request refused: Origin is not this server' });
     return sendJson(res, 200, workflows(KIT_DIR));
+  }
+  if (u.path === '/api/project') {
+    if (!originAllowed(req)) return sendJson(res, 403, { error: 'cross-site request refused: Origin is not this server' });
+    const proj = state.project(firstParam(q, 'project'));
+    if (!proj) return sendJson(res, 404, { error: 'project not found' });
+    try {
+      return sendJson(res, 200, JSON.parse(fs.readFileSync(projectDataFile(proj.root), 'utf8')));
+    } catch {
+      return sendJson(res, 404, { error: 'no data yet: run /zi-platform in this project' });
+    }
   }
   if (u.path === '/api/architecture') {
     return sendJson(res, 200, await architecture(state));
