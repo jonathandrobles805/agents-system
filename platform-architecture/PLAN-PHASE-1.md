@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** 1.1 to 1.4 done; 2.x, 3.x, 4.x and 6.x done; next is 7.1, the owner's project. Layer 5 is built before layers 2 to 4, as agreed with the owner. Nothing private is written in this file; results on the owner's project go in `PRIVATE-log.md`, which stays out of every repository.
+**Now:** 23 Dec, night. The owner asked for a dashboard before going on with his project: the kit's dashboard has a new Project tab (map, folders, problems, down to each file). Results are kept outside the project, in `~/.claude/zi-platform/`; nothing is added to it. Next: the owner looks at it, then the views Overview, Dependencies, Flow and Documents (arc42), then 7.1. Nothing private is written in this file; results on the owner's project stay out of every repository.
 
 ## The design
 | Layer | Job | With |

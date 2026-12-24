@@ -87,7 +87,7 @@ export function levelOf(d: PData, dir: string, tests = false): Level {
   for (const b of boxes.values()) {
     const part = !dir && manyParts ? d.parts.find((p) => p.dir === b.key) : null;
     b.owner = part?.owner ?? oneOwner(d, b.files);
-    b.note = b.open ? `${part ? `${part.type} · ` : ''}${plural(b.files.length, 'code file')}` : b.key === '\0top' ? plural(b.files.length, 'file') : plural(d.files[b.files[0]!]!.lines, 'line');
+    b.note = b.open ? `${part ? `${part.type} · ` : ''}${plural(b.files.length, 'file')}` : b.key === '\0top' ? plural(b.files.length, 'file') : plural(d.files[b.files[0]!]!.lines, 'line');
   }
   return { boxes: [...boxes.values()], links: [...links.values()].sort((a, b) => b.n - a.n), outside };
 }

@@ -102,7 +102,7 @@ function MapView({ c }: { c: Ctx }) {
         })}
       </svg>
       <p className="muted pfoot">
-        {p.sel && place.has(p.sel) ? 'White lines: what it uses. Amber lines: what uses it. Click the empty space to see everything again.' : visible.length > MAX_LINKS ? `The ${MAX_LINKS} strongest of ${visible.length} connections are drawn. Click a box to see all of its own.` : `${plural(visible.length, 'connection')}. A number is how many problems are inside; red means one of them does serious harm.`}
+        {p.sel && place.has(p.sel) ? 'White lines: what it uses. Amber lines: what uses it. Click the empty space to see everything again.' : visible.length > MAX_LINKS ? `The ${MAX_LINKS} strongest of ${visible.length} connections are drawn. Click a box to see all of its own.` : `${plural(visible.length, 'connection')}${tests ? '' : '; only code is counted here, no tests or documents'}. A number is how many problems are inside; red means one of them does serious harm.`}
         {heavy ? <> Only {MAX_FILES} of {level.boxes.length} boxes are drawn. <button className="plink" onClick={() => setAll(true)}>Draw all</button></> : null}
       </p>
     </>
