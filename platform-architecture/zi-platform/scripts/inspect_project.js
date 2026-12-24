@@ -63,6 +63,7 @@ function whyLeftOut(dir, name, depth, siblings) {
   const full = path.join(dir, name);
   // A project can have its own architecture/ folder. It is the skill's only when it holds a file or folder the skill makes.
   if (name === 'architecture' && depth === 0) return SKILL_OUTPUT.some((f) => fs.existsSync(path.join(full, f))) ? 'the output of this skill' : null;
+  if (name === 'zi-architecture' && depth === 0) return 'the output of this skill';
   if (depth === 0 && name === '.claude') return 'settings of the Claude tool, and copies of the project it works in (worktrees)';
   if (depth === 0 && ROOT_SKIP.has(name)) return `${name} at the top of a project holds built files or the files of a tool, not source`;
   if (BUILT.has(name) && siblings.has('package.json')) return 'built files, made from the source';

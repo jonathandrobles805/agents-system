@@ -49,7 +49,7 @@ function* evidenceIn(value, label) {
 }
 
 // Lines gitleaks flagged and files the map refused to read (minified, binary, too large, .env) are not citable.
-function loadGuard(project) {
+export function loadGuard(project) {
   const file = path.join(project, 'architecture', 'map.json');
   if (!fs.existsSync(file)) return { withheld: new Set(), notRead: new Map() };
   try {
@@ -63,12 +63,12 @@ function loadGuard(project) {
   }
 }
 
-function checkCode(project, { label, evidence }, cache, guard) {
+export function checkCode(project, { label, evidence }, cache, guard) {
   const raw = String(evidence.file ?? '');
   if (path.isAbsolute(raw) || raw.split(/[\\/]/).includes('..')) return `${label}: ${raw} is outside the project.`;
   // "./architecture/x" and "architecture//x" name the same folder as "architecture/x".
   const file = path.posix.normalize(raw.replaceAll('\\', '/'));
-  if (file === 'architecture' || file.startsWith('architecture/')) return `${label}: cites ${raw}, which the skill wrote. Cite the project's own code.`;
+  if (/^(zi-)?architecture$/.test(file) || file.startsWith('zi-architecture/') || file.startsWith('architecture/')) return `${label}: cites ${raw}, which the skill wrote. Cite the project's own code.`;
   if (isEnvFile(file) && !isEnvTemplate(file)) return `${label}: cites ${raw}. Never quote a .env file; cite the code that reads the variable instead. (A template such as .env.example may be quoted: it is committed documentation.)`;
   if (guard.notRead.has(file)) return `${label}: cites ${raw}, which is not citable (${guard.notRead.get(file)}).`;
   if (guard.withheld.has(`${file}:${evidence.line}`)) return `${label}: cites ${raw}:${evidence.line}, which holds a secret and is withheld. Cite the code that reads the value instead.`;
