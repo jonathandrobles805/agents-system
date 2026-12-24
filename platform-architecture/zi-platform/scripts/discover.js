@@ -17,9 +17,9 @@ import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
 import { finish, prepare, toCheck } from './problems.js';
 import { make, status } from './summary.js';
-import { folderOf, makeFolder, moveIn } from './store.js';
+import { folderOf, home, makeFolder, moveIn } from './store.js';
 import { writeDashboardData } from './dashboard_data.js';
-import { choice, ready } from './connections.js';
+import { askFor, ready } from './connections.js';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const at = (project, ...p) => path.join(folderOf(project), ...p);
@@ -64,6 +64,12 @@ export function go(project, { again = false, more = false } = {}) {
   const say = (...lines) => out.push(...lines);
   const old = moveIn(project);
   if (old) say(`MOVED: the results of the first version were copied from ${old} to ${at(project)}. The old folder is not needed any more. Ask the owner before you delete it.`);
+  // The outside tool comes first: a map made without it has fewer links.
+  const tool = (why) => `TOOL. ${why}. Ask the owner in plain words: may it be installed? It is a free, open tool that makes the links between files exact. About 40 MB, once for all projects, in ${home()}/tools on this computer, never in a project; it sends nothing anywhere. Yes: node ${SKILL}/scripts/connections.js install --said "THEIR WORDS". No: node ${SKILL}/scripts/connections.js no --said "THEIR WORDS". Then run this command again.`;
+  if (fs.existsSync(at(project, 'discover.json')) && read(project).path === 'existing') {
+    const why = askFor(buildMap(project).files.map((f) => f.path));
+    if (why) { say(tool(why), 'STOP here until the owner has answered. Do not answer for the owner.'); return out; }
+  }
   if (more) {
     if (!fs.existsSync(at(project, 'problems.json'))) say('NOTE: the first round of readers is not finished, so there is nothing to add to yet. Go on below, then use --more.');
     else if (!json(at(project, 'problems.json')).left_out.length) say('NOTE: every file with a sign of risk was read already.');
@@ -74,9 +80,12 @@ export function go(project, { again = false, more = false } = {}) {
     }
   }
   if (!fs.existsSync(at(project, 'discover.json'))) {
-    const n = buildMap(project).files.filter((f) => codeLanguage(f.path)).length;
+    const files = buildMap(project).files.map((f) => f.path);
+    const n = files.filter((f) => codeLanguage(f)).length;
+    const why = askFor(files);
     say(`NEW. ${n ? `${n} code files are here, so something is built.` : 'No code files are here. Ask the owner: is anything built, or is it only an idea?'}`);
     if (n) say('Tell the owner in one or two sentences: the AI reads the files that matter most, and those are sent to Anthropic. Nothing is added to the project and nothing in it is changed; the results are kept in ~/.claude/zi-platform/, on this computer. Ask for a yes.', `After the yes: node ${SKILL}/scripts/discover.js PROJECT --start existing --said "THEIR WORDS"`);
+    if (n && why) say(`${tool(why)} Ask this in the same message.`);
     if (!n) say(`Only an idea: node ${SKILL}/scripts/discover.js PROJECT --start idea`);
     return out;
   }
@@ -86,7 +95,7 @@ export function go(project, { again = false, more = false } = {}) {
   if (data.path === 'existing') {
     if (again || !fs.existsSync(at(project, 'look.json'))) {
       const l = look(project);
-      say(`LOOKED at every file. For the owner: /zi-dashboard, tab Project, shows every file and what uses what (without the kit: ${at(project, 'picture.html')}). ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
+      say(`LOOKED at every file. Open the dashboard for the owner now: node ${SKILL}/scripts/open_dashboard.js ${project}. It shows every file and what uses what. ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${SKILL}/scripts/follow.js ${project} NAME` : 'SCIP is not installed: leave the command in step 2 out';
@@ -117,7 +126,7 @@ export function go(project, { again = false, more = false } = {}) {
     else say(`COMPLETE: ${all.files} files and ${all.folders} folders are on the disk, and the dashboard shows each once (listed by two tools).`);
     if (links.scip?.startsWith('failed')) say(`NOTE: SCIP could not read this project (${links.scip.slice(8)}). The links come from our own script only: tell the owner.`);
     else if (links.scip) say(`LINKS: ${links.imports} imports; ${links.confirmed} of the ${links.compared} that SCIP can see too are confirmed by it, and it found ${links.also} more behind index files and objects.${links.not_read.length ? ` SCIP could not read ${links.not_read.length} files: ${links.not_read.slice(0, 5).join(', ')}` : ''}`);
-    else if (choice() === null && map.files.some((f) => /\.[cm]?[jt]sx?$/.test(f.path))) say(`TOOL. Ask the owner once, in plain words: may SCIP be installed? It is a free, open tool that makes the links between files exact. About 40 MB, once, in ~/.claude/zi-platform/tools on this computer, never in a project; it sends nothing anywhere. Yes: node ${SKILL}/scripts/connections.js install --said "THEIR WORDS". No: node ${SKILL}/scripts/connections.js no --said "THEIR WORDS". Everything else goes on without it.`);
+    else if (!ready()) say('LINKS: read from the import lines only, without SCIP. Say that links behind an index file can be missing, and that SCIP can still be installed.');
     if (links.nowhere.length) say(`NOWHERE: ${links.nowhere.length} imports lead to files that are not in the project. They can be parts not moved here yet, files made by a build, or mistakes. Tell the owner how many and the main ones: ${links.nowhere.slice(0, 8).map((n) => `${n.to} (${n.file}:${n.line})`).join('; ')}`);
     if (Object.keys(links.unread).length) say(`LINKS NOT READ for: ${Object.entries(links.unread).map(([k, n]) => `${k} (${n} files)`).join(', ')}. The dashboard shows these files without arrows; say so.`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
@@ -147,6 +156,7 @@ export function go(project, { again = false, more = false } = {}) {
   if (before.startsWith('approved')) { say(`DONE: ${before}. Phase 1 is finished. The next phases are not built yet: say so and stop.`); return out; }
   const page = make(project);
   if (before.startsWith('not approved:')) say(`The owner said no before: ${before.slice(14)}. Check that this page answers it.`);
+  say('', `DASHBOARD: node ${SKILL}/scripts/open_dashboard.js ${project} gives its address, and opens it when it is not open yet. Name the address with the page.`);
   say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${SKILL}/scripts/discover.js PROJECT --more reads files that were left out. Offer it, and say how many are left.`] : []), `- yes: node ${SKILL}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${SKILL}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
   return out;
 }

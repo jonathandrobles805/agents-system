@@ -63,8 +63,8 @@ export const DOC = [
   'Everything shown is read from files and git. The server never asks an agent anything.',
 ].join('\n');
 
-const USAGE = 'usage: server.js [-h] [--repo REPO] [--all] [--port PORT] [--no-open]';
-const OPTIONS_HELP = 'options:\n  -h, --help   show this help message and exit\n  --repo REPO\n  --all\n  --port PORT\n  --no-open';
+const USAGE = 'usage: server.js [-h] [--repo REPO] [--all] [--port PORT] [--view VIEW] [--no-open]';
+const OPTIONS_HELP = 'options:\n  -h, --help   show this help message and exit\n  --repo REPO\n  --all\n  --port PORT  the first free one from 8765 on when left out\n  --view VIEW  the page to open, such as project\n  --no-open';
 
 // ---------------------------------------------------------------------------------------------- state
 
@@ -751,8 +751,9 @@ export function main(argv) {
   ap.usage = () => USAGE;
   ap.addArgument('--repo', { action: 'append', default: [] });
   ap.addArgument('--all', { action: 'store_true' });
-  ap.addArgument('--port', { type: Number, default: 8765 });
+  ap.addArgument('--port', { type: Number, default: null });
   ap.addArgument('--no-open', { action: 'store_true' });
+  ap.addArgument('--view', { default: null });
   const a = ap.parseArgs(argv);
   let repos = a.repo.map((r) => K.realResolve(expandUser(r)));
   if (a.all || repos.length === 0) {
@@ -767,10 +768,18 @@ export function main(argv) {
     process.stderr.write('no projects: pass --repo PATH or register projects in ~/.claude/kit-projects.json (bootstrap does this)\n');
     return 1;
   }
-  const httpd = serve(repos, a.port, !a.no_open);
-  httpd.on('listening', () => process.stdout.write(`agent-kit dashboard: http://127.0.0.1:${a.port}/  (${repos.length} project(s))\n`));
+  // A port that was asked for is used or refused. Without one, the first free port from 8765 on is taken.
+  let port = a.port ?? 8765;
+  const last = a.port === null ? port + 50 : port;
+  const httpd = serve(repos, port);
+  httpd.on('listening', () => {
+    process.stdout.write(`agent-kit dashboard: http://127.0.0.1:${port}/  (${repos.length} project(s))\n`);
+    if (!a.no_open) openBrowserTab(`http://127.0.0.1:${port}/${a.view ? `#/${a.view}` : ''}`);
+  });
   httpd.on('error', (err) => {
-    process.stderr.write(`agent-kit dashboard: cannot listen on 127.0.0.1:${a.port} (${err.code ?? err.message})\n`);
+    if (err.code === 'EADDRINUSE' && port < last) { port += 1; httpd.listen(port, '127.0.0.1'); return; }
+    process.stderr.write(`agent-kit dashboard: cannot listen on 127.0.0.1:${port} (${err.code ?? err.message})\n`);
+    httpd.close();
     process.exitCode = 1;
   });
   process.on('SIGINT', () => httpd.close()); // Ctrl-C ends the server; exit code stays 0, like Python's KeyboardInterrupt handling

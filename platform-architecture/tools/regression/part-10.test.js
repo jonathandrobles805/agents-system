@@ -55,3 +55,33 @@ test('SCIP reads every file: beside a broken tsconfig, outside any tsconfig, tes
   assert.deepEqual(j.also.map((l) => `${l.from} > ${l.to}`).sort(), ['app/src/page.ts > app/src/shop/price.ts', 'app/src/tests/page.test.ts > app/src/shop/price.ts', 'tool/run.js > ui/src/button.ts']);
   assert.deepEqual(fs.readdirSync(d, { recursive: true }).sort(), before);
 });
+
+test('without SCIP the command stops and asks before the first look; only a no lets it go on; an old version is asked about too', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part10-home-'));
+  const d = make({ 'package.json': '{}', 'a.ts': 'export const a = 1;' });
+  const env = { ...process.env, ZI_HOME: home, ZI_SCIP: '' };
+  const discover = (...more) => spawnSync(process.execPath, [new URL('../../zi-platform/scripts/discover.js', import.meta.url).pathname, d, ...more], { encoding: 'utf8', env }).stdout;
+  assert.match(discover(), /TOOL\. SCIP is not installed/);
+  const first = discover('--start', 'existing', '--said', 'yes');
+  assert.match(first, /^TOOL\. SCIP is not installed[\s\S]*STOP here/);
+  assert.doesNotMatch(first, /LOOKED/);
+  const at = path.join(home, 'tools/node_modules/@sourcegraph/scip-typescript');
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, 'package.json'), '{"version":"0.1.0"}');
+  assert.match(discover(), /TOOL\. SCIP is outdated: 0\.1\.0/);
+  fs.rmSync(path.join(home, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'tools-choice.json'), '{"answer":"yes"}');
+  assert.match(discover(), /allowed before, but it is missing/);
+  spawnSync(process.execPath, [COMMAND, 'no', '--said', 'no'], { env });
+  const after = discover();
+  assert.match(after, /LOOKED[\s\S]*without SCIP/);
+  assert.doesNotMatch(after, /TOOL/);
+});
+
+test('an install that fails says so and leaves nothing that looks installed', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part10-home-'));
+  const r = spawnSync(process.execPath, [COMMAND, 'install', '--said', 'yes'], { encoding: 'utf8', env: { ...process.env, ZI_HOME: home, ZI_SCIP: '', PATH: '/nowhere' } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /NOT INSTALLED[\s\S]*npm was not found/);
+  assert.equal(fs.existsSync(path.join(home, 'tools/node_modules')), false);
+});

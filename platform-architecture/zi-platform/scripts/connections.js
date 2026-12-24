@@ -1,6 +1,6 @@
 // connections.js: which file uses which, exactly, with SCIP next to our own reading of the imports.
 //   node connections.js install --said "WORDS"     installs SCIP in ~/.claude/zi-platform/tools, after the owner said yes
-//   node connections.js no --said "WORDS"          the owner does not want it; it is not asked again
+//   node connections.js no --said "WORDS"          the owner does not want it; it is not asked again (install still works later)
 //   node connections.js PROJECT                    what is connected, and what could not be read
 //
 // The two find different things. Our reading sees every import line, in any file, and says which lead nowhere. SCIP, with
@@ -29,15 +29,41 @@ function choose(answer, said) {
   fs.writeFileSync(choiceFile(), `${JSON.stringify({ answer, said, when: new Date().toISOString() }, null, 1)}\n`);
 }
 
+// What to ask the owner before the first look, or null when nothing is to be asked. A yes from before does not end it: the tool
+// can be deleted or be an old version later. Only a no does.
+export function askFor(files) {
+  if (ready() || choice() === 'no' || process.env.ZI_SCIP || !files.some((f) => /\.([cm]?[jt]sx?|svelte)$/.test(f))) return null;
+  const old = versionIn(toolsDir());
+  return old ? `SCIP is outdated: ${old} is installed, ${pinned()} is needed` : choice() === 'yes' ? 'SCIP was allowed before, but it is missing now' : 'SCIP is not installed';
+}
+
+// Two files, one that uses the other: does the tool that was just installed find the link?
+function works() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-try-'));
+  try {
+    const task = path.join(d, 'task.json');
+    fs.writeFileSync(path.join(d, 'a.ts'), "import { b } from './b';\nexport const a = b;\n");
+    fs.writeFileSync(path.join(d, 'b.ts'), 'export const b = 1;\n');
+    fs.writeFileSync(task, JSON.stringify({ tools: toolsDir(), project: fs.realpathSync(d), files: ['a.ts', 'b.ts'], configs: [], own: {}, index: path.join(d, 'i.scip'), out: path.join(d, 'o.json') }));
+    const [command, ...args] = [...offline(), process.execPath, path.join(HERE, 'scip_run.js'), task];
+    const r = spawnSync(command, args, { encoding: 'utf8', cwd: d });
+    if (r.status !== 0) return (r.stderr || r.error?.message || 'it stopped').trim().slice(-300);
+    return JSON.parse(fs.readFileSync(path.join(d, 'o.json'), 'utf8')).links.some((l) => l.from === 'a.ts' && l.to === 'b.ts') ? null : 'it ran, but did not find a link that is there';
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
+
 // Exactly the versions in tools/package-lock.json, each checked by npm against its fingerprint; no install scripts are run.
+// It is tried once before it counts as installed; what does not work is taken away again.
 export function install(said) {
   choose('yes', said);
   const dir = toolsDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PINNED, f), path.join(dir, f));
   const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
-  if (!ready()) throw new Error(`SCIP was not installed: ${(r.stderr || r.error?.message || '').trim().slice(-300)}`);
-  return dir;
+  const wrong = r.error?.code === 'ENOENT' ? 'npm was not found; it comes with Node.js' : r.status !== 0 || !ready() ? (r.stderr || r.error?.message || 'npm stopped').trim().slice(-400) : works();
+  if (!wrong) return dir;
+  fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
+  throw new Error(`NOT INSTALLED. Show the owner this error, and ask: try again, or go on without SCIP? ${wrong}`);
 }
 
 // The network is off while a tool reads the project, where the system can do that.
@@ -97,7 +123,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const [what, ...rest] = process.argv.slice(2);
   const said = rest[0] === '--said' ? rest[1] : undefined;
   try {
-    if (what === 'install') console.log(`SCIP ${pinned()} is in ${install(said)}. Run discover.js again.`);
+    if (what === 'install') console.log(`INSTALLED and tried: SCIP ${pinned()} is in ${install(said)}. Run discover.js again.`);
     else if (what === 'no') { choose('no', said); console.log('Noted. The links are read by our own script only.'); } else if (what) {
       const project = fs.realpathSync(what);
       const map = buildMap(project);

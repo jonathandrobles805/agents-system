@@ -48,6 +48,16 @@ for d in "$KIT_ROOT"/kit/skills/*/; do
   place "${d%/}" "$CLAUDE_HOME/skills/$name"
 done
 
+# /zi-platform lives beside its plans and tests, not in kit/skills/. It was copied by hand before it was installed here:
+# such a copy is moved to ~/.claude/kit-backup/, never deleted.
+ZP="$CLAUDE_HOME/skills/zi-platform"
+if [[ -d "$ZP" && ! -L "$ZP" ]] && grep -q '^name: zi-platform$' "$ZP/SKILL.md" 2>/dev/null; then
+  backup="$CLAUDE_HOME/kit-backup/zi-platform-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$CLAUDE_HOME/kit-backup"; mv "$ZP" "$backup"
+  echo "moved the earlier copy of zi-platform to $backup"
+fi
+place "$KIT_ROOT/platform-architecture/zi-platform" "$ZP"
+
 # Up to kit 0.2.0 the kit installed 23 slash commands into ~/.claude/commands/. Remove the kit's own copies only:
 # a symlink that points into a kit's commands folder is removed; a regular file of the same name (a --copy install)
 # that matches the old kit copy or calls the kit's scripts is moved to ~/.claude/kit-backup/, never deleted.
@@ -101,4 +111,4 @@ node "$KIT_ROOT/kit/scripts/check_projects.js" --kit "$KIT_ROOT/kit" || true
 echo "agent-kit $(cat "$KIT_ROOT/VERSION") installed into $CLAUDE_HOME ($MODE)"
 echo "agents:   $(ls "$KIT_ROOT"/kit/agents/*.md 2>/dev/null | wc -l | tr -d ' ')"
 echo "launcher: $LAUNCHER"
-echo "skills:   $(for d in "$KIT_ROOT"/kit/skills/*/; do n="$(basename "$d")"; [[ "$n" == domains || "$n" == workflows ]] || echo "$n"; done | wc -l | tr -d ' ')"
+echo "skills:   $(for d in "$KIT_ROOT"/kit/skills/*/; do n="$(basename "$d")"; [[ "$n" == domains || "$n" == workflows ]] || echo "$n"; done | wc -l | tr -d ' ') and zi-platform"

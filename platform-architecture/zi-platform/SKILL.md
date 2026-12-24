@@ -23,7 +23,7 @@ node ${CLAUDE_SKILL_DIR}/scripts/discover.js PROJECT
 
 With `--more` it reads the files that were left out and adds what it finds. With `--again` it looks at changed code again.
 
-Run it, do what it says, and run it again, until it says DONE. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place, so a new session goes on where the last one stopped.
+Run it, do what it says, and run it again, until it says DONE. When it says `TOOL`, the outside tool SCIP is missing or old: ask the owner, run the command for the answer, and go on. If the install fails, show the error and ask again; never say it worked. When it says to open the dashboard, run that command and give the owner the address. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place, so a new session goes on where the last one stopped.
 
 When it lists agents, start them side by side in the background, each fresh, with exactly the instructions file, input and output it names. Ask the owner the questions while they work. Run the command again after each round of answers and when agents finish.
 
@@ -38,7 +38,7 @@ When it lists agents, start them side by side in the background, each fresh, wit
 
 ## What the owner sees
 
-Plain words, short messages, three direct questions at most, about things in this project, with choices to pick from. First what was found in one or two sentences, and where to see it: `/zi-dashboard`, tab **Project** (map, folders and problems, down to each file); then the questions; then the one page with yes or no. No talk about scripts, agents or files unless asked.
+Plain words, short messages, three direct questions at most, about things in this project, with choices to pick from. First what was found in one or two sentences, and where to see it: the dashboard, tab **Project** (map, folders and problems, down to each file); then the questions; then the one page with yes or no. No talk about scripts, agents or files unless asked.
 
 In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.yaml` (the parts, in Backstage's format; owners stay "unknown" until the owner says who), and the details behind them.
 

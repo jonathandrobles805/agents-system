@@ -4,3 +4,5 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.ZI_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-home-'));
+// No test waits for the owner's word about SCIP; part 10 tests that question.
+fs.writeFileSync(path.join(process.env.ZI_HOME, 'tools-choice.json'), '{"answer":"no"}');
