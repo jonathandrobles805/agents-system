@@ -81,7 +81,6 @@ export function go(project, { again = false, more = false } = {}) {
   }
   const data = read(project);
   const work = at(project, 'work');
-  const newer = (a, b) => fs.existsSync(a) && (!fs.existsSync(b) || fs.statSync(a).mtimeMs > fs.statSync(b).mtimeMs);
   let waiting = 0;
   if (data.path === 'existing') {
     if (again || !fs.existsSync(at(project, 'look.json'))) {
@@ -107,8 +106,8 @@ export function go(project, { again = false, more = false } = {}) {
     if (waiting) say('', 'AGENTS. Start each of these that is not running yet, as a fresh agent, side by side, in the background. Do not do their work yourself, and do not wait for them before you ask the owner:', ...agents);
   }
 
-  // The dashboard follows every step: its file is made again when a result is newer.
-  if (data.path === 'existing' && ['look.json', 'problems.json', 'discover.json', 'catalog-info.yaml'].some((f) => newer(at(project, f), at(project, 'dashboard.json')))) {
+  // The dashboard follows every step: its file is made again each time, from the disk as it is now.
+  if (data.path === 'existing') {
     const map = buildMap(project);
     writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens);
   }

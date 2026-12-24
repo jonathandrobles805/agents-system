@@ -28,6 +28,14 @@ test('going inside: a step with only one folder is skipped, and links to the out
   assert.deepEqual(l.outside, { usedBy: 0, uses: 1 });
 });
 
+test('a folder that was not analysed is shown beside the source, never skipped', () => {
+  const more: PData = { ...d, files: [...d.files, ...['apps/web/dist/a.js', 'apps/web/dist/b.js', 'rust/lib.rs'].map((path): PFile => ({ path, part: -1, role: 'outside', why: 'git ignores it', uses: [], lines: 0, owner: null, tests: 0, ai: null })), { path: 'node_modules', part: -1, role: 'closed', count: 900, why: 'installed packages', uses: [], lines: 0, owner: null, tests: 0, ai: null }] };
+  assert.equal(settle(more, 'apps/web'), 'apps/web');
+  const dist = levelOf(more, 'apps/web').boxes.find((b) => b.key === 'apps/web/dist')!;
+  assert.deepEqual([dist.note, dist.why], ['2 files', 'git ignores it']);
+  assert.deepEqual(levelOf(more, '').boxes.map((b) => b.name), ['web', 'ui', 'rust/']);
+});
+
 test('files that use each other do not hang the layout', () => {
   assert.equal(rowsOf(levelOf(d, 'packages/ui')).flat().length, 2);
 });

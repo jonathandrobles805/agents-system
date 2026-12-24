@@ -26,6 +26,42 @@ export function ownersOf(project, files) {
   return (file) => rules.findLast(([re]) => re.test(file))?.[1] ?? folders.find(([d]) => d === '.' || file.startsWith(`${d}/`))?.[1] ?? null;
 }
 
+// What is on the disk and was not analysed, with the reason, so that no folder is missing without a word. Names only: no
+// file is opened. Very big folders of tools are counted, not listed.
+const TOOLS = { node_modules: 'installed packages', '.git': 'the history kept by git', '.pnpm-store': 'installed packages', '.yarn': 'files of yarn', '.venv': 'installed packages', venv: 'installed packages', __pycache__: 'files made by Python' };
+const BUILT = /^(dist|build|out|target|coverage|\.next|\.nuxt|\.turbo|\.svelte-kit|storybook-static|\.cache)$/;
+const LIST_AT_MOST = 3000;
+const COUNT_AT_MOST = 50_000;
+export function notAnalysed(project, map) {
+  const kept = new Set(map.files.map((f) => f.path));
+  const above = new Set(map.files.flatMap((f) => f.path.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
+  const known = new Map((map.coverage?.left_out ?? []).map((l) => [l.path, l.why]));
+  const out = [];
+  const entries = (dir) => { try { return fs.readdirSync(path.join(project, dir), { withFileTypes: true }); } catch { return []; } };
+  const inside = (dir) => {
+    const list = [];
+    const todo = [dir];
+    while (todo.length && list.length <= COUNT_AT_MOST) for (const e of entries(todo.pop())) { const p = `${e.parentPath ? path.relative(project, e.parentPath).split(path.sep).join('/') : dir}/${e.name}`; if (e.isDirectory()) todo.push(p); else list.push(p); }
+    return list;
+  };
+  const walk = (dir) => {
+    for (const e of entries(dir)) {
+      const p = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isSymbolicLink()) out.push({ path: p, role: 'outside', why: 'a shortcut to another place' });
+      else if (!e.isDirectory()) { if (!kept.has(p)) out.push({ path: p, role: 'outside', why: known.get(p) ?? 'git ignores it' }); } else if (above.has(p)) walk(p);
+      else {
+        const why = p === 'zi-architecture' ? 'old results of this skill, not needed any more' : TOOLS[e.name] ?? (BUILT.test(e.name) ? 'built from the source' : known.get(p) ?? 'git ignores it');
+        const list = inside(p);
+        if (!list.length) continue;
+        if (TOOLS[e.name] || list.length > LIST_AT_MOST) out.push({ path: p, role: 'closed', why, count: list.length, ...(list.length > COUNT_AT_MOST ? { more: true } : {}) });
+        else for (const f of list) out.push({ path: f, role: 'outside', why });
+      }
+    }
+  };
+  walk('');
+  return out;
+}
+
 const roleOf = (f) => (TEST.test(f) ? 'test' : /\.config\.\w+$|(^|\/)(package(-lock)?\.json|tsconfig[\w.-]*\.json|\.[\w.-]+|[\w-]+\.lock|pnpm-(lock|workspace)\.yaml)$/.test(f) ? 'settings' : codeLanguage(f) ? 'code' : /\.(mdx?|txt|rst)$/i.test(f) ? 'document' : 'other');
 
 export function dashboardData(project, map, inventory, screens) {
@@ -61,7 +97,7 @@ export function dashboardData(project, map, inventory, screens) {
   const git = (...a) => { try { return execFileSync('git', ['-C', project, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
   return {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
-    parts, files: rows,
+    parts, files: [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))],
     left_out: map.coverage?.left_out ?? [],
     problems: (problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })),
     searched: Boolean(problems),

@@ -3,11 +3,11 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { HARMS, levelOf, plural, problemsByFile, rowsOf, settle, treeOf, usersOf, type Box, type PData, type PProblem } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, plural, problemsByFile, rowsOf, settle, treeOf, usersOf, type Box, type PData, type PProblem } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
-  ['folders', 'Folders', 'Every file of the project, as it is on disk'],
+  ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
 ];
 const PER_ROW = 5, W = 176, H = 62, GX = 22, GY = 58, MAX_LINKS = 90, MAX_FILES = 80;
@@ -86,11 +86,11 @@ function MapView({ c }: { c: Ctx }) {
         {[...place].map(([key, at]) => {
           const b = boxes.get(key)!;
           const found = problemsIn(c, b.files), bad = worst(found);
-          const enter = () => go({ dir: settle(d, key), sel: '' });
+          const enter = () => (b.why ? go({ view: 'folders', sel: key }) : go({ dir: settle(d, key), sel: '' }));
           const pick = () => (p.sel !== key ? go({ sel: key }) : b.open ? enter() : go({ sel: '' }));
-          const cls = ['node', p.sel === key ? 'sel' : '', p.sel && place.has(p.sel) && p.sel !== key && !near.has(key) ? 'dim' : '', bad === 'high' ? 't-bad' : ''].join(' ');
+          const cls = ['node', p.sel === key ? 'sel' : '', p.sel && place.has(p.sel) && p.sel !== key && !near.has(key) ? 'dim' : '', bad === 'high' ? 't-bad' : '', b.why ? 'pout' : ''].join(' ');
           return (
-            <g key={key} className={cls} data-box={key} tabIndex={0} role="button" aria-label={`${b.name}, ${b.note}${found.length ? `, ${plural(found.length, 'problem')}` : ''}`} onClick={pick} onKeyDown={press(pick)}>
+            <g key={key} className={cls} data-box={key} tabIndex={0} role="button" aria-label={`${b.name}, ${b.note}${b.why ? `, not analysed: ${b.why}` : ''}${found.length ? `, ${plural(found.length, 'problem')}` : ''}`} onClick={pick} onKeyDown={press(pick)}>
               <rect className="box" x={at.x} y={at.y} width={W} height={H} rx={12} />
               <text className="b" x={at.x + 12} y={at.y + 25}>{clip(b.name, found.length ? 14 : 20)}</text>
               <text className="s" x={at.x + 12} y={at.y + 45}>{clip(b.note, 25)}</text>
@@ -110,7 +110,7 @@ function MapView({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ folders
-const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['unread', 'Risky, not read by AI']];
+const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['unread', 'Risky, not read by AI'], ['outside', 'Not analysed']];
 function useFilter(c: Ctx, filter: string, query: string) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -121,6 +121,7 @@ function useFilter(c: Ctx, filter: string, query: string) {
       if (filter === 'unused') return f.role === 'code' && !c.users[i]!.length;
       if (filter === 'untested') return f.role === 'code' && !f.tests;
       if (filter === 'unread') return f.ai === 'left out';
+      if (filter === 'outside') return isOutside(f);
       return true;
     };
   }, [c, filter, query]);
@@ -129,7 +130,7 @@ function Folders({ c }: { c: Ctx }) {
   const { d, p, go } = c;
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Set<string>>(() => { const s = new Set<string>(); const bits = p.sel.split('/'); for (let i = 1; i < bits.length; i += 1) s.add(bits.slice(0, i).join('/')); return s; });
+  const [open, setOpen] = useState<Set<string>>(() => { const s = new Set<string>(); const bits = p.sel.split('/'); for (let i = 1; i <= bits.length; i += 1) s.add(bits.slice(0, i).join('/')); return s; });
   const keep = useFilter(c, filter, query);
   const shown = useMemo(() => d.files.map((_, i) => i).filter(keep), [d, keep]);
   // With a search the folders open by themselves, as long as the list stays short.
@@ -147,7 +148,7 @@ function Folders({ c }: { c: Ctx }) {
       <div className="pbar">
         <input type="search" aria-label="Find a file" placeholder="Find a file or folder" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select aria-label="Show" value={filter} onChange={(e) => setFilter(e.target.value)}>{FILTERS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-        <span className="pnote">{plural(shown.length, 'file')}</span>
+        <span className="pnote">{plural(countOf(d, shown.filter((i) => !isOutside(d.files[i]!))), 'file')} of the project, {countOf(d, shown.filter((i) => isOutside(d.files[i]!))).toLocaleString('en')} not analysed</span>
         {open.size ? <button className="plink" onClick={() => setOpen(new Set())}>Close all folders</button> : null}
       </div>
       {!rows.length ? <div className="empty">No file matches.</div> : (
@@ -159,12 +160,14 @@ function Folders({ c }: { c: Ctx }) {
             const act = () => { if (r.folder) toggle(r.path); go({ sel: r.path }); };
             const owners = new Set(r.files.map((i) => d.files[i]!.owner));
             const owner = owners.size === 1 ? [...owners][0] ?? 'unknown' : 'several';
+            const out = r.files.every((i) => isOutside(d.files[i]!)) ? d.files[r.files[0]!]!.why : null;
+            const lines = r.files.reduce((n, i) => n + d.files[i]!.lines, 0);
             return (
-              <tr key={r.path} className={p.sel === r.path ? 'sel' : ''} onClick={act}>
+              <tr key={r.path} className={`${p.sel === r.path ? 'sel' : ''} ${out ? 'pgrey' : ''}`} onClick={act}>
                 <td><button className={`prow ${r.folder ? 'dir' : ''}`} style={{ paddingLeft: 6 + r.depth * 18 }} aria-expanded={r.folder ? opened.has(r.path) : undefined}><span className="pcaret">{r.folder ? (opened.has(r.path) ? '▾' : '▸') : ''}</span>{r.name}</button></td>
-                <td className={owner === 'unknown' ? 'muted' : ''}>{owner}</td>
-                <td className="num">{r.folder ? r.files.length.toLocaleString('en') : ''}</td>
-                <td className="num">{r.files.reduce((n, i) => n + d.files[i]!.lines, 0).toLocaleString('en')}</td>
+                <td className={out || owner === 'unknown' ? 'muted' : ''}>{out ?? owner}</td>
+                <td className="num">{r.folder || f?.count ? `${countOf(d, r.files).toLocaleString('en')}${f?.more ? '+' : ''}` : ''}</td>
+                <td className="num">{out ? '' : lines.toLocaleString('en')}</td>
                 <td className="num">{f && f.role === 'code' ? c.users[r.files[0]!]!.length || '–' : ''}</td>
                 <td className="num">{found.length ? <span className={`chip static ${tone[bad!]}`}>{found.length}</span> : ''}</td>
               </tr>
@@ -242,20 +245,28 @@ function Inspect({ c }: { c: Ctx }) {
       return (
         <>
           <div className="cap">Project</div><h2>{d.name}</h2><p className="muted">Click a box, a folder or a file.</p>
-          <div className="big"><div><b>{d.files.length.toLocaleString('en')}</b><span>FILES</span></div><div><b>{d.parts.length}</b><span>PARTS</span></div><div><b style={{ color: by('high') ? 'var(--red)' : undefined }}>{d.searched ? d.problems.length : '–'}</b><span>PROBLEMS</span></div></div>
+          <div className="big"><div><b>{d.files.filter((f) => !isOutside(f)).length.toLocaleString('en')}</b><span>FILES</span></div><div><b>{d.parts.length}</b><span>PARTS</span></div><div><b style={{ color: by('high') ? 'var(--red)' : undefined }}>{d.searched ? d.problems.length : '–'}</b><span>PROBLEMS</span></div></div>
           <div className="kv">{Object.entries(d.counts).filter(([k]) => ['apis', 'tables', 'login', 'testing', 'hosting'].includes(k)).flatMap(([k, v]) => [<span key={`${k}:k`}>{({ apis: 'APIs', tables: 'tables', login: 'login', testing: 'test tools', hosting: 'hosting' } as Record<string, string>)[k]}</span>, <span key={`${k}:v`}>{v.status === 'could not read' ? 'could not read' : v.n.toLocaleString('en')}</span>])}<span>screens</span><span>{d.screens}</span><span>branch</span><span>{d.branch ? `${d.branch} @ ${d.commit}` : 'not in git'}</span><span>looked at</span><span>{new Date(d.made).toLocaleString()}</span></div>
-          {d.left_out.length ? <><h3 className="cap">Left out</h3><ul className="plist">{d.left_out.map((l) => <li key={l.path}><span className="src">{l.path}</span> <span className="muted">{l.why}</span></li>)}</ul></> : null}
         </>
       );
     }
     const set = new Set(inside);
     const part = d.parts.find((x) => x.dir === path);
+    const out = inside.every((k) => isOutside(d.files[k]!)) ? d.files[inside[0]!]!.why : null;
+    if (out) return (
+      <>
+        <div className="cap">not analysed</div><h2>{path.split('/').pop()}</h2>
+        <div className="kv"><span>folder</span><span className="src">{path}</span><span>why</span><span>{out}</span><span>files</span><span>{countOf(d, inside).toLocaleString('en')}</span></div>
+        <p className="muted">The files are listed, but nobody read them: no links, no problems, no owner.</p>
+        <div className="btnrow"><button onClick={() => go({ view: 'folders', sel: path })}>Show in folders</button></div>
+      </>
+    );
     const usedBy = [...new Set(inside.flatMap((k) => users[k]!))].filter((k) => !set.has(k));
     const found = problemsIn(c, inside);
     return (
       <>
         <div className="cap">{part ? part.type : 'folder'}</div><h2>{part?.name ?? (path === '\0top' ? 'files at the top' : path.split('/').pop())}</h2>
-        <div className="kv"><span>folder</span><span className="src">{path === '\0top' ? '.' : path}</span><span>owner</span><span>{part?.owner ?? ([...new Set(inside.map((k) => d.files[k]!.owner ?? 'unknown'))].slice(0, 4).join(', '))}</span><span>files</span><span>{inside.length.toLocaleString('en')}</span><span>lines</span><span>{inside.reduce((n, k) => n + d.files[k]!.lines, 0).toLocaleString('en')}</span></div>
+        <div className="kv"><span>folder</span><span className="src">{path === '\0top' ? '.' : path}</span><span>owner</span><span>{part?.owner ?? ([...new Set(inside.map((k) => d.files[k]!.owner ?? 'unknown'))].slice(0, 4).join(', '))}</span><span>files</span><span>{countOf(d, inside).toLocaleString('en')}</span><span>lines</span><span>{inside.reduce((n, k) => n + d.files[k]!.lines, 0).toLocaleString('en')}</span></div>
         {path !== '\0top' ? <div className="btnrow"><button onClick={() => go({ view: 'map', dir: settle(d, path), sel: '' })}>Open on the map</button><button onClick={() => go({ view: 'folders', sel: `${path}` })}>Show in folders</button></div> : null}
         {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={false} />)}</> : null}
         <List c={c} title="Used by, from outside" files={usedBy} empty="Nothing outside this folder imports it." />
@@ -263,8 +274,15 @@ function Inspect({ c }: { c: Ctx }) {
     );
   }
   const f = d.files[i]!;
+  if (isOutside(f)) return (
+    <>
+      <div className="cap">not analysed</div><h2>{path.split('/').pop()}</h2>
+      <div className="kv"><span>{f.count ? 'folder' : 'file'}</span><span className="src">{path}</span><span>why</span><span>{f.why}</span>{f.count ? <><span>files</span><span>{f.count.toLocaleString('en')}{f.more ? ' or more' : ''}, not listed</span></> : null}</div>
+      <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a></div>
+    </>
+  );
   const found = c.problems.get(path) ?? [];
-  const role = { code: 'code file', test: 'test', settings: 'settings', document: 'document', other: 'other file' }[f.role];
+  const role = { code: 'code file', test: 'test', settings: 'settings', document: 'document', other: 'other file' }[f.role as 'code'];
   return (
     <>
       <div className="cap">{role}</div><h2>{path.split('/').pop()}</h2>
@@ -307,6 +325,7 @@ export function ProjectTab() {
         <h3 className="cap">Legend</h3>
         <div className="lg"><span className="sw bad"></span>Holds a problem of high harm</div>
         <div className="lg"><span className="chip static r">3</span>How many problems are inside</div>
+        <div className="lg"><span className="sw pdash"></span>Shown, but not analysed: built files, or ignored by git</div>
       </aside>
       <section className="stagearea"><div className="sh"><h2>{view[1]}</h2><p>{view[2]}</p></div><div className="vp">{body}</div></section>
       <aside className="insp" aria-label="Details">{ctx ? <Inspect key={p.sel} c={ctx} /> : null}</aside>
