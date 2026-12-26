@@ -85,3 +85,23 @@ test('an install that fails says so and leaves nothing that looks installed', ()
   assert.match(r.stderr, /NOT INSTALLED[\s\S]*npm was not found/);
   assert.equal(fs.existsSync(path.join(home, 'tools/node_modules')), false);
 });
+
+test('the printed commands run as they are when the folders of the skill and the project have a space in their name', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zi part10 ')));
+  const repo = new URL('../../../', import.meta.url).pathname;
+  for (const f of ['platform-architecture/zi-platform', 'kit']) fs.cpSync(path.join(repo, f), path.join(root, "agents system's", f), { recursive: true });
+  const d = path.join(root, 'my shop');
+  fs.mkdirSync(d);
+  fs.writeFileSync(path.join(d, 'a.ts'), 'export const a = 1;');
+  const env = { ...process.env, ZI_HOME: path.join(root, 'results here'), ZI_SCIP: '' };
+  const sh = (command) => { const r = spawnSync('sh', ['-c', command], { encoding: 'utf8', env, cwd: root }); assert.equal(r.status, 0, `${command}\n${r.stderr}`); return r.stdout; };
+  const line = (text, at) => text.match(at)[1].replace('PROJECT', "'my shop'").replace('"THEIR WORDS"', '"ok"');
+  const first = sh(`node "agents system's/platform-architecture/zi-platform/scripts/discover.js" 'my shop'`);
+  sh(line(first, /No: (node .*? no --said "THEIR WORDS")/));
+  const looked = sh(line(first, /After the yes: (node .*)/));
+  const open = line(looked, /now: (node .*?)\. It shows/);
+  try { assert.match(sh(`${open} --no-open`), /Opened: http/); } finally {
+    const note = fs.readdirSync(env.ZI_HOME, { recursive: true }).find((f) => f.endsWith('dashboard-server.json'));
+    if (note) process.kill(JSON.parse(fs.readFileSync(path.join(env.ZI_HOME, note), 'utf8')).pid);
+  }
+});

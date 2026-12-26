@@ -18,8 +18,10 @@ Understand the project and what the owner wants first; design second; choose tec
 ## One command
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/discover.js PROJECT
+node "${CLAUDE_SKILL_DIR}/scripts/discover.js" "PROJECT"
 ```
+
+Put quotes around every folder in every command: its name can hold a space.
 
 With `--more` it reads the files that were left out and adds what it finds. With `--again` it looks at changed code again.
 

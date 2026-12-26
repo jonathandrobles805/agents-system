@@ -22,6 +22,9 @@ import { writeDashboardData } from './dashboard_data.js';
 import { askFor, ready } from './connections.js';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// A folder name with a space (or another sign the shell reads) is quoted in every command that is printed.
+const quoted = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`);
+const RUN = quoted(SKILL);
 const at = (project, ...p) => path.join(folderOf(project), ...p);
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
@@ -65,7 +68,7 @@ export function go(project, { again = false, more = false } = {}) {
   const old = moveIn(project);
   if (old) say(`MOVED: the results of the first version were copied from ${old} to ${at(project)}. The old folder is not needed any more. Ask the owner before you delete it.`);
   // The outside tool comes first: a map made without it has fewer links.
-  const tool = (why) => `TOOL. ${why}. Ask the owner in plain words: may it be installed? It is a free, open tool that makes the links between files exact. About 40 MB, once for all projects, in ${home()}/tools on this computer, never in a project; it sends nothing anywhere. Yes: node ${SKILL}/scripts/connections.js install --said "THEIR WORDS". No: node ${SKILL}/scripts/connections.js no --said "THEIR WORDS". Then run this command again.`;
+  const tool = (why) => `TOOL. ${why}. Ask the owner in plain words: may it be installed? It is a free, open tool that makes the links between files exact. About 40 MB, once for all projects, in ${home()}/tools on this computer, never in a project; it sends nothing anywhere. Yes: node ${RUN}/scripts/connections.js install --said "THEIR WORDS". No: node ${RUN}/scripts/connections.js no --said "THEIR WORDS". Then run this command again.`;
   if (fs.existsSync(at(project, 'discover.json')) && read(project).path === 'existing') {
     const why = askFor(buildMap(project).files.map((f) => f.path));
     if (why) { say(tool(why), 'STOP here until the owner has answered. Do not answer for the owner.'); return out; }
@@ -84,9 +87,9 @@ export function go(project, { again = false, more = false } = {}) {
     const n = files.filter((f) => codeLanguage(f)).length;
     const why = askFor(files);
     say(`NEW. ${n ? `${n} code files are here, so something is built.` : 'No code files are here. Ask the owner: is anything built, or is it only an idea?'}`);
-    if (n) say('Tell the owner in one or two sentences: the AI reads the files that matter most, and those are sent to Anthropic. Nothing is added to the project and nothing in it is changed; the results are kept in ~/.claude/zi-platform/, on this computer. Ask for a yes.', `After the yes: node ${SKILL}/scripts/discover.js PROJECT --start existing --said "THEIR WORDS"`);
+    if (n) say('Tell the owner in one or two sentences: the AI reads the files that matter most, and those are sent to Anthropic. Nothing is added to the project and nothing in it is changed; the results are kept in ~/.claude/zi-platform/, on this computer. Ask for a yes.', `After the yes: node ${RUN}/scripts/discover.js PROJECT --start existing --said "THEIR WORDS"`);
     if (n && why) say(`${tool(why)} Ask this in the same message.`);
-    if (!n) say(`Only an idea: node ${SKILL}/scripts/discover.js PROJECT --start idea`);
+    if (!n) say(`Only an idea: node ${RUN}/scripts/discover.js PROJECT --start idea`);
     return out;
   }
   const data = read(project);
@@ -95,10 +98,10 @@ export function go(project, { again = false, more = false } = {}) {
   if (data.path === 'existing') {
     if (again || !fs.existsSync(at(project, 'look.json'))) {
       const l = look(project);
-      say(`LOOKED at every file. Open the dashboard for the owner now: node ${SKILL}/scripts/open_dashboard.js ${project}. It shows every file and what uses what. ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
+      say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what. ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
-    const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${SKILL}/scripts/follow.js ${project} NAME` : 'SCIP is not installed: leave the command in step 2 out';
+    const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; project folder ${project}${input ? `; ${input}` : ''}; write to ${output}`);
     if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
     if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
@@ -140,13 +143,13 @@ export function go(project, { again = false, more = false } = {}) {
     if (data.path === 'existing' && now.some((n) => n.kind === 'topic')) try { code = shown(project); } catch { /* the look already said why */ }
     say('', `ASK THE OWNER now, how: ${SKILL}/references/interview.md. One message, these at most (${todo.length} left in all):`);
     now.forEach((n, i) => { say(`${i + 1}. [${n.topic ?? n.kind}] ${n.about}`); if (n.kind === 'topic' && code[n.topic]?.length) say(`   The code already shows, so do not ask for it: ${code[n.topic].join('; ')}`); });
-    say(`Save the answers: node ${SKILL}/scripts/interview.js add PROJECT FILE. Then run this command again.`);
+    say(`Save the answers: node ${RUN}/scripts/interview.js add PROJECT FILE. Then run this command again.`);
     return out;
   }
   if (waiting) { say('', 'The owner has answered everything. Wait for the agents, then run this command again.'); return out; }
   const own = data.path === 'existing' ? json(at(project, 'look.json')).own_architecture_files : [];
   if (!data.sorted) {
-    say('', `SORT what you know into facts, guesses and conflicts (${SKILL}/references/interview.md, "Sorting").${data.path === 'existing' ? ` Read ${at(project, 'problems.json')} too: which problems go against what the owner said, and which are the same one twice.` : ''} Then: node ${SKILL}/scripts/interview.js add PROJECT FILE, with "sorted": true in it.`);
+    say('', `SORT what you know into facts, guesses and conflicts (${SKILL}/references/interview.md, "Sorting").${data.path === 'existing' ? ` Read ${at(project, 'problems.json')} too: which problems go against what the owner said, and which are the same one twice.` : ''} Then: node ${RUN}/scripts/interview.js add PROJECT FILE, with "sorted": true in it.`);
     if (own.length) say(`The project has its own architecture files: ${own.slice(0, 20).join(', ')}${own.length > 20 ? ` and ${own.length - 20} more` : ''}. Read them, never change them. Where they and the code disagree, that is a conflict.`);
     return out;
   }
@@ -156,8 +159,8 @@ export function go(project, { again = false, more = false } = {}) {
   if (before.startsWith('approved')) { say(`DONE: ${before}. Phase 1 is finished. The next phases are not built yet: say so and stop.`); return out; }
   const page = make(project);
   if (before.startsWith('not approved:')) say(`The owner said no before: ${before.slice(14)}. Check that this page answers it.`);
-  say('', `DASHBOARD: node ${SKILL}/scripts/open_dashboard.js ${project} gives its address, and opens it when it is not open yet. Name the address with the page.`);
-  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${SKILL}/scripts/discover.js PROJECT --more reads files that were left out. Offer it, and say how many are left.`] : []), `- yes: node ${SKILL}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${SKILL}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
+  say('', `DASHBOARD: node ${RUN}/scripts/open_dashboard.js ${quoted(project)} gives its address, and opens it when it is not open yet. Name the address with the page.`);
+  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${RUN}/scripts/discover.js PROJECT --more reads files that were left out. Offer it, and say how many are left.`] : []), `- yes: node ${RUN}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${RUN}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
   return out;
 }
 
