@@ -4,8 +4,9 @@ import './zi_home.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { listForAI, traceActions } from '../../zi-platform/scripts/actions.js';
+import { listForAI, traceActions, withAI } from '../../zi-platform/scripts/actions.js';
 import { ready } from '../../zi-platform/scripts/connections.js';
 import { buildMap } from '../../zi-platform/scripts/inspect_project.js';
 import { takeInventory } from '../../zi-platform/scripts/inventory.js';
@@ -203,6 +204,59 @@ test('found by the checkers, second round: other events, both sides of a button,
   assert.deepEqual(l, listForAI(r, 5));
   assert.equal(l.open.length, 1);
   assert.equal(l.sample.filter((x) => x.says === 'no API needed').length, 3);
+});
+
+test('parts that are handed over: a port of a class, a function that gives a port, a type with one maker, and a table of screens', { skip }, async () => {
+  const h = "export default function h(req, res) { if (req.method === 'POST') res.end(); }";
+  const files = {
+    'pages/api/save.ts': h, 'pages/api/lock.ts': h, 'pages/api/other.ts': h, 'pages/api/two.ts': h,
+    'lib/ports.ts': 'export interface Store { save(): Promise<unknown>; lock(): Promise<unknown>; }\nexport interface Alone { other(): Promise<unknown>; }\nexport interface Deps { store: Store; write?: Store; }',
+    'lib/store.ts': "import type { Store } from './ports';\nconst post = (u: string) => fetch(u, { method: 'POST' });\nexport class WebStore implements Store { save() { return post('/api/save'); } lock() { return post('/api/lock'); } }",
+    'lib/alone.ts': "import type { Alone } from './ports';\nexport const makeAlone = (): Alone => ({ other: () => fetch('/api/other', { method: 'POST' }) });",
+    'lib/core.ts': "import type { Deps, Store } from './ports';\nexport class Core { constructor(private readonly deps: Deps) {} save() { return this.deps.store.save(); } write() { return approve(() => this.deps.store); } }\nconst approve = (need: () => Store) => { const port = need(); return port.lock(); };",
+    'app/page.tsx': page(`  const [at, setAt] = useState('home');
+  const alone = useContext(AloneContext) as Alone;
+  const SCREENS: Record<string, (nav: Nav) => any> = { home: (nav) => <button onClick={() => nav.go('x')}>Table</button> };
+  return <div>
+    <button onClick={() => core.save()}>Port</button>
+    <button onClick={() => core.write()}>Given port</button>
+    <button onClick={() => alone.other()}>Type</button>
+    {SCREENS[at]({ go: () => fetch('/api/two', { method: 'POST' }) })}
+  </div>;`, "import { useContext, useState } from 'react';\nimport { AloneContext } from './context';\nimport type { Alone } from '../lib/ports';\nimport { Core } from '../lib/core';\nimport { WebStore } from '../lib/store';\nconst core = new Core({ store: new WebStore() });\ntype Nav = { go: (x: string) => void };"),
+    'app/context.ts': "import { createContext } from 'react';\nexport const AloneContext = createContext<unknown>(null);",
+  };
+  const r = await trace(files);
+  assert.deepEqual(told(r), { Port: 'proven: POST /api/save', 'Given port': 'proven: POST /api/lock', Type: 'best guess: POST /api/other', Table: 'proven: POST /api/two' });
+});
+
+test('every place that is left open goes to the AI, and its answers change the totals', () => {
+  const gap = (n, why = 'what x runs could not be found') => ({ file: 'a.tsx', line: n, text: 'x', why });
+  const action = (n, why) => ({ file: 'a.tsx', line: n, event: 'onClick', element: 'button', label: null, result: 'not proven', links: [], gaps: [gap(n, why)] });
+  const r = { totals: { results: { proven: 0, 'best guess': 0, 'not proven': 102, 'no API needed': 0 } }, actions: [...Array.from({ length: 100 }, (_, i) => action(i + 1)), action(200, 'nav is given from outside, and it was not found by whom'), action(201, 'nav is given from outside, and it was not found by whom')] };
+  const l = listForAI(r);
+  assert.equal(l.open.length, 101, 'none is left out, and one thing that is given is asked once');
+  const answers = l.open.map((o) => ({ id: o.id, result: o.also_at.length ? 'no API needed' : 'cannot tell' }));
+  const now = withAI(r, [{ open: l.open, sample: [] }], [{ answers }]);
+  assert.deepEqual([now.totals.results['not proven'], now.totals.results['no API needed'], now.totals.by_ai], [100, 2, 2]);
+  assert.equal(withAI(r, [{ open: l.open, sample: [] }], [{ answers }], () => false).totals.by_ai, 0, 'an answer without its line in the code changes nothing');
+});
+
+test('the command: it gives every open place to an agent, and uses the answers the next time', { skip }, () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part11-')));
+  fs.mkdirSync(path.join(d, 'app'));
+  fs.writeFileSync(path.join(d, 'package.json'), '{"name":"x"}');
+  fs.writeFileSync(path.join(d, 'app/page.tsx'), page(`  return <div>${Array.from({ length: 45 }, (_, i) => `<button onClick={() => some${i}.go()}>B${i}</button>`).join('\n')}</div>;`));
+  const run = (...a) => execFileSync(process.execPath, [new URL('../../zi-platform/scripts/discover.js', import.meta.url).pathname, d, ...a], { encoding: 'utf8' });
+  const first = run('--start', 'existing', '--said', 'a test');
+  assert.match(first, /Buttons check 1:[^\n]*actions-list-1\.json[\s\S]*Buttons check 2:[^\n]*actions-list-2\.json/);
+  assert.match(first, /45 not proven/);
+  const list = first.match(/the list (\S+actions-list-2\.json)/)[1];
+  const { open } = JSON.parse(fs.readFileSync(list, 'utf8'));
+  assert.equal(open.length, 5);
+  fs.writeFileSync(list.replace('list-2', 'check-2'), JSON.stringify({ answers: open.map((o) => ({ id: o.id, result: 'no API needed', why: 'x', evidence: { file: 'app/page.tsx', line: Number(o.stopped_at.split(':')[1]), quote: o.code } })), checked: [], wrong: [] }));
+  const second = run();
+  assert.match(second, /40 not proven, 5 need no API \(5 of these answers come from the AI/);
+  assert.doesNotMatch(second, /Buttons check 2/);
 });
 
 test('nothing disappears: Vue actions are counted as not followed, and two runs give the same', { skip }, async () => {

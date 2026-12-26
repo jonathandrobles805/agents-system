@@ -22,11 +22,11 @@ export interface PData {
 export type Reach = 'proven' | 'best guess' | 'not proven' | 'no API needed';
 export interface AiSays { result: string; api: string | null; why: string }
 export interface ActionLink { api: string | null; call: string; result: Reach; why: string | null; when: string | null; reload?: boolean; steps: { name: string; file: string; line: number; by: string }[]; ai?: AiSays }
-export interface Action { file: string; line: number; event: string; element: string | null; label: string | null; result: Reach; links: ActionLink[]; gaps: { file: string; line: number; why: string; ai?: AiSays }[]; outside?: string[] }
+export interface Action { file: string; line: number; event: string; element: string | null; label: string | null; result: Reach; links: ActionLink[]; gaps: { file: string; line: number; why: string; ai?: AiSays }[]; outside?: string[]; by_ai?: boolean }
 export interface Actions {
-  totals: { actions: number; results: Record<Reach, number>; passed_on: number; not_followed: number; apis: number; apis_reached: number };
+  totals: { actions: number; results: Record<Reach, number>; passed_on: number; by_ai?: number; not_followed: number; apis: number; apis_reached: number };
   count_differs: { file: string }[]; not_followed: { file: string; actions: number }[]; unused: { name: string; file: string; line: number }[];
-  checked: { places: number; sample: number; wrong: { file: string; line: number; action: string; said: string; truth: string }[] } | null;
+  checked: { places: number; of: number; sample: number; wrong: { file: string; line: number; action: string; said: string; truth: string }[] } | null;
   list: Action[];
 }
 

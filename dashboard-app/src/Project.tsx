@@ -215,7 +215,7 @@ function Buttons({ c }: { c: Ctx }) {
           <button className="chip" aria-pressed={show === 'unused'} onClick={() => setShow('unused')}>APIs without a button {a.unused.length}</button>
         </div>
       </div>
-      <p className="muted">Proven: every step was found in the code, and exactly one API fits. The code was read, the app was not run. No API needed: the button itself starts no call; if it opens a part that loads data, that part has its own line, “is shown”.{t.passed_on ? ` ${plural(t.passed_on, 'more place')} only pass on a function; the button that gives it is in the list.` : ''}{a.checked ? ` A second AI tested ${a.checked.sample} of the sure answers: ${a.checked.wrong.length ? `${a.checked.wrong.length} wrong` : 'none was wrong'}.` : ''}</p>
+      <p className="muted">Proven: every step was found in the code, and exactly one API fits. The code was read, the app was not run. No API needed: the button itself starts no call; if it opens a part that loads data, that part has its own line, “is shown”.{t.passed_on ? ` ${plural(t.passed_on, 'more place')} only pass on a function; the button that gives it is in the list.` : ''}{a.checked ? ` The AI looked at ${a.checked.places} of the ${a.checked.of} places where the script stopped${t.by_ai ? `, and ${plural(t.by_ai, 'result')} came from that (marked AI)` : ''}. It also tested ${a.checked.sample} of the sure answers: ${a.checked.wrong.length ? `${a.checked.wrong.length} wrong` : 'none was wrong'}.` : ''}</p>
       {t.not_followed ? <p className="pwarn">{plural(t.not_followed, 'action')} in {plural(a.not_followed.length, 'page')} could not be followed (Vue, Svelte, HTML).</p> : null}
       {a.checked?.wrong.map((w) => <p className="pwarn" key={`${w.file}${w.line}`}>Wrong: {w.action} (<button className="plink src" onClick={() => go({ sel: w.file })}>{w.file}:{w.line}</button>) was called “{w.said}”. {w.truth}</p>)}
       {show === 'unused' ? (
@@ -230,7 +230,7 @@ function Buttons({ c }: { c: Ctx }) {
               <tr key={i} className={shown ? 'sel' : ''} onClick={() => setOpen(shown ? null : x)}>
                 <td><button className="prow" aria-expanded={shown}>{x.event === 'shown' ? `${x.element} is shown` : x.label ? `“${x.label}”` : `${x.element} ${x.event}`}</button></td>
                 <td className="src">{own.length ? `${own[0]!.api ?? own[0]!.call}${own.length > 1 ? ` + ${own.length - 1}` : ''}` : x.links.length ? 'loads data again' : x.outside ? `outside: ${x.outside.join(', ')}` : '–'}</td>
-                <td><span className={`chip static ${REACH.find(([r]) => r === x.result)![1]}`}>{x.result}</span></td>
+                <td><span className={`chip static ${REACH.find(([r]) => r === x.result)![1]}`}>{x.result}{x.by_ai ? ' · AI' : ''}</span></td>
                 <td className="src">{x.file.split('/').pop()}:{x.line}</td>
               </tr>,
               shown ? <tr key={`${i}+`} className="psteps"><td colSpan={4}>

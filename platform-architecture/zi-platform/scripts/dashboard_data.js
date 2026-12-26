@@ -7,6 +7,7 @@ import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
 import { folderOf } from './store.js';
+import { withAI } from './actions.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { connect, joined } from './connections.js';
 
@@ -108,23 +109,29 @@ export function unknownKinds(files) {
   return [...kinds].map(([kind, list]) => ({ kind, n: list.length, files: list })).sort((a, b) => b.n - a.n);
 }
 
-// The buttons and their APIs, with what the AI added. An answer without its line in the code is not shown.
-function actionsOf(dir, project) {
+// The buttons and their APIs, with what the AI added. An answer without its line in the code is not used.
+export function actionsNow(dir, project) {
   const r = json(path.join(dir, 'actions.json'));
   if (!r) return null;
-  const list = json(path.join(dir, 'work', 'actions-list.json'));
-  const check = json(path.join(dir, 'work', 'actions-check.json'));
+  const work = path.join(dir, 'work');
+  const numbers = fs.readdirSync(work).map((f) => f.match(/^actions-list-(\d+)\.json$/)?.[1]).filter(Boolean).map(Number).sort((x, y) => x - y);
+  const lists = numbers.map((n) => json(path.join(work, `actions-list-${n}.json`)));
+  const checks = numbers.map((n) => json(path.join(work, `actions-check-${n}.json`)));
   const guard = loadGuard(project);
-  const real = (x) => x?.evidence && !checkCode(project, { label: 'x', evidence: x.evidence }, new Map(), guard);
-  const said = new Map((check?.answers ?? []).filter((x) => x.result === 'cannot tell' || real(x)).map((x) => [list?.open.find((o) => o.id === x.id)?.stopped_at, x]));
-  const ai = (file, line) => { const x = said.get(`${file}:${line}`); return x ? { ai: { result: x.result, api: x.api ?? null, why: x.why } } : {}; };
-  const wrong = (check?.wrong ?? []).filter(real).map((w) => { const s = list?.sample.find((x) => x.id === w.id); return s ? { file: s.file, line: s.line, action: s.action, said: s.says, truth: w.truth } : null; }).filter(Boolean);
+  const real = (x) => Boolean(x?.evidence) && !checkCode(project, { label: 'x', evidence: x.evidence }, new Map(), guard);
+  const wrong = checks.flatMap((c, i) => (c?.wrong ?? []).filter(real).map((w) => { const s = lists[i].sample.find((x) => x.id === w.id); return s ? { file: s.file, line: s.line, action: s.action, said: s.says, truth: w.truth } : null; })).filter(Boolean);
+  const sum = (f) => checks.reduce((n, c) => n + f(c ?? {}), 0);
+  return { ...withAI(r, lists, checks, real), checked: checks.some(Boolean) ? { places: sum((c) => c.answers?.length ?? 0), of: lists.reduce((n, l) => n + l.open.length, 0), sample: sum((c) => c.checked?.length ?? 0), wrong } : null };
+}
+function actionsOf(dir, project) {
+  const r = actionsNow(dir, project);
+  if (!r) return null;
   return {
-    totals: r.totals, count_differs: r.count_differs, not_followed: r.not_followed, checked: check ? { places: check.answers?.length ?? 0, sample: check.checked?.length ?? 0, wrong } : null,
+    totals: r.totals, count_differs: r.count_differs, not_followed: r.not_followed, checked: r.checked,
     unused: r.apis.filter((a) => !a.reached).map(({ name, file, line }) => ({ name, file, line })),
-    list: r.actions.map((a) => ({ file: a.file, line: a.line, event: a.event, element: a.element ?? null, label: a.label ?? null, result: a.result,
-      links: a.links.map((l) => ({ api: l.api, call: l.call, result: l.result, why: l.why, when: l.when, ...(l.reload ? { reload: true } : {}), steps: l.steps.map((s) => ({ name: s.name, file: s.file, line: s.line, by: s.by })), ...(l.result === 'not proven' ? ai(l.steps.at(-1).file, l.steps.at(-1).line) : {}) })),
-      gaps: a.gaps.slice(0, 5).map((g) => ({ file: g.file, line: g.line, why: g.why, ...ai(g.file, g.line) })), ...(a.outside.length ? { outside: a.outside } : {}) })),
+    list: r.actions.map((a) => ({ file: a.file, line: a.line, event: a.event, element: a.element ?? null, label: a.label ?? null, result: a.result, ...(a.by_ai ? { by_ai: true } : {}),
+      links: a.links.map((l) => ({ api: l.api, call: l.call, result: l.result, why: l.why, when: l.when, ...(l.reload ? { reload: true } : {}), steps: l.steps.map((s) => ({ name: s.name, file: s.file, line: s.line, by: s.by })), ...(l.ai ? { ai: l.ai } : {}) })),
+      gaps: a.gaps.slice(0, 5).map((g) => ({ file: g.file, line: g.line, why: g.why, ...(g.ai ? { ai: g.ai } : {}) })), ...(a.outside.length ? { outside: a.outside } : {}) })),
   };
 }
 

@@ -32,7 +32,7 @@ const RUNS_ITS_FUNCTION = /^(useCallback|useMemo|useEffectEvent|startTransition|
 const ONLY_MAKES = /^(debounce|throttle|once|memoize|useCallback|useEffectEvent|memo|forwardRef|cache|observer|use\w*(Debounce|Throttle)\w*)$/i; // gives back a function, and runs it when that is called
 const LISTENS = /^(addListener|addEventListener|on|once|subscribe|observe|listen)$/;
 const HARMLESS_KIND = /^(screens_kit|helpers|languages|checking|building|testing|previews|documents|measuring|watching)$/;
-const HARMLESS_PACKAGE = /^(node:|punycode\/?$|sonner$|react-hot-toast$|react-toastify$|copy-to-clipboard$|usehooks-ts$|@uidotdev\/|use-|cookies-next$|js-cookie$|next-themes$|zustand|jotai|valtio|immer|nuqs$|cmdk$|radix-ui$|@base-ui\/|@base-ui-components\/|@tanstack\/(react-)?(table|virtual|form|store)|@tanstack\/(react-)?router$|vaul$|@dnd-kit\/|react-hook-form$|mitt$|xterm|@xterm\/|dompurify$|isomorphic-dompurify$|sanitize-html$|transliteration$|base-x$|chrono-node$|idb$|idb-keyval$|react-dropzone$|@stepperize\/|@codemirror\/|codemirror|@uiw\/|monaco|@monaco-editor\/|recharts$|@tiptap\/|prosemirror|lexical|@lexical\/)/;
+const HARMLESS_PACKAGE = /^(node:|bs58|@noble\/|@scure\/|bip39$|bip32$|tweetnacl|ed25519-|punycode\/?$|sonner$|react-hot-toast$|react-toastify$|copy-to-clipboard$|usehooks-ts$|@uidotdev\/|use-|cookies-next$|js-cookie$|next-themes$|zustand|jotai|valtio|immer|nuqs$|cmdk$|radix-ui$|@base-ui\/|@base-ui-components\/|@tanstack\/(react-)?(table|virtual|form|store)|@tanstack\/(react-)?router$|vaul$|@dnd-kit\/|react-hook-form$|mitt$|xterm|@xterm\/|dompurify$|isomorphic-dompurify$|sanitize-html$|transliteration$|base-x$|chrono-node$|idb$|idb-keyval$|react-dropzone$|@stepperize\/|@codemirror\/|codemirror|@uiw\/|monaco|@monaco-editor\/|recharts$|@tiptap\/|prosemirror|lexical|@lexical\/)/;
 const OUTSIDE_KIND = /^(measuring|watching)$/;
 const BUILT_IN = new Set([Array, String, Number, Boolean, Promise, Map, Set, WeakMap, Date, RegExp, Object, Math, JSON, Function, Symbol, ArrayBuffer, Uint8Array, URL, URLSearchParams, AbortController, FormData, Blob, Headers, Response, TextDecoder, TextEncoder]
   .flatMap((c) => [...Object.getOwnPropertyNames(c), ...Object.getOwnPropertyNames(c.prototype ?? {})]).concat(('preventDefault stopPropagation stopImmediatePropagation persist focus blur click select reset scroll scrollTo scrollBy scrollIntoView append appendChild prepend remove removeChild insertBefore replaceChildren setAttribute getAttribute removeAttribute hasAttribute toggleAttribute closest matches querySelector querySelectorAll getElementById getElementsByClassName createElement createObjectURL revokeObjectURL addEventListener removeEventListener dispatchEvent getBoundingClientRect setPointerCapture releasePointerCapture requestSubmit checkValidity reportValidity setCustomValidity showModal play pause load getContext toDataURL toBlob drawImage writeText readText write getItem setItem removeItem clear pushState replaceState back forward reload assign observe unobserve disconnect abort getSelection removeAllRanges addRange createRange selectNodeContents execCommand contains item namedItem composedPath setSelectionRange setData getData setDragImage readAsDataURL readAsText readAsArrayBuffer log warn error info debug table alert confirm prompt print matchMedia getComputedStyle cancelAnimationFrame clearTimeout clearInterval json text blob arrayBuffer formData getReader getTime').split(' ')));
@@ -248,10 +248,12 @@ export async function traceActions(project, map, inventory) {
     if (ts.isPropertyAccessExpression(expr) || (ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression))) {
       const name = ts.isPropertyAccessExpression(expr) ? expr.name.text : expr.argumentExpression.text;
       const got = on(expr.expression, [name, ...way]);
+      if (got.some((g) => g.chain?.pkg === 'react' && /^use(Context|Ref|State|Reducer|SyncExternalStore)?$/.test(g.chain.name) && g.chain.ops.some((o) => o.call))) { const t = throughType(expr, way, depth); if (t.length) return t; } // React keeps it; its type says what it is
       const good = got.filter((g) => !g.lost && !g.given && !g.chain?.unknown);
       if (good.length === got.length && got.length) return got;
       const d = ts.isPropertyAccessExpression(expr) ? bySCIP(expr.name) : null;
       if (d && !ts.isPropertySignature(d) && !ts.isMethodSignature(d) && !ts.isParameter(d)) { const f = ofDeclaration(d, way, env, depth + 1, expr); return /\[[^\]'"]+\]/.test(expr.expression.getText()) || got.some((g) => g.maybe) ? f.map((x) => ({ ...x, maybe: true })) : f; }
+      if (!got.length || got.some((g) => g.lost || (g.given && !usedAs(g.given)))) { const t = throughType(expr, way, depth); if (t.length) return [...good, ...t]; }
       return got.length ? got : [{ lost: expr }];
     }
     if (expr.kind === ts.SyntaxKind.ThisKeyword) {
@@ -279,7 +281,7 @@ export async function traceActions(project, map, inventory) {
     }
     if (ts.isCallExpression(expr)) {
       const callee = on(expr.expression, []);
-      const still = (c, list) => (c.maybe ? list.map((x) => ({ ...x, maybe: true })) : list); // one of several stays one of several
+      const still = (c, list) => (c.maybe ? list.map((x) => ({ ...x, maybe: c.maybe })) : list); // one of several stays one of several
       return callee.flatMap((c) => still(c, ((() => {
         if (c.chain) {
           const last = c.chain.ops.at(-1)?.get ?? c.chain.name ?? c.chain.global;
@@ -316,7 +318,12 @@ export async function traceActions(project, map, inventory) {
           for (const [k, v] of inner) if (v.env === c.env && c.node.parameters.includes(k)) inner.set(k, { ...v, env });
           return returnsOf(c.node).flatMap((r) => look(r, way, inner, depth + 1, c.node));
         }
-        return [c.given ? c : { lost: expr }];
+        if (c.given) { // the function itself is given: look at what the ones who give it write there
+          const real = fromMaker(c, depth + 1).filter((x) => x.node && isFn(x.node) && x.node !== from);
+          if (real.length && way.length) return real.flatMap((x) => returnsOf(x.node).flatMap((r) => look(r, way, argsFor(x.node, [...expr.arguments], x.env ?? NONE), depth + 2, x.node))).map((x) => (real.length > 1 || real[0].maybe ? { ...x, maybe: true } : x));
+          return [way.length ? { lost: expr } : c];
+        }
+        return [{ lost: expr }];
       })())));
     }
     return way.length ? [{ lost: expr }] : [{ node: expr, env }];
@@ -350,13 +357,65 @@ export async function traceActions(project, map, inventory) {
     if (!kept.has(scope)) { const list = []; visit(scope, (n) => { if (ts.isBinaryExpression(n) && [ts.SyntaxKind.EqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken].includes(n.operatorToken.kind)) list.push(n); }); kept.set(scope, list); }
     return kept.get(scope).filter((n) => is(n.left)).map((n) => n.right);
   };
+  // What is given to a function or a class, when it is one of ours: looked up at every place that calls or makes it.
+  const inside = new Set();
+  const fromMaker = (e, depth) => {
+    const fn = e.given.parent;
+    const i = fn.parameters?.indexOf(e.given) ?? -1;
+    if (i < 0 || depth > DEEP - 4 || inside.has(e.given)) return [e];
+    inside.add(e.given);
+    const got = callersOf(fn).filter((c) => c.arguments?.[i]).flatMap((c) => look(c.arguments[i], e.way, NONE, depth + 1)).flatMap((x) => (x.given && x.given !== e.given ? fromMaker(x, depth + 2) : [x]));
+    inside.delete(e.given);
+    const one = [...new Map(got.map((x) => [x.node ?? x, x])).values()];
+    return !one.length ? [e] : one.length > 1 ? one.map((x) => ({ ...x, maybe: true })) : one;
+  };
+  // The code behind an interface or a type: classes that say `implements Port`, and objects that are written as a Port.
+  let behind = null;
+  const implementers = (d) => {
+    const holder = ts.findAncestor(d, (n) => ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n));
+    if (!holder) return [];
+    if (!behind) {
+      behind = new Map();
+      const put = (type, node) => {
+        if (!type || !node) return;
+        let t = type;
+        if (ts.isTypeReferenceNode(t) && t.typeName.getText() === 'Promise' && t.typeArguments?.[0]) t = t.typeArguments[0];
+        const id = ts.isTypeReferenceNode(t) ? t.typeName : ts.isExpressionWithTypeArguments(t) ? t.expression : null;
+        if (!id || !ts.isIdentifier(id)) return;
+        const r = root(id);
+        if (r && !r.pkg) { if (!behind.has(r)) behind.set(r, new Set()); behind.get(r).add(node); }
+      };
+      const bare = (e) => { let x = e; while (x && (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isSatisfiesExpression(x))) x = x.expression; return x && ts.isObjectLiteralExpression(x) ? x : null; };
+      for (const f of live) visit(tree(f), (n) => {
+        if (ts.isClassLike(n)) for (const h of n.heritageClauses ?? []) if (h.token === ts.SyntaxKind.ImplementsKeyword) for (const t of h.types) put(t, n);
+        if (ts.isVariableDeclaration(n) && n.type) put(n.type, bare(n.initializer));
+        if ((ts.isSatisfiesExpression(n) || ts.isAsExpression(n))) put(n.type, bare(n.expression));
+        if (isFn(n) && n.type && n.body) for (const r of returnsOf(n)) put(n.type, bare(r));
+      });
+      // interface A extends B: what is an A is a B too
+      for (const f of live) visit(tree(f), (n) => { if (ts.isInterfaceDeclaration(n)) for (const h of n.heritageClauses ?? []) for (const t of h.types) for (const x of behind.get(n) ?? []) put(t, x); });
+    }
+    return [...(behind.get(holder) ?? [])];
+  };
+  const throughType = (expr, way, depth) => {
+    const d = ts.isPropertyAccessExpression(expr) ? bySCIP(expr.name) : null;
+    if (!d || !(ts.isMethodSignature(d) || ts.isPropertySignature(d)) || depth > DEEP - 4 || inside.has(d)) return [];
+    inside.add(d);
+    const got = implementers(d).flatMap((x) => (ts.isClassLike(x) ? ofMember(x, [expr.name.text, ...way], NONE, depth + 1) : look(x, [expr.name.text, ...way], NONE, depth + 1))).filter((x) => !x.lost && !x.given);
+    inside.delete(d);
+    return got.map((x) => ({ ...x, maybe: got.length > 1 ? true : 'it is the only code found for this type, but where it is put in place was not found' }));
+  };
   const ofMember = (cls, way, env, depth) => {
     if (!way.length) return [{ node: cls, env }];
     const m = cls.members.find((x) => x.name?.getText() === way[0]);
+    const maker = cls.members.find(ts.isConstructorDeclaration);
+    // constructor(private ports: Ports), or this.ports = ports: what the one who makes it gives
+    const handed = !m && maker?.parameters.find((p) => p.name.getText() === way[0] && ts.getModifiers(p)?.length);
+    if (handed) return fromMaker({ given: handed, way: way.slice(1), node: handed, env }, depth);
     if (m && ts.isMethodDeclaration(m)) return [{ node: m, env }];
     if (m && ts.isPropertyDeclaration(m)) {
       const given = [...(m.initializer ? [m.initializer] : []), ...assigned(cls, (l) => ts.isPropertyAccessExpression(l) && l.expression.kind === ts.SyntaxKind.ThisKeyword && l.name.text === way[0])].filter((x) => x.kind !== ts.SyntaxKind.NullKeyword);
-      if (given.length) return given.flatMap((x) => look(x, way.slice(1), env, depth + 1));
+      if (given.length) return given.flatMap((x) => look(x, way.slice(1), env, depth + 1)).flatMap((x) => (x.given && x.given.parent === maker ? fromMaker(x, depth) : [x]));
     }
     const base = cls.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
     if (base) return look(base, [], env, depth + 1).flatMap((b) => (b.node && ts.isClassLike(b.node) ? ofMember(b.node, way, env, depth + 1) : [{ lost: cls }]));
@@ -407,30 +466,45 @@ export async function traceActions(project, map, inventory) {
   const entriesOf = (expr, env, depth) => {
     const e = ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && /^(values|slice|toSorted|toReversed|filter)$/.test(expr.expression.name.text) ? expr.expression.expression : expr;
     const out = [];
-    for (const x of look(e, [], env, depth + 1)) if (x.node && ts.isArrayLiteralExpression(x.node)) for (const y of x.node.elements) out.push({ expr: ts.isSpreadElement(y) ? y.expression : y, env: x.env });
+    for (const x of look(e, [], env, depth + 1)) if (x.node && ts.isArrayLiteralExpression(x.node)) for (const y of x.node.elements) if (!(ts.isSpreadElement(y) && y.expression.getText() === e.getText()) && !(ts.isIdentifier(y) && inScope(y) && ts.isParameter(inScope(y)))) out.push({ expr: ts.isSpreadElement(y) ? y.expression : y, env: x.env });
     const store = ts.isIdentifier(e) ? root(e) : ts.isPropertyAccessExpression(e) && e.expression.kind === ts.SyntaxKind.ThisKeyword ? { of: ts.findAncestor(e, ts.isClassLike), name: e.name.text } : null;
     if (!store || store.pkg) return out;
     const same = (n) => (store.of ? ts.isPropertyAccessExpression(n) && n.expression.kind === ts.SyntaxKind.ThisKeyword && n.name.text === store.name : ts.isIdentifier(n) && n.text === e.text && root(n) === store);
+    // A list inside a function is there once for each time that function runs: which one is meant is not known.
+    const many = Boolean(store.of || enclosingFn(store));
+    const put = (a) => {
+      const p = ts.isIdentifier(a) ? inScope(a) : null;
+      if (p && ts.isParameter(p)) { for (const c of callersOf(p.parent)) if (c.arguments[p.parent.parameters.indexOf(p)]) out.push({ expr: c.arguments[p.parent.parameters.indexOf(p)], env: NONE, many }); } else out.push({ expr: a, env: NONE, many });
+    };
     visit(store.of ?? tree(fileOf(store)), (n) => {
+      // listeners = [...listeners, listener]
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isArrayLiteralExpression(n.right) && same(n.left)) { for (const y of n.right.elements) if (!ts.isSpreadElement(y)) put(y); return; }
       if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !/^(add|push|unshift|set)$/.test(n.expression.name.text) || !same(n.expression.expression)) return;
       const a = n.arguments.at(-1);
-      if (!a) return;
-      const p = ts.isIdentifier(a) ? inScope(a) : null;
-      if (p && ts.isParameter(p)) { for (const c of callersOf(p.parent)) if (c.arguments[p.parent.parameters.indexOf(p)]) out.push({ expr: c.arguments[p.parent.parameters.indexOf(p)], env: NONE }); } else out.push({ expr: a, env: NONE });
+      if (a) put(a);
     });
     return out;
   };
   // Every place that calls a function by its name.
+  const usedIn = new Map(); // a component -> every place that shows it
   let callsByName = null;
+  const callers = new Map();
+  // Is this given by the users of a component, or by callers that can be found? Then it is followed from there.
+  const usedAs = (p) => Boolean(p.parent && (usedIn.has(p.parent) || callersOf(p.parent).length));
   const callersOf = (fn) => {
-    const name = fn.name?.getText() ?? (ts.isVariableDeclaration(fn.parent) || ts.isPropertyAssignment(fn.parent) ? fn.parent.name.getText() : null);
+    const name = ts.isConstructorDeclaration(fn) ? `new ${fn.parent.name?.getText() ?? ''}` : fn.name?.getText() ?? (ts.isVariableDeclaration(fn.parent) || ts.isPropertyAssignment(fn.parent) ? fn.parent.name.getText() : null);
     if (!name) return [];
     if (!callsByName) {
       callsByName = new Map();
-      for (const f of live) visit(tree(f), (n) => { if (ts.isCallExpression(n)) { const c = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : ts.isIdentifier(n.expression) ? n.expression.text : null; if (c) { if (callsByName.has(c)) callsByName.get(c).push(n); else callsByName.set(c, [n]); } } });
+      for (const f of live) visit(tree(f), (n) => { if (ts.isCallExpression(n) || ts.isNewExpression(n)) { const c = ts.isNewExpression(n) ? `new ${n.expression.getText().split('.').pop()}` : ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : ts.isIdentifier(n.expression) ? n.expression.text : ts.isElementAccessExpression(n.expression) ? '[]' : null; if (c) { if (callsByName.has(c)) callsByName.get(c).push(n); else callsByName.set(c, [n]); } } });
     }
-    const list = callsByName.get(name) ?? [];
-    return list.length > 400 ? [] : list.filter((c) => look(c.expression).some((x) => x.node === fn));
+    if (callers.has(fn)) return callers.get(fn);
+    callers.set(fn, []); // a function that calls itself
+    // SCREENS[name](nav): a table of functions, called by a name that changes
+    const list = [...(callsByName.get(name) ?? []), ...(ts.isPropertyAssignment(fn.parent) || ts.isMethodDeclaration(fn) ? callsByName.get('[]') ?? [] : [])];
+    const out = list.length > 400 ? [] : ts.isConstructorDeclaration(fn) ? list.filter((c) => { const r = ts.isIdentifier(c.expression) ? root(c.expression) : null; return r === fn.parent || look(c.expression).some((x) => x.node === fn.parent); }) : list.filter((c) => look(c.expression).some((x) => x.node === fn));
+    callers.set(fn, out);
+    return out;
   };
   // Who calls a function that is written in place: a list (map, filter), or a component or function of a library.
   const calls = new Map();
@@ -462,7 +536,7 @@ export async function traceActions(project, map, inventory) {
       const by = calledBy(p.parent);
       if (by?.list) { // rows.map((row) => ...): each entry of the list
         const entries = p.parent.parameters[0] === p ? entriesOf(by.list, env, depth) : [];
-        if (entries.length) return entries.flatMap((x) => look(x.expr, way, x.env, depth + 1));
+        if (entries.length) return entries.flatMap((x) => look(x.expr, way, x.env, depth + 1).map((y) => (x.many ? { ...y, maybe: y.maybe || true } : y)));
       }
       if (by?.pkg) return [{ chain: { pkg: by.pkg, name: 'callback', ops: way.map((g) => ({ get: g })) }, node: used, env }];
       return [{ given: p, way, node: used, env }];
@@ -910,7 +984,6 @@ export async function traceActions(project, map, inventory) {
 
   // ---------- from an action to its calls ----------
   // Who uses a component: to find the functions it is given.
-  const usedIn = new Map();
   for (const f of live) if (/\.[jt]sx$|\.js$/.test(f)) visit(tree(f), (n) => {
     if (!ts.isJsxOpeningLikeElement(n) || !ts.isIdentifier(n.tagName) || !/^[A-Z]/.test(n.tagName.text)) return;
     let d = root(n.tagName);
@@ -988,7 +1061,7 @@ export async function traceActions(project, map, inventory) {
     };
     const runEnds = (ends, before, cond, n, args = null, argEnv = NONE, depth = 0) => {
       for (const e of ends) {
-        const way = e.maybe ? unsure(before, 'which of several functions runs depends on a value') : before;
+        const way = e.maybe ? unsure(before, typeof e.maybe === 'string' ? e.maybe : 'which of several functions runs depends on a value') : before;
         if (e.action) { reachAction(e.action, way, cond, n); continue; }
         if (e.given) { given(e, way, cond, n, depth, args, argEnv); continue; }
         if (e.node && isFn(e.node) && !e.chain) {
@@ -1103,7 +1176,7 @@ export async function traceActions(project, map, inventory) {
       if (ts.isPropertyAccessExpression(callee)) method = callee.name;
       const before = way;
       for (const e of ends) {
-        const way = e.maybe ? unsure(before, 'which of several functions runs depends on a value') : before;
+        const way = e.maybe ? unsure(before, typeof e.maybe === 'string' ? e.maybe : 'which of several functions runs depends on a value') : before;
         if (method && LISTENS.test(method.text) && !(e.node && isFn(e.node)) && !(e.chain && isTrpc(e.chain))) continue; // put in place now, run at another event
         if (e.node && !e.chain && !e.given && !e.lost && ts.isClassLike(e.node)) { const c = e.node.members.find(ts.isConstructorDeclaration); if (c) run(c, argsFor2(c, [...(x.arguments ?? [])], env, NONE), way, when, depth + 1); continue; }
         if (e.node && isFn(e.node) && !e.chain) {
@@ -1113,6 +1186,7 @@ export async function traceActions(project, map, inventory) {
         }
         if (e.action) { reachAction(e.action, way, when, callee); continue; }
         if (e.chain) { one(e.chain, x, env, x, way, when, depth); continue; }
+        if (e.given && method && fromLibrary(method) === 'typescript') continue; // the browser's own method, on something that is given
         if (e.given && !(method && BUILT_IN.has(method.text))) { given(e, way, when, callee, depth, [...(x.arguments ?? [])], env); continue; }
         // Not found. Harmless when it is one of JavaScript's or the browser's own methods, or a library SCIP can name.
         const from = method && (fromLibrary(method) ?? null);
@@ -1313,16 +1387,41 @@ export function listForAI(r, seed = 1) {
   for (const a of r.actions) {
     const who = { action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line };
     for (const l of a.links) if (l.result === 'not proven') { const s = l.steps.at(-1); stop(`${s.file}:${s.line}`, { ...who, stopped_at: `${s.file}:${s.line}`, code: s.text, why: `${l.call}: ${l.why}` }); }
-    if (!a.links.length) for (const g of a.gaps) stop(`${g.file}:${g.line}`, { ...who, stopped_at: `${g.file}:${g.line}`, code: g.text, why: g.why });
+    if (!a.links.length) for (const g of a.gaps) stop(sameAs(g), { ...who, stopped_at: `${g.file}:${g.line}`, code: g.text, why: g.why });
   }
-  function stop(key, x) { if (open.has(key)) open.get(key).actions += 1; else open.set(key, { ...x, actions: 1 }); }
+  // One thing that is given to a file is one question, however many buttons use it.
+  function sameAs(g) { return / is given from outside/.test(g.why) ? `${g.file} ${g.why}` : `${g.file}:${g.line}`; }
+  function stop(key, x) { if (!open.has(key)) open.set(key, { ...x, actions: 0, also_at: [] }); const o = open.get(key); o.actions += 1; if (x.stopped_at !== o.stopped_at && !o.also_at.includes(x.stopped_at)) o.also_at.push(x.stopped_at); }
   let n = seed;
   const next = () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; };
   const pick = (list, k) => { const from = [...list]; const out = []; while (out.length < k && from.length) out.push(from.splice(Math.floor(next() * from.length), 1)[0]); return out; };
   const sure = r.actions.flatMap((a) => a.links.filter((l) => l.result === 'proven').map((l) => ({ action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line, says: 'proven', api: l.api, steps: l.steps.map((s) => `${s.file}:${s.line} ${s.name}`) })));
   const none = r.actions.filter((a) => a.result === 'no API needed').map((a) => ({ action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line, says: 'no API needed' }));
   const places = [...open.values()].sort((a, b) => b.actions - a.actions || (a.stopped_at < b.stopped_at ? -1 : 1));
-  return { open: places.slice(0, 40).map((x, i) => ({ id: `o${i + 1}`, ...x })), open_left_out: Math.max(0, places.length - 40), sample: [...pick(sure, 12), ...pick(none, 12)].map((x, i) => ({ id: `s${i + 1}`, ...x })) };
+  return { open: places.map((x, i) => ({ id: `o${i + 1}`, ...x })), sample: [...pick(sure, 12), ...pick(none, 12)].map((x, i) => ({ id: `s${i + 1}`, ...x })) };
+}
+
+// The result with what the AI found: for each action, and in the totals. `by_ai`: how many results come from it.
+const PER_AGENT = 40;
+export function withAI(r, lists, checks, real = () => true) {
+  const said = new Map();
+  for (const [i, list] of lists.entries()) for (const x of checks[i]?.answers ?? []) {
+    const o = list.open.find((y) => y.id === x.id);
+    if (o && (x.result === 'cannot tell' || real(x))) for (const p of [o.stopped_at, ...o.also_at]) said.set(p, x);
+  }
+  const ai = (p) => { const x = said.get(`${p.file}:${p.line}`); return x ? { ai: { result: x.result, api: x.api ?? null, why: x.why } } : {}; };
+  const totals = { ...r.totals, results: { ...r.totals.results }, by_ai: 0 };
+  const actions = r.actions.map((a) => {
+    const links = a.links.map((l) => (l.result === 'not proven' ? { ...l, ...ai(l.steps.at(-1)) } : l));
+    const gaps = a.gaps.map((g) => ({ ...g, ...ai(g) }));
+    if (a.result !== 'not proven') return { ...a, links, gaps };
+    const open = [...links.filter((l) => l.result === 'not proven'), ...(links.length ? [] : gaps)];
+    const result = !open.length || !open.every((x) => x.ai && x.ai.result !== 'cannot tell') ? a.result : open.some((x) => x.ai.result === 'best guess') || links.some((l) => l.result === 'best guess') ? 'best guess' : 'no API needed';
+    if (result === a.result || (result === 'no API needed' && links.some((l) => l.result === 'proven'))) return { ...a, links, gaps };
+    totals.results[a.result] -= 1; totals.results[result] += 1; totals.by_ai += 1;
+    return { ...a, links, gaps, result, by_ai: true };
+  });
+  return { ...r, totals, actions };
 }
 
 export async function writeActions(project, map, inventory) {
@@ -1330,7 +1429,11 @@ export async function writeActions(project, map, inventory) {
   if (!r) return null;
   const file = path.join(folderOf(project), 'actions.json');
   fs.mkdirSync(path.join(folderOf(project), 'work'), { recursive: true });
-  fs.writeFileSync(path.join(folderOf(project), 'work', 'actions-list.json'), `${JSON.stringify(listForAI(r, r.actions.length + 1), null, 1)}\n`);
+  // Every open place goes to an AI, in groups. The part of the sure answers is tested by the first one.
+  const work = path.join(folderOf(project), 'work');
+  for (const f of fs.readdirSync(work)) if (/^actions-(list|check)(-\d+)?\.json$/.test(f)) fs.rmSync(path.join(work, f));
+  const { open, sample } = listForAI(r, r.actions.length + 1);
+  for (let i = 0; i === 0 || i * PER_AGENT < open.length; i += 1) fs.writeFileSync(path.join(work, `actions-list-${i + 1}.json`), `${JSON.stringify({ open: open.slice(i * PER_AGENT, (i + 1) * PER_AGENT), sample: i ? [] : sample }, null, 1)}\n`);
   fs.writeFileSync(`${file}.new`, `${JSON.stringify(r)}\n`);
   fs.renameSync(`${file}.new`, file);
   return r;

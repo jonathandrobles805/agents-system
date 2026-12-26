@@ -4,8 +4,8 @@ A script followed every button, form and screen of a project to the API it reach
 
 The list has two parts:
 
-- `open`: places where the script stopped. Each has an `id`, the action, the line where it stopped, the reason, and how many actions stop there.
-- `sample`: a random part of what it is sure of, `proven` or `no API needed`, with the steps.
+- `open`: places where the script stopped. Each has an `id`, the action, the line where it stopped, the reason, and how many actions stop there. `also_at`: other lines in the same file with the same question; one answer counts for all of them, so say `cannot tell` when they differ.
+- `sample`: a random part of what it is sure of, `proven` or `no API needed`, with the steps. It can be empty.
 
 1. For each `open` place, read the code there and find what really runs. Name the API only when you have read the way to it; give the line that proves it. If the answer depends on a value that is only known while the app runs, say `cannot tell` and name the value.
 2. For each `sample`, first find your own answer in the code, then compare. Try to prove the script wrong: a path that needs a value it is never given, code that is only defined there, a call it did not see.
