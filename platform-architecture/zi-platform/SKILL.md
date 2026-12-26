@@ -50,6 +50,7 @@ In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.ya
 |---|---|
 | [references/interview.md](references/interview.md) | How to ask the owner, save the answers and sort them |
 | [agents/inventory-checker.md](agents/inventory-checker.md) | Looks for tables and APIs the fixed rules missed |
+| [agents/actions-checker.md](agents/actions-checker.md) | Finishes what the button script could not follow, and tests a part of what it is sure of |
 | [agents/follower.md](agents/follower.md) | Follows one action from the user to the database |
 | [agents/problem-finder.md](agents/problem-finder.md) | Reads one group of files for big problems |
 | [agents/problem-checker.md](agents/problem-checker.md) | Tries to prove each problem wrong |

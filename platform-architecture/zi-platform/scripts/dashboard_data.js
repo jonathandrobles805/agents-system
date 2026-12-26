@@ -7,6 +7,7 @@ import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
 import { folderOf } from './store.js';
+import { checkCode, loadGuard } from './check_proof.js';
 import { connect, joined } from './connections.js';
 
 const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -107,6 +108,26 @@ export function unknownKinds(files) {
   return [...kinds].map(([kind, list]) => ({ kind, n: list.length, files: list })).sort((a, b) => b.n - a.n);
 }
 
+// The buttons and their APIs, with what the AI added. An answer without its line in the code is not shown.
+function actionsOf(dir, project) {
+  const r = json(path.join(dir, 'actions.json'));
+  if (!r) return null;
+  const list = json(path.join(dir, 'work', 'actions-list.json'));
+  const check = json(path.join(dir, 'work', 'actions-check.json'));
+  const guard = loadGuard(project);
+  const real = (x) => x?.evidence && !checkCode(project, { label: 'x', evidence: x.evidence }, new Map(), guard);
+  const said = new Map((check?.answers ?? []).filter((x) => x.result === 'cannot tell' || real(x)).map((x) => [list?.open.find((o) => o.id === x.id)?.stopped_at, x]));
+  const ai = (file, line) => { const x = said.get(`${file}:${line}`); return x ? { ai: { result: x.result, api: x.api ?? null, why: x.why } } : {}; };
+  const wrong = (check?.wrong ?? []).filter(real).map((w) => { const s = list?.sample.find((x) => x.id === w.id); return s ? { file: s.file, line: s.line, action: s.action, said: s.says, truth: w.truth } : null; }).filter(Boolean);
+  return {
+    totals: r.totals, count_differs: r.count_differs, not_followed: r.not_followed, checked: check ? { places: check.answers?.length ?? 0, sample: check.checked?.length ?? 0, wrong } : null,
+    unused: r.apis.filter((a) => !a.reached).map(({ name, file, line }) => ({ name, file, line })),
+    list: r.actions.map((a) => ({ file: a.file, line: a.line, event: a.event, element: a.element ?? null, label: a.label ?? null, result: a.result,
+      links: a.links.map((l) => ({ api: l.api, call: l.call, result: l.result, why: l.why, when: l.when, ...(l.reload ? { reload: true } : {}), steps: l.steps.map((s) => ({ name: s.name, file: s.file, line: s.line, by: s.by })), ...(l.result === 'not proven' ? ai(l.steps.at(-1).file, l.steps.at(-1).line) : {}) })),
+      gaps: a.gaps.slice(0, 5).map((g) => ({ file: g.file, line: g.line, why: g.why, ...ai(g.file, g.line) })), ...(a.outside.length ? { outside: a.outside } : {}) })),
+  };
+}
+
 const roleOf = (f) => (TEST.test(f) ? 'test' : /\.config\.\w+$|(^|\/)(package(-lock)?\.json|tsconfig[\w.-]*\.json|\.[\w.-]+|[\w-]+\.lock|pnpm-(lock|workspace)\.yaml)$/.test(f) ? 'settings' : codeLanguage(f) ? 'code' : /\.(mdx?|txt|rst)$/i.test(f) ? 'document' : 'other');
 
 export function dashboardData(project, map, inventory, screens) {
@@ -149,7 +170,7 @@ export function dashboardData(project, map, inventory, screens) {
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
     links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
     problems: (problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })),
-    searched: Boolean(problems),
+    searched: Boolean(problems), actions: actionsOf(dir, project),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),
     screens: screens.length,
   };

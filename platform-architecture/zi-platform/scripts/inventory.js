@@ -64,6 +64,8 @@ const NOT_A_PLACE = /^(localhost$|127\.|0\.0\.0\.0|10\.|192\.168\.|(www\.)?w3\.o
 // Pages to read: help, source code, social. The code hardly ever talks to these.
 const ONLY_A_LINK = /^(docs?|help|support|blog|developers?|learn|www)\.|^(github\.com|gist\.github\.com|x\.com|twitter\.com|discord\.(gg|com)|youtu\.be|npmjs\.com|stackoverflow\.com|medium\.com|reddit\.com|.*\.?wikipedia\.org|reactjs\.org|react\.dev|nextjs\.org|.*\.?mozilla\.org|.*\.?ietf\.org)$/i;
 
+export const kindOf = (name) => Object.keys(PACKAGES).find((k) => PACKAGES[k].test(name));
+
 export function takeInventory(project, map) {
   const found = new Map(SECTIONS.map(([id]) => [id, new Map()]));
   const signs = new Map(); // section -> why there should be something, for "could not read"
@@ -95,7 +97,6 @@ export function takeInventory(project, map) {
   const code = live.filter((f) => f.js || f.python || /\.(java|kts?|go|rs|swift|cs|rb|php|vue|svelte|astro|scala|dart|exs?)$/.test(f.path));
 
   // ---------- outside packages: each gets a kind, or is unexplained ----------
-  const kindOf = (name) => Object.keys(PACKAGES).find((k) => PACKAGES[k].test(name));
   const own = new Set(map.files.filter((f) => posix.basename(f.path) === 'package.json').map((f) => { try { return JSON.parse(fs.readFileSync(path.join(project, f.path), 'utf8')).name; } catch { return null; } }).filter(Boolean));
   const strange = new Map();
   for (const f of map.files) {

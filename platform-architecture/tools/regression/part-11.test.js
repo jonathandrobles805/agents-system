@@ -1,0 +1,215 @@
+// From a button to its API. Run: ZI_SCIP=/path node --test tools/regression/part-11.test.js (without ZI_SCIP all of it is skipped)
+import test from 'node:test';
+import './zi_home.js';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { listForAI, traceActions } from '../../zi-platform/scripts/actions.js';
+import { ready } from '../../zi-platform/scripts/connections.js';
+import { buildMap } from '../../zi-platform/scripts/inspect_project.js';
+import { takeInventory } from '../../zi-platform/scripts/inventory.js';
+
+const skip = ready() ? false : 'ZI_SCIP is not set to a folder with the pinned SCIP';
+const trace = async (files) => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part11-')));
+  for (const [f, t] of Object.entries({ 'package.json': '{"name":"x"}', ...files })) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); }
+  const before = fs.readdirSync(d, { recursive: true }).sort();
+  const map = buildMap(d);
+  const r = await traceActions(d, map, takeInventory(d, map));
+  assert.deepEqual(fs.readdirSync(d, { recursive: true }).sort(), before, 'nothing is added to the project');
+  return r;
+};
+// 'label' -> 'result: API' for each link
+const told = (r) => Object.fromEntries(r.actions.map((a) => [a.label ?? `${a.element} ${a.event}`, a.links.length ? a.links.map((l) => `${l.result}: ${l.api ?? l.call}`).join(' + ') : a.result]));
+const page = (body, top = '') => `${top}\nexport function Page() {\n${body}\n}\n`;
+
+test('addresses: a changing id is proven; a changing part that chooses the API, a wrong type of call and an unknown address are not', { skip }, async () => {
+  const r = await trace({
+    'pages/api/teams/[id]/index.ts': "export default function h(req, res) { if (req.method !== 'DELETE') return res.status(405).end(); }",
+    'pages/api/teams/[id]/survey.ts': "export default function h(req, res) { if (req.method === 'POST') res.end(); else if (req.method === 'GET') res.end(); }",
+    'pages/api/teams/new.ts': 'export default function h(req, res) { res.end(); }',
+    'lib/http.ts': "const API = process.env.API_URL;\nexport const call = (method: string, path: string) => fetch(API + path, { method });",
+    'app/page.tsx': page(`  const id = useId(); const kind = useKind();
+  return <div>
+    <button onClick={() => fetch(\`/api/teams/\${id}/survey\`, { method: 'POST' })}>Send</button>
+    <button onClick={() => call('DELETE', \`/api/teams/\${id}\`)}>Through a helper</button>
+    <button onClick={() => fetch(\`/api/teams/\${id}/survey\`, { method: 'PUT' })}>Wrong type</button>
+    <button onClick={() => fetch(\`/api/teams/\${id}/\${kind}\`)}>Kind</button>
+    <button onClick={() => fetch('/api/nothing')}>Nothing there</button>
+    <button onClick={() => fetch('https://example.org/x')}>Outside</button>
+    <button onClick={() => fetch(kind)}>Made later</button>
+    <button onClick={() => fetch(\`/old/\${id}\`, { method: 'DELETE' })}>Sent on</button>
+  </div>;`, "import { useId, useKind } from './ids';\nimport { call } from '../lib/http';"),
+    'next.config.js': "module.exports = { headers: () => [{ source: '/api/:path*', headers: [{ key: 'x' }] }], rewrites: () => [{ source: '/old/:id', destination: '/api/teams/:id' }] };",
+    'app/ids.ts': 'export const useId = () => window.name;\nexport const useKind = () => window.name;',
+  });
+  assert.deepEqual(told(r), {
+    Send: 'proven: GET|POST /api/teams/[id]/survey', 'Through a helper': 'best guess: DELETE /api/teams/[id]', 'Wrong type': 'not proven: PUT /api/teams/*/survey',
+    Kind: 'best guess: GET|POST /api/teams/[id]/survey', 'Nothing there': 'not proven: GET /api/nothing', Outside: 'no API needed', 'Made later': 'not proven: GET *', 'Sent on': 'proven: DELETE /api/teams/[id]',
+  });
+  assert.deepEqual(r.actions.find((a) => a.label === 'Outside').outside, ['example.org']);
+  assert.deepEqual(r.apis.filter((a) => !a.reached).map((a) => a.name), ['ANY /api/teams/new']);
+});
+
+test('tRPC: the whole name decides; what happens after success counts; a value that is only read does not', { skip }, async () => {
+  const r = await trace({
+    'server/trpc.ts': "import { initTRPC } from '@trpc/server';\nconst t = initTRPC.create();\nexport const createTRPCRouter = t.router;\nexport const publicProcedure = t.procedure;",
+    'server/a.ts': "import { createTRPCRouter, publicProcedure } from './trpc';\nexport const aRouter = createTRPCRouter({\n  remove: publicProcedure.mutation(() => 1),\n  one: publicProcedure.query(() => 1),\n});",
+    'server/b.ts': "import { createTRPCRouter, publicProcedure } from './trpc';\nexport const bRouter = createTRPCRouter({ remove: publicProcedure.mutation(() => 1) });",
+    'server/root.ts': "import { createTRPCRouter } from './trpc';\nimport { aRouter } from './a';\nimport { bRouter } from './b';\nexport const appRouter = createTRPCRouter({ a: aRouter, b: bRouter });",
+    'app/api.ts': "import { createTRPCReact } from '@trpc/react-query';\nexport const api = createTRPCReact();",
+    'app/page.tsx': page(`  const { data } = api.a.one.useQuery();
+  const removeB = api.b.remove.useMutation();
+  const { mutateAsync } = api.a.remove.useMutation({ onSuccess: () => removeB.mutate() });
+  return <div><button onClick={async () => { await mutateAsync({ id: data.id }); }}>Remove</button><button onClick={() => console.log(data.id)}>Show</button></div>;`, "import { api } from './api';"),
+  });
+  assert.deepEqual(told(r), { 'Page shown': 'proven: query a.one', Remove: 'proven: mutation a.remove + proven: mutation b.remove', Show: 'no API needed' });
+});
+
+test('forms, functions given to a component, and listeners', { skip }, async () => {
+  const r = await trace({
+    'app/api/save/route.ts': 'export async function POST() { return new Response(); }',
+    'app/api/old/route.ts': 'export async function GET() { return new Response(); }',
+    'app/dialog.tsx': "export const Dialog = ({ onYes, run }: any) => <div><button onClick={onYes}>Yes</button><button onClick={() => run()}>Run</button></div>;",
+    'app/page.tsx': page(`  const form = useForm();
+  const save = async () => { await fetch('/api/save', { method: 'POST' }); };
+  const listen = () => { window.addEventListener('focus', () => fetch('/api/old')); };
+  return <div>
+    <form onSubmit={form.handleSubmit(save)} title="Form" />
+    <Dialog onYes={save} title="Given" />
+    <Dialog run={save} title="Given by another name" />
+    <button onClick={listen}>Listen</button>
+    <button onClick={() => pay()}>Unknown package</button>
+    <button onClick={() => toast('hi')}>Harmless package</button>
+  </div>;`, "import { useForm } from 'react-hook-form';\nimport { toast } from 'sonner';\nimport { pay } from 'some-bank';\nimport { Dialog } from './dialog';"),
+  });
+  const save = 'proven: POST /api/save';
+  assert.deepEqual(told(r), { Form: save, Given: save, 'Given by another name': save, Listen: 'no API needed', 'Unknown package': 'not proven', 'Harmless package': 'no API needed' });
+  assert.deepEqual(r.passed.map((p) => p.name), ['onYes', 'run']);
+});
+
+test('server actions, SWR, and what a screen loads', { skip }, async () => {
+  const r = await trace({
+    'app/actions.ts': "'use server';\nexport async function pay(id: string) { return id; }",
+    'pages/api/me.ts': 'export default function h(req, res) { res.end(); }',
+    'lib/fetcher.ts': 'export const fetcher = (url: string) => fetch(url).then((r) => r.json());',
+    'app/page.tsx': page(`  const { data, mutate } = useSWR(ready ? '/api/me' : null, fetcher);
+  return <div><button onClick={() => pay('1')}>Pay</button><form action={pay} title="Form" /><button onClick={() => mutate()}>Again</button></div>;`, "import useSWR from 'swr';\nimport { fetcher } from '../lib/fetcher';\nimport { pay } from './actions';\nconst ready = true;"),
+  });
+  assert.deepEqual(told(r), { 'Page shown': 'proven: ANY /api/me', Pay: 'proven: server action pay', Form: 'proven: server action pay', Again: 'proven: ANY /api/me' });
+});
+
+test('messages of a browser extension go to the other side, never to a listener on the same page', { skip }, async () => {
+  const r = await trace({
+    'background.ts': "chrome.runtime.onConnect.addListener((port) => {\n  port.onMessage.addListener((m) => { handle(m.method); });\n});\nconst handlers = new Map();\nconst register = (name: string, f: any) => { handlers.set(name, f); };\nregister('sign', () => 1);\nconst handle = (method: string) => handlers.get(method)();\nchrome.runtime.onMessage.addListener((m) => { switch (m.type) { case 'LOCK': return 1; } });",
+    'popup.tsx': page(`  const port = chrome.runtime.connect({ name: 'x' });
+  port.onMessage.addListener((m) => { if (m.method === 'wipe') location.reload(); });
+  return <div>
+    <button onClick={() => port.postMessage({ method: 'sign' })}>Sign</button>
+    <button onClick={() => port.postMessage({ method: 'wipe' })}>Wipe</button>
+    <button onClick={() => chrome.runtime.sendMessage({ type: 'LOCK' })}>Lock</button>
+  </div>;`),
+  });
+  const t = told(r);
+  assert.equal(t.Sign, 'proven: message method: sign');
+  assert.equal(t.Lock, 'proven: message type: LOCK');
+  assert.match(t.Wipe, /^not proven/);
+});
+
+test('found by the checkers: a word that is given, a function kept in state, a flag, a catch-all, and code that is only made', { skip }, async () => {
+  const r = await trace({
+    'pages/api/[kind]/start.ts': 'export default function h(req, res) { res.end(); }',
+    'pages/api/a/move.ts': 'export default function h(req, res) { res.end(); }',
+    'pages/api/folders/[...name].ts': 'export default function h(req, res) { res.end(); }',
+    'pages/api/folders/index.ts': 'export default function h(req, res) { res.end(); }',
+    'pages/api/late.ts': 'export default function h(req, res) { res.end(); }',
+    'lib/run.ts': "export const run = (what: string, preview = false) => { if (preview) fetch('/api/late'); return what === 'move' ? fetch('/api/a/move') : fetch(`/api/x/${what}`); };",
+    'lib/client.ts': "export class Client { send() { return fetch('/api/a/move'); } }",
+    'lib/late.ts': "import { useCallback } from 'react';\nexport const useLate = () => useCallback(() => fetch('/api/late'), []);",
+    'app/page.tsx': page(`  const [client, setClient] = useState<Client | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setClient(new Client()); }, []);
+  const late = useLate();
+  const either = () => { if (open) fetch('/api/late'); else fetch('/api/folders'); };
+  return <div>
+    <button onClick={() => run('start')}>Start</button>
+    <button onClick={() => run('move', false)}>Move</button>
+    <button onClick={() => client?.send()}>State</button>
+    <button onClick={() => fetch('/api/folders')}>Folders</button>
+    {!open && <button onClick={either}>Closed</button>}
+    <button onClick={() => late()}>Late</button>
+  </div>;`, "import { useEffect, useState } from 'react';\nimport { run } from '../lib/run';\nimport { Client } from '../lib/client';\nimport { useLate } from '../lib/late';"),
+  });
+  assert.deepEqual(told(r), {
+    Start: 'proven: ANY /api/[kind]/start', Move: 'proven: ANY /api/a/move', State: 'proven: ANY /api/a/move', Folders: 'proven: ANY /api/folders', Closed: 'proven: ANY /api/folders', Late: 'proven: ANY /api/late',
+  });
+  assert.ok(!r.actions.some((a) => a.event === 'shown'));
+});
+
+test('a choice that could not be read is never proven, and data that is loaded again is told apart', { skip }, async () => {
+  const r = await trace({
+    'pages/api/a.ts': 'export default function h(req, res) { res.end(); }', 'pages/api/b.ts': 'export default function h(req, res) { res.end(); }',
+    'lib/run.ts': "export const run = (kind: string) => { if (kind === 'a') return fetch('/api/a'); return fetch('/api/b'); };",
+    'app/page.tsx': page(`  const [kind, setKind] = useState('a');
+  useSWR('/api/b?kind=' + kind, (u: string) => fetch(u));
+  const { mutate } = useSWRConfig();
+  return <div><button onClick={(e) => run(e.currentTarget.value)}>Run</button><button onClick={() => mutate('/api/a')}>Again</button><button onClick={() => setKind('b')}>Kind</button></div>;`, "import { useState } from 'react';\nimport useSWR, { useSWRConfig } from 'swr';\nimport { run } from '../lib/run';"),
+  });
+  const t = told(r);
+  assert.doesNotMatch(t.Run, /proven: ANY \/api\/a/);
+  assert.match(t.Again, /^best guess: ANY \/api\/a/);
+  assert.equal(r.actions.find((a) => a.label === 'Again').links[0].reload, true);
+});
+
+test('found by the checkers, second round: other events, both sides of a button, a kind that is never in the list, and code nobody opens', { skip }, async () => {
+  const h = (m) => `export default function h(req, res) { if (req.method === '${m}') res.end(); }`;
+  const files = {
+    'pages/api/a.ts': h('POST'), 'pages/api/b.ts': h('POST'), 'pages/api/c.ts': h('POST'), 'pages/api/file/[id].ts': h('GET'), 'pages/api/list.ts': "export default function h(req, res) { if (req.method === 'GET' || req.method === 'POST') res.end(); }",
+    'lib/listen.ts': 'export const listen = (target: EventTarget, what: string, run: () => void) => { target.addEventListener(what, run); };',
+    'lib/debounce.ts': 'export const debounce = (f: () => void, wait: number) => () => { setTimeout(f, wait); };',
+    'components/input.tsx': "import { forwardRef } from 'react';\nexport const Input = forwardRef<HTMLInputElement, any>(({ onPick }, ref) => { const pick = () => { onPick('x'); }; return <input ref={ref} onKeyDown={pick} aria-label=\"Inner\" />; });",
+    'components/alone.tsx': "export function Alone() { return <button onClick={() => fetch('/api/a', { method: 'POST' })}>Alone</button>; }",
+    'app/page.tsx': page(`  const isNew = window.name === 'new';
+  const kind = window.name;
+  const { mutate } = useSWRConfig();
+  const post = (u: string) => fetch(u, { method: 'POST' });
+  const send = () => fetch(isNew ? '/api/a' : '/api/b', { method: 'POST' });
+  const latePost = () => { post('/api/c'); };
+  const byKind: Record<string, () => void> = { a: () => { post('/api/a'); } };
+  const again = () => mutate('/api/list');
+  const channel = new BroadcastChannel('x');
+  return <div>
+    <button onClick={isNew ? send : undefined}>Side</button>
+    <button onClick={() => { document.addEventListener('visibilitychange', latePost); }}>Listens</button>
+    <button onClick={() => { listen(document, 'x', latePost); }}>Listens through a helper</button>
+    <button onClick={() => (byKind[kind] ? byKind[kind]() : post('/api/b'))}>Kind</button>
+    <button onClick={() => { const link = document.createElement('a'); link.href = \`/api/file/\${kind}\`; link.click(); }}>Download</button>
+    <button onClick={() => mutate('/api/list', [], false)}>Only shown</button>
+    <button onClick={() => { mutate('/api/list'); post('/api/list'); }}>Both</button>
+    <button onClick={() => post('/api/a').then(again)}>Then</button>
+    <button onClick={() => channel.postMessage('x')}>Windows</button>
+    <Input onPick={() => post('/api/c')} title="Outer" />
+  </div>;`, "import { useSWRConfig } from 'swr';\nimport { Input } from '../components/input';\nimport { listen } from '../lib/listen';"),
+  };
+  const r = await trace(files);
+  assert.deepEqual(told(r), {
+    Side: 'proven: POST /api/a', Listens: 'no API needed', 'Listens through a helper': 'no API needed', Kind: 'best guess: POST /api/a + best guess: POST /api/b', Download: 'proven: GET /api/file/[id]', 'Only shown': 'no API needed',
+    Both: 'best guess: GET|POST /api/list + proven: GET|POST /api/list', Then: 'best guess: GET|POST /api/list + proven: POST /api/a', Windows: 'not proven', Outer: 'proven: POST /api/c', Alone: 'best guess: POST /api/a',
+  });
+  assert.equal(r.actions.find((a) => a.label === 'Both').links[1].call, 'POST /api/list', 'the type of call belongs to the way that is shown');
+  assert.ok(r.passed.some((p) => p.file === 'components/input.tsx'), 'a component behind forwardRef passes on what its users give');
+  const l = listForAI(r, 5);
+  assert.deepEqual(l, listForAI(r, 5));
+  assert.equal(l.open.length, 1);
+  assert.equal(l.sample.filter((x) => x.says === 'no API needed').length, 3);
+});
+
+test('nothing disappears: Vue actions are counted as not followed, and two runs give the same', { skip }, async () => {
+  const files = { 'a.vue': '<template><button @click="save">x</button><form @submit.prevent="go" /></template>', 'b.tsx': page('  return <button onClick={() => alert(1)}>B</button>;') };
+  const [a, b] = [await trace(files), await trace(files)];
+  assert.equal(a.totals.not_followed, 2);
+  assert.deepEqual(a.count_differs, []);
+  assert.deepEqual(a.actions, b.actions);
+  assert.equal(a.actions.length, a.totals.results.proven + a.totals.results['best guess'] + a.totals.results['not proven'] + a.totals.results['no API needed']);
+});

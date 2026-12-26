@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
@@ -45,12 +46,23 @@ function look(project) {
   fs.writeFileSync(at(project, 'picture.html'), drawPage(map, name, { screens: findScreens(project, map), inventory, branch: branchOf(project), made: new Date().toLocaleString('sv').slice(0, 16) }));
   const file = at(project, 'catalog-info.yaml');
   fs.writeFileSync(file, updateCatalog(makeCatalog(project, map, inventory, name), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').file);
-  for (const f of ['followed.json', 'problems.json', 'work/inventory-check.json', 'work/joined.json']) fs.rmSync(at(project, f), { force: true });
+  for (const f of ['followed.json', 'problems.json', 'work/inventory-check.json', 'work/actions-check.json', 'work/joined.json']) fs.rmSync(at(project, f), { force: true });
   const list = prepare(project);
   save(at(project, 'work', 'inventory-list.json'), inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
   const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
   save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
   return list;
+}
+
+// Every button to its API, in a process of its own. Only when the code or the script changed since the last time.
+function actions(project) {
+  const stamp = path.join(at(project, 'work'), 'actions-code.txt');
+  const now = `${print(project, buildMap(project))} ${crypto.createHash('sha256').update(fs.readFileSync(path.join(SKILL, 'scripts/actions.js'))).digest('hex')}`;
+  if (fs.existsSync(at(project, 'actions.json')) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return null;
+  for (const f of ['actions.json', 'work/actions-check.json', 'work/actions-list.json']) fs.rmSync(at(project, f), { force: true });
+  const r = spawnSync(process.execPath, ['--max-old-space-size=6000', path.join(SKILL, 'scripts/actions.js'), project], { encoding: 'utf8', maxBuffer: 100_000_000 });
+  fs.writeFileSync(stamp, now);
+  return r.status === 0 ? null : (r.stderr || r.signal || 'it stopped').trim().split('\n')[0].slice(0, 200);
 }
 
 function followedWrong(project) {
@@ -106,6 +118,17 @@ export function go(project, { again = false, more = false } = {}) {
     if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
     if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
     else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', FOLLOW, at(project, 'followed.json')); }
+    if (ready()) {
+      const failed = actions(project);
+      if (failed) say(`NOTE: the buttons could not be followed to their APIs (${failed}). Tell the owner; nothing is shown about them.`);
+      const list = path.join(work, 'actions-list.json');
+      if (fs.existsSync(at(project, 'actions.json'))) {
+        const { totals: t } = json(at(project, 'actions.json'));
+        say(`BUTTONS: ${t.actions} actions a person can take, or parts of a screen that load data: ${t.results.proven} proven to reach their API, ${t.results['best guess']} best guess, ${t.results['not proven']} not proven, ${t.results['no API needed']} need no API.${t.not_followed ? ` ${t.not_followed} more are in pages the script cannot follow (Vue, Svelte, HTML): say so.` : ''} No button was found for ${t.apis - t.apis_reached} of ${t.apis} APIs. All of it is in the dashboard, Buttons.`);
+        const l = json(list);
+        if ((l.open.length || l.sample.length) && !fs.existsSync(path.join(work, 'actions-check.json'))) task('Buttons check', 'actions-checker.md', `the list ${list}`, path.join(work, 'actions-check.json'));
+      }
+    }
     const found = some(work, 'found');
     const groups = some(work, 'group');
     for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}`, path.join(work, `found-${n}.json`));

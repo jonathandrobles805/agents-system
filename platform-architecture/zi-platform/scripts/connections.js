@@ -85,6 +85,8 @@ export function connect(project, map = buildMap(project)) {
   for (const f of map.files) for (const i of f.imports ?? []) if (i.package && i.resolved) own[i.spec] = i.resolved;
   const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(HERE, 'scip_run.js'))).update(pinned());
   for (const f of [...files, ...configs]) h.update(f).update('\0').update(fs.readFileSync(path.join(project, f)));
+  // What a build makes and git ignores can hold short names too, and installed packages change what SCIP can see.
+  for (const d of new Set(configs.map((f) => path.posix.dirname(f)))) for (const f of ['.wxt/tsconfig.json', '.nuxt/tsconfig.json', '.svelte-kit/tsconfig.json', 'node_modules']) { const x = path.join(project, d, f); if (fs.existsSync(x)) h.update(`${d}/${f}`).update(f.endsWith('.json') ? fs.readFileSync(x) : ''); }
   const code = h.digest('hex');
   makeFolder(project);
   const saved = path.join(folderOf(project), 'connections.json');

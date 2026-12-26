@@ -13,8 +13,21 @@ export interface PData {
   check?: { files: number; folders: number; missing: string[]; twice: string[]; deleted: string[] } | null;
   /** The links: every import, checked by SCIP when it is installed. `nowhere`: imports of files that are not here. */
   links?: { scip: string | null; read: number; not_read: string[]; imports: number; compared: number; confirmed: number; also: number; nowhere: { file: string; line: number; to: string }[]; unread: Record<string, number> };
+  /** Every action a person can take, and the API it reaches. Null: not followed yet, or SCIP is not installed. */
+  actions?: Actions | null;
   /** Kinds of files the skill has no name for. */
   unknown?: { kind: string; n: number; files: string[] }[];
+}
+
+export type Reach = 'proven' | 'best guess' | 'not proven' | 'no API needed';
+export interface AiSays { result: string; api: string | null; why: string }
+export interface ActionLink { api: string | null; call: string; result: Reach; why: string | null; when: string | null; reload?: boolean; steps: { name: string; file: string; line: number; by: string }[]; ai?: AiSays }
+export interface Action { file: string; line: number; event: string; element: string | null; label: string | null; result: Reach; links: ActionLink[]; gaps: { file: string; line: number; why: string; ai?: AiSays }[]; outside?: string[] }
+export interface Actions {
+  totals: { actions: number; results: Record<Reach, number>; passed_on: number; not_followed: number; apis: number; apis_reached: number };
+  count_differs: { file: string }[]; not_followed: { file: string; actions: number }[]; unused: { name: string; file: string; line: number }[];
+  checked: { places: number; sample: number; wrong: { file: string; line: number; action: string; said: string; truth: string }[] } | null;
+  list: Action[];
 }
 
 /** How much of the code in these files the AI has read, or null when there is no code or nobody has read yet. */

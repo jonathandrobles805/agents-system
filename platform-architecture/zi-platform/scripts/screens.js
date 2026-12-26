@@ -194,6 +194,7 @@ export function findScreens(project, map) {
     || (!imported.has(f) && !screenFiles.has(f) && (!/^[A-Z]/.test(posix.basename(f)) || /^(App|Root|Main)\b/.test(stem(f))))))]));
 
   // ---------- follow the imports, name by name ----------
+  const everOpened = new Set();
   const follow = (from) => {
     const reached = new Set();
     const opened = new Set();
@@ -213,6 +214,7 @@ export function findScreens(project, map) {
       const go = (spec, wanted) => { const t = to.get(file).get(spec); if (t) work.push([t, wanted]); };
       if (!opened.has(file)) {
         opened.add(file);
+        everOpened.add(file);
         for (const v of versions.get(plain(file))) if (v !== file) work.push([v, name]);
         for (const i of n.imports) go(i.spec, i.name);
       }
@@ -230,6 +232,14 @@ export function findScreens(project, map) {
   const shown = new Set([...roots].flatMap((f) => (names.get(f)?.imports ?? []).map((i) => `${to.get(f).get(i.spec)}\0${i.name}`)));
   for (let k = screens.length - 1; k >= 0; k -= 1) if (screens[k].exported?.some((x) => shown.has(`${screens[k].file}\0${x}`))) screens.splice(k, 1);
   const reach = [...starts].filter(([, list]) => list.length).map(([d, list]) => [d || 'the app', follow(list)]);
+  // Which files a person can meet: here a file with a component that nothing imports starts nothing, unless a page address, a
+  // name such as main.tsx, or a settings file says so.
+  everOpened.clear();
+  const settings = map.files.filter((f) => !f.not_read && /(^|\/)(package\.json|manifest[^/]*\.json|[^/]*\.config\.\w+|[^/]*\.html?)$/.test(f.path)).map((f) => read(f.path)).join('\n');
+  const alone = (f) => /\.[jt]sx$/.test(f) && !roots.has(f) && !imported.has(f) && (names.get(f).locals.size || names.get(f).reexports.size)
+    && !/^(main|index|app|_app|_document|page|root|entry.*|client|server|popup|options|background|content.*|side-?panel|renderer|preload|layout|template|loading|error|global-error|not-found|default|providers?)$/i.test(stem(f)) && !settings.includes(`/${posix.basename(f)}`);
+  follow([...starts.values()].flat().filter((f) => !alone(f)));
+  const opened = reach.length ? new Set(everOpened) : null;
   const inTests = follow(files.filter((f) => TEST.test(f) && !PREVIEW.test(f)));
   const inPreviews = follow(files.filter((f) => PREVIEW.test(f)));
   for (const s of screens.filter((x) => x.kind === 'component')) {
@@ -247,5 +257,5 @@ export function findScreens(project, map) {
   screens.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   const counts = { used: 0, 'not used': 0, 'tests only': 0, 'previews only': 0, unknown: 0 };
   for (const s of screens) counts[s.status] += 1;
-  return { screens, counts, apps: reach.map(([d]) => d), notes };
+  return { screens, counts, apps: reach.map(([d]) => d), notes, opened }; // opened: every file an app reaches from where it starts
 }

@@ -3,11 +3,12 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type PData, type PProblem } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Reach } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
+  ['buttons', 'Buttons', 'Every action a person can take, and the API it reaches'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
 ];
 const PER_ROW = 5, W = 176, H = 62, GX = 22, GY = 58, MAX_LINKS = 90, MAX_FILES = 80;
@@ -191,6 +192,61 @@ function Folders({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ problems
+const REACH: [Reach, string][] = [['proven', 'g'], ['best guess', 'a'], ['not proven', 'r'], ['no API needed', 'static']];
+const MAX_ROWS = 300;
+function Buttons({ c }: { c: Ctx }) {
+  const { d, go } = c;
+  const [show, setShow] = useState<Reach | '' | 'unused'>('');
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<Action | null>(null);
+  const a = d.actions;
+  if (!a) return <div className="empty">The buttons were not followed yet. It needs SCIP: run <code>/zi-platform</code> in this project, and say yes when it asks for it.</div>;
+  const q = query.trim().toLowerCase();
+  const list = a.list.filter((x) => (!show || x.result === show) && (!q || `${x.label} ${x.element} ${x.event} ${x.file} ${x.links.map((l) => l.api ?? l.call).join(' ')}`.toLowerCase().includes(q)));
+  const unused = a.unused.filter((x) => !q || `${x.name} ${x.file}`.toLowerCase().includes(q));
+  const t = a.totals;
+  return (
+    <>
+      <div className="pbar">
+        <input type="search" aria-label="Find a button or an API" placeholder="Find by name, file or API" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div role="group" aria-label="Result">
+          <button className="chip" aria-pressed={show === ''} onClick={() => setShow('')}>all {t.actions}</button>
+          {REACH.map(([r, k]) => <button key={r} className={`chip ${k}`} aria-pressed={show === r} onClick={() => setShow(r)}>{r} {t.results[r]}</button>)}
+          <button className="chip" aria-pressed={show === 'unused'} onClick={() => setShow('unused')}>APIs without a button {a.unused.length}</button>
+        </div>
+      </div>
+      <p className="muted">Proven: every step was found in the code, and exactly one API fits. The code was read, the app was not run. No API needed: the button itself starts no call; if it opens a part that loads data, that part has its own line, “is shown”.{t.passed_on ? ` ${plural(t.passed_on, 'more place')} only pass on a function; the button that gives it is in the list.` : ''}{a.checked ? ` A second AI tested ${a.checked.sample} of the sure answers: ${a.checked.wrong.length ? `${a.checked.wrong.length} wrong` : 'none was wrong'}.` : ''}</p>
+      {t.not_followed ? <p className="pwarn">{plural(t.not_followed, 'action')} in {plural(a.not_followed.length, 'page')} could not be followed (Vue, Svelte, HTML).</p> : null}
+      {a.checked?.wrong.map((w) => <p className="pwarn" key={`${w.file}${w.line}`}>Wrong: {w.action} (<button className="plink src" onClick={() => go({ sel: w.file })}>{w.file}:{w.line}</button>) was called “{w.said}”. {w.truth}</p>)}
+      {show === 'unused' ? (
+        <table className="ptree pprob"><thead><tr><th>API</th><th>File</th></tr></thead><tbody>{unused.slice(0, MAX_ROWS).map((x) => <tr key={`${x.name}${x.file}`} onClick={() => go({ sel: x.file })}><td><button className="prow">{x.name}</button></td><td className="src">{x.file}:{x.line}</td></tr>)}</tbody></table>
+      ) : !list.length ? <div className="empty">No action matches.</div> : (
+        <table className="ptree pprob">
+          <thead><tr><th>Action</th><th>Reaches</th><th>Result</th><th>File</th></tr></thead>
+          <tbody>{list.slice(0, MAX_ROWS).map((x, i) => {
+            const own = x.links.filter((l) => !l.reload);
+            const shown = open === x;
+            return [
+              <tr key={i} className={shown ? 'sel' : ''} onClick={() => setOpen(shown ? null : x)}>
+                <td><button className="prow" aria-expanded={shown}>{x.event === 'shown' ? `${x.element} is shown` : x.label ? `“${x.label}”` : `${x.element} ${x.event}`}</button></td>
+                <td className="src">{own.length ? `${own[0]!.api ?? own[0]!.call}${own.length > 1 ? ` + ${own.length - 1}` : ''}` : x.links.length ? 'loads data again' : x.outside ? `outside: ${x.outside.join(', ')}` : '–'}</td>
+                <td><span className={`chip static ${REACH.find(([r]) => r === x.result)![1]}`}>{x.result}</span></td>
+                <td className="src">{x.file.split('/').pop()}:{x.line}</td>
+              </tr>,
+              shown ? <tr key={`${i}+`} className="psteps"><td colSpan={4}>
+                <a className="plink src" href={code(d, x.file, x.line)}>{x.file}:{x.line}</a>
+                {x.links.map((l) => <div key={`${l.call}${l.api}${l.reload}`}><h3 className="cap">{l.api ?? l.call} · {l.result}{l.reload ? ' · loads again' : ''}</h3>{l.when ? <p className="muted">Only when: <code>{l.when}</code></p> : null}{l.why ? <p className="muted">Why: {l.why}.</p> : null}{l.ai ? <p>The AI says: {l.ai.result}{l.ai.api ? `, ${l.ai.api}` : ''}. {l.ai.why}</p> : null}<ol className="plist">{l.steps.map((s, k) => <li key={k}><a className="plink src" href={code(d, s.file, s.line)}>{s.name}</a> <span className="muted">{s.file}:{s.line}</span></li>)}</ol></div>)}
+                {x.gaps.length ? <><h3 className="cap">Not followed</h3><ul className="plist">{x.gaps.map((g) => <li key={`${g.file}${g.line}`}><a className="plink src" href={code(d, g.file, g.line)}>{g.file}:{g.line}</a> {g.why}{g.ai ? `. The AI says: ${g.ai.result}. ${g.ai.why}` : ''}</li>)}</ul></> : null}
+              </td></tr> : null,
+            ];
+          })}</tbody>
+        </table>
+      )}
+      {(show === 'unused' ? unused : list).length > MAX_ROWS ? <p className="muted">The first {MAX_ROWS} are shown. Search to find the others.</p> : null}
+    </>
+  );
+}
+
 function Problems({ c }: { c: Ctx }) {
   const { d, p, go } = c;
   const [harm, setHarm] = useState('');
@@ -353,7 +409,7 @@ export function ProjectTab() {
   let body: ReactNode;
   if (!s.live) body = <div className="empty">The Project tab needs the live server. Start it with <code>/zi-dashboard</code>.</div>;
   else if (!ctx) body = <div className="empty">{got.why ? <>Nothing is known about this project yet. Run <code>/zi-platform</code> in it, then come back.</> : 'Reading the project…'}</div>;
-  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : <Problems c={ctx} />;
+  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : <Problems c={ctx} />;
   return (
     <div id="project">
       <aside className="side" aria-label="Project views">
