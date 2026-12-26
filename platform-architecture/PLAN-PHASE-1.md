@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** 26 Dec. The skill runs on the owner's Mac. He wants it improved before Phase 2. **Next step: 8.1**, then 8.2 to 8.7 in order. Nothing in 8 is built yet. Nothing private is written in this file; results on the owner's project stay out of every repository.
+**Now:** 23 Dec, night. The owner asked for a dashboard before going on with his project: the kit's dashboard has a new Project tab (map, folders, problems, down to each file). Results are kept outside the project, in `~/.claude/zi-platform/`; nothing is added to it. Next: the owner looks at it, then the views Overview, Dependencies, Flow and Documents (arc42), then 7.1. Nothing private is written in this file; results on the owner's project stay out of every repository.
 
 ## The design
 | Layer | Job | With |
@@ -43,24 +43,8 @@ In order. A step is done when its test passes and the result is written here.
 | **6.1** | Write the six files for Phase 2: inventory, project overview, products he likes, findings, open questions, problems | A script finds no missing file, no fact without proof, and no fix | Done 23 Dec: `scripts/problems.js` and `scripts/summary.js`. A wrong quote is dropped, and a problem that no second AI checked stops the list. The files have no place for a fix |
 | **6.2** | One page: what exists, the problems, what was not read, yes or no. "No" leads to a correction | A later change to the results asks for a new yes | Done 23 Dec: one page, under 400 words on the shop project, and a page for the idea. A yes needs the words of the owner; a later change to the results asks for a new yes; a no is kept with its reason |
 | **6.3** | Connect all of it to the skill: one command first asks if anything is built, picks the path, and runs steps 1 to 6. The old long run stays in git but no longer starts | On the shop project, from start to approval, in under 1 hour | Done 23 Dec: `scripts/discover.js`, and `/zi-platform` starts it. The shop project passes from start to approval by script. Live on a public app of 1,090 files: 6 minutes to the page, then a "no" that was corrected, then a yes. The old long run is kept in `references/long-run.md` and does not start. Not done: the 2 old tests with the real gitleaks, and `follow.js` is not used by the command, because SCIP is not installed for the owner; an AI follows the action and a script opens every step |
-| **6.4** | Dashboard, tab Project: map, folders, problems. Every file and folder on the disk is shown, and a second tool checks that | Nothing missing, nothing twice | Done 24 Dec: 16 projects, none missing |
-| **6.5** | SCIP is a part of the command. The skill asks before it installs it, outside every project | It reads every JavaScript and TypeScript file; all cases of the question are tested | Done 24 Dec: 5 public projects, every file read, 21,763 of 21,775 links confirmed |
-| **6.6** | `install.sh` installs the skill. Folder names with a space work | Tested from a clean home folder | Done 26 Dec. The owner uses his own copy in `~/.claude/agents-system` |
-| **8.1** | **Every button to its API, by reading the code.** List every button, form and screen action; follow it with SCIP; match the call to the API's own definition: address, GraphQL, tRPC, server action, or message name, browser extensions too. AI looks only at what is not matched | On 3 public projects of different kinds, one never seen: every action is listed, and a separate checker finds every link called "proven" right. Others say "best guess" or "not proven" | |
-| **8.2** | **AI reads code without comments.** A copy outside the project, same line numbers. Comments that change what the tools do, such as `@ts-ignore`, stay. The project's files are never touched | Every quote still matches the real file. Not fewer hidden mistakes found than with comments | |
-| **8.3** | **Reading list with its cost.** Risky files first; then the owner sees what the rest costs and decides. What was read is kept; next time only changed files and what uses them (this is 5.5) | The list says for each code file: read, not read, and why. A change of one file reads only that file and what uses it | |
-| **8.4** | **Two AIs on the riskiest files:** one for money and security, one for lost data and errors | More hidden mistakes found than with one, and no more false ones | |
-| **8.5** | **Measure with hidden mistakes.** A separate agent hides them in public projects and keeps the answers apart. 8.2, 8.4 and 8.6 are each measured before and after; 5.4 is done here | The number found is on the page, never "all" | |
-| **8.6** | **Checking tools:** OSV-Scanner (unsafe packages), Semgrep Community (known mistakes), TypeScript's checker (types), Knip (unused code). gitleaks is there already. AI checks their results. Asked before install, outside every project | Each finds a planted case on a public project, and leaves the project as it was | |
-| **8.7** | **Watch it run.** A browser robot (Playwright) clicks in a test copy and records which API is called. Test accounts only, never real money. Adds nothing to the project | On one public app, it proves links that 8.1 could not, and none that is wrong | |
-| **7.1** | The owner's project, all layers, with the network off for every tool that reads it | He and his agent find no important mistake | First run done 25 Dec, page corrected twice with him. Again, as the last test, after 8 |
+| **7.1** | The owner's project, all layers, with the network off for every tool that reads it | He and his agent find no important mistake | |
 | **7.2** | One project never seen, and one idea without code | The same. Then the goal above is reached | |
-
-**Decided by the owner, for later:** ask at the start if the project is new, finished or being moved from an old one; mark problems as real, not moved yet or not sure; compare old and new. The dashboard views Overview, Dependencies, Flow and Documents (arc42).
-**Ideas, not decided:** weak tests, slow screens, accessibility, backups, server settings; exact links for Rust, Go and Java.
-
-**How the large companies do 8.1 and 8.7** (public sources): they read the code and also watch it run. Google: [Kythe](https://kythe.io/docs/schema/indexing-generated-code.html) and [Dapper](https://research.google/pubs/pub36356/). Meta: [Relay](https://relay.dev/blog/tags/rust/) and [data lineage](https://engineering.fb.com/2025/01/22/security/how-meta-discovers-data-flows-via-lineage-at-scale/). Uber: [tracking in its request library](https://www.uber.com/us/en/blog/automated-dependency-analysis/); what it cannot confirm stays "unknown". CodeQL is not used: its license does not cover private code without paying.
-**What reading costs:** 9 public projects, 17,817 code files: 4,788 characters each, 16% of it comments. Reading 4,000 files once is about 5 to 6.5 million tokens, before the second check.
 
 **What better means (5.4).** Each side can find 30 planted problems: 2 projects, 5 problems, 3 runs. A judge gets both lists without knowing which is which.
 - **Better:** layer 5 finds at least 3 more of the 30, and reports no more false problems.
@@ -87,7 +71,6 @@ Risk = how bad it would be x how likely it is. Phase 1 reads one limited round a
 8. **Every tool we did not write runs with the network off when it reads the owner's project. Always, also after it passed 1.1.** AI steps cannot run offline: they send the files they read to Anthropic, so the owner says yes to that first.
 9. Nothing about his project goes into the public repository: no names, no counts, not in tests or examples either. His own `architecture/` folder is never written to.
 10. One plan file: this one. A new line replaces an old line.
-11. **The order and the steps change only with the owner's yes.** A new idea goes under "Ideas, not decided" and does not stop the step at work. Results are written here, not only in the chat.
 
 ## Do not forget
 - `agents/reader.md` gives away two answers of the shop test. Remove them before step 5.2.
@@ -101,4 +84,3 @@ Risk = how bad it would be x how likely it is. Phase 1 reads one limited round a
 - 2026-12-22: the map and its picture. 2026-12-22: screens. 2026-12-23: the inventory. Tried on 12 public projects; tables and APIs compared with real counts on 8. 52 new tests pass, old tests 96 of 98.
 - 2026-12-23: blind test on 5 projects never seen. It failed on PHP, Ruby and Go: "not found" where there was a lot. The fix is built, not yet tried again (step 2.1).
 - 2026-12-23: the owner found 7 gaps in this plan; 2 more were found while checking them: private names in our tests, and new tools that the skill does not start. All 9 are in the steps above. An independent reviewer then found 8 more points, 3 of them serious; all are fixed. It has not read this last version.
-- 2026-12-26: this plan had not been changed since 23 Dec, and the order was changed in the chat instead. The owner asked for notes and one plan to follow: steps 6.4 to 6.6, 8.1 to 8.7 and rule 11 are new.
