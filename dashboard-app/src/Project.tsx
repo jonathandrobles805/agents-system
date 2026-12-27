@@ -3,12 +3,12 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Reach } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
-  ['buttons', 'Buttons', 'Every action a person can take, and the API it reaches'],
+  ['buttons', 'Buttons', 'Every action a person can take, and where it goes'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
 ];
 const PER_ROW = 5, W = 176, H = 62, GX = 22, GY = 58, MAX_LINKS = 90, MAX_FILES = 80;
@@ -192,17 +192,19 @@ function Folders({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ problems
-const REACH: [Reach, string][] = [['proven', 'g'], ['best guess', 'a'], ['not proven', 'r'], ['no API needed', 'static']];
+const REACH: [Reach, string][] = [['proven', 'g'], ['best guess', 'a'], ['not proven', 'r'], ['only the screen', ''], ['not connected yet', '']];
+const GOES: [Goes, string][] = [['API', 'API'], ['blockchain', 'Blockchain'], ['database', 'Database'], ['outside service', 'Outside service'], ['this device', 'This device']];
 const MAX_ROWS = 300;
 function Buttons({ c }: { c: Ctx }) {
   const { d, go } = c;
-  const [show, setShow] = useState<Reach | '' | 'unused'>('');
+  const [show, setShow] = useState<Reach | '' | 'unused' | 'no copy'>('');
+  const [to, setTo] = useState<Goes | ''>('');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Action | null>(null);
   const a = d.actions;
   if (!a) return <div className="empty">The buttons were not followed yet. It needs SCIP: run <code>/zi-platform</code> in this project, and say yes when it asks for it.</div>;
   const q = query.trim().toLowerCase();
-  const list = a.list.filter((x) => (!show || x.result === show) && (!q || `${x.label} ${x.element} ${x.event} ${x.file} ${x.links.map((l) => l.api ?? l.call).join(' ')}`.toLowerCase().includes(q)));
+  const list = a.list.filter((x) => (!show || (show === 'no copy' ? x.no_copy : x.result === show)) && (!to || x.goes.includes(to)) && (!q || `${x.label} ${x.element} ${x.event} ${x.file} ${x.links.map((l) => l.api ?? l.call).join(' ')}`.toLowerCase().includes(q)));
   const unused = a.unused.filter((x) => !q || `${x.name} ${x.file}`.toLowerCase().includes(q));
   const t = a.totals;
   return (
@@ -213,29 +215,31 @@ function Buttons({ c }: { c: Ctx }) {
           <button className="chip" aria-pressed={show === ''} onClick={() => setShow('')}>all {t.actions}</button>
           {REACH.map(([r, k]) => <button key={r} className={`chip ${k}`} aria-pressed={show === r} onClick={() => setShow(r)}>{r} {t.results[r]}</button>)}
           <button className="chip" aria-pressed={show === 'unused'} onClick={() => setShow('unused')}>APIs without a button {a.unused.length}</button>
+          {t.no_copy ? <button className="chip a" aria-pressed={show === 'no copy'} onClick={() => setShow('no copy')}>check: on the blockchain, not saved {t.no_copy}</button> : null}
         </div>
+        <div role="group" aria-label="Where it goes">{GOES.filter(([p]) => t.goes[p]).map(([p, name]) => <button key={p} className="chip" aria-pressed={to === p} onClick={() => setTo(to === p ? '' : p)}>{name} {t.goes[p]}</button>)}</div>
       </div>
-      <p className="muted">Proven: every step was found in the code, and exactly one API fits. The code was read, the app was not run. No API needed: the button itself starts no call; if it opens a part that loads data, that part has its own line, “is shown”.{t.passed_on ? ` ${plural(t.passed_on, 'more place')} only pass on a function; the button that gives it is in the list.` : ''}{a.checked ? ` The AI looked at ${a.checked.places} of the ${a.checked.of} places where the script stopped${t.by_ai ? `, and ${plural(t.by_ai, 'result')} came from that (marked AI)` : ''}. It also tested ${a.checked.sample} of the sure answers: ${a.checked.wrong.length ? `${a.checked.wrong.length} wrong` : 'none was wrong'}.` : ''}</p>
+      <p className="muted">Proven: every step was found in the code. The code was read, the app was not run. Only the screen: the button itself starts no call; a part that loads data when it opens has its own line, “is shown”. Not connected yet: no page of the app leads to it.{t.passed_on ? ` ${plural(t.passed_on, 'more place')} only pass on a function; the button that gives it is in the list.` : ''}{a.checked ? ` The AI looked at ${a.checked.places} of the ${a.checked.of} places where the script stopped${t.by_ai ? `, and ${plural(t.by_ai, 'result')} came from that (marked AI)` : ''}. It also tested ${a.checked.sample} of the sure answers: ${a.checked.wrong.length ? `${a.checked.wrong.length} wrong` : 'none was wrong'}.` : ''}</p>
       {t.not_followed ? <p className="pwarn">{plural(t.not_followed, 'action')} in {plural(a.not_followed.length, 'page')} could not be followed (Vue, Svelte, HTML).</p> : null}
       {a.checked?.wrong.map((w) => <p className="pwarn" key={`${w.file}${w.line}`}>Wrong: {w.action} (<button className="plink src" onClick={() => go({ sel: w.file })}>{w.file}:{w.line}</button>) was called “{w.said}”. {w.truth}</p>)}
       {show === 'unused' ? (
         <table className="ptree pprob"><thead><tr><th>API</th><th>File</th></tr></thead><tbody>{unused.slice(0, MAX_ROWS).map((x) => <tr key={`${x.name}${x.file}`} onClick={() => go({ sel: x.file })}><td><button className="prow">{x.name}</button></td><td className="src">{x.file}:{x.line}</td></tr>)}</tbody></table>
       ) : !list.length ? <div className="empty">No action matches.</div> : (
         <table className="ptree pprob">
-          <thead><tr><th>Action</th><th>Reaches</th><th>Result</th><th>File</th></tr></thead>
+          <thead><tr><th>Action</th><th>Goes to</th><th>How sure</th><th>File</th></tr></thead>
           <tbody>{list.slice(0, MAX_ROWS).map((x, i) => {
             const own = x.links.filter((l) => !l.reload);
             const shown = open === x;
             return [
               <tr key={i} className={shown ? 'sel' : ''} onClick={() => setOpen(shown ? null : x)}>
                 <td><button className="prow" aria-expanded={shown}>{x.event === 'shown' ? `${x.element} is shown` : x.label ? `“${x.label}”` : `${x.element} ${x.event}`}</button></td>
-                <td className="src">{own.length ? `${own[0]!.api ?? own[0]!.call}${own.length > 1 ? ` + ${own.length - 1}` : ''}` : x.links.length ? 'loads data again' : x.outside ? `outside: ${x.outside.join(', ')}` : '–'}</td>
-                <td><span className={`chip static ${REACH.find(([r]) => r === x.result)![1]}`}>{x.result}{x.by_ai ? ' · AI' : ''}</span></td>
+                <td>{x.goes.length ? GOES.filter(([p]) => x.goes.includes(p)).map(([, name]) => name).join(' + ') : '–'}<div className="src">{own.length ? `${own[0]!.api ?? own[0]!.call}${own.length > 1 ? ` + ${own.length - 1}` : ''}` : x.links.length ? 'loads data again' : ''}</div></td>
+                <td><span className={`chip static ${REACH.find(([r]) => r === x.result)?.[1] ?? ''}`}>{x.result}{x.by_ai ? ' · AI' : ''}</span></td>
                 <td className="src">{x.file.split('/').pop()}:{x.line}</td>
               </tr>,
               shown ? <tr key={`${i}+`} className="psteps"><td colSpan={4}>
                 <a className="plink src" href={code(d, x.file, x.line)}>{x.file}:{x.line}</a>
-                {x.links.map((l) => <div key={`${l.call}${l.api}${l.reload}`}><h3 className="cap">{l.api ?? l.call} · {l.result}{l.reload ? ' · loads again' : ''}</h3>{l.when ? <p className="muted">Only when: <code>{l.when}</code></p> : null}{l.why ? <p className="muted">Why: {l.why}.</p> : null}{l.ai ? <p>The AI says: {l.ai.result}{l.ai.api ? `, ${l.ai.api}` : ''}. {l.ai.why}</p> : null}<ol className="plist">{l.steps.map((s, k) => <li key={k}><a className="plink src" href={code(d, s.file, s.line)}>{s.name}</a> <span className="muted">{s.file}:{s.line}</span></li>)}</ol></div>)}
+                {x.links.map((l) => <div key={`${l.call}${l.api}${l.reload}`}><h3 className="cap">{GOES.find(([p]) => p === l.to)?.[1]} · {l.api ?? l.call} · {l.result}{l.reload ? ' · loads again' : ''}</h3>{l.when ? <p className="muted">Only when: <code>{l.when}</code></p> : null}{l.why ? <p className="muted">Why: {l.why}.</p> : null}{l.ai ? <p>The AI says: {l.ai.result}{l.ai.api ? `, ${l.ai.api}` : ''}. {l.ai.why}</p> : null}<ol className="plist">{l.steps.map((s, k) => <li key={k}><a className="plink src" href={code(d, s.file, s.line)}>{s.name}</a> <span className="muted">{s.file}:{s.line}</span></li>)}</ol></div>)}
                 {x.gaps.length ? <><h3 className="cap">Not followed</h3><ul className="plist">{x.gaps.map((g) => <li key={`${g.file}${g.line}`}><a className="plink src" href={code(d, g.file, g.line)}>{g.file}:{g.line}</a> {g.why}{g.ai ? `. The AI says: ${g.ai.result}. ${g.ai.why}` : ''}</li>)}</ul></> : null}
               </td></tr> : null,
             ];

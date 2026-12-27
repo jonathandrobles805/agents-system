@@ -19,12 +19,13 @@ export interface PData {
   unknown?: { kind: string; n: number; files: string[] }[];
 }
 
-export type Reach = 'proven' | 'best guess' | 'not proven' | 'no API needed';
-export interface AiSays { result: string; api: string | null; why: string }
-export interface ActionLink { api: string | null; call: string; result: Reach; why: string | null; when: string | null; reload?: boolean; steps: { name: string; file: string; line: number; by: string }[]; ai?: AiSays }
-export interface Action { file: string; line: number; event: string; element: string | null; label: string | null; result: Reach; links: ActionLink[]; gaps: { file: string; line: number; why: string; ai?: AiSays }[]; outside?: string[]; by_ai?: boolean }
+export type Reach = 'proven' | 'best guess' | 'not proven' | 'only the screen' | 'not connected yet';
+export type Goes = 'API' | 'blockchain' | 'database' | 'outside service' | 'this device';
+export interface AiSays { result: string; to: Goes | null; api: string | null; why: string }
+export interface ActionLink { to: Goes; api: string | null; call: string; result: Reach; why: string | null; when: string | null; reload?: boolean; steps: { name: string; file: string; line: number; by: string }[]; ai?: AiSays }
+export interface Action { file: string; line: number; event: string; element: string | null; label: string | null; result: Reach; links: ActionLink[]; gaps: { file: string; line: number; why: string; ai?: AiSays }[]; goes: Goes[]; no_copy?: boolean; by_ai?: boolean }
 export interface Actions {
-  totals: { actions: number; results: Record<Reach, number>; passed_on: number; by_ai?: number; not_followed: number; apis: number; apis_reached: number };
+  totals: { actions: number; results: Record<Reach, number>; goes: Record<Goes, number>; no_copy: number; passed_on: number; by_ai?: number; not_followed: number; apis: number; apis_reached: number };
   count_differs: { file: string }[]; not_followed: { file: string; actions: number }[]; unused: { name: string; file: string; line: number }[];
   checked: { places: number; of: number; sample: number; wrong: { file: string; line: number; action: string; said: string; truth: string }[] } | null;
   list: Action[];

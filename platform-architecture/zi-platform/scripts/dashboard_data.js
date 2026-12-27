@@ -129,9 +129,9 @@ function actionsOf(dir, project) {
   return {
     totals: r.totals, count_differs: r.count_differs, not_followed: r.not_followed, checked: r.checked,
     unused: r.apis.filter((a) => !a.reached).map(({ name, file, line }) => ({ name, file, line })),
-    list: r.actions.map((a) => ({ file: a.file, line: a.line, event: a.event, element: a.element ?? null, label: a.label ?? null, result: a.result, ...(a.by_ai ? { by_ai: true } : {}),
-      links: a.links.map((l) => ({ api: l.api, call: l.call, result: l.result, why: l.why, when: l.when, ...(l.reload ? { reload: true } : {}), steps: l.steps.map((s) => ({ name: s.name, file: s.file, line: s.line, by: s.by })), ...(l.ai ? { ai: l.ai } : {}) })),
-      gaps: a.gaps.slice(0, 5).map((g) => ({ file: g.file, line: g.line, why: g.why, ...(g.ai ? { ai: g.ai } : {}) })), ...(a.outside.length ? { outside: a.outside } : {}) })),
+    list: r.actions.map((a) => ({ file: a.file, line: a.line, event: a.event, element: a.element ?? null, label: a.label ?? null, result: a.result, goes: a.goes, ...(a.no_copy ? { no_copy: true } : {}), ...(a.by_ai ? { by_ai: true } : {}),
+      links: a.links.map((l) => ({ to: l.to, api: l.api, call: l.call, result: l.result, why: l.why, when: l.when, ...(l.reload ? { reload: true } : {}), steps: l.steps.map((s) => ({ name: s.name, file: s.file, line: s.line, by: s.by })), ...(l.ai ? { ai: l.ai } : {}) })),
+      gaps: a.gaps.slice(0, 5).map((g) => ({ file: g.file, line: g.line, why: g.why, ...(g.ai ? { ai: g.ai } : {}) })) })),
   };
 }
 

@@ -124,8 +124,11 @@ export function go(project, { again = false, more = false } = {}) {
       if (fs.existsSync(at(project, 'actions.json'))) {
         const lists = some(work, 'actions-list');
         for (const n of lists) if (!fs.existsSync(path.join(work, `actions-check-${n}.json`))) { const l = json(path.join(work, `actions-list-${n}.json`)); if (l.open.length || l.sample.length) task(`Buttons check ${n}`, 'actions-checker.md', `the list ${path.join(work, `actions-list-${n}.json`)}`, path.join(work, `actions-check-${n}.json`)); }
+        const waitingLists = lists.filter((n) => !fs.existsSync(path.join(work, `actions-check-${n}.json`))).length;
+        if (waitingLists > 5) say(`COST: the buttons check needs ${waitingLists} agents. Tell the owner this number and ask before you start those; the others can start now.`);
         const { totals: t } = actionsNow(at(project, '.'), project);
-        say(`BUTTONS: ${t.actions} actions a person can take, or parts of a screen that load data: ${t.results.proven} proven to reach their API, ${t.results['best guess']} best guess, ${t.results['not proven']} not proven, ${t.results['no API needed']} need no API${t.by_ai ? ` (${t.by_ai} of these answers come from the AI, not from the script)` : ''}.${t.not_followed ? ` ${t.not_followed} more are in pages the script cannot follow (Vue, Svelte, HTML): say so.` : ''} No button was found for ${t.apis - t.apis_reached} of ${t.apis} APIs. All of it is in the dashboard, Project, Buttons.`);
+        const goes = Object.entries(t.goes).filter(([, n]) => n).map(([p, n]) => `${p} ${n}`).join(', ');
+        say(`BUTTONS: ${t.actions} actions a person can take, or parts of a screen that load data. How sure: ${t.results.proven} proven, ${t.results['best guess']} best guess, ${t.results['not proven']} not proven, ${t.results['only the screen']} only the screen, ${t.results['not connected yet']} not connected yet${t.by_ai ? ` (${t.by_ai} of these answers come from the AI, not from the script)` : ''}. Where they go: ${goes || 'nowhere outside the screen'}.${t.no_copy ? ` ${t.no_copy} change a blockchain, and no API or database that saves it was found: tell the owner to check these, it is not a mistake by itself.` : ''}${t.not_followed ? ` ${t.not_followed} more are in pages the script cannot follow (Vue, Svelte, HTML): say so.` : ''} No connected button was found for ${t.apis - t.apis_reached} of ${t.apis} APIs. "Not connected yet": no page of the app leads to it. All of it is in the dashboard, Project, Buttons.`);
       }
     }
     const found = some(work, 'found');

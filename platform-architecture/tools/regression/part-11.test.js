@@ -47,9 +47,9 @@ test('addresses: a changing id is proven; a changing part that chooses the API, 
   });
   assert.deepEqual(told(r), {
     Send: 'proven: GET|POST /api/teams/[id]/survey', 'Through a helper': 'best guess: DELETE /api/teams/[id]', 'Wrong type': 'not proven: PUT /api/teams/*/survey',
-    Kind: 'best guess: GET|POST /api/teams/[id]/survey', 'Nothing there': 'not proven: GET /api/nothing', Outside: 'no API needed', 'Made later': 'not proven: GET *', 'Sent on': 'proven: DELETE /api/teams/[id]',
+    Kind: 'best guess: GET|POST /api/teams/[id]/survey', 'Nothing there': 'not proven: GET /api/nothing', Outside: 'proven: example.org', 'Made later': 'not proven: GET *', 'Sent on': 'proven: DELETE /api/teams/[id]',
   });
-  assert.deepEqual(r.actions.find((a) => a.label === 'Outside').outside, ['example.org']);
+  assert.deepEqual(r.actions.find((a) => a.label === 'Outside').goes, ['outside service']);
   assert.deepEqual(r.apis.filter((a) => !a.reached).map((a) => a.name), ['ANY /api/teams/new']);
 });
 
@@ -65,7 +65,7 @@ test('tRPC: the whole name decides; what happens after success counts; a value t
   const { mutateAsync } = api.a.remove.useMutation({ onSuccess: () => removeB.mutate() });
   return <div><button onClick={async () => { await mutateAsync({ id: data.id }); }}>Remove</button><button onClick={() => console.log(data.id)}>Show</button></div>;`, "import { api } from './api';"),
   });
-  assert.deepEqual(told(r), { 'Page shown': 'proven: query a.one', Remove: 'proven: mutation a.remove + proven: mutation b.remove', Show: 'no API needed' });
+  assert.deepEqual(told(r), { 'Page shown': 'proven: query a.one', Remove: 'proven: mutation a.remove + proven: mutation b.remove', Show: 'only the screen' });
 });
 
 test('forms, functions given to a component, and listeners', { skip }, async () => {
@@ -86,7 +86,7 @@ test('forms, functions given to a component, and listeners', { skip }, async () 
   </div>;`, "import { useForm } from 'react-hook-form';\nimport { toast } from 'sonner';\nimport { pay } from 'some-bank';\nimport { Dialog } from './dialog';"),
   });
   const save = 'proven: POST /api/save';
-  assert.deepEqual(told(r), { Form: save, Given: save, 'Given by another name': save, Listen: 'no API needed', 'Unknown package': 'not proven', 'Harmless package': 'no API needed' });
+  assert.deepEqual(told(r), { Form: save, Given: save, 'Given by another name': save, Listen: 'only the screen', 'Unknown package': 'not proven', 'Harmless package': 'only the screen' });
   assert.deepEqual(r.passed.map((p) => p.name), ['onYes', 'run']);
 });
 
@@ -195,7 +195,7 @@ test('found by the checkers, second round: other events, both sides of a button,
   };
   const r = await trace(files);
   assert.deepEqual(told(r), {
-    Side: 'proven: POST /api/a', Listens: 'no API needed', 'Listens through a helper': 'no API needed', Kind: 'best guess: POST /api/a + best guess: POST /api/b', Download: 'proven: GET /api/file/[id]', 'Only shown': 'no API needed',
+    Side: 'proven: POST /api/a', Listens: 'only the screen', 'Listens through a helper': 'only the screen', Kind: 'best guess: POST /api/a + best guess: POST /api/b', Download: 'proven: GET /api/file/[id]', 'Only shown': 'only the screen',
     Both: 'best guess: GET|POST /api/list + proven: GET|POST /api/list', Then: 'best guess: GET|POST /api/list + proven: POST /api/a', Windows: 'not proven', Outer: 'proven: POST /api/c', Alone: 'best guess: POST /api/a',
   });
   assert.equal(r.actions.find((a) => a.label === 'Both').links[1].call, 'POST /api/list', 'the type of call belongs to the way that is shown');
@@ -203,7 +203,7 @@ test('found by the checkers, second round: other events, both sides of a button,
   const l = listForAI(r, 5);
   assert.deepEqual(l, listForAI(r, 5));
   assert.equal(l.open.length, 1);
-  assert.equal(l.sample.filter((x) => x.says === 'no API needed').length, 3);
+  assert.equal(l.sample.filter((x) => x.says === 'only the screen').length, 3);
 });
 
 test('parts that are handed over: a port of a class, a function that gives a port, a type with one maker, and a table of screens', { skip }, async () => {
@@ -231,13 +231,13 @@ test('parts that are handed over: a port of a class, a function that gives a por
 
 test('every place that is left open goes to the AI, and its answers change the totals', () => {
   const gap = (n, why = 'what x runs could not be found') => ({ file: 'a.tsx', line: n, text: 'x', why });
-  const action = (n, why) => ({ file: 'a.tsx', line: n, event: 'onClick', element: 'button', label: null, result: 'not proven', links: [], gaps: [gap(n, why)] });
-  const r = { totals: { results: { proven: 0, 'best guess': 0, 'not proven': 102, 'no API needed': 0 } }, actions: [...Array.from({ length: 100 }, (_, i) => action(i + 1)), action(200, 'nav is given from outside, and it was not found by whom'), action(201, 'nav is given from outside, and it was not found by whom')] };
+  const action = (n, why) => ({ file: 'a.tsx', line: n, event: 'onClick', element: 'button', label: null, result: 'not proven', goes: [], links: [], gaps: [gap(n, why)] });
+  const r = { totals: { results: { proven: 0, 'best guess': 0, 'not proven': 102, 'only the screen': 0 } }, actions: [...Array.from({ length: 100 }, (_, i) => action(i + 1)), action(200, 'nav is given from outside, and it was not found by whom'), action(201, 'nav is given from outside, and it was not found by whom')] };
   const l = listForAI(r);
   assert.equal(l.open.length, 101, 'none is left out, and one thing that is given is asked once');
-  const answers = l.open.map((o) => ({ id: o.id, result: o.also_at.length ? 'no API needed' : 'cannot tell' }));
+  const answers = l.open.map((o) => ({ id: o.id, result: o.also_at.length ? 'only the screen' : 'cannot tell' }));
   const now = withAI(r, [{ open: l.open, sample: [] }], [{ answers }]);
-  assert.deepEqual([now.totals.results['not proven'], now.totals.results['no API needed'], now.totals.by_ai], [100, 2, 2]);
+  assert.deepEqual([now.totals.results['not proven'], now.totals.results['only the screen'], now.totals.by_ai], [100, 2, 2]);
   assert.equal(withAI(r, [{ open: l.open, sample: [] }], [{ answers }], () => false).totals.by_ai, 0, 'an answer without its line in the code changes nothing');
 });
 
@@ -253,10 +253,58 @@ test('the command: it gives every open place to an agent, and uses the answers t
   const list = first.match(/the list (\S+actions-list-2\.json)/)[1];
   const { open } = JSON.parse(fs.readFileSync(list, 'utf8'));
   assert.equal(open.length, 5);
-  fs.writeFileSync(list.replace('list-2', 'check-2'), JSON.stringify({ answers: open.map((o) => ({ id: o.id, result: 'no API needed', why: 'x', evidence: { file: 'app/page.tsx', line: Number(o.stopped_at.split(':')[1]), quote: o.code } })), checked: [], wrong: [] }));
+  fs.writeFileSync(list.replace('list-2', 'check-2'), JSON.stringify({ answers: open.map((o) => ({ id: o.id, result: 'only the screen', why: 'x', evidence: { file: 'app/page.tsx', line: Number(o.stopped_at.split(':')[1]), quote: o.code } })), checked: [], wrong: [] }));
   const second = run();
-  assert.match(second, /40 not proven, 5 need no API \(5 of these answers come from the AI/);
+  assert.match(second, /40 not proven, 5 only the screen, 0 not connected yet \(5 of these answers come from the AI/);
   assert.doesNotMatch(second, /Buttons check 2/);
+});
+
+test('where an action goes, on any platform: blockchains, databases, this device, outside services, and only the screen', { skip }, async () => {
+  const button = (label, code) => `<button onClick={async () => { ${code} }}>${label}</button>`;
+  const r = await trace({
+    'pages/api/save.ts': "export default function h(req, res) { if (req.method === 'POST') res.end(); }",
+    'lib/node.ts': "export const ask = (method: string, params: unknown[]) => fetch(process.env.NODE_URL!, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });",
+    'app/page.tsx': page(`  const program = new Program(idl); const wallet = createWalletClient({}); const signer = new ethers.Wallet('x'); const db = createClient('u', 'k'); const client = new SuiClient({});
+  const save = () => fetch('/api/save', { method: 'POST' });
+  return <div>
+    ${button('Anchor', 'await program.methods.create().accounts({}).rpc(); await save();')}
+    ${button('Viem', 'await wallet.writeContract({}); await save();')}
+    ${button('Ethers', 'await signer.sendTransaction({});')}
+    ${button('Sui', 'await client.signAndExecuteTransaction({});')}
+    ${button('Plain call', "await ask('sendTransaction', []);")}
+    ${button('Plain read', "await ask('eth_getBalance', []);")}
+    ${button('Injected', "await window.ethereum.request({ method: 'eth_sendTransaction' });")}
+    ${button('Makes a key', "setKey(new PublicKey('x').toBase58());")}
+    ${button('Supabase', "await db.from('t').insert({});")}
+    ${button('Kept here', "localStorage.setItem('a', 'b');")}
+    ${button('Desktop', "await invoke('open_file');")}
+    ${button('Pay', 'await stripe.confirmPayment({});')}
+    ${button('Color', "setKey('red');")}
+  </div>;`, "import { useState } from 'react';\nimport { Program } from '@coral-xyz/anchor';\nimport { PublicKey } from '@solana/web3.js';\nimport { createWalletClient } from 'viem';\nimport { ethers } from 'ethers';\nimport { SuiClient } from '@mysten/sui';\nimport { createClient } from '@supabase/supabase-js';\nimport { invoke } from '@tauri-apps/api/core';\nimport { stripe } from '@stripe/stripe-js';\nimport { ask } from '../lib/node';\nconst idl = {} as any; const setKey = useState('')[1];"),
+  });
+  const goes = Object.fromEntries(r.actions.map((a) => [a.label, `${a.result}: ${a.goes.join(' + ')}${a.no_copy ? ', no copy' : ''}`]));
+  assert.deepEqual(goes, {
+    Anchor: 'proven: API + blockchain', Viem: 'proven: API + blockchain', Ethers: 'proven: blockchain, no copy', Sui: 'proven: blockchain, no copy', 'Plain call': 'proven: blockchain, no copy', 'Plain read': 'proven: blockchain',
+    Injected: 'proven: blockchain, no copy', 'Makes a key': 'only the screen: ', Supabase: 'proven: database', 'Kept here': 'proven: this device', Desktop: 'proven: this device', Pay: 'best guess: outside service', Color: 'only the screen: ',
+  });
+  assert.deepEqual([r.totals.goes.blockchain, r.totals.no_copy], [7, 4]);
+});
+
+test('not connected yet: a part that only a demo shows, and a part that only waits for a value when it opens', { skip }, async () => {
+  const r = await trace({
+    'pages/api/a.ts': 'export default function h(req, res) { res.end(); }', 'pages/api/b.ts': 'export default function h(req, res) { res.end(); }',
+    'ui/index.ts': "export * from './send';\nexport * from './used';",
+    'ui/send.tsx': "export function SendForm({ onSend }: any) { return <div><button onClick={onSend}>Send</button><SendRow /></div>; }\nexport function SendRow() { return <button onClick={() => fetch('/api/a')}>Row</button>; }",
+    'ui/used.tsx': "export function Used({ onGo }: any) { return <button onClick={onGo}>Used</button>; }",
+    'ui/send.stories.tsx': "import { SendForm } from './send';\nexport const Demo = () => <SendForm onSend={() => 1} />;",
+    'app/page.tsx': page(`  const [sure, setSure] = useState(false);
+  const [step, setStep] = useState('ask');
+  useEffect(() => { if (!sure) return; fetch('/api/a'); }, [sure]);
+  useEffect(() => { if (step === 'send') fetch('/api/b'); }, [step]);
+  return <div><button onClick={() => setSure(true)}>Sure</button><Used onGo={() => fetch('/api/b')} title="Go" /></div>;`, "import { useEffect, useState } from 'react';\nimport { Used } from '../ui';"),
+  });
+  assert.deepEqual(Object.fromEntries(r.actions.map((a) => [a.label ?? a.event, `${a.result} ${a.links.map((l) => l.api).join()}`])), { Send: 'not connected yet ', Row: 'not connected yet ANY /api/a', Sure: 'best guess ANY /api/a', Go: 'proven ANY /api/b' });
+  assert.equal(listForAI(r).open.length, 0, 'the AI is not asked about parts that are not connected');
 });
 
 test('nothing disappears: Vue actions are counted as not followed, and two runs give the same', { skip }, async () => {
@@ -265,5 +313,5 @@ test('nothing disappears: Vue actions are counted as not followed, and two runs 
   assert.equal(a.totals.not_followed, 2);
   assert.deepEqual(a.count_differs, []);
   assert.deepEqual(a.actions, b.actions);
-  assert.equal(a.actions.length, a.totals.results.proven + a.totals.results['best guess'] + a.totals.results['not proven'] + a.totals.results['no API needed']);
+  assert.equal(a.actions.length, a.totals.results.proven + a.totals.results['best guess'] + a.totals.results['not proven'] + a.totals.results['only the screen'] + a.totals.results['not connected yet']);
 });
