@@ -35,7 +35,7 @@ export const RESULTS = ['proven', 'best guess', 'not proven', 'only the screen',
 export const PLACES = ['API', 'blockchain', 'database', 'outside service', 'this device'];
 const CHAIN_SENDS = /^(send\w*Transactions?(Sync|Async)?|sendRaw\w*|sendAndConfirm\w*|signAndSend\w*|signAndExecute\w*|signAndBroadcast\w*|signAndSubmit\w*|broadcast\w*|submit(Transaction|AndWait|Tx)\w*|writeContract\w*|deployContract\w*|sendUserOperation\w*|sendCalls\w*|rpc|requestAirdrop|eth_send\w*|wallet_sendCalls)$/;
 const CHAIN_READS = /^(get[A-Z]\w*|fetch\w*|read[A-Z]\w*|simulate\w*|estimate\w*|call|multicall|confirm\w*|waitFor\w*|balanceOf|query\w*|watch[A-Z]\w*|on(Account|Logs|Program|Signature)\w*|use(Balance|Read|Block|Token|Gas|Transaction|Estimate|Simulate)\w*|eth_\w+)$/;
-const CHAIN_LOCAL = /^(from\w*|(number|hex|bytes|string|bool|bigint)To\w*|div|times|plus|minus|mul|sub|add|gt|gte|lt|lte|eq|to[A-Z]\w*|is[A-Z]\w*|create\w*|make\w*|parse\w*|format\w*|encode\w*|decode\w*|serialize\w*|deserialize\w*|compile\w*|add\w*|set\w*|append\w*|prepend\w*|pipe|assert\w*|address|find\w*|derive\w*|generate\w*|verify\w*|equals|transfer\w*|use[A-Z]\w*|configure\w*|http|custom|fallback|get\w*(Instruction|Address|AddressSync|Sync|Encoder|Decoder|Codec|Size|Pda|PDA)|getAddress\w*|methods|accounts\w*|signers|instruction|transaction|remainingAccounts|preInstructions|postInstructions|keccak256|hash\w*|disconnect|connect)$/;
+const CHAIN_LOCAL = /^(extend|\w+Actions\w*|from\w*|(number|hex|bytes|string|bool|bigint)To\w*|div|times|plus|minus|mul|sub|add|gt|gte|lt|lte|eq|to[A-Z]\w*|is[A-Z]\w*|create\w*|make\w*|parse\w*|format\w*|encode\w*|decode\w*|serialize\w*|deserialize\w*|compile\w*|add\w*|set\w*|append\w*|prepend\w*|pipe|assert\w*|address|find\w*|derive\w*|generate\w*|verify\w*|equals|transfer\w*|use[A-Z]\w*|configure\w*|http|custom|fallback|getContract|getContractAddress|get\w*(Instruction|Address|AddressSync|Sync|Encoder|Decoder|Codec|Size|Pda|PDA)|getAddress\w*|methods|accounts\w*|signers|instruction|transaction|remainingAccounts|preInstructions|postInstructions|keccak256|hash\w*|disconnect|connect)$/;
 const CHAIN_RPC = /^(eth_\w+|send(Raw)?Transaction|simulateTransaction|requestAirdrop|get(Balance|AccountInfo|LatestBlockhash|Signature\w*|Transactions?|Token(Account|Supply)\w*|MultipleAccounts|ProgramAccounts|Slot|BlockHeight|MinimumBalance\w*|FeeFor\w*|RecentPrioritizationFees|Assets?\w*)|sui_\w+|suix_\w+|starknet_\w+|author_\w+|broadcast_tx_\w+|sendrawtransaction)$/;
 const DATA_CHANGES = /^(insert\w*|update\w*|upsert\w*|delete\w*|remove\w*|set|setDoc|add|addDoc|put|create|createMany|save|push|bulk\w*|write\w*|runTransaction|commit|rpc|invoke|execute\w*|\$executeRaw\w*|signIn\w*|signUp|signOut|upload)$/;
 const DATA_READS = /^(select|get|getDocs?|getAll\w*|getFirst\w*|find\w*|query|\$queryRaw\w*|count|aggregate|groupBy|toArray|onSnapshot|onValue|subscribe|single|maybeSingle|getUser|getSession|download|list)$/;
@@ -44,10 +44,11 @@ const DEVICE_GLOBAL = /^(localStorage|sessionStorage|indexedDB|caches|cookieStor
 const DEVICE_NAVIGATOR = /^(clipboard|mediaDevices|geolocation|usb|hid|bluetooth|serial|share|credentials|storage|serviceWorker|vibrate|wakeLock|nfc)$/;
 const DEVICE_EXTENSION = /^(storage|tabs|windows|scripting|downloads|notifications|sidePanel|action|permissions|identity|alarms|cookies|history|bookmarks|debugger|offscreen|contextMenus|tabGroups|system)$/;
 const ON_RESULT = /^(startsWith|endsWith|split|match|matchAll|filter|find|findIndex|map|flatMap|toLowerCase|toUpperCase|trim|includes|indexOf|slice|substring|replace|replaceAll|some|every|join|at|then|catch|finally|forEach|reduce|push|pop|toString|test|sort|concat|keys|values|entries|length|charAt|padStart|parse|json|text)$/;
-const LISTENS = /^(addListener|addEventListener|on|once|subscribe|observe|listen)$/;
+const LISTENS = /^(removeListener|removeEventListener|off|unsubscribe|unobserve|addListener|addEventListener|on|once|subscribe|observe|listen)$/;
 const HARMLESS_KIND = /^(screens_kit|helpers|languages|checking|building|testing|previews|documents|measuring|watching)$/;
-const HARMLESS_PACKAGE = /^(node:|bs58|@noble\/|@scure\/|bip39$|bip32$|tweetnacl|ed25519-|punycode\/?$|sonner$|react-hot-toast$|react-toastify$|copy-to-clipboard$|usehooks-ts$|@uidotdev\/|use-|cookies-next$|js-cookie$|next-themes$|zustand|jotai|valtio|immer|nuqs$|cmdk$|radix-ui$|ahooks$|react-use$|usehooks|bignumber\.js$|@base-ui\/|@base-ui-components\/|@tanstack\/(react-)?(table|virtual|form|store)|@tanstack\/(react-)?router$|vaul$|@dnd-kit\/|react-hook-form$|mitt$|xterm|@xterm\/|dompurify$|isomorphic-dompurify$|sanitize-html$|transliteration$|base-x$|chrono-node$|idb$|idb-keyval$|react-dropzone$|@stepperize\/|@codemirror\/|codemirror|@uiw\/|monaco|@monaco-editor\/|recharts$|@tiptap\/|prosemirror|lexical|@lexical\/)/;
+const HARMLESS_PACKAGE = /^(node:|bs58|@noble\/|@scure\/|bip39$|bip32$|tweetnacl|ed25519-|punycode\/?$|sonner$|react-hot-toast$|react-toastify$|copy-to-clipboard$|usehooks-ts$|@uidotdev\/|use-|cookies-next$|js-cookie$|next-themes$|zustand|jotai|valtio|immer|nuqs$|cmdk$|radix-ui$|p-(queue|limit|retry|throttle|debounce|map)$|[\w-]*-errors?$|ahooks$|react-use$|usehooks|bignumber\.js$|@base-ui\/|@base-ui-components\/|@tanstack\/(react-)?(table|virtual|form|store)|@tanstack\/(react-)?router$|vaul$|@dnd-kit\/|react-hook-form$|mitt$|xterm|@xterm\/|dompurify$|isomorphic-dompurify$|sanitize-html$|transliteration$|base-x$|chrono-node$|idb$|idb-keyval$|react-dropzone$|@stepperize\/|@codemirror\/|codemirror|@uiw\/|monaco|@monaco-editor\/|recharts$|@tiptap\/|prosemirror|lexical|@lexical\/)/;
 const OUTSIDE_KIND = /^(measuring|watching)$/;
+const ONLY_LOGS = /^(pino.*|winston.*|bunyan|debug|loglevel|consola|morgan|web-vitals)$/; // writes a line, sends nothing by itself
 const BUILT_IN = new Set([Array, String, Number, Boolean, Promise, Map, Set, WeakMap, Date, RegExp, Object, Math, JSON, Function, Symbol, ArrayBuffer, Uint8Array, URL, URLSearchParams, AbortController, FormData, Blob, Headers, Response, TextDecoder, TextEncoder]
   .flatMap((c) => [...Object.getOwnPropertyNames(c), ...Object.getOwnPropertyNames(c.prototype ?? {})]).concat(('div times plus minus multipliedBy dividedBy toFixed gt gte lt lte eq isZero negated abs toNumber toFormat shiftedBy integerValue decimalPlaces pow mod idiv isGreaterThan isGreaterThanOrEqualTo isLessThan isLessThanOrEqualTo isEqualTo preventDefault stopPropagation stopImmediatePropagation persist focus blur click select reset scroll scrollTo scrollBy scrollIntoView append appendChild prepend remove removeChild insertBefore replaceChildren setAttribute getAttribute removeAttribute hasAttribute toggleAttribute closest matches querySelector querySelectorAll getElementById getElementsByClassName createElement createObjectURL revokeObjectURL addEventListener removeEventListener dispatchEvent getBoundingClientRect setPointerCapture releasePointerCapture requestSubmit checkValidity reportValidity setCustomValidity showModal play pause load getContext toDataURL toBlob drawImage writeText readText write getItem setItem removeItem clear pushState replaceState back forward reload assign observe unobserve disconnect abort getSelection removeAllRanges addRange createRange selectNodeContents execCommand contains item namedItem composedPath setSelectionRange setData getData setDragImage readAsDataURL readAsText readAsArrayBuffer log warn error info debug table alert confirm prompt print matchMedia getComputedStyle cancelAnimationFrame clearTimeout clearInterval json text blob arrayBuffer formData getReader getTime').split(' ')));
 for (const x of ['fetch', 'request', 'send', 'query', 'execute', 'constructor']) BUILT_IN.delete(x);
@@ -303,9 +304,16 @@ export async function traceActions(project, map, inventory) {
       return spread;
     }
     if (ts.isArrayLiteralExpression(expr) && way.length && /^\d+$/.test(way[0])) { const e = expr.elements[Number(way[0])]; return e ? on(e, way.slice(1)) : []; }
+    // new Proxy({}, { get: (_, name) => (...params) => send(name, params) }): what `get` gives back runs for every name
+    if (ts.isNewExpression(expr) && expr.expression.getText() === 'Proxy' && way.length) {
+      const own = expr.arguments?.[0] ? on(expr.arguments[0]).filter((x) => !x.lost && !x.chain) : [];
+      if (own.length) return own;
+      const got = (expr.arguments?.[1] ? look(expr.arguments[1], ['get'], env, depth + 1) : []).filter((x) => x.node && isFn(x.node)).flatMap((g) => returnsOf(g.node).filter((x) => x.getText() !== 'undefined').flatMap((x) => look(x, way.slice(1), g.env ?? env, depth + 1, g.node))).filter((x) => !x.lost && (way.length > 1 || (x.node && isFn(x.node))));
+      return got.length ? got.map((x) => (got.length > 1 ? { ...x, maybe: true } : x)) : [{ lost: expr }];
+    }
     if (ts.isNewExpression(expr)) {
       const c = on(expr.expression, []);
-      return c.flatMap((x) => (x.node && ts.isClassLike(x.node) ? (way.length ? ofMember(x.node, way, NONE, depth + 1) : [{ node: expr, env }]) : x.chain ? [{ chain: { ...x.chain, ops: [...x.chain.ops, { make: expr, env }, ...way.map((g) => ({ get: g }))] }, node: expr, env }] : [{ lost: expr }]));
+      return c.flatMap((x) => (x.node && ts.isClassLike(x.node) ? (way.length ? ofMember(x.node, way, NONE, depth + 1).map((y) => (y.node && isFn(y.node) && !y.chain ? { ...y, env: new Map([...(y.env ?? NONE), ['self', x.node]]) } : y)) : [{ node: expr, env }]) : x.chain ? [{ chain: { ...x.chain, ops: [...x.chain.ops, { make: expr, env }, ...way.map((g) => ({ get: g }))] }, node: expr, env }] : [{ lost: expr }]));
     }
     if (ts.isCallExpression(expr)) {
       const callee = on(expr.expression, []);
@@ -356,6 +364,16 @@ export async function traceActions(project, map, inventory) {
     }
     return way.length ? [{ lost: expr }] : [{ node: expr, env }];
   };
+  // <WalletProvider wallet={wallet}>: what the users of a component give, looked up now
+  const fromUsers = (e, depth) => {
+    const users = e.given && depth < DEEP - 6 ? usedIn.get(e.given.parent) ?? [] : [];
+    if (!users.length || users.length > 8 || inside.has(e.given)) return [e];
+    inside.add(e.given);
+    const got = users.flatMap((u) => ofParameter(e.given, e.way, new Map([[e.given, { jsx: u, env: NONE }]]), depth + 1, u)).flatMap((x) => fromMaker2(x, depth + 2)).filter((x) => !x.lost);
+    inside.delete(e.given);
+    return !got.length ? [e] : users.length > 1 ? got.map((x) => ({ ...x, maybe: true })) : got;
+  };
+  const fromMaker2 = (x, depth) => (!x.given ? [x] : usedIn.has(x.given.parent) ? fromUsers(x, depth) : fromMaker(x, depth));
   // useContext(X): the value its provider gives, when there is one provider.
   let providers = null;
   const ofContext = (arg, way, env, depth) => {
@@ -370,7 +388,7 @@ export async function traceActions(project, map, inventory) {
       });
     }
     const values = providers.get(root(arg)) ?? [];
-    return values.length === 1 ? look(values[0], way, NONE, depth) : [];
+    return values.length === 1 ? look(values[0], way, NONE, depth).flatMap((x) => fromUsers(x, depth)) : [];
   };
   // The declaration behind a name, through imports: to compare two names.
   const root = (id) => {
@@ -475,7 +493,8 @@ export async function traceActions(project, map, inventory) {
         n = pattern.parent;
       }
       const got = ts.isParameter(n) ? ofParameter(n, w, env, depth, used) : n.initializer ? look(n.initializer, w, env, depth + 1) : [{ lost: used }];
-      return got.length || !d.initializer ? got : look(d.initializer, way, env, depth + 1);
+      // ({ channel = new Port() }): used when nothing is given
+      return got.length || !d.initializer ? got.map((g) => (g.given && d.initializer && !g.other ? { ...g, other: d.initializer, otherWay: way } : g)) : look(d.initializer, way, env, depth + 1);
     }
     if (ts.isParameter(d)) return ofParameter(d, way, env, depth, used);
     if (ts.isVariableDeclaration(d) && ts.isForOfStatement(d.parent.parent)) return entriesOf(d.parent.parent.expression, env, depth).flatMap((x) => look(x.expr, way, x.env, depth + 1));
@@ -929,6 +948,15 @@ export async function traceActions(project, map, inventory) {
     if (chain.pkg === 'react-hook-form' && last === 'setValue' && args[0] && ts.isStringLiteralLike(args[0])) { const list = loadedWithField(chain.ops.find((o) => o.call)?.call, args[0].text); return { calls: list.filter((x) => !x.effect), next: list.filter((x) => x.effect).map((x) => ({ node: x.effect, env: NONE })), doubt: 'it runs when this value changes' }; }
     if (chain.global === 'WebSocket' || chain.global === 'EventSource') return { gap: `a live connection (${chain.global}) is not followed` };
     // setRange(x), and a query on this screen uses range: a new value loads again
+    if (pkg0(chain) === 'react' && /^use(Context)?$/.test(name) && chain.ops.some((o) => o.call) && last !== '()' && g.lastIndexOf(last) > g.indexOf('()') && g.indexOf('()') >= 0 && !BUILT_IN.has(last)) return { gap: `${last} comes from a React context, and what it runs could not be found` };
+    // ahooks: useRequest(load) runs when the part is shown, unless it is manual; run() and refresh() run it again
+    if (/^ahooks/.test(chain.pkg ?? '') && /^useRequest$/.test(name)) {
+      const made = chain.ops.find((o) => o.call)?.call ?? (ts.isCallExpression(node) ? node : null);
+      const start = !chain.ops.some((o) => o.call);
+      if (start && made?.arguments[1] && ts.isObjectLiteralExpression(made.arguments[1]) && /\bmanual:\s*true\b/.test(made.arguments[1].getText())) return {};
+      if (!start && !/^(run|runAsync|refresh|refreshAsync)$/.test(last)) return {};
+      return { next: made?.arguments[0] ? look(made.arguments[0]).filter((x) => x.action || x.chain || (x.node && isFn(x.node))) : [] };
+    }
     if (pkg0(chain) === 'react' && name === 'useState' && last === '1') {
       const made = chain.ops.find((o) => o.call)?.call;
       const value = made && ts.isVariableDeclaration(made.parent) && ts.isArrayBindingPattern(made.parent.name) ? made.parent.name.elements[0] : null;
@@ -947,7 +975,7 @@ export async function traceActions(project, map, inventory) {
     const kind = kindOf(pkg);
     const keeps = pkg === 'react' && chain.ops.some((o) => o.call) && /^use(Ref|Context|Reducer|Memo|SyncExternalStore|Optimistic|DeferredValue|ImperativeHandle)?$/.test(name) && last !== '()' && last !== '1';
     if (keeps && !BUILT_IN.has(last)) return { next, gap: `what ${short(call.expression ?? node, 40)} runs could not be found` };
-    if (OUTSIDE_KIND.test(kind ?? '')) return { next, outside: pkg };
+    if (OUTSIDE_KIND.test(kind ?? '')) return ONLY_LOGS.test(pkg) ? { next } : { next, outside: pkg };
     if (kind === 'blockchain' || (kind === 'tables' && !/^create|^get[A-Z]/.test(last ?? '')) || SCREEN_ONLY_NATIVE.test(pkg)) return { next }; // it only makes or changes something here
     if (HARMLESS_KIND.test(kind ?? '') || HARMLESS_PACKAGE.test(pkg) || isBuiltin(pkg)) return { next };
     return { next, gap: `the package ${pkg} may call a server` };
@@ -956,6 +984,7 @@ export async function traceActions(project, map, inventory) {
   // Does this call leave the screen, and to where? null: no known place.
   const placeOf = (chain, g, last, args, env, node) => {
     const said = g.filter((x) => x !== '()' && x !== '(new)');
+    while (/^(window|globalThis|self)$/.test(chain.global ?? '') && /^(window|globalThis|self)$/.test(said[0] ?? '')) said.shift();
     const name = chain.name && !/^(default|\*)$/.test(chain.name) ? chain.name : null;
     const all = [...(name ? [name] : []), ...said];
     const to = (place, what, more = {}) => [{ kind: 'place', to: place, name: what, node, ...more }];
@@ -976,11 +1005,11 @@ export async function traceActions(project, map, inventory) {
     const kind = kindOf(pkg);
     if (chain.ops.some((o) => o.call) && ON_RESULT.test(last ?? '')) return null; // it works on what came back
     const label = (x) => `${pkg} ${x}`;
-    if (/^@(ledgerhq|trezor)\//.test(pkg)) return last === '(new)' ? null : to('this device', label(last ?? name ?? ''));
+    if (/^@(ledgerhq|trezor)\//.test(pkg)) return last === '(new)' || /^(build|add[A-Z]\w*|\w*Builder|\w*Factory|create\w*)$/.test(last && last !== '()' ? last : name ?? '') ? null : to('this device', label(last ?? name ?? ''));
     if (/^(idb|idb-keyval|dexie|expo-sqlite|expo-secure-store|react-native-keychain|@react-native-async-storage\/.*|react-native-mmkv|localforage)$/.test(pkg)) return last ? to('this device', label(last)) : name ? to('this device', label(name)) : null;
     if (kind === 'blockchain') {
       if (/^(@noble|@scure)\/|^(bs58|bip3\d|tweetnacl.*|ed25519-.*)$/.test(pkg) || last === '(new)') return null;
-      const sends = all.find((x) => CHAIN_SENDS.test(x));
+      const sends = all.find((x, i) => CHAIN_SENDS.test(x) || (x === 'write' && all.slice(0, i).includes('getContract') && i < all.length - 1)); // contract.write.deposit()
       const hook = chain.ops.some((o) => o.call) || said.length > 0;
       if (sends && !(all.length === 1 && /^use/.test(sends))) return to('blockchain', label(sends), { does: 'changes' });
       const asksWallet = all.find((x) => /^sign(All)?(Transactions?|Message|TypedData)$/.test(x));
@@ -1114,12 +1143,33 @@ export async function traceActions(project, map, inventory) {
       const start = firstValue(c);
       if (start !== undefined) return Boolean(start);
       if (d && ts.isParameter(d) && env.get(d)?.missing && !d.initializer) return false;
+      const v = d && opening ? givenFor(d, env) : null;
+      if (v && v.expr !== c) { const h = holds(v.expr, v.env ?? NONE, depth + 1); if (h !== null) return h; }
     }
     if (ts.isIdentifier(c) || ts.isPropertyAccessExpression(c)) { const e = look(c, [], env, depth + 1); if (e.length === 1 && e[0].node && !e[0].maybe && !e[0].chain && !e[0].given && !e[0].lost) { if (e[0].node.kind === ts.SyntaxKind.TrueKeyword) return true; if (e[0].node.kind === ts.SyntaxKind.FalseKeyword) return false; } }
     return null;
   }
   // Does a condition hang on something this function is given? Then the one who calls it decides, not the state of the screen.
+  const unsureOf = (c, depth) => isGiven(c) && (depth > 0 ? VALUE.test(c.getText()) : /[=!]==?\s*(null|undefined)\b/.test(c.getText()));
   const isGiven = (c) => { let out = false; visit(c, (n) => { if (ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) { let d = inScope(n); while (d && ts.isBindingElement(d)) d = d.parent.parent; if (d && ts.isParameter(d)) out = true; } }); return out; };
+  // What the person does, read in the handler itself: (e) => { if (e.key === 'Enter') … }
+  const ownEvent = (c, fn, depth) => { let out = false; if (depth === 0) visit(c, (n) => { if (ts.isIdentifier(n)) { let d = inScope(n); while (d && ts.isBindingElement(d)) d = d.parent.parent; if (d && ts.isParameter(d) && d.parent === fn) out = true; } }); return out; };
+  // A condition that compares values, and that we cannot answer: maybe it is never so. "Is it there" (if (id), if (!res.ok)) is not one.
+  const undecided = (c, fn, depth, deep = 0) => {
+    let x = c;
+    while (ts.isParenthesizedExpression(x) || (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.ExclamationToken)) x = x.expression ?? x.operand;
+    if (ownEvent(x, fn, depth)) return false;
+    if (ts.isBinaryExpression(x)) {
+      const k = x.operatorToken.getText();
+      if (k === '&&' || k === '||' || k === '??') return undecided(x.left, fn, depth, deep) || undecided(x.right, fn, depth, deep);
+      if (/^[=!]==?$/.test(k)) return !/^(null|undefined|''|""|0)$/.test(x.right.getText()) && !/^typeof\b/.test(x.left.getText()) && !/\.(status|ok|length)$/.test(x.left.getText());
+      return false;
+    }
+    if (ts.isCallExpression(x)) return ts.isPropertyAccessExpression(x.expression) && /^(includes|has|some|every|startsWith|endsWith|test)$/.test(x.expression.name.text);
+    if (ts.isIdentifier(x) && deep < 3) { const d = inScope(x); return Boolean(d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer && undecided(d.initializer, fn, 1, deep + 1)); }
+    return false;
+  };
+  const usesState = (c, deep = 0) => { let out = false; visit(c, (n) => { const d = ts.isIdentifier(n) && !out ? inScope(n) : null; const put = d && ts.isBindingElement(d) ? d.parent.parent : null; if (put && ts.isVariableDeclaration(put) && /(^|\.)useState(<.*>)?\(/s.test(put.initializer?.getText().slice(0, 200) ?? '')) out = true; else if (d && ts.isVariableDeclaration(d) && d.initializer && !ts.isCallExpression(d.initializer) && !isFn(d.initializer) && d.initializer !== c && d.initializer.getText().length < 200 && deep < 4 && usesState(d.initializer, deep + 1)) out = true; }); return out; };
   const leaves = (st) => ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isBlock(st) && st.statements.length > 0 && leaves(st.statements.at(-1)));
   const conditionOf = (n, stop) => { // the nearest `if` or ? around a call, inside the same function
     for (let x = n; x && x !== stop && x.parent && !isFn(x); x = x.parent) {
@@ -1131,6 +1181,33 @@ export async function traceActions(project, map, inventory) {
     return null;
   };
 
+  // The value that is given for a parameter, also for one name out of ({ enabled = true }): { expr, env }, or null.
+  const givenFor = (d, env) => {
+    if (ts.isParameter(d)) { const v = env.get(d); return v?.expr ? v : v?.missing && d.initializer ? { expr: d.initializer, env } : null; }
+    if (!ts.isBindingElement(d) || !ts.isObjectBindingPattern(d.parent) || !ts.isParameter(d.parent.parent) || d.dotDotDotToken) return null;
+    const v = env.get(d.parent.parent);
+    const name = (d.propertyName ?? d.name).getText();
+    if (!v?.expr || !ts.isObjectLiteralExpression(v.expr) || v.expr.properties.some(ts.isSpreadAssignment)) return null;
+    const p = v.expr.properties.find((x) => x.name?.getText() === name);
+    return !p ? (d.initializer ? { expr: d.initializer, env } : null) : ts.isPropertyAssignment(p) ? { expr: p.initializer, env: v.env } : null;
+  };
+  const shortHand = (b, env) => { // { enabled }
+    const d = inScope(b.name);
+    if (!d) return null;
+    const v = givenFor(d, env);
+    return v ? holds(v.expr, v.env ?? NONE) : ts.isVariableDeclaration(d) && d.initializer ? holds(d.initializer, env) : null;
+  };
+  const mayBeEmpty = (x, callee, stop) => {
+    if (x.questionDotToken || callee.questionDotToken) return true;
+    const asked = callee.getText().replace(/[?!]/g, '').split('.')[0];
+    for (let y = x; y.parent && y !== stop && !ts.isSourceFile(y.parent); y = y.parent) { const c = ts.isIfStatement(y.parent) ? y.parent.expression : ts.isConditionalExpression(y.parent) ? y.parent.condition : ts.isBinaryExpression(y.parent) ? y.parent.left : null; if (c && c !== y && c.getText().replace(/[?!]/g, '').includes(asked)) return true; }
+    return false;
+  };
+  let below = null; // a class -> the classes that extend it
+  const classesOf = (cls, done = new Set()) => {
+    if (!below) { below = new Map(); for (const f of live) visit(tree(f), (n) => { if (!ts.isClassLike(n)) return; const h = n.heritageClauses?.find((x) => x.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression; const up = h && ts.isIdentifier(h) ? root(h) : null; if (up) below.set(up, [...(below.get(up) ?? []), n]); }); }
+    return (below.get(cls) ?? []).flatMap((c) => (done.has(c) ? [] : (done.add(c), [c, ...classesOf(c, done)])));
+  };
   const wanted = new Map(); // component -> names of functions it takes that do not start with "on"
   const want = (fn, name) => { if (/^on[A-Z]/.test(name)) return; if (!wanted.has(fn)) wanted.set(fn, new Set()); wanted.get(fn).add(name); };
   const follow = (starts) => {
@@ -1204,16 +1281,30 @@ export async function traceActions(project, map, inventory) {
       if (e.way.length && fn.parameters?.[0] === e.given && usedIn.has(fn)) {
         if (e.way.length === 1) { gives.add(name); want(fn, name); return; }
         const got = usedIn.get(fn).slice(0, 40).map((u) => [u, ofParameter(e.given, e.way, new Map([[e.given, { jsx: u, env: NONE }]]), 0, n)]);
-        for (const [u, ends] of got) if (ends.length && depth <= MAX_DEPTH) runEnds(ends, on(way, place(u, `<${u.tagName.getText()}> gives ${name}`, 'code')), cond, n, args, argEnv, depth + 1);
+        const from = got.filter(([, x]) => x.length).length > 1 ? unsure(way, `several places give ${name}, and which one is meant here is not known`) : way;
+        for (const [u, ends] of got) if (ends.length && depth <= MAX_DEPTH) runEnds(ends, on(from, place(u, `<${u.tagName.getText()}> gives ${name}`, 'code')), cond, n, args, argEnv, depth + 1);
         return;
       }
       const i = fn.parameters?.indexOf(e.given) ?? -1;
       const callers = depth > MAX_DEPTH || i < 0 ? [] : callersOf(fn).filter((c) => c.arguments[i]);
       if (!callers.length) { gap(n, `${[...e.way].join('.') || name} is given from outside, and it was not found by whom`); return; }
-      for (const c of callers) runEnds(look(c.arguments[i], e.way), on(way, place(c, `${short(c.expression, 40)} gives ${name}`, 'code')), cond, n, args, argEnv, depth + 1);
+      const from = callers.length > 1 ? unsure(way, `${callers.length} places give ${name}, and which one is meant here is not known`) : way;
+      const each = callers.map((c) => { const x = look(c.arguments[i], e.way); return [c, x.length || !e.other ? x : look(e.other, e.otherWay)]; });
+      if (each.every(([, x]) => !x.length) && ts.isCallExpression(n) && !mayBeEmpty(n, n.expression)) { gap(n, `what ${short(n.expression, 40)} runs could not be found: nothing is given for it`); return; }
+      for (const [c, x] of each) runEnds(x, on(from, place(c, `${short(c.expression, 40)} gives ${name}`, 'code')), cond, n, args, argEnv, depth + 1);
     };
     const one = (chain, call, env, n, way, cond, depth) => {
       const r = ofChain(chain, call, env, n);
+      // useQuery({ …, enabled: open }): it does not load while that is false
+      const last = [...chain.ops].reverse().find((o) => o.get)?.get ?? chain.name;
+      if (/^use\w*(Query|Queries|SWR\w*)$/.test(last ?? '')) for (const o of call.arguments ?? []) {
+        const b = ts.isObjectLiteralExpression(o) ? o.properties.find((p) => p.name?.getText() === 'enabled') : null;
+        if (!b) continue;
+        const c = ts.isPropertyAssignment(b) ? b.initializer : b.name;
+        const h = ts.isShorthandPropertyAssignment(b) ? shortHand(b, env) : holds(c, env);
+        if (h === false) return;
+        if (h === null && usesState(c)) way = unsure(way, `it loads only when \`${short(c, 60)}\` is true`); else if (h === null) cond = cond ?? short(c, 60);
+      }
       for (const c of r.calls ?? []) reach(c, way, cond);
       if (r.outside) reach({ kind: 'place', to: 'outside service', name: r.outside, node: n }, way, cond);
       if (r.doubt) way = unsure(way, r.doubt);
@@ -1224,7 +1315,17 @@ export async function traceActions(project, map, inventory) {
       const id = `${fileOf(fn)}:${fn.pos}:${[...env].filter(([p]) => fn.parameters?.includes(p)).map(([, v]) => (v.expr ? `${fileOf(v.expr)}${v.expr.pos}` : v.jsx ? v.jsx.pos : '-')).join()}`;
       if (seen.has(id)) return;
       seen.add(id);
-      if (!fn.body) { gap(fn, 'this function has no code here'); return; }
+      if (!fn.body) { // abstract send(): the classes that fill it in
+        const cls = ts.isClassLike(fn.parent) ? fn.parent : null;
+        const name = fn.name?.getText();
+        const self = env.get('self'); // the class that was really made
+        const all = cls ? classesOf(cls) : [];
+        const real = cls && name ? (self && all.includes(self) && self.members.some((m) => m.name?.getText() === name) ? [self] : all).flatMap((c) => c.members.filter((m) => m.name?.getText() === name)).map((m) => (ts.isPropertyDeclaration(m) ? m.initializer : m)).filter((m) => m && isFn(m) && m.body) : [];
+        if (!real.length) { gap(fn, 'this function has no code here'); return; }
+        const args = fn.parameters.map((p) => env.get(p));
+        for (const m of real) run(m, new Map([...m.parameters.map((p, i) => [p, args[i] ?? { missing: true }]), ...(self ? [['self', self]] : [])]), real.length > 1 ? unsure(way, `${real.length} classes fill in ${name}`) : way, cond, depth + 1);
+        return;
+      }
       if (depth > MAX_DEPTH) { gap(fn, `stopped after ${MAX_DEPTH} steps`); return; }
       const walk = (x) => {
         if (calls > MAX_CALLS) return;
@@ -1232,15 +1333,15 @@ export async function traceActions(project, map, inventory) {
         const holder = x !== fn && isFn(x) ? ts.findAncestor(x.parent, (y) => ts.isCallExpression(y) || isFn(y)) : null;
         if (holder && ts.isCallExpression(holder)) { const made = holder.expression.getText().split('.').pop(); if (/^use[A-Z]/.test(made) && !/^use(Effect|LayoutEffect|InsertionEffect|Memo|State)$/.test(made)) return; }
         // A listener that is only put in place here runs later, at another event: it is not a part of this action.
-        if (x !== fn && isFn(x) && ts.isCallExpression(x.parent) && x.parent.arguments.includes(x) && ts.isPropertyAccessExpression(x.parent.expression) && LISTENS.test(x.parent.expression.name.text)) return;
+        if (x !== fn && isFn(x) && ts.isCallExpression(x.parent) && x.parent.arguments.includes(x) && (ts.isPropertyAccessExpression(x.parent.expression) ? LISTENS.test(x.parent.expression.name.text) : /listener$/i.test(x.parent.expression.getText()))) return;
         if (x !== fn && isFn(x) && ts.isCallExpression(x.parent) && x.parent.arguments.includes(x) && ONLY_MAKES.test(x.parent.expression.getText().split('.').pop())) return;
         if (x !== fn && isFn(x) && !(ts.isCallExpression(x.parent) || ts.isNewExpression(x.parent) || ts.isParenthesizedExpression(x.parent) || (ts.isPropertyAssignment(x.parent) && ts.findAncestor(x, (y) => y !== x && (ts.isCallExpression(y) || isFn(y)))?.kind === ts.SyntaxKind.CallExpression))) return;
         if (ts.isJsxAttribute(x) && /^on[A-Z]/.test(x.name.getText())) return;
         if (ts.isBlock(x)) { // if (action !== 'move') return: what comes after is not reached
           let doubt = false;
           for (const st of x.statements) {
-            if (doubt) inDoubt(() => walk(st)); else walk(st);
-            if (ts.isIfStatement(st) && leaves(st.thenStatement)) { const h = holds(st.expression, env); if (h === true) return; if (h === null && depth > 0 && isGiven(st.expression) && VALUE.test(st.expression.getText())) doubt = true; }
+            if (doubt) inDoubt(() => walk(st), doubt); else walk(st);
+            if (ts.isIfStatement(st) && leaves(st.thenStatement)) { const h = holds(st.expression, env); if (h === true) return; if (h === null && (unsureOf(st.expression, depth) || undecided(st.expression, fn, depth))) doubt = `not (${short(st.expression, 60)})`; }
           }
           return;
         }
@@ -1248,18 +1349,21 @@ export async function traceActions(project, map, inventory) {
         if (branch) {
           walk(branch[0]);
           const h = holds(branch[0], env);
+          const only = short(branch[0], 60);
           const both = () => { if (h !== false) walk(branch[1]); if (h !== true && branch[2]) walk(branch[2]); };
           if (h === null && ts.isConditionalExpression(x) && isFallback(x)) { walk(branch[1]); inDoubt(() => walk(branch[2])); return; }
-          if (h === null && depth > 0 && isGiven(branch[0]) && VALUE.test(branch[0].getText())) inDoubt(both); else both();
+          if (h === null && (unsureOf(branch[0], depth) || undecided(branch[0], fn, depth))) { inDoubt(() => walk(branch[1]), only); if (branch[2]) inDoubt(() => walk(branch[2]), `not (${only})`); } else both();
           return;
         }
+        if (ts.isCatchClause(x)) { inDoubt(() => walk(x.block), 'something went wrong before'); return; }
+        if (x !== fn && isFn(x) && ts.isCallExpression(x.parent) && ts.isPropertyAccessExpression(x.parent.expression) && x.parent.expression.name.text === 'catch') { inDoubt(() => ts.forEachChild(x, walk), 'something went wrong before'); return; }
         if (ts.isSwitchStatement(x)) {
           walk(x.expression);
           const said = word(x.expression, env);
           const clauses = x.caseBlock.clauses;
           const hit = said ? clauses.filter((c) => ts.isCaseClause(c) && (word(c.expression, env) ?? said).some((w) => said.includes(w))) : clauses;
           const all = () => { for (const c of hit.length ? hit : clauses.filter(ts.isDefaultClause)) c.statements.forEach(walk); };
-          if (!said && depth > 0 && isGiven(x.expression)) inDoubt(all); else all();
+          if (!said && !ownEvent(x.expression, fn, depth)) inDoubt(all, `${short(x.expression, 40)} has the right value`); else all();
           return;
         }
         if (ts.isCallExpression(x) || ts.isNewExpression(x)) doCall(x, fn, env, here, cond, depth);
@@ -1268,7 +1372,7 @@ export async function traceActions(project, map, inventory) {
         ts.forEachChild(x, walk);
       };
       let here = way;
-      const inDoubt = (make) => { const old = here; here = unsure(here, 'the one who calls this function decides, with a value that could not be read'); make(); here = old; };
+      const inDoubt = (make, only) => { const old = here; here = unsure(here, only ? `it runs only when ${only}` : 'the one who calls this function decides, with a value that could not be read'); make(); here = old; };
       walk(fn.body);
       if (calls > MAX_CALLS) gap(fn, `stopped after ${MAX_CALLS} calls`);
     };
@@ -1280,7 +1384,11 @@ export async function traceActions(project, map, inventory) {
       if (isFn(callee) || (ts.isParenthesizedExpression(callee) && isFn(callee.expression))) return; // its body is walked anyway
       const ends = look(callee, [], env);
       // Functions given to something that runs them: .then(save), handleSubmit(save)
-      if (!ends.length) return;
+      if (!ends.length) { // nothing is given for it: fine when the code expects that, onDone?.() or if (onDone) onDone()
+        const expected = mayBeEmpty(x, callee, fn);
+        if (!expected) gap(x, `what ${short(callee, 40)} runs could not be found`);
+        return;
+      }
       let method = null;
       if (ts.isPropertyAccessExpression(callee)) method = callee.name;
       const before = way;
@@ -1351,6 +1459,10 @@ export async function traceActions(project, map, inventory) {
       const part = /\.[jt]sx$/.test(f) && !named.test(stem) && !settings.includes(`/${base}`) && /(^|\n)export /.test(tree(f).text);
       if (/^(_app|_document|__root|layout|_layout|template|loading|error|global-error|not-found)$/.test(stem) || (from.has(f) && !(part && !imported.has(f) && !/(^|\/)(app|pages|routes)\//.test(f))) || (!imported.has(f) && !part)) begin.add(f);
     }
+    for (const f of live) for (const m of tree(f).text.matchAll(/import\.meta\.glob(?:Eager)?(?:<[^(]*>)?\(\s*['"`]([^'"`*]+)\*/g)) {
+      const at0 = m[1].startsWith('.') ? path.posix.join(path.posix.dirname(f), m[1]) : m[1].replace(/^[/@~]+/, '');
+      for (const x of live) if (x.startsWith(at0) || (!m[1].startsWith('.') && x.includes(`/${at0}`))) begin.add(x);
+    }
     opened = new Set();
     const work = [...begin];
     while (work.length) { const f = work.pop(); if (opened.has(f)) continue; opened.add(f); for (const x of to.get(f) ?? []) work.push(x); }
@@ -1360,14 +1472,38 @@ export async function traceActions(project, map, inventory) {
   if (opened) for (const f of live) visit(tree(f), (n) => {
     if (!ts.isIdentifier(n) || !/^[A-Z]/.test(n.text)) return;
     const p = n.parent;
-    if (ts.isImportClause(p) || ts.isNamespaceImport(p) || ((ts.isImportSpecifier(p) || ts.isExportSpecifier(p)) && !(p.propertyName === n)) || ts.isTypeReferenceNode(p) || ts.isQualifiedName(p) || ts.isExportAssignment(p) || (p.name === n && (ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isClassLike(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p)))) return;
+    // A page can be only: export default Editor, or export { Editor as default } from './editor'.
+    const isPage = ts.isExportSpecifier(p) && begin.has(f) && /(^|\/)(app|pages|routes)\//.test(f);
+    if (!isPage && (ts.isImportClause(p) || ts.isNamespaceImport(p) || ((ts.isImportSpecifier(p) || ts.isExportSpecifier(p)) && !(p.propertyName === n)) || ts.isTypeReferenceNode(p) || ts.isQualifiedName(p) || (p.name === n && (ts.isFunctionDeclaration(p) || ts.isVariableDeclaration(p) || ts.isClassLike(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p))))) return;
     if (ts.isPropertyAccessExpression(p) && p.name.getText() === 'displayName') return;
     if (uses.has(n.text)) uses.get(n.text).push(n); else uses.set(n.text, [n]);
   });
   // Can a person meet this code? Start with what an app begins with and with everything that is not a component; then add
   // each component that something met uses, until nothing is added. What is left is used by nothing a person can meet.
-  const topOf = (node) => { let t = node; while (t.parent && !ts.isSourceFile(t.parent)) t = t.parent; return t; };
   const namesOf = (top) => (ts.isFunctionDeclaration(top) || ts.isClassLike(top) ? [top.name?.text] : ts.isVariableStatement(top) ? top.declarationList.declarations.map((d) => d.name.getText()) : []);
+  // import * as Screens; Screens[name]: any of them can be shown. import.meta.glob('./pages/*.tsx') too.
+  if (opened) {
+    const names = (file, done = new Set()) => { // every name with a capital that a file gives, also through export … from
+      if (!file || done.has(file) || !byPath.has(file) || !live.includes(file)) return [];
+      done.add(file);
+      return tree(file).statements.flatMap((x) => {
+        if (ts.isExportDeclaration(x)) {
+          if (x.exportClause && ts.isNamedExports(x.exportClause)) return x.exportClause.elements.map((e) => (e.propertyName ?? e.name).text);
+          const to = x.moduleSpecifier && byPath.get(file).imports?.find((i) => i.spec === x.moduleSpecifier.text)?.resolved;
+          return names(to, done);
+        }
+        return ts.canHaveModifiers(x) && ts.getModifiers(x)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ? namesOf(x).filter(Boolean) : [];
+      });
+    };
+    for (const f of opened) if (byPath.has(f) && live.includes(f) && /import\s*\*\s*as/.test(tree(f).text)) visit(tree(f), (n) => {
+      if (!ts.isIdentifier(n) || ts.isNamespaceImport(n.parent) || (ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n) || ts.isQualifiedName(n.parent)) return;
+      const d = inScope(n);
+      if (!d || !ts.isNamespaceImport(d)) return;
+      const spec = d.parent.parent.moduleSpecifier.text;
+      for (const x of names(byPath.get(f).imports?.find((i) => i.spec === spec)?.resolved)) if (/^[A-Z]/.test(x)) { if (uses.has(x)) uses.get(x).push(n); else uses.set(x, [n]); }
+    });
+  }
+  const topOf = (node) => { let t = node; while (t.parent && !ts.isSourceFile(t.parent)) t = t.parent; return t; };
   const met = new Set();
   if (opened) {
     const waiting = new Map();
@@ -1387,7 +1523,9 @@ export async function traceActions(project, map, inventory) {
   }
   const connected = (node) => !opened || met.has(topOf(node));
   const finish = (item, r, node) => {
-    const { links, gaps, outside, gives = [] } = r;
+    const { gaps, gives = [] } = r;
+    // One call whose name was read in one way and not in another: the one that was read is the answer.
+    const links = r.links.filter((l) => l.result !== 'not proven' || !r.links.some((x) => x !== l && x.result !== 'not proven' && x.steps.length > l.steps.length && x.steps.some((y) => y.file === l.steps.at(-1).file && y.line === l.steps.at(-1).line)));
     const there = connected(node);
     if (!there) {
       for (const l of links) { if (l.result === 'proven') Object.assign(l, { result: 'best guess', why: 'no page of an app leads to this part' }); delete l.of; }
@@ -1419,6 +1557,8 @@ export async function traceActions(project, map, inventory) {
     for (const side of sides(expr)) {
       facts = factsAt(side);
       const one = follow([{ expr: side }]);
+      const pick = ts.findAncestor(side.parent, (n) => n === expr.parent || ts.isConditionalExpression(n));
+      if (pick && ts.isConditionalExpression(pick) && side.pos >= expr.pos && holds(pick.condition, NONE) === null && undecided(pick.condition, null, 1)) for (const l of one.links) if (l.result === 'proven') Object.assign(l, { result: 'best guess', why: `it runs only when ${pick.whenFalse.pos <= side.pos ? `not (${short(pick.condition, 60)})` : short(pick.condition, 60)}` });
       for (const l of one.links) { const old = r.links.find((x) => x.key === l.key); if (!old) r.links.push(l); else if (old.result !== 'proven' && l.result === 'proven') Object.assign(old, l); }
       r.gaps.push(...one.gaps);
       r.outside = [...new Set([...r.outside, ...one.outside])];

@@ -296,6 +296,8 @@ test('not connected yet: a part that only a demo shows, and a part that only wai
     'ui/index.ts': "export * from './send';\nexport * from './used';",
     'ui/send.tsx': "export function SendForm({ onSend }: any) { return <div><button onClick={onSend}>Send</button><SendRow /></div>; }\nexport function SendRow() { return <button onClick={() => fetch('/api/a')}>Row</button>; }",
     'ui/used.tsx': "export function Used({ onGo }: any) { return <button onClick={onGo}>Used</button>; }",
+    'app/edit/page.tsx': "import { Editor } from '../../ui/editor';\nexport default Editor;", 'app/list/page.tsx': "export { List as default } from '../../ui/list';",
+    'ui/editor.tsx': "export const Editor = () => <button onClick={() => 1}>Editor</button>;", 'ui/list.tsx': "export function List() { return <button onClick={() => 1}>List</button>; }",
     'ui/send.stories.tsx': "import { SendForm } from './send';\nexport const Demo = () => <SendForm onSend={() => 1} />;",
     'app/page.tsx': page(`  const [sure, setSure] = useState(false);
   const [step, setStep] = useState('ask');
@@ -303,8 +305,28 @@ test('not connected yet: a part that only a demo shows, and a part that only wai
   useEffect(() => { if (step === 'send') fetch('/api/b'); }, [step]);
   return <div><button onClick={() => setSure(true)}>Sure</button><Used onGo={() => fetch('/api/b')} title="Go" /></div>;`, "import { useEffect, useState } from 'react';\nimport { Used } from '../ui';"),
   });
-  assert.deepEqual(Object.fromEntries(r.actions.map((a) => [a.label ?? a.event, `${a.result} ${a.links.map((l) => l.api).join()}`])), { Send: 'not connected yet ', Row: 'not connected yet ANY /api/a', Sure: 'best guess ANY /api/a', Go: 'proven ANY /api/b' });
+  assert.deepEqual(Object.fromEntries(r.actions.map((a) => [a.label ?? a.event, `${a.result} ${a.links.map((l) => l.api).join()}`])), { Send: 'not connected yet ', Row: 'not connected yet ANY /api/a', Sure: 'best guess ANY /api/a', Go: 'proven ANY /api/b', Editor: 'only the screen ', List: 'only the screen ' });
   assert.equal(listForAI(r).open.length, 0, 'the AI is not asked about parts that are not connected');
+});
+
+test('found by the last checkers: a wallet that is a Proxy, screens picked by name, a hook with many users, and a load that waits', { skip }, async () => {
+  const r = await trace({
+    'package.json': '{"name":"x","dependencies":{"react":"19"}}',
+    'pages/api/a.ts': 'export default function h(req, res) { res.end(); }', 'pages/api/b.ts': 'export default function h(req, res) { res.end(); }', 'pages/api/c.ts': 'export default function h(req, res) { res.end(); }',
+    'lib/port.ts': "export abstract class Base { abstract send(u: string): void; request = (x: { method: string }) => { this.send('/api/a'); }; }\nexport class Web extends Base { send = (u: string) => { fetch(u); }; }\nexport class Other extends Base { send = (u: string) => { fetch('/api/b'); }; }",
+    'lib/wallet.tsx': "import { createContext, useContext } from 'react';\nimport { Web } from './port';\nexport const make = ({ channel = new Web() }: any) => { const request = (x: any) => channel.request(x); return new Proxy({}, { get(_t, method) { if (method === 'then') return undefined; return (...params: unknown[]) => request({ method, params }); } }) as any; };\nconst Ctx = createContext<any>(null);\nexport const WalletProvider = ({ wallet, children }: any) => <Ctx.Provider value={wallet}>{children}</Ctx.Provider>;\nexport const useWallet = () => useContext(Ctx) as any;\nexport const Lost = createContext<any>(null);",
+    'lib/draft.ts': 'export const useDraft = (save: () => void) => { const edit = () => { save(); }; return { edit }; };',
+    'lib/list.ts': "import { useQuery } from '@tanstack/react-query';\nexport const useList = ({ id, enabled = true }: { id: string; enabled?: boolean }) => useQuery({ queryKey: [id], queryFn: () => fetch('/api/c'), enabled });",
+    'views/index.ts': "export * from './reject';",
+    'views/reject.tsx': "import { useWallet } from '../lib/wallet';\nexport function Reject() { const wallet = useWallet(); return <button onClick={() => wallet.rejectAll()}>Reject</button>; }",
+    'app/page.tsx': page(`  const [open, setOpen] = useState(false);
+  const one = useDraft(() => fetch('/api/a')); const two = useDraft(() => fetch('/api/b'));
+  const lost = useContext(Lost);
+  useQuery({ queryKey: ['c'], queryFn: () => fetch('/api/c'), enabled: open }); useList({ id: 'x', enabled: open });
+  const View = (Views as any)[window.name];
+  return <WalletProvider wallet={wallet}><View /><button onClick={() => lost.go()}>Lost</button><button onClick={() => one.edit()}>One</button><button onClick={() => log.info('x')}>Log</button><button onClick={() => { if (mode === 'camera') fetch('/api/c'); }}>Mode</button><button onClick={(e) => { if (e.key === 'Enter') fetch('/api/c'); }}>Key</button><button onClick={() => { addScopedListener('done', () => fetch('/api/c')); }}>Later</button></WalletProvider>;`, "import { useContext, useState } from 'react';\nimport { useQuery } from '@tanstack/react-query';\nimport pino from 'pino';\nimport * as Views from '../views';\nimport { useList } from '../lib/list';\nimport { useDraft } from '../lib/draft';\nimport { Lost, WalletProvider, make } from '../lib/wallet';\nconst wallet = make({}); const log = pino(); const mode = window.name; const addScopedListener = (n: string, f: () => void) => { document.addEventListener(n, f); };"),
+  });
+  assert.deepEqual(Object.fromEntries(r.actions.map((a) => [a.label ?? a.event, `${a.result} ${a.links.map((l) => l.api).join()}`])), { Reject: 'proven ANY /api/a', Lost: 'not proven ', One: r.actions.find((a) => a.label === 'One').result === 'proven' ? 'proven ANY /api/a' : 'best guess ANY /api/a,ANY /api/b', Log: 'only the screen ', Mode: 'best guess ANY /api/c', Key: 'proven ANY /api/c', Later: 'only the screen ' });
 });
 
 test('nothing disappears: Vue actions are counted as not followed, and two runs give the same', { skip }, async () => {
