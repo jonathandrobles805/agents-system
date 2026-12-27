@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutComments } from './code_copy.js';
 import { isEnvFile, isEnvTemplate, listFiles, readEnv, runGitleaks } from './inspect_project.js';
 
 // A statement can move a line or two when it wraps or a comment is added above it. More than that would let a
@@ -84,6 +85,10 @@ export function checkCode(project, { label, evidence }, cache, guard) {
   const to = Math.min(lines.length, evidence.line + LINE_TOLERANCE);
   const near = normalize(lines.slice(from, to).join('\n'));
   if (near.includes(quote)) return null;
+  // The AI reads a copy without comments, so its quote can be a line with a comment taken out of the middle.
+  const key = `without comments ${file}`;
+  if (!cache.has(key)) cache.set(key, withoutComments(file, lines.join('\n'))?.split('\n') ?? []);
+  if (quote && normalize(cache.get(key).slice(from, to).join('\n')).includes(quote)) return null;
   const whole = lines.map(normalize);
   const elsewhere = whole.findIndex((l) => l.includes(quote));
   if (elsewhere >= 0) return `${label}: ${file}:${evidence.line} does not contain the quote, but line ${elsewhere + 1} does. Fix the line number.`;

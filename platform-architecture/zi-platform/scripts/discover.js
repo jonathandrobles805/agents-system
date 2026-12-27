@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { copyFolder, makeCopy } from './code_copy.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
@@ -114,7 +115,7 @@ export function go(project, { again = false, more = false } = {}) {
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
-    const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; project folder ${project}${input ? `; ${input}` : ''}; write to ${output}`);
+    const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; code to read ${copyFolder(project)} (the same files, paths and lines, without comments); project folder ${project} (only for a file that is not in the code folder); paths in the answer start at the project folder${input ? `; ${input}` : ''}; write to ${output}`);
     if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
     if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
     else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', FOLLOW, at(project, 'followed.json')); }
@@ -142,6 +143,10 @@ export function go(project, { again = false, more = false } = {}) {
       if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.`); }
     }
     waiting = agents.length;
+    if (waiting) {
+      const c = makeCopy(project);
+      if (c.chars) say('', `COPY: the agents read a copy of ${c.files} code files without comments, ${Math.round(100 - (100 * c.left) / c.chars)}% smaller. The project's own files are not changed.`);
+    }
     if (waiting) say('', 'AGENTS. Start each of these that is not running yet, as a fresh agent, side by side, in the background. Do not do their work yourself, and do not wait for them before you ask the owner:', ...agents);
   }
 
