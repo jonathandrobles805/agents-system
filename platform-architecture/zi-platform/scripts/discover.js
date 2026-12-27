@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFolder, makeCopy } from './code_copy.js';
+import { choices, choose, chosen, count, makePlan, million, openFiles, takeScores } from './reading_plan.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
@@ -17,7 +18,7 @@ import { branchOf, drawPage } from './picture.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
-import { finish, prepare, toCheck } from './problems.js';
+import { countAgain, finish, prepareFiles, readNothing, toCheck } from './problems.js';
 import { make, status } from './summary.js';
 import { folderOf, home, makeFolder, moveIn } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -47,13 +48,31 @@ function look(project) {
   fs.writeFileSync(at(project, 'picture.html'), drawPage(map, name, { screens: findScreens(project, map), inventory, branch: branchOf(project), made: new Date().toLocaleString('sv').slice(0, 16) }));
   const file = at(project, 'catalog-info.yaml');
   fs.writeFileSync(file, updateCatalog(makeCatalog(project, map, inventory, name), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').file);
-  for (const f of ['followed.json', 'problems.json', 'work/inventory-check.json', 'work/joined.json']) fs.rmSync(at(project, f), { force: true });
-  const list = prepare(project);
-  save(at(project, 'work', 'inventory-list.json'), inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
+  // What is still true stays: only what the change touched is done again.
+  if (fs.existsSync(at(project, 'followed.json')) && followedWrong(project).length) fs.rmSync(at(project, 'followed.json'));
+  makeCopy(project, map);
+  const list = makePlan(project, map, inventory);
+  const listed = at(project, 'work', 'inventory-list.json');
+  const before = fs.existsSync(listed) ? fs.readFileSync(listed, 'utf8') : null;
+  save(listed, inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
+  if (fs.readFileSync(listed, 'utf8') !== before) fs.rmSync(at(project, 'work', 'inventory-check.json'), { force: true });
+  if (list.small) read0(project, openFiles(project, map).filter((f) => f.points || f.state === 'changed'));
   const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
   save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
   return list;
 }
+
+const read0 = (project, files) => (files.length ? prepareFiles(project, files) : readNothing(project));
+// The owner chose how much is read.
+export function readMore(project, name, said) {
+  if (name !== 'none' && !said?.trim()) throw new Error('Reading costs tokens: ask the owner first, then add --said "THEIR WORDS".');
+  const open = some(at(project, 'work'), 'group').length && !fs.existsSync(at(project, 'problems.json'));
+  if (open) throw new Error('The readers of the last choice are not finished yet.');
+  const files = choose(project, name, said);
+  if (name === 'none') { readNothing(project); countAgain(project); } else read0(project, files);
+}
+
+const WORDS = { read: 'read', changed: 'changed since they were read', 'left out': 'not read yet, with a sign of risk', 'no sign': 'without a sign of risk', aside: 'tests or without logic', closed: 'that could not be opened' };
 
 // Every button to its API, in a process of its own. Only when the code or the script changed since the last time.
 function actions(project) {
@@ -86,15 +105,7 @@ export function go(project, { again = false, more = false } = {}) {
     const why = askFor(buildMap(project).files.map((f) => f.path));
     if (why) { say(tool(why), 'STOP here until the owner has answered. Do not answer for the owner.'); return out; }
   }
-  if (more) {
-    if (!fs.existsSync(at(project, 'problems.json'))) say('NOTE: the first round of readers is not finished, so there is nothing to add to yet. Go on below, then use --more.');
-    else if (!json(at(project, 'problems.json')).left_out.length) say('NOTE: every file with a sign of risk was read already.');
-    else {
-      const l = prepare(project, { more: true });
-      add(project, { sorted: false });
-      say(`MORE: ${l.files} files in this round, ${l.left_out} left after it (about ${l.rounds_left} more ${l.rounds_left === 1 ? 'round' : 'rounds'}). What was found before stays.`);
-    }
-  }
+  if (more && fs.existsSync(at(project, 'problems.json'))) fs.rmSync(at(project, 'work', 'choice.json'), { force: true }); // the choices are shown again
   if (!fs.existsSync(at(project, 'discover.json'))) {
     const files = buildMap(project).files.map((f) => f.path);
     const n = files.filter((f) => codeLanguage(f)).length;
@@ -108,10 +119,11 @@ export function go(project, { again = false, more = false } = {}) {
   const data = read(project);
   const work = at(project, 'work');
   let waiting = 0;
+  let choose1 = false; // the owner still has to say how much is read
   if (data.path === 'existing') {
     if (again || !fs.existsSync(at(project, 'look.json'))) {
       const l = look(project);
-      say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what. ${l.files} files go to the AI readers, ${l.left_out} files with a sign of risk are left out.`);
+      say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what.${l.small ? ' The project is small: one reader reads every file with a sign of risk.' : ''}`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
@@ -132,10 +144,33 @@ export function go(project, { again = false, more = false } = {}) {
         say(`BUTTONS: ${t.actions} actions a person can take, or parts of a screen that load data. How sure: ${t.results.proven} proven, ${t.results['best guess']} best guess, ${t.results['not proven']} not proven, ${t.results['only the screen']} only the screen, ${t.results['not connected yet']} not connected yet${t.by_ai ? ` (${t.by_ai} of these answers come from the AI, not from the script)` : ''}. Where they go: ${goes || 'nowhere outside the screen'}.${t.no_copy ? ` ${t.no_copy} change a blockchain, and no API or database that saves it was found: tell the owner to check these, it is not a mistake by itself.` : ''}${t.not_followed ? ` ${t.not_followed} more are in pages the script cannot follow (Vue, Svelte, HTML): say so.` : ''} No connected button was found for ${t.apis - t.apis_reached} of ${t.apis} APIs. "Not connected yet": no page of the app leads to it, or there is nothing behind the button yet. All of it is in the dashboard, Project, Buttons. Show the owner two short tables: how sure, and where they go.`);
       }
     }
+    // How much is read: the AI scores the files, the owner sees the cost and chooses.
+    const list = path.join(work, 'score-list.txt');
+    if (fs.existsSync(list)) {
+      const bad = fs.existsSync(path.join(work, 'scored.json')) ? takeScores(project) : 'none';
+      if (bad) task(bad === 'none' ? 'Score the files' : `Score the files, again. Wrong last time: ${bad}`, 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
+      else fs.rmSync(list);
+    }
     const found = some(work, 'found');
     const groups = some(work, 'group');
+    const reading = groups.length > 0 && !fs.existsSync(at(project, 'problems.json'));
+    if (!reading && !chosen(project)) {
+      const options = choices(project);
+      const n = count(project);
+      const first = !fs.existsSync(at(project, 'problems.json'));
+      if (!options.length) {
+        if (first) readNothing(project);
+      } else if (fs.existsSync(list)) {
+        say('', 'READING: an AI is scoring the files first. The choices with their cost come after that.');
+      } else if (more || first || options[0].name === 'changed') {
+        choose1 = true;
+        say('', `READING. Code files: ${Object.entries(WORDS).filter(([k]) => n[k]).map(([k, w]) => `${n[k]} ${w}`).join(', ')}. Ask the owner how much the AI may read for problems, with this cost, as choices to pick from:`,
+          ...options.map((o) => `- ${o.name}: ${o.what}. ${o.files} files, about ${o.agents} agents and ${million(o.tokens)} tokens`), '- none: read nothing now',
+          'Say that the cost is an estimate, and that each choice holds the ones before it.', `Then: node ${RUN}/scripts/discover.js ${quoted(project)} --read NAME --said "THEIR WORDS"`);
+      }
+    }
     for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}`, path.join(work, `found-${n}.json`));
-    if (groups.every((g) => found.includes(g)) && !fs.existsSync(at(project, 'problems.json'))) {
+    if (groups.length && groups.every((g) => found.includes(g)) && !fs.existsSync(at(project, 'problems.json'))) {
       if (!fs.existsSync(path.join(work, 'joined.json'))) toCheck(project);
       const done = some(work, 'verdict');
       const open = some(work, 'check').filter((c) => !done.includes(c));
@@ -147,7 +182,7 @@ export function go(project, { again = false, more = false } = {}) {
       const c = makeCopy(project);
       if (c.chars) say('', `COPY: the agents read a copy of ${c.files} code files without comments, ${Math.round(100 - (100 * c.left) / c.chars)}% smaller. The project's own files are not changed.`);
     }
-    if (waiting) say('', 'AGENTS. Start each of these that is not running yet, as a fresh agent, side by side, in the background. Do not do their work yourself, and do not wait for them before you ask the owner:', ...agents);
+    if (waiting) say('', 'AGENTS. Start each of these that is not running yet, as a fresh agent, side by side, at most 8 at a time, in the background. Do not do their work yourself, and do not wait for them before you ask the owner:', ...agents);
   }
 
   // The dashboard follows every step: its file is made again each time, from the disk as it is now.
@@ -176,6 +211,7 @@ export function go(project, { again = false, more = false } = {}) {
     say(`Save the answers: node ${RUN}/scripts/interview.js add PROJECT FILE. Then run this command again.`);
     return out;
   }
+  if (choose1) { say('', 'The only thing left to ask is how much the AI may read (READING, above). Run this command again after the answer.'); return out; }
   if (waiting) { say('', 'The owner has answered everything. Wait for the agents, then run this command again.'); return out; }
   const own = data.path === 'existing' ? json(at(project, 'look.json')).own_architecture_files : [];
   if (!data.sorted) {
@@ -190,7 +226,7 @@ export function go(project, { again = false, more = false } = {}) {
   const page = make(project);
   if (before.startsWith('not approved:')) say(`The owner said no before: ${before.slice(14)}. Check that this page answers it.`);
   say('', `DASHBOARD: node ${RUN}/scripts/open_dashboard.js ${quoted(project)} gives its address, and opens it when it is not open yet. Name the address with the page.`);
-  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${RUN}/scripts/discover.js PROJECT --more reads files that were left out. Offer it, and say how many are left.`] : []), `- yes: node ${RUN}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${RUN}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
+  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${RUN}/scripts/discover.js PROJECT --more shows what is left, with its cost. Offer it, and say how many are left.`] : []), `- yes: node ${RUN}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${RUN}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
   return out;
 }
 
@@ -198,12 +234,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
   const [folder, ...rest] = process.argv.slice(2);
   const option = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1] ?? ''; };
   try {
-    if (!folder || folder.startsWith('--')) throw new Error('Usage: discover.js PROJECT [--start existing --said "WORDS" | --start idea | --more | --again]');
+    if (!folder || folder.startsWith('--')) throw new Error('Usage: discover.js PROJECT [--start existing --said "WORDS" | --start idea | --read NAME --said "WORDS" | --more | --again]');
     const project = fs.realpathSync(folder);
     if (option('start')) {
       if (option('start') === 'existing' && !option('said')?.trim()) throw new Error('AI reading sends files to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
       start(project, option('start'), option('said'));
     }
+    if (rest.includes('--read')) readMore(project, option('read'), option('said'));
     console.log(go(project, { again: rest.includes('--again'), more: rest.includes('--more') }).join('\n').trim());
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

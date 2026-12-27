@@ -1,10 +1,14 @@
-// The files an AI should read to look for problems, in order, within a limit. Every code file is scored by this script.
-// Risk = how bad it would be (money, keys, login, permissions, stored data) x how likely it is (changed often, repaired
-// before). An estimate from words and history. Measured on 4 projects against the repairs of the next 6 months: the top
-// 20% of the code held 20 to 41% of them, and luck gives 20%. So the list aims at harm; it cannot promise to find all.
+// The files an AI should read to look for problems, in order. Every code file gets points by this script: how bad a mistake
+// would be there (money, keys, login, permissions, stored data), from the words in the code. An estimate, not a promise.
+// Measured on 4 projects against the repairs of the next 6 months, reading the top 20% of the code: 26 to 32% of all
+// repairs, and 40 to 54% of the serious ones (login, permissions, money, data) were in it; luck gives 20%. The history of
+// earlier repairs was left out: with it, fewer of the serious ones were found. reading_plan.js adds an AI's own score:
+// at that size it found 2 to 4 more of every 100 repairs on 3 of the 4 projects, and the same on the last. For the few files with score 5
+// alone it was no better than this script.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { codeLanguage } from './inspect_project.js';
 import { readable } from './links.js';
 import { TEST } from './screens.js';
 
@@ -37,7 +41,7 @@ const MORE = [
   [/\b(NODE_ENV|__DEV__|isDev\w*|testnet|mainnet|sandbox|featureFlag\w*|isFeatureEnabled)\b/g, 1, 0.75, 'behaves differently in test and real use'],
 ];
 
-// What the project's own history says: how often each file changed in the last year, how often to repair something, by how many people.
+// What the project's own history says, for the questions to the owner: how often each file changed in the last year, how often to repair something, by how many people.
 export function readHistory(project) {
   let log;
   try {
@@ -66,22 +70,23 @@ export function readHistory(project) {
 
 const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|migrations|locales?|i18n|translations|fixtures|seeds?|stories|public|vendor)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
 
+export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file);
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
-export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, history = readHistory(project), skip = new Set() } = {}) {
+export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, skip = new Set() } = {}) {
   const apis = new Set(inventory.sections.find((s) => s.id === 'apis')?.items?.map((i) => i.file) ?? []);
   const usedBy = new Map();
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved) usedBy.set(i.resolved, (usedBy.get(i.resolved) ?? 0) + 1);
   const scored = [];
   const setAside = { tests: 0, no_logic: 0 };
   const cannot = [];
+  const aside = []; // tests and files without logic: named, never read for problems
   for (const f of map.files) {
     const js = /\.[cm]?[jt]sx?$/.test(f.path);
-    const other = /\.(py|java|kts?|go|rs|swift|cs|rb|php|vue|svelte|scala|dart|exs?|sol)$/.test(f.path);
-    if (!js && !other) continue;
+    if (!isCodeFile(f.path)) continue;
     if (f.not_read) { cannot.push({ file: f.path, why: f.not_read }); continue; }
-    if (TEST.test(f.path)) { setAside.tests += 1; continue; }
-    if (NO_LOGIC.test(f.path)) { setAside.no_logic += 1; continue; }
+    if (TEST.test(f.path)) { setAside.tests += 1; aside.push({ file: f.path, why: 'a test' }); continue; }
+    if (NO_LOGIC.test(f.path)) { setAside.no_logic += 1; aside.push({ file: f.path, why: 'settings, translations, or made by a build' }); continue; }
     let raw;
     try { raw = fs.readFileSync(path.join(project, f.path), 'utf8'); } catch { cannot.push({ file: f.path, why: 'could not be opened' }); continue; }
     const code = js ? readable(raw, false).code : raw;
@@ -115,12 +120,6 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (/(^|\/)(scripts?|tools?|docs?|bench(marks)?|examples?|playground|demo)\/|\.(harness|bench)\.|(^|\/)[^/]*\.config\./.test(f.path)) points *= 0.1;
     // Small files that make or keep keys hold the whole project. They are never left for later because they are short.
     else if (/(^|\/)[^/]*(vault|crypt|keyring|mnemonic|secret|sign-?in|session|permission|polic(y|ies)|auth)[^/]*(\/[^/]*)*\.[cm]?[jt]s$/i.test(f.path) && points) points += 8;
-    // ---------- how likely a mistake is ----------
-    const h = history?.get(f.path);
-    let likely = 0;
-    if (h?.repairs) { likely += Math.min(h.repairs * 0.4, 2); why.push(`repaired ${h.repairs} ${h.repairs === 1 ? 'time' : 'times'} in a year`); }
-    if (h && h.changes >= 5) { likely += Math.min(Math.log2(h.changes) / 4, 1.5); why.push(`changed ${h.changes} times in a year`); }
-    points = points * (1 + likely) + likely * 2;
     const users = usedBy.get(f.path) ?? 0;
     if (points && users >= 5) { points *= 1 + Math.min(Math.log10(users) / 4, 0.5); why.push(`used by ${users} files`); }
     if (points) scored.push({ file: f.path, points: Math.round(points * 10) / 10, chars: raw.length, why });
@@ -136,7 +135,7 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (skip.has(s.file)) continue; // read in an earlier round
     if (s.points && s.chars <= eachAtMost && used + s.chars <= chars) { read.push(s); used += s.chars; } else later.push(s);
   }
-  return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), history: Boolean(history), set_aside: setAside, could_not_read: cannot, chars: used };
+  return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), set_aside: setAside, aside, order: scored, could_not_read: cannot, chars: used };
 }
 
 // Groups of about the same size for readers that work side by side. Files of one folder stay together.

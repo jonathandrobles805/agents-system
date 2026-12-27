@@ -49,12 +49,11 @@ test('the shares hold every file once', () => {
   assert.deepEqual(shareOut(r.read, 2).flat().map((f) => f.file).sort(), r.read.map((f) => f.file).sort());
 });
 
-test('a file that was repaired often goes up, and without a history the list says so', () => {
-  assert.equal(list().history, false);
-  const history = new Map([['src/color.ts', { changes: 9, repairs: 6, people: new Set(['a']) }]]);
-  const r = list({ history });
-  assert.equal(r.history, true);
-  assert.ok(r.read.find((f) => f.file === 'src/color.ts').why.includes('repaired 6 times in a year'));
+test('every code file is in one list only: in order, aside with a reason, or could not be opened', () => {
+  const r = list();
+  const all = [...r.order, ...r.aside, ...r.could_not_read].map((f) => f.file);
+  assert.equal(new Set(all).size, all.length);
+  assert.ok(r.aside.every((f) => f.why));
 });
 
 test('the history is read from git: repairs are counted, a change of everything is not', () => {

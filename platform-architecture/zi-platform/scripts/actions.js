@@ -9,6 +9,7 @@
 // A link is `proven` only when every step was followed, the address is written in the code, the type of call is one the
 // API accepts, and exactly one API fits. A step that could not be followed is a gap, and a gap is always shown.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -1761,8 +1762,27 @@ export async function writeActions(project, map, inventory) {
   fs.mkdirSync(path.join(folderOf(project), 'work'), { recursive: true });
   // Every open place goes to an AI, in groups. The part of the sure answers is tested by the first one.
   const work = path.join(folderOf(project), 'work');
+  // An answer about code that did not change is not asked again.
+  const print = (f) => { try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(project, f))).digest('hex').slice(0, 16); } catch { return null; } };
+  const fileOf = (o) => o.stopped_at.replace(/:\d+$/, '');
+  const keyOf = (o) => [o.stopped_at, o.why, o.code, o.print].join('\0');
+  const known = new Map();
+  for (const f of fs.readdirSync(work).filter((x) => /^actions-list-\d+\.json$/.test(x))) {
+    const check = path.join(work, f.replace('list', 'check'));
+    if (!fs.existsSync(check)) continue;
+    const old = JSON.parse(fs.readFileSync(path.join(work, f), 'utf8'));
+    let said; try { said = JSON.parse(fs.readFileSync(check, 'utf8')).answers ?? []; } catch { said = []; }
+    for (const o of old.open) { const x = said.find((y) => y.id === o.id); if (x && o.print && !o.also_at.length) known.set(keyOf(o), x); }
+  }
   for (const f of fs.readdirSync(work)) if (/^actions-(list|check)(-\d+)?\.json$/.test(f)) fs.rmSync(path.join(work, f));
-  const { open, sample } = listForAI(r, r.actions.length + 1);
+  const { open: all, sample } = listForAI(r, r.actions.length + 1);
+  for (const o of all) o.print = print(fileOf(o));
+  const again = all.filter((o) => known.has(keyOf(o)));
+  const open = all.filter((o) => !again.includes(o));
+  if (again.length) {
+    fs.writeFileSync(path.join(work, 'actions-list-0.json'), `${JSON.stringify({ open: again, sample: [] }, null, 1)}\n`);
+    fs.writeFileSync(path.join(work, 'actions-check-0.json'), `${JSON.stringify({ answers: again.map((o) => ({ ...known.get(keyOf(o)), id: o.id })), checked: [], wrong: [] }, null, 1)}\n`);
+  }
   for (let i = 0; i === 0 || i * PER_AGENT < open.length; i += 1) fs.writeFileSync(path.join(work, `actions-list-${i + 1}.json`), `${JSON.stringify({ open: open.slice(i * PER_AGENT, (i + 1) * PER_AGENT), sample: i ? [] : sample }, null, 1)}\n`);
   fs.writeFileSync(`${file}.new`, `${JSON.stringify(r)}\n`);
   fs.renameSync(`${file}.new`, file);

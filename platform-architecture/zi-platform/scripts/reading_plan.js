@@ -1,0 +1,147 @@
+// reading_plan.js: which code files the AI reads for problems, what that costs, and what was read already.
+//   node reading_plan.js PROJECT     prints the state of every code file, counted, and the choices with their cost
+//
+// The script gives points (reading_list.js). An AI scores the first 400 from 1 to 5 (agents/file-scorer.md): with it, reading
+// the first 20% of the code found 2 to 4 more of every 100 later repairs on 3 projects, and the same on a fourth. Scoring all
+// files gave no more. The files with score 5 alone were no better than the first files of the script.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { buildMap } from './inspect_project.js';
+import { takeInventory } from './inventory.js';
+import { isCodeFile, readingList } from './reading_list.js';
+import { folderOf } from './store.js';
+
+const TO_SCORE = 400;
+const SMALL = 130_000; // characters: one reader can read all of it, so there is nothing to choose
+const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const save = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`); };
+const at = (project, name) => path.join(folderOf(project), name);
+const work = (project, name) => path.join(folderOf(project), 'work', name);
+const print = (project, file) => { try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(project, file))).digest('hex').slice(0, 16); } catch { return null; } };
+
+// ---------- what was read ----------
+export function wasRead(project, files, map) {
+  const here = new Set(map.files.map((f) => f.path));
+  const all = Object.fromEntries(Object.entries(json(at(project, 'read.json')) ?? {}).filter(([f]) => here.has(f)));
+  for (const f of files) all[f] = { print: print(project, f), when: new Date().toISOString().slice(0, 10) };
+  save(at(project, 'read.json'), all);
+}
+
+// Results from before this file existed: a file that was not touched after the problems were written is still the same.
+function fromBefore(project, map) {
+  const old = at(project, 'problems.json');
+  if (fs.existsSync(at(project, 'read.json')) || !fs.existsSync(old)) return;
+  const when = fs.statSync(old).mtimeMs;
+  const here = new Set(map.files.map((f) => f.path));
+  const all = {};
+  for (const f of json(old)?.read ?? []) if (here.has(f)) all[f] = { print: fs.statSync(path.join(project, f)).mtimeMs < when ? print(project, f) : null, when: new Date(when).toISOString().slice(0, 10) };
+  save(at(project, 'read.json'), all);
+}
+
+// Every code file has exactly one state. Empty before the first look.
+//   read       the AI said it read all of it, and the file is still the same
+//   changed    it was read, and it is different now
+//   left out   it has a sign of risk, and the owner did not choose it yet
+//   no sign | aside | closed      no sign of risk | a test or no logic | could not be opened
+export function statuses(project, map = buildMap(project)) {
+  const plan = json(work(project, 'plan.json'));
+  const out = new Map();
+  if (!plan) return out;
+  const read = json(at(project, 'read.json')) ?? {};
+  const scores = json(at(project, 'scores.json')) ?? {};
+  const known = new Map([...plan.order.map((f) => [f.file, f.points ? { status: 'left out', why: [scores[f.file] ? `the AI gave it ${scores[f.file].score} of 5${scores[f.file].why ? ` (${scores[f.file].why})` : ''}` : null, ...f.why].filter(Boolean).join('; ') } : { status: 'no sign', why: 'no sign of risk' }]), ...plan.aside.map((f) => [f.file, { status: 'aside', why: f.why }]), ...plan.closed.map((f) => [f.file, { status: 'closed', why: f.why }])]);
+  for (const f of map.files) {
+    if (!isCodeFile(f.path)) continue;
+    const r = read[f.path];
+    if (r) out.set(f.path, r.print === print(project, f.path) ? { status: 'read', why: `read on ${r.when}` } : { status: 'changed', why: `read on ${r.when}, and it changed after that` });
+    else out.set(f.path, known.get(f.path) ?? { status: 'left out', why: 'new since the last look' });
+  }
+  return out;
+}
+
+// ---------- the plan ----------
+export function makePlan(project, map = buildMap(project), inventory = takeInventory(project, map)) {
+  fromBefore(project, map);
+  const l = readingList(project, map, inventory, { chars: Infinity, eachAtMost: Infinity });
+  save(work(project, 'plan.json'), { order: l.order, aside: l.aside, closed: l.could_not_read });
+  fs.rmSync(work(project, 'choice.json'), { force: true });
+  // Only files that no AI scored yet.
+  const scores = json(at(project, 'scores.json')) ?? {};
+  const open = l.order.filter((f) => f.points).slice(0, TO_SCORE).filter((f) => !scores[f.file]);
+  for (const f of ['score-list.txt', 'score-files.json', 'scored.json']) fs.rmSync(work(project, f), { force: true });
+  const small = l.order.reduce((n, f) => n + (f.points ? f.chars : 0), 0) <= SMALL;
+  if (!small && open.length >= 10) {
+    open.sort((a, b) => (a.file < b.file ? -1 : 1));
+    save(work(project, 'score-files.json'), open.map((f) => f.file));
+    fs.writeFileSync(work(project, 'score-list.txt'), `${open.map((f, i) => `${i + 1}\t${f.file}\t${Math.max(1, Math.round(f.chars / 1000))}k\t${f.why.join('; ')}`).join('\n')}\n`);
+  }
+  return { small, to_score: small ? 0 : open.length };
+}
+
+// The AI's scores, kept by path, so the next look asks only for new files.
+export function takeScores(project) {
+  const files = json(work(project, 'score-files.json'));
+  const got = json(work(project, 'scored.json'));
+  if (!files || !got) return null;
+  const bad = files.map((_, i) => i + 1).filter((n) => ![1, 2, 3, 4, 5].includes(got.scores?.[n]));
+  if (bad.length) return `it needs a score from 1 to 5 for every number; wrong or missing: ${bad.slice(0, 20).join(', ')}${bad.length > 20 ? ` and ${bad.length - 20} more` : ''}`;
+  const all = json(at(project, 'scores.json')) ?? {};
+  files.forEach((f, i) => { const why = got.why?.[i + 1]; all[f] = { score: got.scores[i + 1], ...(why ? { why: String(why).slice(0, 200) } : {}) }; });
+  save(at(project, 'scores.json'), all);
+  return null;
+}
+
+// The files that can be read now, the most important first: what changed, then by the AI's score, then by the points.
+export function openFiles(project, map = buildMap(project)) {
+  const plan = json(work(project, 'plan.json'));
+  const scores = json(at(project, 'scores.json')) ?? {};
+  const state = statuses(project, map);
+  const sizes = json(work(project, 'code-copy.json'))?.files ?? {};
+  const rows = plan.order.map((f, i) => ({ ...f, chars: sizes[f.file]?.left ?? f.chars, place: i, score: scores[f.file]?.score ?? 0, state: state.get(f.file)?.status })).filter((f) => ['changed', 'left out', 'no sign'].includes(f.state));
+  const first = (f) => (f.state === 'changed' ? 9 : f.score);
+  return rows.sort((a, b) => first(b) - first(a) || a.place - b.place);
+}
+
+// What the owner can choose. Each choice holds the ones before it.
+// The cost is an estimate. In a test on 27 Dec 2026, 4 readers used 198,000 to 231,000 tokens each for 45,000 to 60,000
+// characters; a second AI checks what a reader reports, and is counted as one more of the same.
+const TOKENS = (readers, chars) => readers * 2 * 180_000 + chars;
+export function choices(project, map = buildMap(project)) {
+  const files = openFiles(project, map);
+  const scored = files.some((f) => f.score);
+  const upTo = (n) => { let c = 0; return files.filter((f) => f.points && (c += f.chars) <= n); };
+  const sets = [
+    ['changed', 'only what changed since it was read', files.filter((f) => f.state === 'changed')],
+    ['risky', scored ? 'the riskiest files (score 5 of 5), and what changed' : 'the riskiest files', scored ? files.filter((f) => f.state === 'changed' || f.score === 5) : upTo(400_000)],
+    ['more', scored ? 'also score 4' : 'twice as much', scored ? files.filter((f) => f.state === 'changed' || f.score >= 4) : upTo(800_000)],
+    ['all', 'every file with a sign of risk', files.filter((f) => f.state === 'changed' || f.points)],
+    ['everything', 'every code file with logic', files],
+  ];
+  const out = [];
+  for (const [name, what, list] of sets) {
+    if (!list.length || out.at(-1)?.list.length === list.length) continue;
+    const chars = list.reduce((n, f) => n + f.chars, 0);
+    const readers = Math.max(1, Math.ceil(chars / 130_000));
+    out.push({ name, what, list, files: list.length, chars, agents: readers * 2, tokens: Math.round(TOKENS(readers, chars) / 100_000) * 100_000 });
+  }
+  return out;
+}
+export const million = (n) => `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')} million`;
+
+export function choose(project, name, said) {
+  const c = choices(project).find((x) => x.name === name);
+  if (name !== 'none' && !c) throw new Error(`--read needs one of: ${[...choices(project).map((x) => x.name), 'none'].join(', ')}`);
+  save(work(project, 'choice.json'), { choice: name, said: said ?? null, files: c?.files ?? 0, when: new Date().toISOString() });
+  return c?.list ?? [];
+}
+export const chosen = (project) => json(work(project, 'choice.json'));
+export const count = (project, map) => { const n = {}; for (const [, s] of statuses(project, map)) n[s.status] = (n[s.status] ?? 0) + 1; return n; };
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  try {
+    const project = fs.realpathSync(process.argv[2] ?? '');
+    console.log(JSON.stringify({ files: count(project), choices: choices(project).map(({ list, ...c }) => c) }, null, 1));
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+}

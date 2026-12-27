@@ -10,6 +10,7 @@ import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
+import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
 
 const HARM = ['high', 'medium', 'low'];
@@ -18,6 +19,45 @@ const work = (project) => path.join(folderOf(project), 'work');
 const numbered = (dir, name) => fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.(json|txt)$`).test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
 const clear = (dir, name) => { for (const f of numbered(dir, name)) fs.rmSync(path.join(dir, f)); };
+
+// files: what the owner chose (reading_plan.js). What was found before stays, with the same ids, except in a file that is
+// read again: there only the new answer counts.
+export function prepareFiles(project, files) {
+  const dir = work(project);
+  fs.mkdirSync(dir, { recursive: true });
+  const done = path.join(folderOf(project), 'problems.json');
+  const earlier = path.join(dir, 'earlier.json');
+  const now = new Set(files.map((f) => f.file));
+  if (fs.existsSync(done)) { const o = json(done); save(earlier, { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
+  for (const n of ['group', 'found', 'check', 'verdict']) clear(dir, n);
+  fs.rmSync(path.join(dir, 'joined.json'), { force: true });
+  fs.rmSync(done, { force: true });
+  const groups = shareOut(files, readersFor(files)).filter((g) => g.length);
+  groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
+  save(path.join(dir, 'list.json'), { read: files.map((f) => f.file), left_out: [], no_sign: 0, could_not_read: [] });
+  return { groups: groups.length, files: files.length };
+}
+// The owner wants nothing read, or there is nothing to read: the list of problems is there, and says so.
+export function readNothing(project) {
+  if (fs.existsSync(path.join(folderOf(project), 'problems.json'))) return;
+  prepareFiles(project, []);
+  save(path.join(work(project), 'joined.json'), { problems: [], notes: [] });
+  finish(project);
+}
+// What was not read, as it is now: files change after the readers were there.
+export function countAgain(project) {
+  const file = path.join(folderOf(project), 'problems.json');
+  const old = json(file);
+  save(file, { ...old, ...notRead(project, buildMap(project), old) });
+}
+function notRead(project, map, old) {
+  const state = [...statuses(project, map)];
+  if (!state.length) return { left_out: old.left_out, no_sign: old.no_sign, could_not_read: old.could_not_read };
+  const named = (...s) => state.filter(([, x]) => s.includes(x.status)).map(([f]) => f);
+  return { left_out: named('left out', 'changed'), no_sign: named('no sign').length, could_not_read: state.filter(([, x]) => x.status === 'closed').map(([f, x]) => ({ file: f, why: x.why })) };
+}
+export const PER_READER = 130_000;
+export const readersFor = (files) => Math.max(1, Math.ceil(files.reduce((n, f) => n + f.chars, 0) / PER_READER));
 
 // more: read the files that earlier rounds left out. What was found before stays, with the same ids.
 export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_000 } = {}) {
@@ -87,7 +127,9 @@ export function finish(project) {
   kept.sort((a, b) => order(a) - order(b));
   const list = json(path.join(dir, 'list.json'));
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...old.read, ...list.read.filter((f) => !missed.includes(f))], left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read, refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
+  const map = buildMap(project);
+  wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
+  save(path.join(folderOf(project), 'problems.json'), { read: [...old.read, ...list.read.filter((f) => !missed.includes(f))], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
   return { kept: fresh, refused: problems.length - fresh };
 }
 

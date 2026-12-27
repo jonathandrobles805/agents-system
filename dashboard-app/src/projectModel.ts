@@ -2,7 +2,7 @@
 export interface PPart { dir: string; name: string; type: string; owner: string | null }
 export interface PFile {
   path: string; part: number; role: 'code' | 'test' | 'settings' | 'document' | 'other' | 'outside' | 'closed'; lines: number; owner: string | null;
-  uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'left out' | null;
+  uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string;
 }
 export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string }
 export interface PData {

@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
+import { statuses } from './reading_plan.js';
 import { folderOf } from './store.js';
 import { withAI } from './actions.js';
 import { checkCode, loadGuard } from './check_proof.js';
@@ -152,8 +153,7 @@ export function dashboardData(project, map, inventory, screens) {
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved && i.resolved !== f.path) users.set(i.resolved, (users.get(i.resolved) ?? new Set()).add(f.path));
   const status = new Map(screens.map((s) => [s.file, s.status]));
   const problems = json(path.join(dir, 'problems.json'));
-  const read = new Set(problems?.read ?? []);
-  const left = new Set(problems?.left_out ?? []);
+  const reading = statuses(project, map);
   const rows = map.files.map((f) => {
     const by = [...(users.get(f.path) ?? [])];
     return {
@@ -161,7 +161,7 @@ export function dashboardData(project, map, inventory, screens) {
       uses: [...new Set((f.imports ?? []).map((i) => i.resolved).filter((r) => r && r !== f.path && index.has(r)).map((r) => index.get(r)))],
       tests: by.filter((b) => TEST.test(b)).length,
       ...(status.has(f.path) ? { screen: status.get(f.path) } : {}), ...(f.not_read ? { closed: f.not_read } : {}),
-      ai: read.has(f.path) ? 'read' : left.has(f.path) ? 'left out' : null,
+      ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };
   });
   const discover = json(path.join(dir, 'discover.json'));

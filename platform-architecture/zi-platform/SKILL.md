@@ -23,7 +23,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/discover.js" "PROJECT"
 
 Put quotes around every folder in every command: its name can hold a space.
 
-With `--more` it reads the files that were left out and adds what it finds. With `--again` it looks at changed code again.
+The owner decides how much the AI reads for problems: the command shows the choices with their cost, and `--read NAME --said "WORDS"` starts the chosen one. `--more` shows the choices again. `--again` looks at changed code: what did not change is not read again.
 
 Run it, do what it says, and run it again, until it says DONE. When it says `TOOL`, the outside tool SCIP is missing or old: ask the owner, run the command for the answer, and go on. If the install fails, show the error and ask again; never say it worked. When it says to open the dashboard, run that command and give the owner the address. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place, so a new session goes on where the last one stopped.
 
@@ -52,6 +52,7 @@ In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.ya
 | [agents/inventory-checker.md](agents/inventory-checker.md) | Looks for tables and APIs the fixed rules missed |
 | [agents/actions-checker.md](agents/actions-checker.md) | Finishes what the button script could not follow, and tests a part of what it is sure of |
 | [agents/follower.md](agents/follower.md) | Follows one action from the user to the database |
+| [agents/file-scorer.md](agents/file-scorer.md) | Scores the files from 1 to 5, so the riskiest are read first |
 | [agents/problem-finder.md](agents/problem-finder.md) | Reads one group of files for big problems |
 | [agents/problem-checker.md](agents/problem-checker.md) | Tries to prove each problem wrong |
 

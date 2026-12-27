@@ -115,7 +115,8 @@ function MapView({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ folders
-const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['nowhere', 'Imports a missing file'], ['unread', 'Risky, not read by AI'], ['neverread', 'Code not read by AI'], ['unknown', 'Unknown kind'], ['outside', 'Not analysed']];
+const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['nowhere', 'Imports a missing file'], ['unread', 'Risky, not read by AI'], ['changed', 'Changed after the AI read it'], ['neverread', 'Code not read by AI'], ['unknown', 'Unknown kind'], ['outside', 'Not analysed']];
+const AI_WORDS: Record<string, string> = { read: 'read for problems', changed: 'to read again', 'left out': 'not read yet, risky', 'no sign': 'not read', aside: 'not read', closed: 'could not be opened' };
 function useFilter(c: Ctx, filter: string, query: string) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -129,6 +130,7 @@ function useFilter(c: Ctx, filter: string, query: string) {
       if (filter === 'untested') return f.role === 'code' && !f.tests;
       if (filter === 'nowhere') return lost.has(f.path);
       if (filter === 'unread') return f.ai === 'left out';
+      if (filter === 'changed') return f.ai === 'changed';
       if (filter === 'neverread') return f.role === 'code' && f.ai !== 'read';
       if (filter === 'unknown') return strange.has(f.path);
       if (filter === 'outside') return isOutside(f);
@@ -258,14 +260,14 @@ function Problems({ c }: { c: Ctx }) {
   if (!d.searched) return <div className="empty">Nobody has looked for problems yet. Run <code>/zi-platform</code> in this project.</div>;
   const q = query.trim().toLowerCase();
   const list = d.problems.filter((x) => (!harm || x.harm === harm) && (!q || `${x.title} ${x.file}`.toLowerCase().includes(q))).sort((a, b) => Number(Boolean(b.against)) - Number(Boolean(a.against)) || HARMS.indexOf(a.harm) - HARMS.indexOf(b.harm));
-  const [read, left] = [d.files.filter((f) => f.ai === 'read').length, d.files.filter((f) => f.ai === 'left out').length];
+  const [read, left] = [d.files.filter((f) => f.ai === 'read').length, d.files.filter((f) => f.ai === 'left out' || f.ai === 'changed').length];
   return (
     <>
       <div className="pbar">
         <input type="search" aria-label="Find a problem" placeholder="Find by name or file" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div role="group" aria-label="Harm">{['', ...HARMS].map((h) => <button key={h} className={`chip ${h ? tone[h] : ''}`} aria-pressed={harm === h} onClick={() => setHarm(h)}>{h || 'all'} {(h ? d.problems.filter((x) => x.harm === h) : d.problems).length}</button>)}</div>
       </div>
-      {left ? <p className="pwarn">The AI read {plural(read, 'file')}. {plural(left, 'file')} with a sign of risk {left === 1 ? 'was' : 'were'} not read, so there can be more problems.</p> : null}
+      {left ? <p className="pwarn">The AI read {plural(read, 'file')}. {plural(left, 'file')} with a sign of risk {left === 1 ? 'was' : 'were'} not read, or changed after it was read, so there can be more problems.</p> : null}
       {!list.length ? <div className="empty">No problem matches.</div> : (
         <table className="ptree pprob">
           <thead><tr><th>Problem</th><th>Harm</th><th>How sure</th><th>File</th></tr></thead>
@@ -383,7 +385,7 @@ function Inspect({ c }: { c: Ctx }) {
   return (
     <>
       <div className="cap">{role}</div><h2>{path.split('/').pop()}</h2>
-      <div className="kv"><span>file</span><span className="src">{path}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai === 'read' ? 'read for problems' : f.role !== 'code' ? 'not read: not code' : f.ai === 'left out' ? 'risky, not read yet' : 'no sign of risk, not read'}</span></div>
+      <div className="kv"><span>file</span><span className="src">{path}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai ? `${AI_WORDS[f.ai]}${f.ai_why ? `: ${f.ai_why}` : ''}` : f.role === 'code' || f.role === 'test' ? 'not looked at yet' : 'not read: not code'}</span></div>
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a><button onClick={() => { const dir = path.split('/').slice(0, -1).join('/'); go({ view: 'map', dir, sel: path }); }} disabled={f.role !== 'code' && f.role !== 'test'}>Show on the map</button></div>
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
       {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." />{c.also[i]!.length ? <List c={c} title="Used indirectly by" files={c.also[i]!} empty="" /> : null}{f.also?.length ? <List c={c} title="Uses indirectly" files={f.also} empty="" /> : null}{lost.length ? <><h3 className="cap">Imports that lead nowhere ({lost.length})</h3><ul className="plist">{lost.map((n) => <li key={`${n.line}${n.to}`}><a className="plink src" href={code(d, path, n.line)}>{n.to}</a></li>)}</ul></> : null}</> : null}
