@@ -1051,7 +1051,7 @@ export async function traceActions(project, map, inventory) {
         if (ts.isCallExpression(n) && /(^|\.)use[A-Z]\w*$/.test(n.expression.getText()) && !/use(State|Effect|Memo|Callback|Ref|Reducer|Mutation|LayoutEffect)$/.test(n.expression.getText())) {
           let u = false;
           for (const a of n.arguments) visit(a, (x) => { if (ts.isIdentifier(x) && from.has(inScope(x))) u = true; });
-          if (u) for (const e of look(n.expression)) if (e.chain) for (const c of ofChain(e.chain, n, NONE, n).calls ?? []) out.push({ ...c, reload: true, doubt: 'loaded again when this value changes' });
+          if (u) for (const e of look(n.expression)) if (e.chain) { const got = ofChain(e.chain, n, NONE, n); for (const c of got.calls ?? []) out.push({ ...c, reload: true, doubt: 'loaded again when this value changes' }); if (/Query$/.test(n.expression.getText())) for (const x of got.next ?? []) if (x.node && isFn(x.node)) out.push({ effect: x.node }); }
         }
         if (ts.isCallExpression(n) && /(^|\.)use(Layout)?Effect$/.test(n.expression.getText()) && n.arguments[1] && ts.isArrayLiteralExpression(n.arguments[1]) && n.arguments[1].elements.some((x) => { let u = false; visit(x, (y) => { if (ts.isIdentifier(y) && from.has(inScope(y))) u = true; }); return u; })) for (const e of look(n.arguments[0])) if (e.node && isFn(e.node)) out.push({ effect: e.node });
         ts.forEachChild(n, walk);
@@ -1565,6 +1565,16 @@ export async function traceActions(project, map, inventory) {
       r.gives = [...new Set([...r.gives, ...one.gives])];
     }
     facts = new Map();
+    // onSwap={() => console.log('swap')}, or onClick={() => {}}: a button that is there, with nothing behind it yet
+    const nothing = (f) => {
+      if (!f || !isFn(f) || !f.body) return null;
+      const does = ts.isBlock(f.body) ? f.body.statements.map((x) => (ts.isExpressionStatement(x) ? x.expression : x)) : [f.body];
+      if (!does.length) return /^on(Click|Press|Submit)$/.test(item.event) ? 'it does nothing: its function is empty' : null;
+      return does.every((x) => ts.isCallExpression(ts.isVoidExpression(x) ? x.expression : x) && /^console\.\w+$/.test((ts.isVoidExpression(x) ? x.expression : x).expression.getText())) ? 'it only writes a line for developers' : null;
+    };
+    const behind0 = sides(expr).flatMap((x) => look(x));
+    const why = ts.isJsxExpression(expr.parent) && !/(Error|Finally|Load|Change|Blur|Focus|Success|Complete|Close|Key|Mouse|Pointer|Scroll|Drag|Touch)/.test(item.event) && !r.links.length && !r.gaps.length && behind0.length && behind0.every((x) => nothing(x.node)) ? nothing(behind0[0].node) : null;
+    if (why) { actions.push({ ...item, result: 'not connected yet', goes: [], links: [], gaps: [{ file: item.file, line: item.line, text: short(expr, 60), why }] }); return; }
     finish(item, r, node);
   };
   const isTaken = new Set();
