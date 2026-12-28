@@ -20,19 +20,21 @@ const numbered = (dir, name) => fs.readdirSync(dir).filter((f) => new RegExp(`^$
 const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
 const clear = (dir, name) => { for (const f of numbered(dir, name)) fs.rmSync(path.join(dir, f)); };
 
-// files: what the owner chose (reading_plan.js). What was found before stays, with the same ids, except in a file that is
-// read again: there only the new answer counts.
-export function prepareFiles(project, files) {
+// files: what the owner chose (reading_plan.js). What was found before stays, with the same ids, except in a changed file that
+// is read again: there only the new answer counts. second: a second look at files that did not change, so all of it stays.
+export function prepareFiles(project, files, { second = false } = {}) {
   const dir = work(project);
   fs.mkdirSync(dir, { recursive: true });
   const done = path.join(folderOf(project), 'problems.json');
   const earlier = path.join(dir, 'earlier.json');
   const now = new Set(files.map((f) => f.file));
-  if (fs.existsSync(done)) { const o = json(done); save(earlier, { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
-  for (const n of ['group', 'found', 'check', 'verdict']) clear(dir, n);
+  if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
+  for (const n of ['group', 'found', 'check', 'verdict', 'known']) clear(dir, n);
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const groups = shareOut(files, readersFor(files)).filter((g) => g.length);
+  // A second look gets the list of what was found in its files, so it looks for something else.
+  if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
   groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
   save(path.join(dir, 'list.json'), { read: files.map((f) => f.file), left_out: [], no_sign: 0, could_not_read: [] });
   return { groups: groups.length, files: files.length };
@@ -129,7 +131,7 @@ export function finish(project) {
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
   const map = buildMap(project);
   wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...old.read, ...list.read.filter((f) => !missed.includes(f))], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
+  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
   return { kept: fresh, refused: problems.length - fresh };
 }
 

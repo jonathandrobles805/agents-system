@@ -31,6 +31,9 @@ function answer(d) {
     const files = fs.readFileSync(work(d, f), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''));
     put(folderOf(d), `work/found-${f.match(/\d+/)[0]}.json`, JSON.stringify({ read: files, not_read: [], problems: [{ title: `Charged first ${files[0]}`, file: files[0], line: 2, quote: 'stripe.charge(', what_happens: 'x', cause: 'y', harm: 'high' }] }));
   }
+  return answer2(d);
+}
+function answer2(d) {
   go(d);
   for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^check-\d+\.json$/.test(x))) put(folderOf(d), `work/${f.replace('check', 'verdict')}`, JSON.stringify(json(work(d, f)).map((p) => ({ id: p.id, verdict: 'confirmed', reason: 'ok', harm: 'high' }))));
   return go(d).join('\n');
@@ -114,4 +117,28 @@ test('finished results of an older version, without a plan: nothing breaks, noth
   assert.match(go(d).join('\n'), /READING\. Code files: 1 read[\s\S]*- risky/, 'the choices come after the score, without --more again');
   readMore(d, 'none');
   assert.doesNotMatch(go(d).join('\n'), /READING/);
+});
+
+test('a second look: same files, with the list of what was found; everything found before stays', () => {
+  const d = big();
+  go(d);
+  const n = fs.readFileSync(work(d, 'score-list.txt'), 'utf8').trim().split('\n').length;
+  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i < 3 ? 5 : 2])) }));
+  assert.doesNotMatch(go(d).join('\n'), /- second/, 'nothing was read yet, so there is no second look');
+  readMore(d, 'risky', 'yes');
+  answer(d);
+  assert.match(go(d, { more: true }).join('\n'), /- second: [^\n]*read once, with the list of what was found[^\n]*3 files, about 2 agents/);
+  assert.throws(() => readMore(d, 'second', ''), /ask the owner first/);
+  readMore(d, 'second', 'yes, look again');
+  const was = json(work(d, 'earlier.json')).problems[0];
+  assert.match(fs.readFileSync(work(d, 'known-1.txt'), 'utf8'), new RegExp(`${was.file}:2  Charged first`));
+  assert.match(go(d).join('\n'), /Reader 1: [^\n]*what was already found [^\n]*known-1\.txt/);
+  const files = fs.readFileSync(work(d, 'group-1.txt'), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''));
+  put(folderOf(d), 'work/found-1.json', JSON.stringify({ read: files, not_read: [], problems: [{ title: 'Saved after the charge', file: files[1], line: 3, quote: 'db.order.create(', what_happens: 'x', cause: 'y', harm: 'medium' }] }));
+  assert.match(answer2(d), /PROBLEMS: 1 kept, 0 refused[^\n]*These 1 are new, from the second look/);
+  const now = json(path.join(folderOf(d), 'problems.json'));
+  assert.equal(now.problems.length, 2);
+  assert.ok(now.problems.some((p) => p.id === was.id && p.title === was.title), 'the first one keeps its id');
+  assert.equal(new Set(now.read).size, now.read.length, 'no file is counted twice');
+  assert.match(go(d, { more: true }).join('\n'), /- second: [^\n]*read 2 times/);
 });

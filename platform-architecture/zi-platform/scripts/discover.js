@@ -62,14 +62,14 @@ function look(project) {
   return list;
 }
 
-const read0 = (project, files) => (files.length ? prepareFiles(project, files) : readNothing(project));
+const read0 = (project, files, options) => (files.length ? prepareFiles(project, files, options) : readNothing(project));
 // The owner chose how much is read.
 export function readMore(project, name, said) {
   if (name !== 'none' && !said?.trim()) throw new Error('Reading costs tokens: ask the owner first, then add --said "THEIR WORDS".');
   const open = some(at(project, 'work'), 'group').length && !fs.existsSync(at(project, 'problems.json'));
   if (open) throw new Error('The readers of the last choice are not finished yet.');
   const files = choose(project, name, said);
-  if (name === 'none') { readNothing(project); countAgain(project); } else read0(project, files);
+  if (name === 'none') { readNothing(project); countAgain(project); } else read0(project, files, { second: name === 'second' });
 }
 
 const WORDS = { read: 'read', changed: 'changed since they were read', 'left out': 'not read yet, with a sign of risk', 'no sign': 'without a sign of risk', aside: 'tests or without logic', closed: 'that could not be opened' };
@@ -174,16 +174,16 @@ export function go(project, { again = false, more = false } = {}) {
         choose1 = true;
         say('', `READING. Code files: ${Object.entries(WORDS).filter(([k]) => n[k]).map(([k, w]) => `${n[k]} ${w}`).join(', ')}. Ask the owner how much the AI may read for problems, with this cost, as choices to pick from:`,
           ...options.map((o) => `- ${o.name}: ${o.what}. ${o.files} files, about ${o.agents} agents and ${million(o.tokens)} tokens`), '- none: read nothing now',
-          'Say that the cost is an estimate, and that each choice holds the ones before it.', `Then: node ${RUN}/scripts/discover.js ${quoted(project)} --read NAME --said "THEIR WORDS"`);
+          `Say that the cost is an estimate, and that each choice holds the ones before it${options.some((o) => o.name === 'second') ? ', except "second", which stands alone' : ''}.`, `Then: node ${RUN}/scripts/discover.js ${quoted(project)} --read NAME --said "THEIR WORDS"`);
       }
     }
-    for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}`, path.join(work, `found-${n}.json`));
+    for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}${fs.existsSync(path.join(work, `known-${n}.txt`)) ? `, and what was already found ${path.join(work, `known-${n}.txt`)}` : ''}`, path.join(work, `found-${n}.json`));
     if (groups.length && groups.every((g) => found.includes(g)) && !fs.existsSync(at(project, 'problems.json'))) {
       if (!fs.existsSync(path.join(work, 'joined.json'))) toCheck(project);
       const done = some(work, 'verdict');
       const open = some(work, 'check').filter((c) => !done.includes(c));
       for (const n of open) task(`Second check ${n}`, 'problem-checker.md', `the reports ${path.join(work, `check-${n}.json`)}`, path.join(work, `verdict-${n}.json`));
-      if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.`); }
+      if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.${chosen(project)?.choice === 'second' ? ` These ${r.kept} are new, from the second look. Tell the owner this number: when it is small, another look is hardly worth its cost.` : ''}`); }
     }
     waiting = agents.length;
     if (waiting) {
@@ -234,7 +234,7 @@ export function go(project, { again = false, more = false } = {}) {
   const page = make(project);
   if (before.startsWith('not approved:')) say(`The owner said no before: ${before.slice(14)}. Check that this page answers it.`);
   say('', `DASHBOARD: node ${RUN}/scripts/open_dashboard.js ${quoted(project)} gives its address, and opens it when it is not open yet. Name the address with the page.`);
-  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && json(at(project, 'problems.json')).left_out.length ? [`- wants more problems: node ${RUN}/scripts/discover.js PROJECT --more shows what is left, with its cost. Offer it, and say how many are left.`] : []), `- yes: node ${RUN}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${RUN}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
+  say('', 'SHOW THE OWNER this page as it is, and ask for a yes or what is wrong. Then:', ...(data.path === 'existing' && choices(project).length ? [`- wants more problems: node ${RUN}/scripts/discover.js PROJECT --more shows what is left (${json(at(project, 'problems.json')).left_out.length} files not read), and a second look at what was read, with the cost. Offer both.`] : []), `- yes: node ${RUN}/scripts/summary.js approve PROJECT --by NAME --said "THEIR WORDS"`, `- no: node ${RUN}/scripts/summary.js reject PROJECT --note "THEIR WORDS", correct it with interview.js add, and run this command again`, '', page);
   return out;
 }
 

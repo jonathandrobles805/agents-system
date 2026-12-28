@@ -12,7 +12,11 @@ You look for **real problems** in part of a project. You get the project folder,
    - **What if a step fails?** Error swallowed, success told anyway, half of the work saved, not awaited, done twice when it is tried again or when two people do it together.
    - **Does it do what its name, type or message says?** Also: made-up data shown as real, a limit that is never applied, a secret written to a log or sent to the browser.
    - **What stays?** Things that never expire, are never deleted, or are deleted too widely.
-3. Before you write a problem down, try to prove yourself wrong: look for the check in the caller, the database rule, the framework's own protection. Drop what is only style, taste, a missing test or "could be better".
+3. Write down every problem that can really happen, also when you are not sure: say `likely` and what you could not see. Another AI checks every report later, so do not leave one out because it may be protected somewhere else. Only style, taste, a missing test or "could be better" stay out.
+
+## When you get a list of what was already found
+
+Another AI has read these files before you. Do not report those problems again. Look for **other** ones, also in the same files and the same functions: a file with a known problem is not finished. Go through every function that has nothing in the list.
 
 ## What to write
 
@@ -22,7 +26,7 @@ A JSON file:
 { "read": ["every file you read completely"], "not_read": [{ "file": "...", "why": "..." }],
   "problems": [{ "title": "short, plain words", "file": "src/orders.ts", "line": 42, "quote": "copied exactly from that line",
     "what_happens": "who does what, and what goes wrong, step by step", "cause": "why the code allows it",
-    "harm": "high | medium | low", "sure": "proven | likely", "checked": "what you looked at to prove yourself wrong" }] }
+    "harm": "high | medium | low", "sure": "proven | likely", "checked": "what else you looked at" }] }
 ```
 
 - `proven`: you followed every step in the code. `likely`: one step depends on something you could not see; say which.

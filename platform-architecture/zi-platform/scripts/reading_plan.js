@@ -25,7 +25,10 @@ const print = (project, file) => { try { return crypto.createHash('sha256').upda
 export function wasRead(project, files, map) {
   const here = new Set(map.files.map((f) => f.path));
   const all = Object.fromEntries(Object.entries(json(at(project, 'read.json')) ?? {}).filter(([f]) => here.has(f)));
-  for (const f of files) all[f] = { print: print(project, f), when: new Date().toISOString().slice(0, 10) };
+  for (const f of files) {
+    const now = print(project, f);
+    all[f] = { print: now, when: new Date().toISOString().slice(0, 10), looks: all[f]?.print === now ? (all[f].looks ?? 1) + 1 : 1 };
+  }
   save(at(project, 'read.json'), all);
 }
 
@@ -124,9 +127,28 @@ export function choices(project, map = buildMap(project)) {
     if (!list.length || out.at(-1)?.list.length === list.length) continue;
     const chars = list.reduce((n, f) => n + f.chars, 0);
     const readers = Math.max(1, Math.ceil(chars / 130_000));
-    out.push({ name, what, list, files: list.length, chars, agents: readers * 2, tokens: Math.round(TOKENS(readers, chars) / 100_000) * 100_000 });
+    out.push(cost(name, what, list, chars, readers));
   }
-  return out;
+  const second = lookAgain(project, map);
+  return second ? [...out, second] : out;
+}
+const cost = (name, what, list, chars = list.reduce((n, f) => n + f.chars, 0), readers = Math.max(1, Math.ceil(chars / 130_000))) => ({ name, what, list, files: list.length, chars, agents: readers * 2, tokens: Math.round(TOKENS(readers, chars) / 100_000) * 100_000 });
+
+// A second look: a new AI reads files that were read before, and gets the list of what was found there. Only the riskiest of
+// them, and the ones with the fewest looks first.
+// Measured on 27 Dec 2026, old versions of 2 public projects: it added 37 to 39 different problems to 78 and 96 in the first,
+// and 14 to 43 in the second, mostly medium and low; a second AI refused 1 or 2 of them at most. It costs as much as the first look.
+function lookAgain(project, map) {
+  const read = json(at(project, 'read.json')) ?? {};
+  const scores = json(at(project, 'scores.json')) ?? {};
+  const state = statuses(project, map);
+  const sizes = json(work(project, 'code-copy.json'))?.files ?? {};
+  const all = (json(work(project, 'plan.json'))?.order ?? []).filter((f) => state.get(f.file)?.status === 'read').map((f) => ({ ...f, chars: sizes[f.file]?.left ?? f.chars, looks: read[f.file]?.looks ?? 1 }));
+  const risky = all.filter((f) => scores[f.file]?.score >= 4);
+  const from = risky.length ? risky : all;
+  const fewest = Math.min(...from.map((f) => f.looks));
+  const list = from.filter((f) => f.looks === fewest);
+  return list.length ? cost('second', `a new AI looks again at the ${risky.length ? 'riskiest ' : ''}files that were read ${fewest === 1 ? 'once' : `${fewest} times`}, with the list of what was found, and looks for other problems`, list) : null;
 }
 export const million = (n) => `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')} million`;
 
