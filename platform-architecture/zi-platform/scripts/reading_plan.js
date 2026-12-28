@@ -74,7 +74,7 @@ export function makePlan(project, map = buildMap(project), inventory = takeInven
   const scores = json(at(project, 'scores.json')) ?? {};
   const open = l.order.filter((f) => f.points).slice(0, TO_SCORE).filter((f) => !scores[f.file]);
   for (const f of ['score-list.txt', 'score-files.json', 'scored.json']) fs.rmSync(work(project, f), { force: true });
-  const small = l.order.reduce((n, f) => n + (f.points ? f.chars : 0), 0) <= SMALL;
+  const small = l.order.reduce((n, f) => n + f.chars, 0) <= SMALL;
   if (!small && open.length >= 10) {
     open.sort((a, b) => (a.file < b.file ? -1 : 1));
     save(work(project, 'score-files.json'), open.map((f) => f.file));

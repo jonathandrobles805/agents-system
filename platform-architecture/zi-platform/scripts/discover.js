@@ -15,6 +15,7 @@ import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { findScreens } from './screens.js';
 import { branchOf, drawPage } from './picture.js';
+import { isCodeFile } from './reading_list.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
@@ -36,7 +37,7 @@ const some = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f)
 // One number for the state of the code: it changes when any code file changes.
 function print(project, map) {
   const h = crypto.createHash('sha256');
-  for (const f of map.files) if (codeLanguage(f.path)) h.update(f.path).update('\0').update(fs.readFileSync(path.join(project, f.path)));
+  for (const f of map.files) if (isCodeFile(f.path) && !f.not_read) h.update(f.path).update('\0').update(fs.readFileSync(path.join(project, f.path)));
   return h.digest('hex');
 }
 
@@ -57,7 +58,7 @@ function look(project) {
   const before = fs.existsSync(listed) ? fs.readFileSync(listed, 'utf8') : null;
   save(listed, inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
   if (fs.readFileSync(listed, 'utf8') !== before) fs.rmSync(at(project, 'work', 'inventory-check.json'), { force: true });
-  if (list.small) read0(project, openFiles(project, map).filter((f) => f.points || f.state === 'changed'));
+  if (list.small) read0(project, openFiles(project, map));
   const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
   save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
   return list;
@@ -135,7 +136,7 @@ export function go(project, { again = false, more = false } = {}) {
   if (data.path === 'existing') {
     if (again || !fs.existsSync(at(project, 'look.json'))) {
       const l = look(project);
-      say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what.${l.small ? ' The project is small: one reader reads every file with a sign of risk.' : ''}`);
+      say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what.${l.small ? ' The project is small: one reader reads every code file with logic.' : ''}`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';

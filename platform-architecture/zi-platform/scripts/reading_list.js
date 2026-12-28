@@ -24,6 +24,13 @@ const WRITES = /\.(create|createMany|update|updateMany|upsert|delete|deleteMany|
 // Reading for someone is where one person can see another person's data, so it counts too.
 const READS = /\.(findMany|findFirst|findUnique|findOne|findAll|findByPk|findById|find_by|selectFrom|aggregate|groupBy|objects\.(?:get|filter|all)|getItem|query)(?:OrThrow)?\(|\.select\([^)]*\)\s*\.from\(/g;
 const LEAVES = /\b(fetch|axios|sendMail|sendEmail|publish|enqueue|readContract|request)\w*\s*[.(<]/g;
+// Other languages write the same things in their own way. The lists above were made and measured on JavaScript and
+// TypeScript and stay as they are there; these are added for every other language.
+const RECEIVES_MORE = /@\w+\.(route|get|post|put|patch|delete)\(|@(Get|Post|Put|Patch|Delete|Request)Mapping\b|\[Http(Get|Post|Put|Patch|Delete)\b|\bhttp\.(ResponseWriter|HandleFunc)\b|\.(GET|POST|PUT|PATCH|DELETE)\(\s*"|\$_(GET|POST|REQUEST|COOKIE|FILES)\b|\bRoute::(get|post|put|patch|delete)\(|\bparams\[|#\[(get|post|put|patch|delete)\(/g;
+const WRITES_MORE = /\.(Exec|ExecContext|Create|Save|Delete|Update|Updates|deleteById|saveAll|persist|SaveChanges|SaveChangesAsync|bulk_create)\(|\bsession\.(add|delete|commit)\(|\.(destroy|destroy_all|delete_all|update_all|update!|save!)(?![\w(])/g;
+const SQL_WRITES = /\b(DELETE\s+FROM|INSERT\s+INTO|UPDATE\s+[\w."`]+\s+SET|DROP\s+(TABLE|POLICY)|TRUNCATE|ALTER\s+TABLE|CREATE\s+(TABLE|POLICY)|GRANT\s+\w+|REVOKE\s+\w+)\b/gi;
+// Files that are not code but decide what happens: the database, and who and what can reach the app.
+const SETTINGS = /\.(sql|prisma|tf|rules)$|(^|\/)(Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml|nginx[^/]*\.conf|traefik[^/]*\.(ya?ml|toml))$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/;
 const TIMED = /\b(cron|schedule|setInterval|expires?At|retention|housekeeping|ttl)\b/gi;
 const ODD = [
   [/catch\s*(\([^)]*\))?\s*\{\s*\}|\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}|null|undefined)\s*\)/g, 'an error is swallowed'],
@@ -68,14 +75,15 @@ export function readHistory(project) {
   return commits >= 20 ? seen : null;
 }
 
-const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|migrations|locales?|i18n|translations|fixtures|seeds?|stories|public|vendor)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
+const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|locales?|i18n|translations|fixtures|seeds?|stories|vendor)\/|(^|\/)migrations\/(?!.*\.sql$)|(^|\/)public\/(?!.*\.(php|py|rb)$)|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
 
-export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file);
+export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file) || SETTINGS.test(file);
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
 export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, skip = new Set() } = {}) {
   const apis = new Set(inventory.sections.find((s) => s.id === 'apis')?.items?.map((i) => i.file) ?? []);
   const usedBy = new Map();
+  const secret = new Set((map.withheld ?? []).map((w) => w.file));
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved) usedBy.set(i.resolved, (usedBy.get(i.resolved) ?? 0) + 1);
   const scored = [];
   const setAside = { tests: 0, no_logic: 0 };
@@ -87,17 +95,21 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (f.not_read) { cannot.push({ file: f.path, why: f.not_read }); continue; }
     if (TEST.test(f.path)) { setAside.tests += 1; aside.push({ file: f.path, why: 'a test' }); continue; }
     if (NO_LOGIC.test(f.path)) { setAside.no_logic += 1; aside.push({ file: f.path, why: 'settings, translations, or made by a build' }); continue; }
+    // A settings file with a password or key in it is not sent to the AI.
+    if (SETTINGS.test(f.path) && secret.has(f.path)) { cannot.push({ file: f.path, why: 'holds a secret, so it is not sent to the AI' }); continue; }
     let raw;
     try { raw = fs.readFileSync(path.join(project, f.path), 'utf8'); } catch { cannot.push({ file: f.path, why: 'could not be opened' }); continue; }
     const code = js ? readable(raw, false).code : raw;
     const why = [];
-    const receives = apis.has(f.path) || count(code, RECEIVES) > 0;
-    const writes = count(code, WRITES);
+    const other = !js;
+    const receives = apis.has(f.path) || count(code, RECEIVES) > 0 || (other && count(code, RECEIVES_MORE) > 0);
+    const writes = count(code, WRITES) + (other ? count(code, WRITES_MORE) + count(code, SQL_WRITES) : 0);
     const reads = count(code, READS);
     const leaves = count(code, LEAVES);
     // Doing something with money counts; a page that only mentions a price counts little.
     const acts = (receives ? 1 : 0) + (writes ? 1 : 0) + (leaves ? 0.5 : 0);
     let points = 0;
+    if (SETTINGS.test(f.path)) { points += 3; why.push('database or server settings'); }
     for (const [, worth, inCode, inPath, name] of TOPICS) {
       const times = count(code, inCode);
       const named = inPath.test(f.path);

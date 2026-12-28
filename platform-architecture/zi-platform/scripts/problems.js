@@ -28,7 +28,7 @@ export function prepareFiles(project, files, { second = false } = {}) {
   const done = path.join(folderOf(project), 'problems.json');
   const earlier = path.join(dir, 'earlier.json');
   const now = new Set(files.map((f) => f.file));
-  if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
+  if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)), held: o.problems.filter((p) => now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
   for (const n of ['group', 'found', 'check', 'verdict', 'known']) clear(dir, n);
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
@@ -82,12 +82,27 @@ export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_
   return { groups: groups.length, files: list.read.length, left_out: list.not_read.length, rounds_left: Math.ceil(left / 1_300_000) };
 }
 
+// A reader sometimes quotes the right text and counts the line wrong. When the quote is long enough to mean something
+// and stands on exactly one line of the file, that line is taken: a real problem is not lost over a number.
+const flat = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+function rightLine(project, p, cache, guard) {
+  const wrong = checkCode(project, { label: p.title, evidence: p }, cache, guard);
+  const quote = flat(p.quote);
+  if (!wrong || !/but line \d+ does/.test(wrong) || quote.length < 12) return { p, wrong };
+  const lines = cache.get(path.posix.normalize(String(p.file).replaceAll('\\', '/'))) ?? [];
+  const at = lines.flatMap((l, i) => (flat(l).includes(quote) ? [i + 1] : []));
+  if (at.length !== 1) return { p, wrong };
+  const moved = { ...p, line: at[0] };
+  return { p: moved, wrong: checkCode(project, { label: p.title, evidence: moved }, cache, guard) };
+}
+
 export function toCheck(project) {
   const dir = work(project);
   const all = [];
   const notes = [];
-  const before = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')).problems : [];
-  const first = Math.max(0, ...before.map((p) => Number(p.id.slice(1)))) + 1;
+  const earlier = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { problems: [] };
+  const before = earlier.problems;
+  const first = Math.max(0, ...[...before, ...(earlier.held ?? [])].map((p) => Number(p.id.slice(1)))) + 1;
   const guard = loadGuard(project);
   const cache = new Map();
   for (const g of numbered(dir, 'group')) {
@@ -97,8 +112,8 @@ export function toCheck(project) {
     const r = json(file);
     const got = new Set(r.read);
     for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f)) notes.push({ not_read: f });
-    for (const p of r.problems) {
-      const wrong = checkCode(project, { label: p.title, evidence: p }, cache, guard);
+    for (const found of r.problems) {
+      const { p, wrong } = rightLine(project, found, cache, guard);
       if (wrong) notes.push({ dropped: p.title, why: wrong });
       else if ([...before, ...all].some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === p.title.toLowerCase())) continue;
       else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
@@ -120,11 +135,14 @@ export function finish(project) {
   const SURE = { confirmed: 'checked', partly: 'partly true', cannot_tell: 'not sure' };
   const kept = problems.filter((p) => verdicts.get(p.id).verdict !== 'wrong').map((p) => {
     const v = verdicts.get(p.id);
-    return { ...p, harm: HARM.includes(v.harm) ? v.harm : p.harm, sure: SURE[v.verdict], checker_said: v.reason };
+    return { ...p, harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason };
   });
   const old = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { read: [], refused: 0, problems: [] };
   const fresh = kept.length;
   kept.push(...old.problems);
+  // A changed file that no reader could read keeps what was known about it.
+  const unread = new Set(notes.filter((n) => n.not_read).map((n) => n.not_read));
+  kept.push(...(old.held ?? []).filter((p) => unread.has(p.file)));
   const order = (p) => HARM.indexOf(p.harm) * 3 + Object.values(SURE).indexOf(p.sure);
   kept.sort((a, b) => order(a) - order(b));
   const list = json(path.join(dir, 'list.json'));
