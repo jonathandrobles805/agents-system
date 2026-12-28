@@ -100,3 +100,18 @@ test('results from before: a file that was not touched since then counts as read
   go(d);
   assert.deepEqual([statuses(d).get('src/pay1.js').status, statuses(d).get('src/pay2.js').status], ['read', 'changed']);
 });
+
+test('finished results of an older version, without a plan: nothing breaks, nothing is asked, and more can still be read', () => {
+  const d = big();
+  put(folderOf(d), 'look.json', JSON.stringify({ code: 'old', files: 1, own_architecture_files: [] }));
+  put(folderOf(d), 'problems.json', JSON.stringify({ read: ['src/pay1.js'], left_out: ['src/pay2.js'], no_sign: 0, could_not_read: [], refused: 0, problems: [] }));
+  fs.utimesSync(path.join(d, 'src/pay1.js'), new Date(2020, 1, 1), new Date(2020, 1, 1));
+  assert.doesNotMatch(go(d).join('\n'), /READING|Score the files/);
+  assert.equal(count(d).read, 1);
+  assert.match(go(d, { more: true }).join('\n'), /Score the files/);
+  const n = fs.readFileSync(work(d, 'score-list.txt'), 'utf8').trim().split('\n').length;
+  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i < 3 ? 5 : 2])) }));
+  assert.match(go(d).join('\n'), /READING\. Code files: 1 read[\s\S]*- risky/, 'the choices come after the score, without --more again');
+  readMore(d, 'none');
+  assert.doesNotMatch(go(d).join('\n'), /READING/);
+});

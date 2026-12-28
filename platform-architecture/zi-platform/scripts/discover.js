@@ -105,7 +105,6 @@ export function go(project, { again = false, more = false } = {}) {
     const why = askFor(buildMap(project).files.map((f) => f.path));
     if (why) { say(tool(why), 'STOP here until the owner has answered. Do not answer for the owner.'); return out; }
   }
-  if (more && fs.existsSync(at(project, 'problems.json'))) fs.rmSync(at(project, 'work', 'choice.json'), { force: true }); // the choices are shown again
   if (!fs.existsSync(at(project, 'discover.json'))) {
     const files = buildMap(project).files.map((f) => f.path);
     const n = files.filter((f) => codeLanguage(f)).length;
@@ -146,6 +145,15 @@ export function go(project, { again = false, more = false } = {}) {
     }
     // How much is read: the AI scores the files, the owner sees the cost and chooses.
     const list = path.join(work, 'score-list.txt');
+    // Results of an older version have no plan yet. It is made here from the disk, without an AI. What is finished stays
+    // finished: files are scored only when the owner wants to read more.
+    const finished = fs.existsSync(at(project, 'problems.json'));
+    if (!fs.existsSync(path.join(work, 'plan.json')) || (more && !fs.existsSync(list))) {
+      makePlan(project);
+      if (finished && !more) { fs.rmSync(list, { force: true }); choose(project, 'none'); }
+    }
+    if (more && finished) save(path.join(work, 'choice.json'), { choice: 'ask' }); // the choices are shown until the owner answers
+    const ask = chosen(project)?.choice === 'ask';
     if (fs.existsSync(list)) {
       const bad = fs.existsSync(path.join(work, 'scored.json')) ? takeScores(project) : 'none';
       if (bad) task(bad === 'none' ? 'Score the files' : `Score the files, again. Wrong last time: ${bad}`, 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
@@ -154,7 +162,7 @@ export function go(project, { again = false, more = false } = {}) {
     const found = some(work, 'found');
     const groups = some(work, 'group');
     const reading = groups.length > 0 && !fs.existsSync(at(project, 'problems.json'));
-    if (!reading && !chosen(project)) {
+    if (!reading && (ask || !chosen(project))) {
       const options = choices(project);
       const n = count(project);
       const first = !fs.existsSync(at(project, 'problems.json'));
@@ -162,7 +170,7 @@ export function go(project, { again = false, more = false } = {}) {
         if (first) readNothing(project);
       } else if (fs.existsSync(list)) {
         say('', 'READING: an AI is scoring the files first. The choices with their cost come after that.');
-      } else if (more || first || options[0].name === 'changed') {
+      } else if (ask || first || options[0].name === 'changed') {
         choose1 = true;
         say('', `READING. Code files: ${Object.entries(WORDS).filter(([k]) => n[k]).map(([k, w]) => `${n[k]} ${w}`).join(', ')}. Ask the owner how much the AI may read for problems, with this cost, as choices to pick from:`,
           ...options.map((o) => `- ${o.name}: ${o.what}. ${o.files} files, about ${o.agents} agents and ${million(o.tokens)} tokens`), '- none: read nothing now',
@@ -242,5 +250,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     }
     if (rest.includes('--read')) readMore(project, option('read'), option('said'));
     console.log(go(project, { again: rest.includes('--again'), more: rest.includes('--more') }).join('\n').trim());
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
+  } catch (error) { console.error(error.constructor === Error ? error.message : `A mistake in this skill, not in the project: ${error.stack.split('\n').slice(0, 3).join(' ')}`); process.exitCode = 1; }
 }
