@@ -23,8 +23,7 @@ const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
 // Folders skipped only at the project root, where they hold build output or tools. Deeper down, a folder with one of
 // these names can be real code (for example src/build/), so it is read.
 const ROOT_SKIP = new Set(['.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', 'target', '.turbo', '.cache']);
-// A line this long, or an average this long, is generated or minified code. It is listed but never read or cited.
-const MINIFIED_LINE = 5000;
+// Lines this long on average, or .min. in the name, is generated or minified code. It is listed but never read or cited.
 const MINIFIED_AVERAGE = 400;
 // Files bigger than this are data or bundles, not code a person wrote; they are listed but not read.
 const MAX_READ_BYTES = 1_000_000;
@@ -126,9 +125,19 @@ function readText(project, file) {
   return buffer.toString('utf8');
 }
 
-function isMinified(text) {
-  const lines = text.split('\n');
-  return lines.some((l) => l.length > MINIFIED_LINE) || text.length / lines.length > MINIFIED_AVERAGE;
+// Minified code is long lines almost everywhere. One long line in a file a person wrote (test data, a picture written
+// as text) does not make it minified, so only the name or the average says so.
+function isMinified(file, text) {
+  return /\.min\.[^./]+$/.test(file) || text.length / text.split('\n').length > MINIFIED_AVERAGE;
+}
+
+// Why readText gave nothing: a file of text that is too large is a gap to tell about; a picture or a program is not.
+function whyNotOpened(project, file) {
+  const full = path.join(project, file);
+  if (fs.statSync(full).size <= MAX_READ_BYTES) return 'binary: not text';
+  const start = Buffer.alloc(8000);
+  const fd = fs.openSync(full, 'r');
+  try { return start.subarray(0, fs.readSync(fd, start, 0, start.length, 0)).includes(0) ? 'binary: not text' : 'text larger than 1 MB: not read'; } finally { fs.closeSync(fd); }
 }
 
 // ---------- gitleaks ----------
@@ -329,12 +338,12 @@ export function buildMap(project) {
     }
     const text = readText(project, file);
     if (text === null) {
-      entry.not_read = 'binary or larger than 1 MB';
+      entry.not_read = whyNotOpened(project, file);
       entries.push(entry);
       continue;
     }
     entry.lines = text.split('\n').length;
-    if (isMinified(text)) {
+    if (isMinified(file, text)) {
       entry.not_read = 'minified or generated: listed, never read or cited';
       entries.push(entry);
       continue;

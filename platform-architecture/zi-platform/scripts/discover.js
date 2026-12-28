@@ -231,6 +231,8 @@ export function go(project, { again = false, more = false } = {}) {
     else if (!ready()) say('LINKS: read from the import lines only, without SCIP. Say that links behind an index file can be missing, and that SCIP can still be installed.');
     if (links.nowhere.length) say(`NOWHERE: ${links.nowhere.length} imports lead to files that are not in the project. They can be parts not moved here yet, files made by a build, or mistakes. Tell the owner how many and the main ones: ${links.nowhere.slice(0, 8).map((n) => `${n.to} (${n.file}:${n.line})`).join('; ')}`);
     if (Object.keys(links.unread).length) say(`LINKS NOT READ for: ${Object.entries(links.unread).map(([k, n]) => `${k} (${n} files)`).join(', ')}. The dashboard shows these files without arrows; say so.`);
+    const large = map.files.filter((f) => /larger than/.test(f.not_read ?? '') && codeLanguage(f.path));
+    if (large.length) say(`TOO LARGE: ${large.length} code files are over 1 MB and were not read by anyone. Tell the owner, by name: ${large.slice(0, 20).map((f) => f.path).join(', ')}${large.length > 20 ? ` and ${large.length - 20} more` : ''}`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
   }
 

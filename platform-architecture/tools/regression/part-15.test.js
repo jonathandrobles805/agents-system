@@ -47,6 +47,21 @@ test('a settings file with a secret in it is not sent to the AI', () => {
   assert.match(l.could_not_read[0].why, /holds a secret/);
 });
 
+test('one long line in a normal file does not make it minified', () => {
+  const data = `const sample = '${'x'.repeat(8000)}';\n`;
+  const map = buildMap(make({ 'a.js': data + 'run(sample);\n'.repeat(60), 'b.min.js': 'run(1);\n', 'c.js': data }));
+  assert.deepEqual(map.files.map((f) => [f.path, Boolean(f.not_read)]), [['a.js', false], ['b.min.js', true], ['c.js', true]]);
+});
+
+test('a large code file and a binary file are told apart, and the large one is named', () => {
+  const dir = make({ 'big.py': 'run(1)\n'.repeat(140_000), 'pic.png': '\0\0\0' });
+  const why = Object.fromEntries(buildMap(dir).files.map((f) => [f.path, f.not_read]));
+  assert.equal(why['big.py'], 'text larger than 1 MB: not read');
+  assert.equal(why['pic.png'], 'binary: not text');
+  start(dir, 'existing', 'yes');
+  assert.match(go(dir).join('\n'), /TOO LARGE: 1 code files.*big\.py/);
+});
+
 test('a small project is read completely, also files without a sign of risk', () => {
   const dir = make({ 'sum.py': 'def avg(a):\n    return sum(a) / (len(a) - 1)\n', 'app.py': '@app.route("/x")\ndef x():\n    return "ok"\n' });
   start(dir, 'existing', 'yes');
