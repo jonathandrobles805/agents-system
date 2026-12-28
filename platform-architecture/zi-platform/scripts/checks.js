@@ -200,6 +200,51 @@ function types(project, configs) {
   return { types: places, tool: trouble.length === configs.length ? not('TypeScript', what, trouble.slice(0, 3).join('; ')) : done('TypeScript', what, places.length, trouble.slice(0, 4).join('; ')) };
 }
 
+// Knip follows imports from the places it knows as a start. A browser, a settings file or a person can start a file too, and
+// then Knip calls it unused. So "unused" is said only when nothing we can find starts it; the rest is "not sure", with why.
+const LOCKED_FILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|.*\.(lock|map|snap|svg))$/;
+const SAYS = /\.(json[c5]?|ya?ml|toml|html?|sh|bash|css|s[ac]ss|xml|plist)$|(^|\/)([^/]*\.config\.[cm]?[jt]s|Dockerfile|Makefile|Procfile|\.husky\/[^/]+|\.[\w-]+rc(\.[cm]?js)?|webpack[^/]*\.[cm]?js|(build|vite|rollup|esbuild|gulp|manifest)[^/]*\.[cm]?[jt]s)$/;
+const BY_HAND = /(^|\/)(scripts?|tools?|bin|hooks|\.claude|\.husky|examples?|e2e|tests?|__tests__)\//;
+export function sortUnused(project, map, files, packages) {
+  const text = (f) => { try { return fs.statSync(path.join(project, f)).size > 1_000_000 ? '' : fs.readFileSync(path.join(project, f), 'utf8'); } catch { return ''; } };
+  const all = map.files.map((f) => f.path);
+  const homes = all.filter((f) => /(^|\/)package\.json$/.test(f)).map(folder).sort((a, b) => b.length - a.length);
+  const partOf = (f) => homes.find((h) => h === '.' || f.startsWith(`${h}/`)) ?? '.';
+  const listed = new Set(files);
+  const code = new Map();
+  for (const f of map.files) if (f.language && /\.[cm]?[jt]sx?$/.test(f.path)) code.set(partOf(f.path), [...(code.get(partOf(f.path)) ?? []), f.path]);
+  // A part of which a large share is "unused": its start was not found, so nothing about it is sure.
+  const lost = new Set([...code].filter(([, l]) => { const n = l.filter((f) => listed.has(f)).length; return n >= 3 && n / l.length >= 0.3; }).map(([h]) => h));
+  const says = [...new Set([...all.filter((f) => SAYS.test(f) && !LOCKED_FILE.test(f)), '.claude/settings.json', '.claude/settings.local.json'])].map((f) => [f, text(f)]).filter(([, t]) => t);
+  const why = new Map();
+  for (const f of files) {
+    const own = partOf(f) === '.' ? f : f.slice(partOf(f).length + 1);
+    const short = own.replace(/\.[^./]+$/, '');
+    const names = [path.posix.basename(f), own, ...(short.includes('/') ? [short] : [])];
+    const by = says.find(([s, t]) => s !== f && (partOf(s) === partOf(f) || partOf(s) === '.') && names.some((n) => t.includes(n)));
+    if (by) why.set(f, `named in ${by[0]}`);
+    else if (BY_HAND.test(f) || /^[^/]+\.[cm]?js$/.test(f) || text(f).startsWith('#!')) why.set(f, 'a person or another program can start it');
+    else if (lost.has(partOf(f))) why.set(f, 'most of this part was called unused, so the tool did not see how it starts');
+  }
+  // What a file of unknown use asks for is of unknown use too.
+  const uses = new Map(map.files.map((f) => [f.path, (f.imports ?? []).map((i) => i.resolved).filter(Boolean)]));
+  for (const todo = [...why.keys()]; todo.length;) { const f = todo.pop(); for (const u of uses.get(f) ?? []) if (listed.has(u) && !why.has(u)) { why.set(u, `used by ${f}`); todo.push(u); } }
+  const asked = (name, home) => {
+    const inside = (f) => partOf(f) === home || home === '.';
+    const by = map.files.find((f) => inside(f.path) && (f.imports ?? []).some((i) => i.spec === name || i.spec?.startsWith(`${name}/`)));
+    if (by) return `used by ${by.path}`;
+    if (lost.has(home)) return 'the tool did not see how this part starts';
+    const cut = (f, t) => { if (!/(^|\/)package\.json$/.test(f)) return t; try { const { dependencies, devDependencies, peerDependencies, optionalDependencies, ...rest } = JSON.parse(t); return JSON.stringify(rest); } catch { return t; } };
+    const said = says.find(([f, t]) => inside(f) && cut(f, t).includes(name));
+    return said ? `named in ${said[0]}` : null;
+  };
+  const sorted = packages.map((p) => ({ ...p, why: asked(p.name, folder(p.file)) }));
+  return {
+    files: files.filter((f) => !why.has(f)), packages: sorted.filter((p) => !p.why).map(({ name, file }) => ({ name, file })),
+    not_sure: { files: files.filter((f) => why.has(f)).map((f) => ({ file: f, why: why.get(f) })), packages: sorted.filter((p) => p.why) },
+  };
+}
+
 function unused(project, map) {
   const what = 'files and packages that nothing uses';
   if (!names(map, /(^|\/)package\.json$/).includes('package.json')) return {};
@@ -209,7 +254,8 @@ function unused(project, map) {
   let report; try { report = JSON.parse(r.stdout); } catch { return { tool: not('Knip', what, stopped(r)) }; }
   const files = report.issues.flatMap((i) => (i.files?.length ? [i.file] : [])).concat(report.files ?? []);
   const packages = report.issues.flatMap((i) => (i.dependencies ?? []).map((d) => ({ name: d.name, file: i.file })));
-  return { unused: { files, packages }, tool: done('Knip', what, files.length + packages.length) };
+  const sorted = sortUnused(project, map, files, packages);
+  return { unused: sorted, tool: done('Knip', what, sorted.files.length + sorted.packages.length) };
 }
 
 const roots = (list) => list.filter((f) => !list.some((g) => g !== f && (folder(g) === '.' || folder(f).startsWith(`${folder(g)}/`))));
@@ -317,7 +363,8 @@ export const words = (r) => {
   const serious = r.packages.filter((p) => ['critical', 'high'].includes(p.level));
   const direct = serious.filter((p) => p.use === 'used directly');
   return [`${r.packages.length} packages have a known security problem; ${serious.length} are serious, and ${direct.length} of those are used directly${direct.length ? `: ${direct.slice(0, 8).map((p) => `${p.name} ${p.version}${p.fixed ? ` (repaired in ${p.fixed})` : ''}`).join(', ')}` : ''}`,
-    ...r.tools.map((t) => `${t.tool} (${t.what}): ${t.state}${t.state === 'not checked' ? '' : `, ${t.found} found`}${t.why ? `. ${t.why}` : ''}`)];
+    ...r.tools.map((t) => `${t.tool} (${t.what}): ${t.state}${t.state === 'not checked' ? '' : `, ${t.found} found`}${t.why ? `. ${t.why}` : ''}`),
+    ...(r.unused?.not_sure?.files.length || r.unused?.not_sure?.packages.length ? [`not sure if unused: ${r.unused.not_sure.files.length} files and ${r.unused.not_sure.packages.length} packages, because something else can start them. Say that nothing may be deleted from this list`] : [])];
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

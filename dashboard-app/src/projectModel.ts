@@ -9,7 +9,8 @@ export interface PProblem { id: string; title: string; file: string; line: numbe
 export interface PChecks {
   when: string; tools: { tool: string; what: string; state: 'checked' | 'partly' | 'not checked'; why?: string; found: number }[];
   packages: { name: string; version: string; kind: string; level: 'critical' | 'high' | 'medium' | 'low'; bad?: boolean; use: string; fixed: string | null; problems: { id: string; says: string }[]; in: string[] }[];
-  unused: { files: string[]; packages: { name: string; file: string }[] }; types: { file: string; line: number; rule: string; says: string }[]; types_all: number; waiting: number; harmless: number; problems: number;
+  /** not_sure: the tool called it unused, but something can start it. Files of a kind the tool cannot read (Svelte) can still be missed. */
+  unused: { files: string[]; packages: { name: string; file: string }[]; not_sure?: { files: { file: string; why: string }[]; packages: { name: string; file: string; why: string }[] } }; types: { file: string; line: number; rule: string; says: string }[]; types_all: number; waiting: number; harmless: number; problems: number;
 }
 export interface PData {
   name: string; root: string; made: string; branch: string | null; commit: string | null;

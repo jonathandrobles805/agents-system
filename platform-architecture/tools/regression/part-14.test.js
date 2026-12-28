@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import './zi_home.js';
-import { check, checksNow, packagesIn, takeVerdicts, words } from '../../zi-platform/scripts/checks.js';
+import { check, checksNow, packagesIn, sortUnused, takeVerdicts, words } from '../../zi-platform/scripts/checks.js';
 import { offline } from '../../zi-platform/scripts/connections.js';
 import { folderOf } from '../../zi-platform/scripts/store.js';
 
@@ -116,4 +116,32 @@ test('a place in the code is a problem only after the AI, and is not asked again
   await check(d);
   assert.deepEqual(json(path.join(work, 'tool-check-1.json')).map((x) => x.file), ['app/c.py']);
   assert.deepEqual([checksNow(d).problems[0].line, checksNow(d).waiting], [4, 1]);
+});
+
+test('a file that a browser, a setting or a person can start is never called unused', () => {
+  const d = real('zi-unused-');
+  put(d, 'package.json', '{"name":"root","scripts":{"check":"node jobs/nightly.js"}}');
+  put(d, '.claude/settings.json', '{"hooks":[{"command":"node .claude/hooks/guard.js"}]}');
+  put(d, 'apps/extension/package.json', '{"name":"ext","dependencies":{"react":"1","zustand":"1"}}');
+  put(d, 'apps/extension/popup.html', '<script src="./src/popup.tsx"></script>');
+  put(d, 'apps/web/package.json', '{"name":"web","dependencies":{"react":"1","left-over":"1"}}');
+  const code = (path_, ...imports) => ({ path: path_, language: 'typescript', imports: imports.map(([spec, resolved]) => ({ spec, resolved })) });
+  const files = [
+    code('apps/extension/src/popup.tsx', ['./app', 'apps/extension/src/app.tsx'], ['react']), code('apps/extension/src/app.tsx', ['zustand']), code('apps/extension/src/background.ts'),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => code(`apps/web/src/page${n}.tsx`, ['react'])), code('apps/web/src/old.tsx'), code('jobs/nightly.js'), code('scripts/clean.js'), code('.claude/hooks/guard.js'),
+  ];
+  for (const f of files) put(d, f.path, 'export {};\n');
+  const map = { files: [...files, ...['package.json', '.claude/settings.json', 'apps/extension/package.json', 'apps/extension/popup.html', 'apps/web/package.json'].map((p) => ({ path: p }))] };
+  const said = ['apps/extension/src/popup.tsx', 'apps/extension/src/app.tsx', 'apps/extension/src/background.ts', 'apps/web/src/old.tsx', 'jobs/nightly.js', 'scripts/clean.js', '.claude/hooks/guard.js'];
+  const packages = [['react', 'apps/extension'], ['zustand', 'apps/extension'], ['left-over', 'apps/web']].map(([name, h]) => ({ name, file: `${h}/package.json` }));
+  const r = sortUnused(d, map, said, packages);
+  assert.deepEqual(r.files, ['apps/web/src/old.tsx']);
+  assert.deepEqual(r.packages, [{ name: 'left-over', file: 'apps/web/package.json' }]);
+  const why = Object.fromEntries(r.not_sure.files.map((x) => [x.file, x.why]));
+  assert.equal(Object.keys(why).length + r.files.length, said.length, 'every file is in one list');
+  assert.match(why['apps/extension/src/popup.tsx'], /popup\.html/);
+  assert.match(why['apps/extension/src/background.ts'], /did not see how it starts/);
+  assert.match(why['.claude/hooks/guard.js'], /settings\.json/);
+  assert.match(why['jobs/nightly.js'], /package\.json/);
+  for (const x of [...r.not_sure.files, ...r.not_sure.packages]) assert.ok(x.why);
 });

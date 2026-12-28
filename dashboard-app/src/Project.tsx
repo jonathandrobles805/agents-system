@@ -315,7 +315,9 @@ function Checks({ c }: { c: Ctx }) {
       })}</tbody></table>}
       {files('Values of the wrong type', 'From the project’s own TypeScript.', k.types, k.types_all)}
       {files('Files that nothing uses', 'Look before you delete: a file can be used in a way the tool does not see.', k.unused.files.map((file) => ({ file })), k.unused.files.length)}
-      {files('Packages that nothing uses', 'Named in package.json, and no file asks for them.', k.unused.packages.map((x) => ({ file: x.file, says: x.name })), k.unused.packages.length)}
+      {files('Packages that nothing uses', 'Named in package.json, and no file we can read asks for them.', k.unused.packages.map((x) => ({ file: x.file, says: x.name })), k.unused.packages.length)}
+      {files('Not sure: files', 'Do not delete these. The tool saw no use, but a browser, a setting or a person can start them.', (k.unused.not_sure?.files ?? []).map((x) => ({ file: x.file, says: x.why })), k.unused.not_sure?.files.length ?? 0)}
+      {files('Not sure: packages', 'Do not remove these before someone looked.', (k.unused.not_sure?.packages ?? []).map((x) => ({ file: x.file, says: `${x.name}: ${x.why}` })), k.unused.not_sure?.packages.length ?? 0)}
     </>
   );
 }
