@@ -23,6 +23,9 @@ import { readable } from './links.js';
 import { TEST } from './screens.js';
 import { folderOf } from './store.js';
 
+// Something that happens, not a button someone presses. The whole name counts: onKeyDown happens, onImportKey is a button.
+const HAPPENS = /^on(?:\w*(?:Error|Finally|Load|Loaded|LoadStart|LoadEnd|Changed?|Blur|Focus|Focused|Success|Completed?|Closed?)|Change(?:Text|Value|Complete|End)|\w*Key(?:Down|Up|Press)|\w*(?:Mouse|Pointer)(?:Down|Up|Enter|Leave|Move|Over|Out|Cancel|DownOutside)|\w*Scroll(?:End|Begin|BeginDrag|EndDrag)?|\w*Drag(?:Start|Stop|End|Enter|Leave|Over|Exit|Move|Cancel)?|\w*Touch(?:Start|End|Move|Cancel))(?:Capture)?$/;
+
 const MAX_DEPTH = 16;
 const MAX_CALLS = 1500; // for one action
 const VERBS = /^(get|post|put|patch|delete|head|options)$/i;
@@ -1574,7 +1577,7 @@ export async function traceActions(project, map, inventory) {
       return does.every((x) => ts.isCallExpression(ts.isVoidExpression(x) ? x.expression : x) && /^console\.\w+$/.test((ts.isVoidExpression(x) ? x.expression : x).expression.getText())) ? 'it only writes a line for developers' : null;
     };
     const behind0 = sides(expr).flatMap((x) => look(x));
-    const why = ts.isJsxExpression(expr.parent) && !/(Error|Finally|Load|Change|Blur|Focus|Success|Complete|Close|Key|Mouse|Pointer|Scroll|Drag|Touch)/.test(item.event) && !r.links.length && !r.gaps.length && behind0.length && behind0.every((x) => nothing(x.node)) ? nothing(behind0[0].node) : null;
+    const why = ts.isJsxExpression(expr.parent) && !HAPPENS.test(item.event) && !r.links.length && !r.gaps.length && behind0.length && behind0.every((x) => nothing(x.node)) ? nothing(behind0[0].node) : null;
     if (why) { actions.push({ ...item, result: 'not connected yet', goes: [], links: [], gaps: [{ file: item.file, line: item.line, text: short(expr, 60), why }] }); return; }
     finish(item, r, node);
   };

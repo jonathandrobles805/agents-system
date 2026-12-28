@@ -337,3 +337,12 @@ test('nothing disappears: Vue actions are counted as not followed, and two runs 
   assert.deepEqual(a.actions, b.actions);
   assert.equal(a.actions.length, a.totals.results.proven + a.totals.results['best guess'] + a.totals.results['not proven'] + a.totals.results['only the screen'] + a.totals.results['not connected yet']);
 });
+
+test('a button is not taken for an event because of a word in its name', { skip }, async () => {
+  const buttons = ['onImportKey', 'onLoadMore', 'onChangePermission', 'onCompleteSetup', 'onTouchId', 'onScrollToTop', 'onCloseAccount', 'onFocusWord'];
+  const events = ['onKeyDown', 'onEscapeKeyDown', 'onValueChange', 'onLoad', 'onUploadComplete', 'onMouseEnter', 'onScroll', 'onDragOver', 'onPointerDownCapture', 'onClose', 'onChangeText'];
+  const r = await trace({ 'app/page.tsx': page(`  return <div>${[...buttons, ...events].map((e) => `<Thing ${e}={() => console.log('x')} />`).join('')}</div>;`, "import { Thing } from 'some-library';") });
+  const how = Object.fromEntries(r.actions.map((a) => [a.event, a.result]));
+  for (const b of buttons) assert.equal(how[b], 'not connected yet', b);
+  for (const e of events) assert.notEqual(how[e], 'not connected yet', e);
+});
