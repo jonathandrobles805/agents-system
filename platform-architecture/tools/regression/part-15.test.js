@@ -62,6 +62,19 @@ test('a large code file and a binary file are told apart, and the large one is n
   assert.match(go(dir).join('\n'), /TOO LARGE: 1 code files.*big\.py/);
 });
 
+test('a file of stored rows is not sent to the AI, a file of rules is', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => `INSERT INTO users VALUES (${i}, 'a@b.c');`).join('\n');
+  const l = listOf(make({ 'dump.sql': rows, 'rules.sql': 'ALTER TABLE users ENABLE ROW LEVEL SECURITY;\n' }));
+  assert.deepEqual(l.order.map((f) => f.file), ['rules.sql']);
+  assert.match(l.aside[0].why, /stored data/);
+});
+
+test('hand-written code under public/ and database migrations are read, copied libraries are not', () => {
+  const code = 'export const go = () => db.users.deleteMany({});\n';
+  const l = listOf(make({ 'public/src/votes.js': code, 'public/libs/x.js': code, 'db/migrations/1.js': code, 'app.config.js': code }));
+  assert.deepEqual(l.order.map((f) => f.file).sort(), ['db/migrations/1.js', 'public/src/votes.js']);
+});
+
 test('a small project is read completely, also files without a sign of risk', () => {
   const dir = make({ 'sum.py': 'def avg(a):\n    return sum(a) / (len(a) - 1)\n', 'app.py': '@app.route("/x")\ndef x():\n    return "ok"\n' });
   start(dir, 'existing', 'yes');

@@ -31,6 +31,8 @@ const WRITES_MORE = /\.(Exec|ExecContext|Create|Save|Delete|Update|Updates|delet
 const SQL_WRITES = /\b(DELETE\s+FROM|INSERT\s+INTO|UPDATE\s+[\w."`]+\s+SET|DROP\s+(TABLE|POLICY)|TRUNCATE|ALTER\s+TABLE|CREATE\s+(TABLE|POLICY)|GRANT\s+\w+|REVOKE\s+\w+)\b/gi;
 // Files that are not code but decide what happens: the database, and who and what can reach the app.
 const SETTINGS = /\.(sql|prisma|tf|rules)$|(^|\/)(Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml|nginx[^/]*\.conf|traefik[^/]*\.(ya?ml|toml))$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/;
+const ROWS = /^\s*(INSERT\s+INTO|COPY\s+\S+.*FROM\s+stdin|\(.*\)[,;]\s*$)/gim;
+const MANY_ROWS = 20;
 const TIMED = /\b(cron|schedule|setInterval|expires?At|retention|housekeeping|ttl)\b/gi;
 const ODD = [
   [/catch\s*(\([^)]*\))?\s*\{\s*\}|\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}|null|undefined)\s*\)/g, 'an error is swallowed'],
@@ -75,7 +77,9 @@ export function readHistory(project) {
   return commits >= 20 ? seen : null;
 }
 
-const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|locales?|i18n|translations|fixtures|seeds?|stories|vendor)\/|(^|\/)migrations\/(?!.*\.sql$)|(^|\/)public\/(?!.*\.(php|py|rb)$)|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
+// Set aside by folder or name. Not by these any more, because developers later repaired real mistakes there: hand-written
+// code under public/ and database migrations (they change stored data).
+const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|fixtures|seeds?|stories|vendor)\/|(^|\/)(locales?|i18n|translations)\/(?!.*\.(vue|svelte|[jt]sx)$)|(^|\/)public\/(.*\/)?(vendor|libs?|third[-_]party)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
 
 export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file) || SETTINGS.test(file);
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
@@ -99,6 +103,7 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (SETTINGS.test(f.path) && secret.has(f.path)) { cannot.push({ file: f.path, why: 'holds a secret, so it is not sent to the AI' }); continue; }
     let raw;
     try { raw = fs.readFileSync(path.join(project, f.path), 'utf8'); } catch { cannot.push({ file: f.path, why: 'could not be opened' }); continue; }
+    if (/\.sql$/.test(f.path) && count(raw, ROWS) >= MANY_ROWS) { setAside.no_logic += 1; aside.push({ file: f.path, why: 'mostly stored data, which can be about real people' }); continue; }
     const code = js ? readable(raw, false).code : raw;
     const why = [];
     const other = !js;

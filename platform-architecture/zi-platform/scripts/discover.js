@@ -15,7 +15,6 @@ import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { findScreens } from './screens.js';
 import { branchOf, drawPage } from './picture.js';
-import { isCodeFile } from './reading_list.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
@@ -37,7 +36,7 @@ const some = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f)
 // One number for the state of the code: it changes when any code file changes.
 function print(project, map) {
   const h = crypto.createHash('sha256');
-  for (const f of map.files) if (isCodeFile(f.path) && !f.not_read) h.update(f.path).update('\0').update(fs.readFileSync(path.join(project, f.path)));
+  for (const f of map.files) if (codeLanguage(f.path)) h.update(f.path).update('\0').update(fs.readFileSync(path.join(project, f.path)));
   return h.digest('hex');
 }
 

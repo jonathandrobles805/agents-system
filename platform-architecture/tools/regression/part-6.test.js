@@ -103,7 +103,7 @@ test('"I do not know" is accepted the first time', () => {
 });
 
 test('the questions still come when the code cannot be read', () => {
-  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../zi-platform/scripts/interview.js'), 'next', make()], { encoding: 'utf8', env: { ...process.env, ZI_GITLEAKS: '/nowhere/gitleaks' } });
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../zi-platform/scripts/interview.js'), 'next', make()], { encoding: 'utf8', env: { ...process.env, ZI_GITLEAKS: '/nowhere/gitleaks', PATH: '' } });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /could not be listed[\s\S]*1\. \[main_jobs\]/);
 });
