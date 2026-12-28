@@ -75,7 +75,7 @@ test('without SCIP the command stops and asks before the first look; only a no l
   spawnSync(process.execPath, [COMMAND, 'no', '--said', 'no'], { env });
   const after = discover();
   assert.match(after, /LOOKED[\s\S]*without SCIP/);
-  assert.doesNotMatch(after, /TOOL/);
+  assert.doesNotMatch(after, /TOOL\./);
 });
 
 test('an install that fails says so and leaves nothing that looks installed', () => {

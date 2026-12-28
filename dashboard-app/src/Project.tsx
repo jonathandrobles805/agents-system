@@ -10,6 +10,7 @@ const VIEWS: [string, string, string][] = [
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
   ['buttons', 'Buttons', 'Every action a person can take, and where it goes'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
+  ['checks', 'Checks', 'What the free tools found, and what they could not check'],
 ];
 const PER_ROW = 5, W = 176, H = 62, GX = 22, GY = 58, MAX_LINKS = 90, MAX_FILES = 80;
 const tone: Record<string, string> = { high: 'r', medium: 'a', low: 'static' };
@@ -274,12 +275,47 @@ function Problems({ c }: { c: Ctx }) {
           <tbody>{list.map((x) => (
             <tr key={x.id} className={p.sel === `${x.file}#${x.id}` ? 'sel' : ''} onClick={() => go({ sel: `${x.file}#${x.id}` })}>
               <td><button className="prow">{x.title}</button>{x.against ? <div className="pagainst">You said: “{x.against}”</div> : null}</td>
-              <td><span className={`chip static ${tone[x.harm]}`}>{x.harm}</span></td><td>{x.sure}</td>
+              <td><span className={`chip static ${tone[x.harm]}`}>{x.harm}</span></td><td>{x.sure}{x.by ? ` · ${x.by}` : ''}</td>
               <td className="src">{x.file}:{x.line}</td>
             </tr>
           ))}</tbody>
         </table>
       )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ checks
+const LEVEL: Record<string, string> = { critical: 'r', high: 'r', medium: 'a', low: '' };
+const STATE: Record<string, string> = { checked: 'g', partly: 'a', 'not checked': 'r' };
+function Checks({ c }: { c: Ctx }) {
+  const { d, go } = c;
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState('');
+  const k = d.checks;
+  if (!k) return <div className="empty">The free tools have not run yet. Run <code>/zi-platform</code> in this project, and say yes when it asks for them.</div>;
+  const serious = k.packages.filter((x) => (x.level === 'critical' || x.level === 'high') && x.use === 'used directly');
+  const list = all ? k.packages : serious;
+  const files = (title: string, note: string, rows: { file: string; line?: number; says?: string }[], n: number) => (rows.length ? <>
+    <h3 className="cap">{title} ({n})</h3><p className="muted">{note}</p>
+    <ul className="plist">{rows.slice(0, 100).map((r) => <li key={`${r.file}${r.line ?? ''}${r.says ?? ''}`}><button className="plink src" onClick={() => go({ sel: r.file })}>{r.file}{r.line ? `:${r.line}` : ''}</button>{r.says ? ` ${r.says}` : ''}</li>)}</ul>{n > 100 ? <p className="muted">The first 100 are shown.</p> : null}
+  </> : null);
+  return (
+    <>
+      <table className="ptree pprob"><thead><tr><th>Tool</th><th>Looks for</th><th>State</th><th className="num">Found</th></tr></thead><tbody>{k.tools.map((t) => <tr key={t.tool}><td>{t.tool}</td><td>{t.what}{t.why ? <div className="src">{t.why}</div> : null}</td><td><span className={`chip static ${STATE[t.state]}`}>{t.state}</span></td><td className="num">{t.state === 'not checked' ? '–' : t.found}</td></tr>)}</tbody></table>
+      <p className="muted">After the tools, the AI looked at the places in the code: {k.problems} are in Problems, {k.harmless} are harmless{k.waiting ? `, and ${k.waiting} still wait for the AI` : ''}. These tools find other things than the AI readers. They never prove that a project has no mistakes.</p>
+      <h3 className="cap">Packages with a known security problem</h3>
+      <div className="pbar"><div role="group" aria-label="Packages"><button className="chip r" aria-pressed={!all} onClick={() => setAll(false)}>serious and used directly {serious.length}</button><button className="chip" aria-pressed={all} onClick={() => setAll(true)}>all {k.packages.length}</button></div></div>
+      {!list.length ? <div className="empty">None.</div> : <table className="ptree pprob"><thead><tr><th>Package</th><th>Level</th><th>How it is used</th><th>Repaired in</th></tr></thead><tbody>{list.slice(0, MAX_ROWS).map((x) => {
+        const id = `${x.kind} ${x.name} ${x.version}`;
+        return [
+          <tr key={id} className={open === id ? 'sel' : ''} onClick={() => setOpen(open === id ? '' : id)}><td><button className="prow" aria-expanded={open === id}>{x.name} {x.version}</button></td><td><span className={`chip static ${LEVEL[x.level]}`}>{x.bad ? 'made to do harm' : x.level}</span></td><td>{x.use}</td><td className="src">{x.fixed ?? 'no single version'}</td></tr>,
+          open === id ? <tr key={`${id}+`} className="psteps"><td colSpan={4}><ul className="plist">{x.problems.map((v) => <li key={v.id}><span className="src">{v.id}</span> {v.says}</li>)}</ul><p className="muted">In {x.in.join(', ')}</p></td></tr> : null,
+        ];
+      })}</tbody></table>}
+      {files('Values of the wrong type', 'From the project’s own TypeScript.', k.types, k.types_all)}
+      {files('Files that nothing uses', 'Look before you delete: a file can be used in a way the tool does not see.', k.unused.files.map((file) => ({ file })), k.unused.files.length)}
+      {files('Packages that nothing uses', 'Named in package.json, and no file asks for them.', k.unused.packages.map((x) => ({ file: x.file, says: x.name })), k.unused.packages.length)}
     </>
   );
 }
@@ -415,7 +451,7 @@ export function ProjectTab() {
   let body: ReactNode;
   if (!s.live) body = <div className="empty">The Project tab needs the live server. Start it with <code>/zi-dashboard</code>.</div>;
   else if (!ctx) body = <div className="empty">{got.why ? <>Nothing is known about this project yet. Run <code>/zi-platform</code> in it, then come back.</> : 'Reading the project…'}</div>;
-  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : <Problems c={ctx} />;
+  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
   return (
     <div id="project">
       <aside className="side" aria-label="Project views">

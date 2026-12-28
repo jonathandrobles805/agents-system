@@ -66,10 +66,14 @@ export function install(said) {
   throw new Error(`NOT INSTALLED. Show the owner this error, and ask: try again, or go on without SCIP? ${wrong}`);
 }
 
-// The network is off while a tool reads the project, where the system can do that.
-function offline() {
-  if (process.platform === 'linux' && spawnSync('unshare', ['-rn', 'true']).status === 0) return ['unshare', '-rn'];
-  const rule = ['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)'];
+// The network is off while a tool reads the project, and with `locked` the project cannot be written to, where the system can
+// do that.
+export function offline(locked) {
+  if (process.platform === 'linux') {
+    const lock = locked ? ['sh', '-c', 'mount --bind "$0" "$0" && mount -o remount,ro,bind "$0" && cd "$PWD" && exec "$@"', locked] : [];
+    if (spawnSync('unshare', ['-rnm', ...lock, 'true']).status === 0) return ['unshare', '-rnm', ...lock];
+  }
+  const rule = ['sandbox-exec', '-p', `(version 1)(allow default)(deny network*)${locked ? `(deny file-write* (subpath ${JSON.stringify(locked)}))` : ''}`];
   if (process.platform === 'darwin' && spawnSync(rule[0], [...rule.slice(1), '/usr/bin/true']).status === 0) return rule;
   return [];
 }

@@ -9,6 +9,7 @@ import { TEST } from './screens.js';
 import { statuses } from './reading_plan.js';
 import { folderOf } from './store.js';
 import { withAI } from './actions.js';
+import { checksNow } from './checks.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { connect, joined } from './connections.js';
 
@@ -164,6 +165,7 @@ export function dashboardData(project, map, inventory, screens) {
       ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };
   });
+  const checks = checksNow(project);
   const discover = json(path.join(dir, 'discover.json'));
   const drop = new Set((discover?.same_problem ?? []).flatMap(([, ...rest]) => rest));
   const against = new Map((discover?.against_owner ?? []).map((a) => [a.id, a.proof?.[0]?.quote]));
@@ -176,8 +178,8 @@ export function dashboardData(project, map, inventory, screens) {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
     links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
-    problems: (problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })),
-    searched: Boolean(problems), actions: actionsOf(dir, project),
+    problems: [...(problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })), ...(checks?.problems ?? [])],
+    checks: checks ? { ...checks, problems: checks.problems.length } : null, searched: Boolean(problems), actions: actionsOf(dir, project),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),
     screens: screens.length,
   };

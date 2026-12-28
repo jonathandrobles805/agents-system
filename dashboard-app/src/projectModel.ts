@@ -4,7 +4,13 @@ export interface PFile {
   path: string; part: number; role: 'code' | 'test' | 'settings' | 'document' | 'other' | 'outside' | 'closed'; lines: number; owner: string | null;
   uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string;
 }
-export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string }
+export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string; by?: string }
+/** What the free tools found (checks.js). A place in the code is a problem only after the second AI looked at it. */
+export interface PChecks {
+  when: string; tools: { tool: string; what: string; state: 'checked' | 'partly' | 'not checked'; why?: string; found: number }[];
+  packages: { name: string; version: string; kind: string; level: 'critical' | 'high' | 'medium' | 'low'; bad?: boolean; use: string; fixed: string | null; problems: { id: string; says: string }[]; in: string[] }[];
+  unused: { files: string[]; packages: { name: string; file: string }[] }; types: { file: string; line: number; rule: string; says: string }[]; types_all: number; waiting: number; harmless: number; problems: number;
+}
 export interface PData {
   name: string; root: string; made: string; branch: string | null; commit: string | null;
   parts: PPart[]; files: PFile[]; problems: PProblem[]; searched: boolean;
@@ -15,6 +21,8 @@ export interface PData {
   links?: { scip: string | null; read: number; not_read: string[]; imports: number; compared: number; confirmed: number; also: number; nowhere: { file: string; line: number; to: string }[]; unread: Record<string, number> };
   /** Every action a person can take, and the API it reaches. Null: not followed yet, or SCIP is not installed. */
   actions?: Actions | null;
+  /** The free tools. Null: they did not run, or are not installed. */
+  checks?: PChecks | null;
   /** Kinds of files the skill has no name for. */
   unknown?: { kind: string; n: number; files: string[] }[];
 }

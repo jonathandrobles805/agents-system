@@ -20,6 +20,7 @@ import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
 import { countAgain, finish, prepareFiles, readNothing, toCheck } from './problems.js';
 import { make, status } from './summary.js';
+import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
 import { folderOf, home, makeFolder, moveIn } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
 import { askFor, ready } from './connections.js';
@@ -85,6 +86,18 @@ function actions(project) {
   return r.status === 0 ? null : (r.stderr || r.signal || 'it stopped').trim().split('\n')[0].slice(0, 200);
 }
 
+// The free checking tools, in a process of their own. Only when the code or the script changed, or the list of unsafe
+// packages is a week old.
+function checks(project) {
+  const stamp = path.join(at(project, 'work'), 'checks-code.txt');
+  const now = `${print(project, buildMap(project))} ${crypto.createHash('sha256').update(fs.readFileSync(path.join(SKILL, 'scripts/checks.js'))).digest('hex')}`;
+  const fresh = fs.existsSync(at(project, 'checks.json')) && Date.now() - fs.statSync(stamp, { throwIfNoEntry: false })?.mtimeMs < 7 * 86_400_000;
+  if (fresh && fs.readFileSync(stamp, 'utf8') === now) return null;
+  const r = spawnSync(process.execPath, ['--max-old-space-size=4000', path.join(SKILL, 'scripts/checks.js'), project], { encoding: 'utf8', maxBuffer: 100_000_000 });
+  if (r.status === 0) fs.writeFileSync(stamp, now);
+  return r.status === 0 ? null : (r.stderr || r.signal || 'it stopped').trim().split('\n')[0].slice(0, 200);
+}
+
 function followedWrong(project) {
   const f = json(at(project, 'followed.json'));
   if (!f.action || !Array.isArray(f.steps) || f.steps.length < 2) return ['needs an action and at least two steps'];
@@ -143,6 +156,18 @@ export function go(project, { again = false, more = false } = {}) {
         say(`BUTTONS: ${t.actions} actions a person can take, or parts of a screen that load data. How sure: ${t.results.proven} proven, ${t.results['best guess']} best guess, ${t.results['not proven']} not proven, ${t.results['only the screen']} only the screen, ${t.results['not connected yet']} not connected yet${t.by_ai ? ` (${t.by_ai} of these answers come from the AI, not from the script)` : ''}. Where they go: ${goes || 'nowhere outside the screen'}.${t.no_copy ? ` ${t.no_copy} change a blockchain, and no API or database that saves it was found: tell the owner to check these, it is not a mistake by itself.` : ''}${t.not_followed ? ` ${t.not_followed} more are in pages the script cannot follow (Vue, Svelte, HTML): say so.` : ''} No connected button was found for ${t.apis - t.apis_reached} of ${t.apis} APIs. "Not connected yet": no page of the app leads to it, or there is nothing behind the button yet. All of it is in the dashboard, Project, Buttons. Show the owner two short tables: how sure, and where they go.`);
       }
     }
+    // The free tools: no AI, no tokens. The AI then looks only at the places in the code that they name.
+    if (checksReady()) {
+      const failed = checks(project);
+      if (failed) say(`NOTE: the free checking tools stopped (${failed}). Tell the owner: these checks were not done.`);
+      if (fs.existsSync(at(project, 'checks.json'))) {
+        const open = takeVerdicts(project);
+        for (const n of open) task(`Tool reports ${n}`, 'problem-checker.md', `the reports ${path.join(work, `tool-check-${n}.json`)}`, path.join(work, `tool-verdict-${n}.json`));
+        if (open.length > 5) say(`COST: checking what the tools reported needs ${open.length} agents. Tell the owner this number and ask before you start those.`);
+        const c = checksNow(project);
+        say('', 'FREE TOOLS (dashboard: Checks). Tell the owner what was found, and by name what was not checked:', ...checkWords(json(at(project, 'checks.json'))).map((l) => `- ${l}`), `- places in the code: ${c.problems.length} are real or not sure, ${c.harmless} are harmless${c.waiting ? `, ${c.waiting} wait for the AI` : ''}`);
+      }
+    } else if (checksChoice() !== 'no') say('', `FREE TOOLS are not installed. Ask the owner once, together with the next question, in plain words: may four free tools be installed? They find packages with known security problems, forgotten waits, and files nobody uses. They are normal programs, not AI. About 170 MB, once for all projects, in ${home()}/tools/checks on this computer, never in a project. They read the project with the network off and cannot change it; before that they fetch public lists of unsafe packages. Yes: node ${RUN}/scripts/checks.js install --said "THEIR WORDS". No: node ${RUN}/scripts/checks.js no --said "THEIR WORDS". Go on with the rest meanwhile.`);
     // How much is read: the AI scores the files, the owner sees the cost and chooses.
     const list = path.join(work, 'score-list.txt');
     // Results of an older version have no plan yet. It is made here from the disk, without an AI. What is finished stays
