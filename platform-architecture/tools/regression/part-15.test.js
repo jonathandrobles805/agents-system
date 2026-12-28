@@ -54,7 +54,7 @@ test('one long line in a normal file does not make it minified', () => {
 });
 
 test('a large code file and a binary file are told apart, and the large one is named', () => {
-  const dir = make({ 'big.py': 'run(1)\n'.repeat(140_000), 'pic.png': '\0\0\0' });
+  const dir = make({ 'big.py': 'run(10000)\n'.repeat(140_000), 'pic.png': '\0\0\0' });
   const why = Object.fromEntries(buildMap(dir).files.map((f) => [f.path, f.not_read]));
   assert.equal(why['big.py'], 'text larger than 1 MB: not read');
   assert.equal(why['pic.png'], 'binary: not text');
