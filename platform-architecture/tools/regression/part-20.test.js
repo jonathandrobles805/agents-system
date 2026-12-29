@@ -138,3 +138,11 @@ test('the passes list what must agree, what saves in steps and what calls out; t
   assert.ok(list(d).undecided.some((u) => u.why === 'how the service answers'));
   assert.ok(list(d).undecided.some((u) => u.why === 'the AI did not answer it'), 'a question nobody answered is told');
 });
+
+test('the reports of one file go to one checker', () => {
+  const of = (file, n) => Array.from({ length: n }, (_, i) => ({ file, line: i + 1 }));
+  const parts = P.batches([...of('a.js', 15), ...of('b.js', 12), ...of('c.js', 45)]);
+  assert.deepEqual(parts.map((p) => [...new Set(p.map((x) => x.file))].join()), ['a.js', 'b.js', 'c.js', 'c.js']);
+  assert.ok(parts.every((p) => p.length <= 30));
+  assert.equal(parts.flat().length, 72);
+});

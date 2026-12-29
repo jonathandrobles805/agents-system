@@ -13,10 +13,10 @@ export const PASSES = ['pairs', 'timing', 'outside'];
 const PER_LIST = 40; // items for one agent
 const WRITE = /\.(create|createMany|update|updateMany|upsert|delete|deleteMany|destroy|save|insert|insertOne|updateOne|deleteOne|bulkCreate|setItem|Exec|SaveChanges)\(|\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+[\w."`]+\s+SET)\b/;
 const READ = /\.(findMany|findFirst|findUnique|findOne|findById|findByPk|getItem)\(|\bSELECT\b.+\bFROM\b/;
-const OUT = /\b(fetch|axios(\.\w+)?|got|ky|sendMail|sendEmail|publish|enqueue|readContract|writeContract|sendTransaction)\s*\(|\b(requests|httpx|http)\.(get|post|put|patch|delete)\(|\b(stripe|paypal|twilio|resend|openai|anthropic|s3)\.\w+[.(]|\bwebhook/i;
+const OUT = /\b(fetch|axios(\.\w+)?|got|ky|sendMail|sendEmail|publish|enqueue|readContract|writeContract|sendTransaction)\s*\(|\b(requests|httpx|http)\.(get|post|put|patch|delete)\(|\b(stripe|paypal|twilio|resend|openai|anthropic|s3)\.\w+[.(]|['"`]\/[\w/-]*(webhooks?|events?|callback|notify)['"`]|^(?!\s*(import|require)\b).*\bwebhooks?\.\w+\(/i;
 const SETTING = /(?:process\.env\.|import\.meta\.env\.|os\.environ(?:\.get)?[[(]['"]|os\.getenv\(['"]|Deno\.env\.get\(['"])([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})/g;
 const SETTING_FILE = /(^|\/)(\.env\.(example|sample|template)|(docker-)?compose[^/]*\.ya?ml|Dockerfile[^/]*|vercel\.json|fly\.toml|wrangler\.(toml|jsonc?))$|^\.github\/workflows\//;
-const STATUS = /\b\w*(?:status|state|role|type|kind)\b['"]?\s*(?:===?|!==?|:)\s*['"]([A-Za-z][\w-]{2,})['"]/gi;
+const STATUS = /\b\w*(?:status|state|role|type|kind)\b['"]?\s*(?:===?|!==?|=|:)\s*['"]([A-Za-z][\w-]{2,})['"]/gi;
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const some = (list, n = 8) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
@@ -32,12 +32,14 @@ export function workLists(project, map, inventory) {
   const where = (pattern, list = code, skip = null) => list.flatMap((f) => f.lines.flatMap((l, i) => (l.length < 2000 && pattern.test(l) && `${f.path}:${i + 1}` !== skip ? [`${f.path}:${i + 1}`] : [])));
   const items = { pairs: [], timing: [], outside: [] };
   const section = (id) => inventory.sections.find((s) => s.id === id)?.items ?? [];
+  const declared = new Set(section('apis').map((a) => `${a.file}:${a.line}`));
   for (const api of section('apis')) {
     // The fixed part of the address: "/orders/:id/refund" is called as `/orders/${id}/refund`.
     // The list writes "POST /wallet/send"; a caller writes only the address.
     const fixed = api.name.replace(/^[A-Z]+ /, '').split(/[:{[*]/)[0];
     if (fixed.length < 3 || !fixed.includes('/')) continue;
-    const calls = where(new RegExp(`['"\`]${escape(fixed)}`), code, `${api.file}:${api.line}`);
+    // A line that declares an API is not a caller of one.
+    const calls = where(new RegExp(`['"\`]${escape(fixed)}`), code).filter((at) => !declared.has(at));
     if (calls.length) items.pairs.push(`API ${api.name} is declared at ${api.file}:${api.line} and named at ${some(calls)}. Do what is sent, what is read and what comes back agree?`);
   }
   for (const t of section('tables')) {

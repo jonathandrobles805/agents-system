@@ -13,6 +13,7 @@ const { keepPurposes, purposes, undescribed } = await import(`${S}/purposes.js`)
 const { go } = await import(`${S}/discover.js`);
 const { start } = await import(`${S}/interview.js`);
 const { folderOf, makeFolder } = await import(`${S}/store.js`);
+const { ready } = await import(`${S}/connections.js`);
 
 function make(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zi17-'));
@@ -56,7 +57,8 @@ test('a line per file: the AI words, else what the script sees, else it is count
   assert.equal(now().known.get('src/server.js').by, 'script');
 });
 
-test('the owner can have the rest described, and the dashboard shows their lines', () => {
+// Without SCIP, discover.js first asks whether it may be installed, and goes no further.
+test('the owner can have the rest described, and the dashboard shows their lines', { skip: !ready() }, () => {
   const dir = project();
   start(dir, 'existing', 'yes');
   go(dir);
@@ -69,7 +71,6 @@ test('the owner can have the rest described, and the dashboard shows their lines
   assert.deepEqual(rows.filter((r) => r.path === 'src/helper.js').map((r) => [r.what, r.what_by]), [['Adds two numbers.', 'AI']]);
 });
 
-const { ready } = await import(`${S}/connections.js`);
 test('an action is followed through an interface, as a best guess; with two pieces of that name, none is picked', { skip: !ready() }, async () => {
   const { connect, indexOf } = await import(`${S}/connections.js`);
   const { follow } = await import(`${S}/follow.js`);

@@ -136,6 +136,24 @@ function keepNotes(project, read, has) {
   save(file, all);
 }
 
+// About 20 reports for each checker. One file's reports are not divided, so that two reports of one mistake meet; only a file with more than 30 is.
+export function batches(byPlace) {
+  const files = new Map();
+  for (const p of byPlace) files.set(p.file, [...(files.get(p.file) ?? []), p]);
+  const out = [];
+  let now = [];
+  for (const list of files.values()) {
+    if (now.length && now.length + list.length > 20) {
+      out.push(now);
+      now = [];
+    }
+    now.push(...list);
+    while (now.length > 30) out.push(now.splice(0, 20));
+  }
+  if (now.length) out.push(now);
+  return out;
+}
+
 export function toCheck(project) {
   const dir = work(project);
   const all = [];
@@ -188,9 +206,10 @@ export function toCheck(project) {
   clear(dir, 'again-verdict');
   // Reports of one file stand together, so that one checker sees two reports of the same thing and can say so.
   const byPlace = [...all].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-  for (let i = 0; i * 20 < byPlace.length; i += 1) save(path.join(dir, `check-${i + 1}.json`), byPlace.slice(i * 20, i * 20 + 20));
+  const parts = batches(byPlace);
+  parts.forEach((part, i) => save(path.join(dir, `check-${i + 1}.json`), part));
   save(path.join(dir, 'joined.json'), { problems: all, notes });
-  return { problems: all.length, parts: Math.ceil(all.length / 20), dropped: notes.filter((n) => n.dropped) };
+  return { problems: all.length, parts: parts.length, dropped: notes.filter((n) => n.dropped) };
 }
 
 const STAKES = ['money', 'data', 'access'];
