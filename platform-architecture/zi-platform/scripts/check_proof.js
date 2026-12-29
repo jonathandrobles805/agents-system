@@ -13,6 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withoutComments } from './code_copy.js';
+import { hideSecrets, MARK } from './hide.js';
+import { isSettings } from './reading_list.js';
 import { isEnvFile, isEnvTemplate, listFiles, readEnv, runGitleaks } from './inspect_project.js';
 
 // A statement can move a line or two when it wraps or a comment is added above it. More than that would let a
@@ -76,7 +78,13 @@ export function checkCode(project, { label, evidence }, cache, guard) {
   const full = path.join(project, file);
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return `${label}: ${file} does not exist.`;
   if (!cache.has(file)) cache.set(file, fs.readFileSync(full, 'utf8').split('\n'));
-  const lines = cache.get(file);
+  let lines = cache.get(file);
+  // A quote of a hidden password is compared with the text as the AI got it.
+  if (String(evidence.quote).includes(MARK)) {
+    const key = `hidden ${file}`;
+    if (!cache.has(key)) cache.set(key, hideSecrets(file, lines.join('\n'), { settings: isSettings(file) })?.split('\n') ?? []);
+    lines = cache.get(key);
+  }
   if (!Number.isInteger(evidence.line) || evidence.line < 1 || evidence.line > lines.length) {
     return `${label}: ${file} has ${lines.length} lines, so line ${evidence.line} does not exist.`;
   }

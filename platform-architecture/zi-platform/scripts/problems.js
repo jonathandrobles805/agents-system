@@ -12,6 +12,7 @@ import { readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
+import { MARK } from './hide.js';
 
 const HARM = ['high', 'medium', 'low'];
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -89,7 +90,8 @@ function rightLine(project, p, cache, guard) {
   const wrong = checkCode(project, { label: p.title, evidence: p }, cache, guard);
   const quote = flat(p.quote);
   if (!wrong || !/but line \d+ does/.test(wrong) || quote.length < 12) return { p, wrong };
-  const lines = cache.get(path.posix.normalize(String(p.file).replaceAll('\\', '/'))) ?? [];
+  const file = path.posix.normalize(String(p.file).replaceAll('\\', '/'));
+  const lines = cache.get(quote.includes(MARK) ? `hidden ${file}` : file) ?? [];
   const at = lines.flatMap((l, i) => (flat(l).includes(quote) ? [i + 1] : []));
   if (at.length !== 1) return { p, wrong };
   const moved = { ...p, line: at[0] };

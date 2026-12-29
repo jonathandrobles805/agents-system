@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { codeLanguage } from './inspect_project.js';
+import { hideSecrets } from './hide.js';
 import { readable } from './links.js';
 import { TEST } from './screens.js';
 
@@ -81,7 +82,8 @@ export function readHistory(project) {
 // code under public/ and database migrations (they change stored data).
 const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|fixtures|seeds?|stories|vendor)\/|(^|\/)(locales?|i18n|translations)\/(?!.*\.(vue|svelte|[jt]sx)$)|(^|\/)public\/(.*\/)?(vendor|libs?|third[-_]party)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
 
-export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file) || SETTINGS.test(file);
+export const isSettings = (file) => SETTINGS.test(file);
+export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file) || isSettings(file);
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
 export function readingList(project, map, inventory, { chars = 800_000, eachAtMost = 150_000, skip = new Set() } = {}) {
@@ -104,6 +106,7 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     let raw;
     try { raw = fs.readFileSync(path.join(project, f.path), 'utf8'); } catch { cannot.push({ file: f.path, why: 'could not be opened' }); continue; }
     if (/\.sql$/.test(f.path) && count(raw, ROWS) >= MANY_ROWS) { setAside.no_logic += 1; aside.push({ file: f.path, why: 'mostly stored data, which can be about real people' }); continue; }
+    if (SETTINGS.test(f.path) && hideSecrets(f.path, raw, { settings: true }) === null) { cannot.push({ file: f.path, why: 'holds a password that cannot be hidden, so it is not sent to the AI' }); continue; }
     const code = js ? readable(raw, false).code : raw;
     const why = [];
     const other = !js;
@@ -139,12 +142,18 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     else if (/(^|\/)[^/]*(vault|crypt|keyring|mnemonic|secret|sign-?in|session|permission|polic(y|ies)|auth)[^/]*(\/[^/]*)*\.[cm]?[jt]s$/i.test(f.path) && points) points += 8;
     const users = usedBy.get(f.path) ?? 0;
     if (points && users >= 5) { points *= 1 + Math.min(Math.log10(users) / 4, 0.5); why.push(`used by ${users} files`); }
-    if (points) scored.push({ file: f.path, points: Math.round(points * 10) / 10, chars: raw.length, why });
+    // A script or an example that answers requests does not set the place of the database files.
+    const handler = receives && !SETTINGS.test(f.path) && !/(^|\/)(scripts?|tools?|docs?|bench(marks)?|examples?|playground|demo)\//.test(f.path);
+    if (points) scored.push({ file: f.path, points: Math.round(points * 10) / 10, chars: raw.length, why, ...(handler ? { receives: true } : {}) });
     else scored.push({ file: f.path, points: 0, chars: raw.length, why: [] });
   }
   // A small file with money in it is worth more, for the reading it costs, than one more very long file.
   const worth = (s) => s.points / Math.max(s.chars / 10_000, 0.3) ** 0.4;
-  scored.sort((a, b) => worth(b) - worth(a) || (a.file < b.file ? -1 : 1));
+  // A database or settings file never comes before the code that receives requests.
+  const handlers = scored.filter((s) => s.points && s.receives).map(worth);
+  const below = handlers.length ? Math.min(...handlers) * 0.999 : Infinity;
+  const rank = (s) => (SETTINGS.test(s.file) ? Math.min(worth(s), below) : worth(s));
+  scored.sort((a, b) => rank(b) - rank(a) || (a.file < b.file ? -1 : 1));
   const read = [];
   const later = [];
   let used = 0;

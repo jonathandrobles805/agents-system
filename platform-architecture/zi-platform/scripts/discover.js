@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFolder, makeCopy } from './code_copy.js';
+import { copyFolder, hiddenFiles, makeCopy } from './code_copy.js';
 import { choices, choose, chosen, count, makePlan, million, openFiles, takeScores } from './reading_plan.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
@@ -139,7 +139,8 @@ export function go(project, { again = false, more = false } = {}) {
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
-    const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; code to read ${copyFolder(project)} (the same files, paths and lines, without comments); project folder ${project} (only for a file that is not in the code folder); paths in the answer start at the project folder${input ? `; ${input}` : ''}; write to ${output}`);
+    const hidden = hiddenFiles(project);
+    const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; code to read ${copyFolder(project)} (the same files, paths and lines, without comments); project folder ${project} (only for a file that is not in the code folder)${hidden.length ? `; passwords are hidden in these, so read them in the code folder and never in the project folder: ${hidden.slice(0, 40).join(', ')}${hidden.length > 40 ? ` and every file listed as hidden in ${path.join(folderOf(project), 'work', 'code-copy.json')}` : ''}` : ''}; paths in the answer start at the project folder${input ? `; ${input}` : ''}; write to ${output}`);
     if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
     if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
     else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', FOLLOW, at(project, 'followed.json')); }

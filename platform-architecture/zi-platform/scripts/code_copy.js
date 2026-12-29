@@ -11,6 +11,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage, isEnvFile } from './inspect_project.js';
 import { folderOf, home } from './store.js';
+import { hideSecrets, MARK } from './hide.js';
+import { isSettings } from './reading_list.js';
 
 let ts;
 const typescript = () => {
@@ -127,26 +129,37 @@ export function withoutComments(file, text) {
 }
 
 export const copyFolder = (project) => path.join(folderOf(project), 'code');
+// The files whose passwords are hidden in the copy: the AI reads the copy of these, never the file itself.
+export function hiddenFiles(project) {
+  try { return Object.entries(JSON.parse(fs.readFileSync(path.join(folderOf(project), 'work', 'code-copy.json'), 'utf8')).files).filter(([, f]) => f.hidden).map(([file]) => file); } catch { return []; }
+}
 
 // Only files that are new or changed are made again.
 export function makeCopy(project, map = buildMap(project)) {
   const to = copyFolder(project);
   const list = path.join(folderOf(project), 'work', 'code-copy.json');
-  const version = `${crypto.createHash('sha256').update(fs.readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 16)} ${Boolean(typescript())}`;
+  const made = ['code_copy.js', 'hide.js'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('');
+  const version = `${crypto.createHash('sha256').update(made).digest('hex').slice(0, 16)} ${Boolean(typescript())}`;
   const old = fs.existsSync(list) && fs.existsSync(to) ? JSON.parse(fs.readFileSync(list, 'utf8')) : null;
   const before = old?.version === version ? old.files : {};
   const files = {};
+  const flagged = new Map();
+  for (const w of map.withheld ?? []) flagged.set(w.file, (flagged.get(w.file) ?? new Set()).add(w.line));
   for (const f of map.files) {
-    if (f.not_read || !codeLanguage(f.path) || isEnvFile(f.path)) continue;
+    const settings = !codeLanguage(f.path) && isSettings(f.path);
+    if (f.not_read || (!codeLanguage(f.path) && !settings) || isEnvFile(f.path)) continue;
     const from = path.join(project, f.path);
     const text = fs.readFileSync(from, 'utf8');
-    const print = crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const lines = flagged.get(f.path);
+    const print = crypto.createHash('sha256').update(text).update(String([...(lines ?? [])])).digest('hex').slice(0, 16);
     const target = path.join(to, f.path);
     if (before[f.path]?.print === print && fs.existsSync(target)) { files[f.path] = before[f.path]; continue; }
-    const clean = withoutComments(f.path, text);
+    const clean = settings ? null : withoutComments(f.path, text);
+    const safe = hideSecrets(f.path, clean ?? text, { settings, lines });
+    if (safe === null) continue; // the reading list leaves it out too, and names it
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, clean ?? text);
-    files[f.path] = { print, chars: text.length, left: (clean ?? text).length, ...(clean === null ? { as_it_is: true } : {}) };
+    fs.writeFileSync(target, safe);
+    files[f.path] = { print, chars: text.length, left: safe.length, ...(clean === null && !settings ? { as_it_is: true } : {}), ...(safe.includes(MARK) && !text.includes(MARK) ? { hidden: true } : {}) };
   }
   for (const f of Object.keys(old?.files ?? {})) if (!files[f]) fs.rmSync(path.join(to, f), { force: true });
   fs.mkdirSync(path.dirname(list), { recursive: true });
