@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
-import { FILES_PER_READER, inPieces, PER_READER, readersFor, readingList, shareOut } from './reading_list.js';
+import { groupsFor, inPieces, PER_READER, readingList, shareOut } from './reading_list.js';
 export { PER_READER };
 import { checkCode, loadGuard } from './check_proof.js';
 import { statuses, wasRead } from './reading_plan.js';
@@ -38,7 +38,7 @@ export function prepareFiles(project, files, { second = false } = {}) {
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const parts = files.flatMap((f) => pieces(project, f));
-  const groups = shareOut(parts, readersFor(parts), FILES_PER_READER).filter((g) => g.length);
+  const groups = groupsFor(parts);
   // A second look gets the list of what was found in its files, so it looks for something else.
   if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
   groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
@@ -212,6 +212,7 @@ export function toCheck(project) {
 }
 
 const STAKES = ['money', 'data', 'access'];
+const SURE_ORDER = ['checked', 'partly true', 'not sure'];
 
 // Two reports of one mistake become one: what the checker named as the same, and reports on nearly one line that use
 // mostly the same words. The first stays, with the other places and the worse harm.
@@ -235,11 +236,12 @@ function join(kept, verdicts) {
     first.also = [...(first.also ?? []), `${p.file}:${p.line}`, ...(p.also ?? [])];
     if (HARM.indexOf(p.harm) < HARM.indexOf(first.harm)) first.harm = p.harm;
     first.about ??= p.about;
-    // One report proven without a condition settles it for both. With two conditions, either is enough.
-    const certain = [first, p].some((x) => !x.holds_if && x.sure === 'checked');
-    const only = certain ? [] : [...new Set([first.holds_if, p.holds_if].filter(Boolean))];
+    // A report that holds without a condition settles it for both, and says how sure that is. With two conditions, either is enough.
+    const best = (list) => list.map((x) => x.sure).sort((a, b) => SURE_ORDER.indexOf(a) - SURE_ORDER.indexOf(b))[0];
+    const free = [first, p].filter((x) => !x.holds_if && x.sure !== 'not sure');
+    const only = free.length ? [] : [...new Set([first.holds_if, p.holds_if].filter(Boolean))];
+    first.sure = best(free.length ? free : [first, p]);
     if (only.length) first.holds_if = only.join('; or: '); else delete first.holds_if;
-    if (certain) first.sure = 'checked';
     kept.splice(i, 1);
     i -= 1;
     n += 1;
