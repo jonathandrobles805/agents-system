@@ -8,7 +8,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
-import { inPieces, readingList, shareOut } from './reading_list.js';
+import { FILES_PER_READER, inPieces, PER_READER, readersFor, readingList, shareOut } from './reading_list.js';
+export { PER_READER };
 import { checkCode, loadGuard } from './check_proof.js';
 import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
@@ -37,7 +38,7 @@ export function prepareFiles(project, files, { second = false } = {}) {
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const parts = files.flatMap((f) => pieces(project, f));
-  const groups = shareOut(parts, readersFor(parts)).filter((g) => g.length);
+  const groups = shareOut(parts, readersFor(parts), FILES_PER_READER).filter((g) => g.length);
   // A second look gets the list of what was found in its files, so it looks for something else.
   if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
   groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
@@ -75,8 +76,6 @@ function notRead(project, map, old) {
   const named = (...s) => state.filter(([, x]) => s.includes(x.status)).map(([f]) => f);
   return { left_out: named('left out', 'changed'), no_sign: named('no sign').length, could_not_read: state.filter(([, x]) => x.status === 'closed').map(([f, x]) => ({ file: f, why: x.why })) };
 }
-export const PER_READER = 130_000;
-export const readersFor = (files) => Math.max(1, Math.ceil(files.reduce((n, f) => n + f.chars, 0) / PER_READER));
 
 // more: read the files that earlier rounds left out. What was found before stays, with the same ids.
 export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_000 } = {}) {
@@ -178,7 +177,7 @@ export function toCheck(project) {
       const { p, wrong } = rightLine(project, found, cache, guard);
       if (wrong) notes.push({ dropped: p.title, why: wrong });
       else if ([...before, ...all].some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === p.title.toLowerCase())) continue;
-      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
+      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm, ...(p.holds_if ? { holds_if: String(p.holds_if) } : {}) });
     }
   }
   // The passes: the same rules as a reader's report. What they could not decide is told to the owner.
@@ -197,7 +196,7 @@ export function toCheck(project) {
       const { p, wrong } = rightLine(project, found, cache, guard);
       if (wrong) notes.push({ dropped: p.title, why: wrong });
       else if ([...before, ...all].some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === String(p.title).toLowerCase())) continue;
-      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
+      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm, ...(p.holds_if ? { holds_if: String(p.holds_if) } : {}) });
     }
   }
   clear(dir, 'check');
@@ -285,7 +284,10 @@ export function finish(project) {
   if (again) return { waiting: again };
   const kept = problems.filter((p) => verdicts.get(p.id).verdict !== 'wrong').map((p) => {
     const v = verdicts.get(p.id);
-    return { ...p, harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason,
+    // The checker's word on the condition counts: empty means it was settled.
+    const { holds_if: asked, ...rest } = p;
+    const only = typeof v.holds_if === 'string' ? v.holds_if : asked;
+    return { ...rest, ...(only ? { holds_if: only } : {}), harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason,
       ...(STAKES.includes(v.about) ? { about: v.about } : {}), ...(v.mark === 'not built yet' || v.mark === 'not sure' ? { mark: v.mark } : {}) };
   });
   const joinedIn = join(kept, verdicts);

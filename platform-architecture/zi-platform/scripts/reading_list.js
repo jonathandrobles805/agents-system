@@ -192,12 +192,16 @@ export function inPieces(text, max) {
 }
 
 // Groups of about the same size for readers that work side by side. Files of one folder stay together.
-export function shareOut(read, readers) {
+export const PER_READER = 130_000;
+// A reader with fewer files looks closer. 12 is the number Cloudflare's security-audit-skill uses (MIT).
+export const FILES_PER_READER = 12;
+export const readersFor = (files) => Math.max(1, Math.ceil(files.reduce((n, f) => n + f.chars, 0) / PER_READER), Math.ceil(files.length / FILES_PER_READER));
+export function shareOut(read, readers, atMost = Infinity) {
   const size = read.reduce((n, f) => n + f.chars, 0) / readers;
   const groups = [[]];
   let now = 0;
   for (const f of [...read].sort((a, b) => (a.file < b.file ? -1 : 1))) {
-    if (now >= size && groups.length < readers) { groups.push([]); now = 0; }
+    if ((now >= size && groups.length < readers) || groups.at(-1).length >= atMost) { groups.push([]); now = 0; }
     groups.at(-1).push(f);
     now += f.chars;
   }

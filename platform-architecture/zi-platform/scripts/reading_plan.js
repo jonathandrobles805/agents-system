@@ -10,7 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
-import { isCodeFile, readingList } from './reading_list.js';
+import { isCodeFile, readersFor, readingList } from './reading_list.js';
 import { folderOf } from './store.js';
 
 const PER_SCORER = 400;
@@ -122,7 +122,8 @@ export function openFiles(project, map = buildMap(project)) {
 
 // What the owner can choose. Each choice holds the ones before it.
 // The cost is an estimate. In a test on 27 Dec 2026, 4 readers used 198,000 to 231,000 tokens each for 45,000 to 60,000
-// characters; a second AI checks what a reader reports, and is counted as one more of the same.
+// characters; a second AI checks what a reader reports, and is counted as one more of the same. Not measured again since a
+// reader gets 12 files at most: with many small files the estimate is likely high.
 const TOKENS = (readers, chars) => readers * 2 * 180_000 + chars;
 export function choices(project, map = buildMap(project)) {
   const files = openFiles(project, map);
@@ -139,13 +140,12 @@ export function choices(project, map = buildMap(project)) {
   for (const [name, what, list] of sets) {
     if (!list.length || out.at(-1)?.list.length === list.length) continue;
     const chars = list.reduce((n, f) => n + f.chars, 0);
-    const readers = Math.max(1, Math.ceil(chars / 130_000));
-    out.push(cost(name, what, list, chars, readers));
+    out.push(cost(name, what, list, chars));
   }
   const second = lookAgain(project, map);
   return second ? [...out, second] : out;
 }
-const cost = (name, what, list, chars = list.reduce((n, f) => n + f.chars, 0), readers = Math.max(1, Math.ceil(chars / 130_000))) => ({ name, what, list, files: list.length, chars, agents: readers * 2, tokens: Math.round(TOKENS(readers, chars) / 100_000) * 100_000 });
+const cost = (name, what, list, chars = list.reduce((n, f) => n + f.chars, 0), readers = readersFor(list)) => ({ name, what, list, files: list.length, chars, agents: readers * 2, tokens: Math.round(TOKENS(readers, chars) / 100_000) * 100_000 });
 
 // A second look: a new AI reads files that were read before, and gets the list of what was found there. Only the riskiest of
 // them, and the ones with the fewest looks first.

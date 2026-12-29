@@ -15,8 +15,8 @@ Write JSON:
 { "answered": [1, 2, 3],
   "problems": [{ "title": "short, plain words", "file": "src/orders.ts", "line": 42, "quote": "copied exactly from that line",
     "what_happens": "who does what, and what goes wrong, step by step", "cause": "why the code allows it",
-    "harm": "high | medium | low" }],
+    "harm": "high | medium | low", "holds_if": "only when it depends on a condition" }],
   "undecided": [{ "item": 2, "why": "what cannot be seen from the code, such as how the outside service behaves" }] }
 ```
 
-Report only what can really happen. `undecided` is for what only running the app, or the outside service, can show. No fixes.
+Report only what can really happen. When harm follows under a condition you cannot see (a setting, how an outside service behaves, how it is installed), that is a problem: report it with the condition in `holds_if`. `undecided` is only for when you cannot say what harm would follow without running the app or the service. No fixes.

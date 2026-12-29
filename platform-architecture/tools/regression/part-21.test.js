@@ -1,0 +1,34 @@
+import test from 'node:test';
+import './zi_home.js';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { finish, prepare, toCheck } from '../../zi-platform/scripts/problems.js';
+import { folderOf } from '../../zi-platform/scripts/store.js';
+import { FILES_PER_READER, readersFor, shareOut } from '../../zi-platform/scripts/reading_list.js';
+
+const files = (n, chars) => Array.from({ length: n }, (_, i) => ({ file: `src/f${String(i).padStart(3, '0')}.js`, chars }));
+
+test('a reader gets 12 files at most, and every file goes to one reader', () => {
+  for (const list of [files(12, 100), files(13, 100), files(169, 2000), [...files(1, 500_000), ...files(40, 10)]]) {
+    const groups = shareOut(list, readersFor(list), FILES_PER_READER);
+    assert.ok(groups.every((g) => g.length && g.length <= FILES_PER_READER), JSON.stringify(groups.map((g) => g.length)));
+    assert.deepEqual(groups.flat().map((f) => f.file).sort(), list.map((f) => f.file).sort());
+  }
+});
+
+test('the condition a problem depends on stays with it, and the checker can settle it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part21-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x","dependencies":{"express":"1"}}');
+  fs.writeFileSync(path.join(dir, 'get.js'), "const app = require('express')();\napp.get('/a', async (req, res) => {\n  const r = await fetch(req.query.url);\n  res.redirect(req.query.next);\n});\n");
+  prepare(dir);
+  const put = (file, data) => fs.writeFileSync(path.join(folderOf(dir), 'work', file), JSON.stringify(data));
+  const p = (title, line, quote) => ({ title, file: 'get.js', line, quote, what_happens: 'x', cause: 'y', harm: 'medium', holds_if: 'the server can reach a private network' });
+  put('found-1.json', { read: ['get.js'], not_read: [], problems: [p('Fetches any address', 3, 'fetch(req.query.url)'), p('Sends the browser anywhere', 4, 'res.redirect(req.query.next)')] });
+  toCheck(dir);
+  put('verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'medium' }, { id: 'P2', verdict: 'confirmed', reason: 'ok', harm: 'medium', holds_if: '' }]);
+  finish(dir);
+  const kept = JSON.parse(fs.readFileSync(path.join(folderOf(dir), 'problems.json'), 'utf8')).problems;
+  assert.deepEqual(Object.fromEntries(kept.map((x) => [x.id, x.holds_if ?? null])), { P1: 'the server can reach a private network', P2: null });
+});
