@@ -32,3 +32,24 @@ test('the condition a problem depends on stays with it, and the checker can sett
   const kept = JSON.parse(fs.readFileSync(path.join(folderOf(dir), 'problems.json'), 'utf8')).problems;
   assert.deepEqual(Object.fromEntries(kept.map((x) => [x.id, x.holds_if ?? null])), { P1: 'the server can reach a private network', P2: null });
 });
+
+test('two reports of one mistake: one proven without a condition settles it, two conditions are both told', () => {
+  const run = (a, b) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zi-part21-'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x","dependencies":{"express":"1"}}');
+    fs.writeFileSync(path.join(dir, 'get.js'), "const app = require('express')();\napp.get('/a', async (req, res) => {\n  const r = await fetch(req.query.url);\n});\n");
+    prepare(dir);
+    const put = (file, data) => fs.writeFileSync(path.join(folderOf(dir), 'work', file), JSON.stringify(data));
+    const p = (title, holds_if) => ({ title, file: 'get.js', line: 3, quote: 'fetch(req.query.url)', what_happens: 'x', cause: 'y', harm: 'medium', holds_if });
+    put('found-1.json', { read: ['get.js'], not_read: [], problems: [p('Fetches any address', a), p('Reaches private servers', b)] });
+    toCheck(dir);
+    put('verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'medium' }, { id: 'P2', verdict: 'confirmed', reason: 'ok', harm: 'medium', same_as: 'P1' }]);
+    finish(dir);
+    const kept = JSON.parse(fs.readFileSync(path.join(folderOf(dir), 'problems.json'), 'utf8')).problems;
+    assert.equal(kept.length, 1);
+    return kept[0].holds_if;
+  };
+  assert.equal(run('one', undefined), undefined);
+  assert.equal(run(undefined, 'one'), undefined);
+  assert.equal(run('one', 'two'), 'one; or: two');
+});

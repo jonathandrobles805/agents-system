@@ -235,6 +235,11 @@ function join(kept, verdicts) {
     first.also = [...(first.also ?? []), `${p.file}:${p.line}`, ...(p.also ?? [])];
     if (HARM.indexOf(p.harm) < HARM.indexOf(first.harm)) first.harm = p.harm;
     first.about ??= p.about;
+    // One report proven without a condition settles it for both. With two conditions, either is enough.
+    const certain = [first, p].some((x) => !x.holds_if && x.sure === 'checked');
+    const only = certain ? [] : [...new Set([first.holds_if, p.holds_if].filter(Boolean))];
+    if (only.length) first.holds_if = only.join('; or: '); else delete first.holds_if;
+    if (certain) first.sure = 'checked';
     kept.splice(i, 1);
     i -= 1;
     n += 1;
