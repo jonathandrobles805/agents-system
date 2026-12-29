@@ -146,3 +146,12 @@ test('the reports of one file go to one checker', () => {
   assert.ok(parts.every((p) => p.length <= 30));
   assert.equal(parts.flat().length, 72);
 });
+
+test('the scoreboard matches titles first, so one long report does not hide another known mistake', async () => {
+  const { score } = await import('../scoreboard.js');
+  const p = (title, what_happens) => ({ file: 'w.js', line: 1, title, what_happens, cause: '' });
+  const { rows, extra } = score([{ name: 'negative', file: 'w.js', words: 'negative' }, { name: 'twice', file: 'w.js', words: 'twice' }, { name: 'gone', file: 'w.js', words: 'lost' }],
+    [p('Money spent twice', 'also with a negative amount'), p('A negative amount is accepted', ''), p('Something else', '')]);
+  assert.deepEqual(rows.map((r) => Boolean(r.found)), [true, true, false]);
+  assert.equal(extra.length, 1);
+});
