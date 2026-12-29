@@ -68,3 +68,23 @@ test('the owner can have the rest described, and the dashboard shows their lines
   const rows = JSON.parse(fs.readFileSync(path.join(folderOf(dir), 'dashboard.json'), 'utf8')).files;
   assert.deepEqual(rows.filter((r) => r.path === 'src/helper.js').map((r) => [r.what, r.what_by]), [['Adds two numbers.', 'AI']]);
 });
+
+const { ready } = await import(`${S}/connections.js`);
+test('an action is followed through an interface, as a best guess; with two pieces of that name, none is picked', { skip: !ready() }, async () => {
+  const { connect, indexOf } = await import(`${S}/connections.js`);
+  const { follow } = await import(`${S}/follow.js`);
+  const impl = (name) => `import type { Port } from './port';\nimport { send } from './send';\nexport function ${name}(): Port {\n  return {\n    async approve(id) {\n      await send(id);\n    },\n  };\n}\n`;
+  const files = {
+    'package.json': '{"name":"p"}', 'tsconfig.json': '{"compilerOptions":{"strict":true},"include":["src"]}',
+    'src/port.ts': 'export interface Port { approve(id: string): Promise<void> }\n',
+    'src/screen.ts': "import type { Port } from './port';\nexport async function onSign(port: Port) {\n  await port.approve('1');\n}\n",
+    'src/impl.ts': impl('createPort'), 'src/send.ts': "export async function send(id: string) {\n  await fetch('/api/approve');\n}\n",
+  };
+  const run = async (dir) => { const map = buildMap(dir); connect(dir, map); return follow({ project: dir, index: indexOf(dir), inventory: takeInventory(dir, map), start: 'onSign' }); };
+  const one = await run(make(files));
+  assert.deepEqual(one.steps.map((s) => s.name), ['onSign', 'approve', 'send', '/api/approve']);
+  assert.equal(one.sure, false);
+  const two = await run(make({ ...files, 'src/other.ts': impl('createFake') }));
+  assert.deepEqual(two.steps.map((s) => s.name), ['onSign']);
+  assert.match(two.gaps.map((g) => g.why).join(' '), /written in 2 places/);
+});

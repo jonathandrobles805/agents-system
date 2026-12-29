@@ -136,6 +136,27 @@ export async function follow({ project, index, inventory, start }) {
     return { next, calls };
   };
 
+  // A call on an interface ("port.approve()") leads to no code by itself. The code with that name in the project is looked
+  // up. Only one such piece is followed, and it is then a best guess; with several, they are named and none is followed.
+  let written = null;
+  const code = (n) => Boolean(n) && (ts.isArrowFunction(n) || ts.isFunctionExpression(n));
+  const implementations = (name) => {
+    if (!written) {
+      written = new Map();
+      for (const file of uses.keys()) {
+        const sf = tree(file);
+        const walk = (n) => {
+          const is = (ts.isMethodDeclaration(n) && n.body) || (ts.isPropertyAssignment(n) && code(n.initializer)) || (ts.isPropertyDeclaration(n) && code(n.initializer));
+          if (is && ts.isIdentifier(n.name)) written.set(n.name.text, [...(written.get(n.name.text) ?? []), { file, node: n, line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line }]);
+          n.forEachChild(walk);
+        };
+        walk(sf);
+      }
+    }
+    return written.get(name) ?? [];
+  };
+  const onlyShape = (n) => ts.isMethodSignature(n) || (ts.isPropertySignature(n) && n.type && ts.isFunctionTypeNode(n.type));
+
   // Everything one piece can reach, nearest first, with the way there. It never crosses to the server by itself.
   const explore = (first) => {
     const seen = new Set();
@@ -154,6 +175,13 @@ export async function follow({ project, index, inventory, start }) {
       if (at.way.length >= MAX_DEPTH) continue;
       for (const n of next) {
         const node = n.node ?? pieceAt(n.file, n.line, n.col);
+        if (node && onlyShape(node)) {
+          const name = node.name.getText(tree(n.file));
+          const found = implementations(name);
+          if (found.length === 1) queue.push({ file: found[0].file, node: found[0].node, way: [...at.way, { kind: 'code', name, file: found[0].file, line: found[0].line + 1, text: lineText(found[0].file, found[0].line), byName: true }] });
+          else if (found.length) gap(at.file, n.usedAt + 1, `${name} is written in ${found.length} places, and which one runs must be read in the code: ${found.slice(0, 4).map((x) => `${x.file}:${x.line + 1}`).join(', ')}`);
+          continue;
+        }
         if (!node || isType(node)) continue;
         const name = n.name ?? node.name.getText(tree(n.file));
         const step = { kind: 'code', name, file: n.file, line: n.line + 1, text: lineText(n.file, n.line) };
@@ -204,8 +232,9 @@ export async function follow({ project, index, inventory, start }) {
   const look = (n) => { if (ts.isPropertyAssignment(n) && n.name.getText(tree(at.file)) === 'children' && ts.isArrayLiteralExpression(n.initializer)) menu = true; else n.forEachChild(look); };
   look(node);
   if (menu) gap(at.file, at.line + 1, 'this is a menu of other actions: follow one of those');
-  const sure = !menu && (words(main.address).includes(asked[0]) || choices.size === 1);
-  if (!sure && !menu) gap(main.file, main.line + 1, `best guess: ${main.address} is one of ${choices.size} addresses this action can reach`);
+  const sure = !menu && !main.way.some((s) => s.byName) && (words(main.address).includes(asked[0]) || choices.size === 1);
+  if (main.way.some((s) => s.byName)) gap(main.file, main.line + 1, 'best guess: a step was found by its name alone, behind an interface');
+  else if (!sure && !menu) gap(main.file, main.line + 1, `best guess: ${main.address} is one of ${choices.size} addresses this action can reach`);
   steps.push(...main.way, { kind: 'call', name: main.address, file: main.file, line: main.line + 1, text: lineText(main.file, main.line) });
 
   // ---------- across to the server, by the address ----------
