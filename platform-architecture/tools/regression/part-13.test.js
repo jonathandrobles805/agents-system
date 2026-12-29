@@ -29,7 +29,7 @@ function big() {
 function answer(d) {
   for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^group-\d+\.txt$/.test(x))) {
     const files = fs.readFileSync(work(d, f), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''));
-    put(folderOf(d), `work/found-${f.match(/\d+/)[0]}.json`, JSON.stringify({ read: files, not_read: [], problems: [{ title: `Charged first ${files[0]}`, file: files[0], line: 2, quote: 'stripe.charge(', what_happens: 'x', cause: 'y', harm: 'high' }] }));
+    put(folderOf(d), `work/found-${f.match(/\d+/)[0]}.json`, JSON.stringify({ read: files, ends: Object.fromEntries(files.map((x) => [x, fs.readFileSync(path.join(d, x), 'utf8').trim().split('\n').at(-1)])), not_read: [], problems: [{ title: `Charged first ${files[0]}`, file: files[0], line: 2, quote: 'stripe.charge(', what_happens: 'x', cause: 'y', harm: 'high' }] }));
   }
   return answer2(d);
 }
@@ -46,10 +46,10 @@ test('from the score to the choice, and later only what changed is read', () => 
   assert.match(first, /Score the files: [^\n]*file-scorer\.md/);
   assert.doesNotMatch(first, /Reader 1/, 'nothing is read before the owner chose');
   const list = fs.readFileSync(work(d, 'score-list.txt'), 'utf8').trim().split('\n');
-  assert.equal(list.length, 30);
+  assert.equal(list.length, 31); // also the file without a sign of risk
   put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: { 1: 9 } }));
   assert.match(go(d).join('\n'), /Score the files, again\. Wrong last time: [^\n]*missing: 1, 2/);
-  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(list.map((_, i) => [i + 1, i < 3 ? 5 : i < 10 ? 4 : 2])), why: { 1: 'takes the money' } }));
+  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(list.map((l, i) => [i + 1, /color/.test(l) ? 2 : i <= 3 ? 5 : i <= 10 ? 4 : 2])), why: { 2: 'takes the money' } }));
   const asked = go(d).join('\n');
   assert.match(asked, /READING\. Code files: 30 not read yet, with a sign of risk, 1 without a sign of risk, 2 tests or without logic/);
   assert.match(asked, /- risky: [^\n]*3 files, about 2 agents and [\d.]+ million tokens[\s\S]*- more: [^\n]*10 files[\s\S]*- all: [^\n]*30 files[\s\S]*- everything: [^\n]*31 files[\s\S]*- none/);
@@ -123,7 +123,7 @@ test('a second look: same files, with the list of what was found; everything fou
   const d = big();
   go(d);
   const n = fs.readFileSync(work(d, 'score-list.txt'), 'utf8').trim().split('\n').length;
-  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i < 3 ? 5 : 2])) }));
+  put(folderOf(d), 'work/scored.json', JSON.stringify({ scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i >= 1 && i <= 3 ? 5 : 2])) })); // number 1 is color.js
   assert.doesNotMatch(go(d).join('\n'), /- second/, 'nothing was read yet, so there is no second look');
   readMore(d, 'risky', 'yes');
   answer(d);

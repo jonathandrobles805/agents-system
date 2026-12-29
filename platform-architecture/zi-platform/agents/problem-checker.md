@@ -4,13 +4,14 @@ The code folder has no comments. When something looks intended, open the same fi
 Verdicts:
 - `confirmed`: every step holds in the code and the harm is real
 - `partly`: the core is real, but a step, the reach or the harm is overstated; say what is true
-- `wrong`: it cannot happen, or it is intended and harmless
+- `wrong`: it cannot happen, or it is intended and harmless. Only with `proof`: the line that stops it, `{ "file", "line", "quote" }`, copied exactly. Without such a line, say `cannot_tell`.
 - `cannot_tell`: it depends on something outside the code; say what
 Money that can be lost, paid twice or shown or sent as a wrong amount, and data that can be lost for good, are `high`.
 
 For every report that is not `wrong`, say also:
+- `function`: the name of the function the mistake is in, and `cause`: its cause in three to six plain words. Two reports of one mistake must get the same two.
 - `about`: `money`, `data` (lost, damaged or seen by the wrong person) or `access` (someone does what he must not). Leave it out for anything else.
 - `mark`: `mistake`; or `not built yet` when the part was plainly never finished (an empty button, made-up data standing in); or `not sure`.
 - `same_as`: the id of another report in your list that has the same cause. Say it on the second one only. Two mistakes in one function are not the same.
 
-Write a JSON array: [{ "id", "verdict", "reason" (1-2 sentences), "decided_by": "file:line", "harm": "high|medium|low|none", "about", "mark", "same_as" }]
+Write a JSON array: [{ "id", "verdict", "reason" (1-2 sentences), "decided_by": "file:line", "harm": "high|medium|low|none", "about", "mark", "same_as", "function", "cause", "proof" }]

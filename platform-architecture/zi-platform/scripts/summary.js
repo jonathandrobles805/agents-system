@@ -39,6 +39,7 @@ function notChecked(project, map, found) {
   const closed = new Map();
   for (const c of found.could_not_read) closed.set(c.why, [...(closed.get(c.why) ?? []), c.file]);
   for (const [why, files] of closed) out.push(`- ${count(files.length, 'file')} not opened, ${line(why)}: ${files.slice(0, 3).map((f) => `\`${f}\``).join(', ')}${files.length > 3 ? ' and more' : ''}`);
+  if (found.rejected?.length) out.push(`- ${count(found.rejected.length, 'report')} ${found.rejected.length === 1 ? 'was' : 'were'} turned down by the second check. They are listed in \`initial-assessment.md\`.`);
   const hidden = hiddenFiles(project).length;
   if (hidden) out.push(`- Passwords were hidden from the AI in ${count(hidden, 'file')}.`);
   const checks = checksNow(project);
@@ -88,7 +89,7 @@ export function make(project) {
     '| File | What it is for | Said by |', '|---|---|---|', ...map.files.map((f) => `| \`${f.path}\` | ${known.has(f.path) ? line(known.get(f.path).what).replaceAll('|', '/') : '**not described**'} | ${known.get(f.path)?.by ?? ''} |`)].join('\n') : '';
 
   out['current-system-inventory.md'] = built ? [`# What exists in ${name}`, '', 'From the code only. A name shows that something is there, not that it works.', '',
-    ...inv.sections.flatMap((s) => [`## ${s.title}`, '', s.status === 'found' ? `${count(s.items.length, 'item')}${s.partly ? `, ${s.partly}` : ''}.` : s.status === 'could not read' ? `**Could not read:** ${s.why}.` : 'Not found.', '',
+    ...inv.sections.flatMap((s) => [`## ${s.title}`, '', s.status === 'found' ? `${count(s.items.length, 'item')}${s.partly ? `, ${s.partly}` : ''}.` : s.status === 'could not read' ? `**Could not read:** ${s.why}.` : s.unconfirmed ? '**Not checked yet:** the fixed rules found none, and no AI has looked for it.' : 'Not found.', '',
       ...(s.items.length ? ['| Name | First seen |', '|---|---|', ...s.items.map((i) => `| ${line(i.name)} | \`${i.file}:${i.line}\` |`), ''] : [])]),
     ...(missed.length ? ['## What the rules missed, found by the AI check', '', ...missed.map((w) => `- ${w.section === 'apis' ? 'APIs' : 'Tables'}: ${line(w.how)}. ${w.listed} listed above by name${short(w) ? `, about ${short(w)} more not listed` : ''}${w.example?.file ? ` (\`${w.example.file}:${w.example.line}\`)` : ''}`), ''] : []),
     `## Screens`, '', screens.length ? '' : 'Not found.', ...(screens.length ? ['| Screen | Used | File |', '|---|---|---|', ...screens.map((s) => `| ${line(s.name)} | ${s.status} | \`${s.file}:${s.line}\` |`)] : []), everyFile].join('\n') : null;
@@ -105,6 +106,7 @@ export function make(project) {
     '## Guesses, not proven', '', ...(d.guesses.length ? d.guesses.map((g) => `- ${line(g.text)}. Why: ${line(g.why)}`) : ['None.']), '',
     '## Two sides that disagree', '', ...(d.conflicts.length ? d.conflicts.flatMap((c) => [`- **${line(c.text)}** ${c.status === 'settled' ? `Settled by ${proof(c.settled_by)}` : 'Still open'}`, ...c.sides.map((s) => `  - ${line(s.says)} (${proof(s.proof)})`)]) : ['None.'])].join('\n');
   out['initial-assessment.md'] = built ? ['# Problems', '', 'What is wrong today, and how sure we are. No fixes in this phase.', '', ...(found.problems.length ? found.problems.flatMap((p) => [`## ${line(p.title)}`, '', `- **Where:** \`${p.file}:${p.line}\``, `- **What happens:** ${line(p.what_happens)}`, `- **Cause:** ${line(p.cause)}`, ...(p.against ? [`- **Goes against what you said:** ${proof(p.against)}`] : []), `- **Harm:** ${p.harm}`, `- **How sure:** ${p.sure}${p.checker_said ? `. ${line(p.checker_said)}` : ''}`, '']) : ['None found in the files that were read.', '']),
+    ...(found.rejected?.length ? ['## Turned down by the second check', '', 'Each was called wrong, with the line that was given against it.', '', ...found.rejected.map((r) => `- ${line(r.title)} (\`${r.file}:${r.line}\`): ${line(r.why)}${r.proof ? ` (\`${r.proof.file}:${r.proof.line}\`)` : ''}`), ''] : []),
     '## What was not read', '', `Read by AI: ${count(found.read.length, 'file')}. ${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} left out, and ${count(found.no_sign, 'file')} showed no sign.`, '', ...found.left_out.map((f) => `- \`${f}\``)].join('\n')
     : ['# Problems', '', 'Nothing is built, so there is nothing to check yet. What could go wrong is in `open-questions.md`.'].join('\n');
 

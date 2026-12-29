@@ -80,7 +80,10 @@ export function readHistory(project) {
 
 // Set aside by folder or name. Not by these any more, because developers later repaired real mistakes there: hand-written
 // code under public/ and database migrations (they change stored data).
-const NO_LOGIC = /(^|\/)(node_modules|dist|build|generated|__generated__|fixtures|seeds?|stories|vendor)\/|(^|\/)(locales?|i18n|translations)\/(?!.*\.(vue|svelte|[jt]sx)$)|(^|\/)public\/(.*\/)?(vendor|libs?|third[-_]party)\/|\.d\.ts$|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|\.(seed|gen)\.[jt]sx?$/;
+const NO_LOGIC = /(^|\/)(node_modules|generated|__generated__)\/|(^|\/)[\w.-]+\.config\.[cm]?[jt]s$|(^|\/)(locales?|i18n|translations)\/(?!.*\.(vue|svelte|[jt]sx)$)|(^|\/)public\/(.*\/)?(vendor|libs?|third[-_]party)\/|\.d\.ts$|\.gen\.[jt]sx?$/;
+// A folder or file name that usually means no logic. A name does not prove it, so these are not set aside: they wait at
+// the end of the list, the AI scores them like any other file, and "everything" reads them.
+const UNLIKELY = /(^|\/)(dist|build|fixtures|seeds?|stories|vendor)\/|\.seed\.[jt]sx?$/;
 
 export const isSettings = (file) => SETTINGS.test(file);
 export const isCodeFile = (file) => Boolean(codeLanguage(file)) || /\.sol$/.test(file) || isSettings(file);
@@ -144,6 +147,7 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
     if (points && users >= 5) { points *= 1 + Math.min(Math.log10(users) / 4, 0.5); why.push(`used by ${users} files`); }
     // A script or an example that answers requests does not set the place of the database files.
     const handler = receives && !SETTINGS.test(f.path) && !/(^|\/)(scripts?|tools?|docs?|bench(marks)?|examples?|playground|demo)\//.test(f.path);
+    if (UNLIKELY.test(f.path)) points = 0;
     if (points) scored.push({ file: f.path, points: Math.round(points * 10) / 10, chars: raw.length, why, ...(handler ? { receives: true } : {}) });
     else scored.push({ file: f.path, points: 0, chars: raw.length, why: [] });
   }

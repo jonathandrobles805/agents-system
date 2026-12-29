@@ -1,9 +1,9 @@
 // reading_plan.js: which code files the AI reads for problems, what that costs, and what was read already.
 //   node reading_plan.js PROJECT     prints the state of every code file, counted, and the choices with their cost
 //
-// The script gives points (reading_list.js). An AI scores the first 400 from 1 to 5 (agents/file-scorer.md): with it, reading
+// The script gives points (reading_list.js). An AI scores every one from 1 to 5, 400 at a time (agents/file-scorer.md): with it, reading
 // the first 20% of the code found 2 to 4 more of every 100 later repairs on 3 projects, and the same on a fourth. Scoring all
-// files gave no more. The files with score 5 alone were no better than the first files of the script.
+// files gave no more in that test, and it is done all the same, so that no file is ranked by words alone. The files with score 5 alone were no better than the first files of the script.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { takeInventory } from './inventory.js';
 import { isCodeFile, readingList } from './reading_list.js';
 import { folderOf } from './store.js';
 
-const TO_SCORE = 400;
+const PER_SCORER = 400;
 const SMALL = 130_000; // characters: one reader can read all of it, so there is nothing to choose
 const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const save = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`); };
@@ -72,15 +72,28 @@ export function makePlan(project, map = buildMap(project), inventory = takeInven
   fs.rmSync(work(project, 'choice.json'), { force: true });
   // Only files that no AI scored yet.
   const scores = json(at(project, 'scores.json')) ?? {};
-  const open = l.order.filter((f) => f.points).slice(0, TO_SCORE).filter((f) => !scores[f.file]);
+  const open = l.order.filter((f) => !scores[f.file]);
   for (const f of ['score-list.txt', 'score-files.json', 'scored.json']) fs.rmSync(work(project, f), { force: true });
   const small = l.order.reduce((n, f) => n + f.chars, 0) <= SMALL;
-  if (!small && open.length >= 10) {
-    open.sort((a, b) => (a.file < b.file ? -1 : 1));
-    save(work(project, 'score-files.json'), open.map((f) => f.file));
-    fs.writeFileSync(work(project, 'score-list.txt'), `${open.map((f, i) => `${i + 1}\t${f.file}\t${Math.max(1, Math.round(f.chars / 1000))}k\t${f.why.join('; ')}`).join('\n')}\n`);
-  }
-  return { small, to_score: small ? 0 : open.length };
+  const asked = !small && open.length >= 10 ? writeScoreList(project, open) : 0;
+  return { small, to_score: asked, ...(asked && open.length > asked ? { rounds: Math.ceil(open.length / PER_SCORER) } : {}) };
+}
+
+// Every code file gets an AI's score, also one the script saw no sign of risk in: the script knows words, mostly English
+// ones, and the AI knows what the code does. One scorer takes so many at a time; the next list follows when it is done.
+function writeScoreList(project, open) {
+  const batch = open.slice(0, PER_SCORER).sort((a, b) => (a.file < b.file ? -1 : 1));
+  save(work(project, 'score-files.json'), batch.map((f) => f.file));
+  fs.writeFileSync(work(project, 'score-list.txt'), `${batch.map((f, i) => `${i + 1}\t${f.file}\t${Math.max(1, Math.round(f.chars / 1000))}k\t${f.why.join('; ') || 'no sign found by the script'}`).join('\n')}\n`);
+  return batch.length;
+}
+export function nextScores(project) {
+  const scores = json(at(project, 'scores.json')) ?? {};
+  const open = (json(work(project, 'plan.json'))?.order ?? []).filter((f) => !scores[f.file]);
+  fs.rmSync(work(project, 'scored.json'), { force: true });
+  if (!open.length) return 0;
+  writeScoreList(project, open);
+  return open.length;
 }
 
 // The AI's scores, kept by path, so the next look asks only for new files.
@@ -119,7 +132,7 @@ export function choices(project, map = buildMap(project)) {
     ['changed', 'only what changed since it was read', files.filter((f) => f.state === 'changed')],
     ['risky', scored ? 'the riskiest files (score 5 of 5), and what changed' : 'the riskiest files', scored ? files.filter((f) => f.state === 'changed' || f.score === 5) : upTo(400_000)],
     ['more', scored ? 'also score 4' : 'twice as much', scored ? files.filter((f) => f.state === 'changed' || f.score >= 4) : upTo(800_000)],
-    ['all', 'every file with a sign of risk', files.filter((f) => f.state === 'changed' || f.points)],
+    ['all', scored ? 'every file with a sign of risk, or scored 3 or more' : 'every file with a sign of risk', files.filter((f) => f.state === 'changed' || f.points || f.score >= 3)],
     ['everything', 'every code file with logic', files],
   ];
   const out = [];

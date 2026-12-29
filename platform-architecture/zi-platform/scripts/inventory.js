@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { codeLanguage } from './inspect_project.js';
+import { checkCode, loadGuard } from './check_proof.js';
 import { lineOf, readable } from './links.js';
 import { TEST } from './screens.js';
 import { folderOf } from './store.js';
@@ -391,16 +392,40 @@ export function takeInventory(project, map, { checked = true } = {}) {
   }
 
   const added = checked ? addChecked(project, live, found, add) : [];
+  const looked = checked ? addSeen(project, found, add) : null;
 
   const sections = SECTIONS.map(([id, title]) => {
     const items = [...found.get(id).values()].sort((a, b) => (id === 'addresses' ? (a.how ? 1 : 0) - (b.how ? 1 : 0) : (a.own ? 1 : 0) - (b.own ? 1 : 0)) || b.places - a.places || a.name.localeCompare(b.name));
     const why = items.length ? null : signs.get(id) ?? null;
     // Tables and APIs may also be in a language it has no rules for: then the list is not complete, and it says so.
     const partly = items.length && unread.length && /^(tables|apis)$/.test(id) ? `not complete: ${unread.join(', ')} have no rules yet` : null;
-    return { id, title, status: items.length ? 'found' : why ? 'could not read' : 'not found', why, partly, items };
+    // An AI reads for what code does, not for names. Until it has looked, "not found" is only what the fixed rules say.
+    const unconfirmed = checked && !items.length && !why && BY_AI.includes(id) && !looked.has(id);
+    return { id, title, status: items.length ? 'found' : why ? 'could not read' : 'not found', why, partly, items, ...(unconfirmed ? { unconfirmed: true } : {}) };
   });
   const unexplained = [...strange.values(), ...endings.values()].sort((a, b) => (a.what === b.what ? b.files - a.files || a.name.localeCompare(b.name) : a.what === 'package' ? -1 : 1));
   return { sections, unexplained, added };
+}
+
+// The kinds of thing an AI can see in code that writes its own, without a known package.
+export const BY_AI = ['tables', 'apis', 'server', 'cache', 'jobs', 'live', 'login', 'security', 'roles', 'payments', 'blockchain', 'ai', 'messages', 'files_storage', 'documents', 'measuring', 'watching', 'stored_on_device', 'checking'];
+
+const seen = (project, name) => { try { return JSON.parse(fs.readFileSync(path.join(folderOf(project), name), 'utf8')); } catch { return null; } };
+
+// What the AI check and the readers saw, each with its line. A line that does not hold the quote is not taken.
+function addSeen(project, found, add) {
+  const check = seen(project, 'work/inventory-check.json');
+  const cache = new Map();
+  const guard = loadGuard(project);
+  for (const item of [...(check?.items ?? []), ...Object.values(seen(project, 'notes.json') ?? {}).flat()]) {
+    if (!BY_AI.includes(item?.section) || !String(item.name ?? '').trim() || String(item.quote ?? '').trim().length < 3) continue;
+    if (checkCode(project, { label: item.name, evidence: item }, cache, guard)) continue;
+    const list = found.get(item.section);
+    const file = posix.normalize(item.file);
+    if ([...list.values()].some((x) => x.file === file && Math.abs(x.line - item.line) <= 2)) continue;
+    add(item.section, String(item.name).replace(/\s+/g, ' ').slice(0, 80), file, item.line, { how: 'seen by the AI' });
+  }
+  return new Set(check?.looked ?? []);
 }
 
 // The AI check names each way of writing that the fixed rules miss, with a pattern for it. The script runs the pattern, so

@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFolder, hiddenFiles, makeCopy } from './code_copy.js';
-import { choices, choose, chosen, count, makePlan, million, openFiles, statuses, takeScores } from './reading_plan.js';
+import { choices, choose, chosen, count, makePlan, million, nextScores, openFiles, statuses, takeScores } from './reading_plan.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
@@ -98,7 +98,10 @@ const WORDS = { read: 'read', changed: 'changed since they were read', 'left out
 // Every button to its API, in a process of its own. Only when the code or the script changed since the last time.
 function actions(project) {
   const stamp = path.join(at(project, 'work'), 'actions-code.txt');
-  const now = `${print(project, buildMap(project))} ${crypto.createHash('sha256').update(fs.readFileSync(path.join(SKILL, 'scripts/actions.js'))).digest('hex')}`;
+  // The buttons lead to APIs and tables: when the AI finds more of them, the buttons are followed again.
+  const map = buildMap(project);
+  const known = takeInventory(project, map).sections.filter((s) => /^(apis|tables)$/.test(s.id)).map((s) => s.items.map((i) => [i.name, i.file, i.line]));
+  const now = `${print(project, map)} ${crypto.createHash('sha256').update(fs.readFileSync(path.join(SKILL, 'scripts/actions.js'))).update(JSON.stringify(known)).digest('hex')}`;
   if (fs.existsSync(at(project, 'actions.json')) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return null;
   fs.rmSync(at(project, 'actions.json'), { force: true }); // the lists and answers of last time are taken away by actions.js
   const r = spawnSync(process.execPath, ['--max-old-space-size=6000', path.join(SKILL, 'scripts/actions.js'), project], { encoding: 'utf8', maxBuffer: 100_000_000 });
@@ -203,9 +206,11 @@ export function go(project, { again = false, more = false } = {}) {
     if (fs.existsSync(list)) {
       const bad = fs.existsSync(path.join(work, 'scored.json')) ? takeScores(project) : 'none';
       if (bad) task(bad === 'none' ? 'Score the files' : `Score the files, again. Wrong last time: ${bad}`, 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
-      else fs.rmSync(list);
+      else if (!nextScores(project)) fs.rmSync(list);
+      else task('Score the files, the next ones', 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
     }
-    const found = some(work, 'found');
+    // An answer without a line from the end of each file cannot show that the files were read: that reader is asked again.
+    const found = some(work, 'found').filter((n) => { try { return Boolean(json(path.join(work, `found-${n}.json`)).ends) || fs.existsSync(at(project, 'problems.json')); } catch { return false; } });
     const groups = some(work, 'group');
     const reading = groups.length > 0 && !fs.existsSync(at(project, 'problems.json'));
     if (!reading && (ask || !chosen(project))) {
@@ -229,7 +234,9 @@ export function go(project, { again = false, more = false } = {}) {
       const done = some(work, 'verdict');
       const open = some(work, 'check').filter((c) => !done.includes(c));
       for (const n of open) task(`Second check ${n}`, 'problem-checker.md', `the reports ${path.join(work, `check-${n}.json`)}`, path.join(work, `verdict-${n}.json`));
-      if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.${chosen(project)?.choice === 'second' ? ` These ${r.kept} are new, from the second look. Tell the owner this number: when it is small, another look is hardly worth its cost.` : ''}`); }
+      const r = open.length ? null : finish(project);
+      if (r?.waiting) for (const n of some(work, 'again')) { if (!fs.existsSync(path.join(work, `again-verdict-${n}.json`))) task(`Serious reports turned down, checked once more ${n}`, 'problem-checker.md', `the reports ${path.join(work, `again-${n}.json`)}`, path.join(work, `again-verdict-${n}.json`)); }
+      else if (r) say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.${chosen(project)?.choice === 'second' ? ` These ${r.kept} are new, from the second look. Tell the owner this number: when it is small, another look is hardly worth its cost.` : ''}`);
     }
     for (const n of some(work, 'describe')) {
       const g = `describe-${n}.txt`;

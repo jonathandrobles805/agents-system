@@ -25,6 +25,8 @@ A JSON file:
 ```json
 { "read": ["every file you read completely"], "not_read": [{ "file": "...", "why": "..." }],
   "about": { "src/orders.ts": "one plain sentence: what this file is for in the product" },
+  "has": [{ "section": "payments", "name": "refunds an order", "file": "src/orders.ts", "line": 20, "quote": "copied from that line" }],
+  "ends": { "src/orders.ts": "copied exactly: the last full line of the file" },
   "problems": [{ "title": "short, plain words", "file": "src/orders.ts", "line": 42, "quote": "copied exactly from that line",
     "what_happens": "who does what, and what goes wrong, step by step", "cause": "why the code allows it",
     "harm": "high | medium | low", "sure": "proven | likely", "checked": "what else you looked at" }] }
@@ -33,4 +35,6 @@ A JSON file:
 - `proven`: you followed every step in the code. `likely`: one step depends on something you could not see; say which.
 - One item for each cause. The most harmful first. No fixes.
 - `about`: a line for every file you read, at most 160 characters, in words a person who does not program understands.
+- `has`: what the files you read do, whatever way they are written. `section` is one of `apis`, `tables`, `login`, `roles`, `security`, `payments`, `jobs`, `live`, `cache`, `messages`, `files_storage`, `documents`, `ai`, `blockchain`, `checking`, `watching`, `measuring`, `stored_on_device`, `server`.
+- `ends`: for every file in `read`, one of its last 15 lines that says something (not just a bracket), copied exactly and whole. The script compares it; a file without it counts as not read.
 - An empty list is a good answer when there is nothing. Never fill it up.

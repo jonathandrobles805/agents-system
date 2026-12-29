@@ -43,7 +43,7 @@ test('from start to approval, and the project is not changed', () => {
   answerAll(d);
   put(d, 'work/inventory-check.json', { ways: [{ section: 'apis', how: 'sockets', in_code: 5, in_list: 0, complete: false }] });
   put(d, 'followed.json', { action: 'Pay', steps: [{ name: 'a', file: 'src/routes/checkout.js', line: 1, quote: 'not there' }, { name: 'b', file: 'x', line: 1, quote: 'y' }] });
-  put(d, 'work/found-1.json', { read: ['src/routes/checkout.js'], not_read: [], problems: [{ title: 'Charged before saved', file: 'src/routes/checkout.js', line: 16, quote: 'payments.charge', what_happens: 'x', cause: 'y', harm: 'high' }] });
+  put(d, 'work/found-1.json', { read: ['src/routes/checkout.js'], ends: { 'src/routes/checkout.js': fs.readFileSync(path.join(d, 'src/routes/checkout.js'), 'utf8').trim().split('\n').at(-1) }, not_read: [], problems: [{ title: 'Charged before saved', file: 'src/routes/checkout.js', line: 16, quote: 'payments.charge', what_happens: 'x', cause: 'y', harm: 'high' }] });
   assert.match(go(d).join('\n'), /Follow one action, again[\s\S]*Second check 1[\s\S]*Wait for the agents/);
   put(d, 'followed.json', { action: 'Pay', steps: [{ name: 'Presses Pay', file: 'public/checkout.html', line: 1, quote: fs.readFileSync(path.join(d, 'public/checkout.html'), 'utf8').split('\n')[0] }, { name: 'Card is charged', file: 'src/routes/checkout.js', line: 16, quote: 'payments.charge' }] });
   put(d, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }]);

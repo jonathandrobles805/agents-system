@@ -38,14 +38,16 @@ test('a wrong quote is dropped, an unchecked problem stops the list, a refused o
   assert.deepEqual([r.problems, r.dropped.length], [2, 1]);
   put(dir, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }]);
   assert.throws(() => finish(dir), /Not checked by a second AI yet: P2/);
-  put(dir, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }, { id: 'P2', verdict: 'wrong', reason: 'no', harm: 'none' }]);
+  put(dir, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }, { id: 'P2', verdict: 'wrong', reason: 'no', harm: 'none', proof: { file: 'pay.js', line: 4, quote: 'db.order.create' } }]);
+  put(dir, 'work/again-verdict-1.json', [{ id: 'P2', verdict: 'wrong', reason: 'no', proof: { file: 'pay.js', line: 4, quote: 'db.order.create' } }]);
   assert.deepEqual(finish(dir), { kept: 1, refused: 1 });
 });
 
 const ready = () => {
   const dir = withProblems();
   toCheck(dir);
-  put(dir, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }, { id: 'P2', verdict: 'wrong', reason: 'no', harm: 'none' }]);
+  put(dir, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }, { id: 'P2', verdict: 'wrong', reason: 'no', harm: 'none', proof: { file: 'pay.js', line: 4, quote: 'db.order.create' } }]);
+  put(dir, 'work/again-verdict-1.json', [{ id: 'P2', verdict: 'wrong', reason: 'no', proof: { file: 'pay.js', line: 4, quote: 'db.order.create' } }]);
   finish(dir);
   return dir;
 };

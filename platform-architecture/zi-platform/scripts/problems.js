@@ -31,7 +31,7 @@ export function prepareFiles(project, files, { second = false } = {}) {
   const earlier = path.join(dir, 'earlier.json');
   const now = new Set(files.map((f) => f.file));
   if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)), held: o.problems.filter((p) => now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
-  for (const n of ['group', 'found', 'check', 'verdict', 'known']) clear(dir, n);
+  for (const n of ['group', 'found', 'check', 'verdict', 'known', 'again', 'again-verdict']) clear(dir, n);
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const groups = shareOut(files, readersFor(files)).filter((g) => g.length);
@@ -72,7 +72,7 @@ export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_
   if (more && !fs.existsSync(done)) throw new Error('The first round is not finished yet: there is no problems.json.');
   if (more) save(earlier, json(done)); else fs.rmSync(earlier, { force: true });
   const skip = new Set(more ? json(earlier).read : []);
-  for (const n of ['group', 'found', 'check', 'verdict']) clear(dir, n);
+  for (const n of ['group', 'found', 'check', 'verdict', 'again', 'again-verdict']) clear(dir, n);
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const map = buildMap(project);
@@ -99,6 +99,27 @@ function rightLine(project, p, cache, guard) {
   return { p: moved, wrong: checkCode(project, { label: p.title, evidence: moved }, cache, guard) };
 }
 
+// The reader copies a line from the end of each file. It does not show how carefully the file was read, only that the
+// reader got to the end of it.
+function reachedEnd(project, file, quote) {
+  const texts = [path.join(folderOf(project), 'code', file), path.join(project, file)].flatMap((f) => { try { return [fs.readFileSync(f, 'utf8')]; } catch { return []; } });
+  if (!texts.length) return false;
+  return texts.some((t) => {
+    const last = t.split('\n').map(flat).filter(Boolean).slice(-15);
+    const need = Math.min(12, Math.max(0, ...last.map((l) => l.length)));
+    const q = flat(quote);
+    // A whole line counts also when it is short; a part of one must be long enough not to be guessed.
+    return !last.length || last.some((l) => (l === q && q.length >= Math.min(6, need)) || (q.length >= need && l.includes(q)));
+  });
+}
+function keepNotes(project, read, has) {
+  const file = path.join(folderOf(project), 'notes.json');
+  const all = fs.existsSync(file) ? json(file) : {};
+  for (const f of read) all[f] = [];
+  for (const h of Array.isArray(has) ? has : []) if (read.has(h?.file)) all[h.file].push(h);
+  save(file, all);
+}
+
 export function toCheck(project) {
   const dir = work(project);
   const all = [];
@@ -113,8 +134,10 @@ export function toCheck(project) {
     const file = path.join(dir, `found-${n}.json`);
     if (!fs.existsSync(file)) throw new Error(`found-${n}.json is missing: reader ${n} has not finished.`);
     const r = json(file);
-    const got = new Set(r.read);
+    // discover.js takes no answer without `ends`, so every file of a real run is compared.
+    const got = new Set((r.read ?? []).filter((f) => !r.ends || reachedEnd(project, f, r.ends[f])));
     keepPurposes(project, r.about);
+    keepNotes(project, got, r.has);
     for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f)) notes.push({ not_read: f });
     for (const found of r.problems) {
       const { p, wrong } = rightLine(project, found, cache, guard);
@@ -125,6 +148,8 @@ export function toCheck(project) {
   }
   clear(dir, 'check');
   clear(dir, 'verdict');
+  clear(dir, 'again');
+  clear(dir, 'again-verdict');
   // Reports of one file stand together, so that one checker sees two reports of the same thing and can say so.
   const byPlace = [...all].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   for (let i = 0; i * 20 < byPlace.length; i += 1) save(path.join(dir, `check-${i + 1}.json`), byPlace.slice(i * 20, i * 20 + 20));
@@ -148,7 +173,10 @@ function join(kept, verdicts) {
   for (let i = 0; i < kept.length; i += 1) {
     const p = kept[i];
     const named = String(verdicts.get(p.id)?.same_as ?? '');
-    const first = kept.find((x, k) => k !== i && (x.id === named ? String(verdicts.get(x.id)?.same_as ?? '') !== p.id || k < i : k < i && x.file === p.file && Math.abs(x.line - p.line) <= 3 && alike(x.title, p.title)));
+    // The checker names the function and the cause of each: the same two in one file are one mistake, whatever the titles say.
+    const why = (x) => { const v = verdicts.get(x.id); return v?.cause && v?.function ? `${flat(v.function)}\0${flat(v.cause)}`.toLowerCase() : null; };
+    const first = kept.find((x, k) => k !== i && (x.id === named ? String(verdicts.get(x.id)?.same_as ?? '') !== p.id || k < i
+      : k < i && x.file === p.file && ((why(p) && why(x) === why(p)) || (Math.abs(x.line - p.line) <= 3 && alike(x.title, p.title)))));
     if (!first) continue;
     first.also = [...(first.also ?? []), `${p.file}:${p.line}`, ...(p.also ?? [])];
     if (HARM.indexOf(p.harm) < HARM.indexOf(first.harm)) first.harm = p.harm;
@@ -167,6 +195,30 @@ function helperFiles(map) {
   return code.filter((f) => HELPER.test(f.path)).length * 2 > code.length ? () => false : (file) => HELPER.test(file);
 }
 
+// A report is thrown out only with a line that shows why. A serious one needs two checkers, each with such a line.
+function secondOpinion(project, dir, problems, verdicts) {
+  const cache = new Map();
+  const guard = loadGuard(project);
+  const shown = (v) => v?.proof && String(v.proof.quote ?? '').trim().length >= 3 && !checkCode(project, { label: v.id, evidence: v.proof }, cache, guard);
+  for (const [id, v] of verdicts) if (v.verdict === 'wrong' && !shown(v)) verdicts.set(id, { ...v, verdict: 'cannot_tell', harm: undefined, reason: `A checker called it wrong and showed no line for it: ${v.reason ?? ''}` });
+  const twice = problems.filter((p) => p.harm === 'high' && verdicts.get(p.id).verdict === 'wrong');
+  if (!twice.length) return 0;
+  const second = new Map(numbered(dir, 'again-verdict').flatMap((f) => json(path.join(dir, f))).map((v) => [String(v.id), v]));
+  const open = twice.filter((p) => !['confirmed', 'partly', 'wrong', 'cannot_tell'].includes(second.get(p.id)?.verdict));
+  if (open.length) {
+    clear(dir, 'again');
+    clear(dir, 'again-verdict');
+    for (let i = 0; i * 20 < twice.length; i += 1) save(path.join(dir, `again-${i + 1}.json`), twice.slice(i * 20, i * 20 + 20));
+    return twice.length;
+  }
+  for (const p of twice) {
+    const v = second.get(p.id);
+    if (v.verdict !== 'wrong') verdicts.set(p.id, v);
+    else if (!shown(v)) verdicts.set(p.id, { ...v, verdict: 'cannot_tell', harm: undefined, reason: 'Two checkers disagree on the proof that it is wrong.' });
+  }
+  return 0;
+}
+
 export function finish(project) {
   const dir = work(project);
   const { problems, notes } = json(path.join(dir, 'joined.json'));
@@ -174,6 +226,8 @@ export function finish(project) {
   const open = problems.filter((p) => !['confirmed', 'partly', 'wrong', 'cannot_tell'].includes(verdicts.get(p.id)?.verdict));
   if (open.length) throw new Error(`Not checked by a second AI yet: ${open.map((p) => p.id).join(', ')}`);
   const SURE = { confirmed: 'checked', partly: 'partly true', cannot_tell: 'not sure' };
+  const again = secondOpinion(project, dir, problems, verdicts);
+  if (again) return { waiting: again };
   const kept = problems.filter((p) => verdicts.get(p.id).verdict !== 'wrong').map((p) => {
     const v = verdicts.get(p.id);
     return { ...p, harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason,
@@ -187,6 +241,9 @@ export function finish(project) {
   const unread = new Set(notes.filter((n) => n.not_read).map((n) => n.not_read));
   kept.push(...(old.held ?? []).filter((p) => unread.has(p.file)));
   const list = json(path.join(dir, 'list.json'));
+  // What was turned down stays where the owner can see it, with the line that was given against it.
+  const rejected = [...(old.rejected ?? []).filter((r) => !list.read.includes(r.file)),
+    ...problems.filter((p) => verdicts.get(p.id).verdict === 'wrong').map((p) => { const v = verdicts.get(p.id); return { title: p.title, file: p.file, line: p.line, harm: p.harm, why: v.reason, proof: v.proof }; })];
   const map = buildMap(project);
   const helper = helperFiles(map);
   // The product first, then by harm; with the same harm, lost money, lost data and open doors come first.
@@ -195,7 +252,7 @@ export function finish(project) {
   for (const p of kept) if (helper(p.file)) p.helper = true;
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
   wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, problems: kept });
+  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, rejected, problems: kept });
   return { kept: fresh, refused: problems.length - fresh - joinedIn, ...(joinedIn ? { joined: joinedIn } : {}) };
 }
 

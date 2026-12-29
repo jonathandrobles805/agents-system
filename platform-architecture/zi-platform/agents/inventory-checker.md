@@ -21,3 +21,14 @@ Write JSON:
 For a way that is not complete, give `pattern` and `files`: the script lists every one with them. `pattern` is a JavaScript regular expression that is matched against one line at a time, and its first group is the name. `files` is a regular expression on the path. Try the pattern with your search: it must find what you counted.
 
 Every way is listed, also the complete ones. A number you did not get from a search does not go in.
+
+## The other kinds
+
+A project can do these with its own code and no known package, and then the script sees nothing. Search for what the code **does**, for each: `server`, `cache`, `jobs`, `live`, `login`, `security`, `roles` (who may do what), `payments`, `blockchain`, `ai`, `messages`, `files_storage`, `documents`, `measuring`, `watching` (logs), `stored_on_device`, `checking` (of input). Add to the same JSON:
+
+```json
+{ "items": [{ "section": "payments", "name": "charge and refund", "file": "src/pay.ts", "line": 4, "quote": "copied from that line" }],
+  "looked": ["apis", "tables", "login", "payments"] }
+```
+
+One item for each thing and place, at most 30 for a kind. `looked`: every kind you really searched for, also when you found none. A kind you did not search is left out; it is then shown as not checked.
