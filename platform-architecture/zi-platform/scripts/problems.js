@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
-import { readingList, shareOut } from './reading_list.js';
+import { inPieces, readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
@@ -34,12 +34,22 @@ export function prepareFiles(project, files, { second = false } = {}) {
   for (const n of ['group', 'found', 'check', 'verdict', 'known', 'again', 'again-verdict']) clear(dir, n);
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
-  const groups = shareOut(files, readersFor(files)).filter((g) => g.length);
+  const parts = files.flatMap((f) => pieces(project, f));
+  const groups = shareOut(parts, readersFor(parts)).filter((g) => g.length);
   // A second look gets the list of what was found in its files, so it looks for something else.
   if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
-  groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
+  groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
   save(path.join(dir, 'list.json'), { read: files.map((f) => f.file), left_out: [], no_sign: 0, could_not_read: [] });
   return { groups: groups.length, files: files.length };
+}
+const PIECE = /^(.*) lines (\d+)-(\d+)$/;
+const fileOf = (label) => PIECE.exec(label)?.[1] ?? label;
+function pieces(project, f) {
+  if (f.chars <= PER_READER) return [f];
+  let text;
+  try { text = fs.readFileSync(path.join(project, f.file), 'utf8'); } catch { return [f]; }
+  const cut = inPieces(text, PER_READER);
+  return cut.length < 2 ? [f] : cut.map((c) => ({ ...f, chars: c.chars, label: `${f.file} lines ${c.lines[0]}-${c.lines[1]}` }));
 }
 // The owner wants nothing read, or there is nothing to read: the list of problems is there, and says so.
 export function readNothing(project) {
@@ -101,11 +111,12 @@ function rightLine(project, p, cache, guard) {
 
 // The reader copies a line from the end of each file. It does not show how carefully the file was read, only that the
 // reader got to the end of it.
-function reachedEnd(project, file, quote) {
+function reachedEnd(project, label, quote) {
+  const [, file, from, to] = PIECE.exec(label) ?? [null, label, 1, Infinity];
   const texts = [path.join(folderOf(project), 'code', file), path.join(project, file)].flatMap((f) => { try { return [fs.readFileSync(f, 'utf8')]; } catch { return []; } });
   if (!texts.length) return false;
   return texts.some((t) => {
-    const last = t.split('\n').map(flat).filter(Boolean).slice(-15);
+    const last = t.split('\n').slice(from - 1, to).map(flat).filter(Boolean).slice(-15);
     const need = Math.min(12, Math.max(0, ...last.map((l) => l.length)));
     const q = flat(quote);
     // A whole line counts also when it is short; a part of one must be long enough not to be guessed.
@@ -137,8 +148,9 @@ export function toCheck(project) {
     // discover.js takes no answer without `ends`, so every file of a real run is compared.
     const got = new Set((r.read ?? []).filter((f) => !r.ends || reachedEnd(project, f, r.ends[f])));
     keepPurposes(project, r.about);
-    keepNotes(project, got, r.has);
-    for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f)) notes.push({ not_read: f });
+    keepNotes(project, new Set([...got].map(fileOf)), r.has);
+    // A file in pieces counts as read only when every piece was.
+    for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f) && !notes.some((x) => x.not_read === fileOf(f))) notes.push({ not_read: fileOf(f) });
     for (const found of r.problems) {
       const { p, wrong } = rightLine(project, found, cache, guard);
       if (wrong) notes.push({ dropped: p.title, why: wrong });

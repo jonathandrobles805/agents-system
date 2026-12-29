@@ -27,6 +27,10 @@ const ROOT_SKIP = new Set(['.claude', 'dist', 'build', 'coverage', '.next', '.nu
 const MINIFIED_AVERAGE = 400;
 // Files bigger than this are data or bundles, not code a person wrote; they are listed but not read.
 const MAX_READ_BYTES = 1_000_000;
+// A file of code this large is still often written by a person, and the AI reads it in pieces. What a build made is told
+// by its long lines, not by its size.
+const MAX_CODE_BYTES = 8_000_000;
+const readLimit = (file) => (/\.([cm]?[jt]sx?|py|go|rs|rb|java|kt|php|cs|swift|dart|scala|c|cc|cpp|h|hpp|vue|svelte)$/i.test(file) ? MAX_CODE_BYTES : MAX_READ_BYTES);
 const LANGUAGES = {
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
   '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.py': 'python', '.go': 'go', '.rs': 'rust', '.rb': 'ruby',
@@ -119,7 +123,7 @@ export function listFiles(project, leftOut = []) {
 function readText(project, file) {
   const full = path.join(project, file);
   const stat = fs.statSync(full);
-  if (stat.size > MAX_READ_BYTES) return null;
+  if (stat.size > readLimit(file)) return null;
   const buffer = fs.readFileSync(full);
   if (buffer.includes(0)) return null;
   return buffer.toString('utf8');
@@ -134,10 +138,10 @@ function isMinified(file, text) {
 // Why readText gave nothing: a file of text that is too large is a gap to tell about; a picture or a program is not.
 function whyNotOpened(project, file) {
   const full = path.join(project, file);
-  if (fs.statSync(full).size <= MAX_READ_BYTES) return 'binary: not text';
+  if (fs.statSync(full).size <= readLimit(file)) return 'binary: not text';
   const start = Buffer.alloc(8000);
   const fd = fs.openSync(full, 'r');
-  try { return start.subarray(0, fs.readSync(fd, start, 0, start.length, 0)).includes(0) ? 'binary: not text' : 'text larger than 1 MB: not read'; } finally { fs.closeSync(fd); }
+  try { return start.subarray(0, fs.readSync(fd, start, 0, start.length, 0)).includes(0) ? 'binary: not text' : `text larger than ${readLimit(file) / 1_000_000} MB: not read`; } finally { fs.closeSync(fd); }
 }
 
 // ---------- gitleaks ----------

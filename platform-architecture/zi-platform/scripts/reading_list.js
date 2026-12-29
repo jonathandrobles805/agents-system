@@ -168,6 +168,29 @@ export function readingList(project, map, inventory, { chars = 800_000, eachAtMo
   return { read, not_read: later.filter((s) => s.points), no_sign: later.filter((s) => !s.points).map((s) => s.file), set_aside: setAside, aside, order: scored, could_not_read: cannot, chars: used };
 }
 
+// A file too large for one reader is given out in pieces of whole lines, cut where something at the left edge starts, so
+// that a function is not split when that can be helped.
+export function inPieces(text, max) {
+  const lines = text.split('\n');
+  const out = [];
+  let from = 0;
+  let size = 0;
+  let edge = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > from && /^[^\s})\]]/.test(lines[i]) && (!lines[i - 1].trim() || /^[})\]]/.test(lines[i - 1]))) edge = i;
+    size += lines[i].length + 1;
+    if (size > max && i > from) {
+      const cut = edge > from ? edge : i;
+      out.push({ lines: [from + 1, cut], chars: lines.slice(from, cut).join('\n').length });
+      from = cut;
+      size = lines.slice(cut, i + 1).join('\n').length + 1;
+      edge = -1;
+    }
+  }
+  out.push({ lines: [from + 1, lines.length], chars: lines.slice(from).join('\n').length });
+  return out;
+}
+
 // Groups of about the same size for readers that work side by side. Files of one folder stay together.
 export function shareOut(read, readers) {
   const size = read.reduce((n, f) => n + f.chars, 0) / readers;

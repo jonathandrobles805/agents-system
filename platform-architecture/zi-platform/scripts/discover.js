@@ -266,7 +266,7 @@ export function go(project, { again = false, more = false } = {}) {
     const blank = undescribed(map, purposes(project, map, takeInventory(project, map), findScreens(project, map).screens));
     if (blank.length && fs.existsSync(at(project, 'problems.json')) && !some(work, 'describe').length) say(`NO DESCRIPTION: ${blank.length} code files have no line saying what they are for. Tell the owner the number and ask if the AI may read them for that. After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --describe --said "THEIR WORDS"`);
     const large = map.files.filter((f) => /larger than/.test(f.not_read ?? '') && codeLanguage(f.path));
-    if (large.length) say(`TOO LARGE: ${large.length} code files are over 1 MB and were not read by anyone. Tell the owner, by name: ${large.slice(0, 20).map((f) => f.path).join(', ')}${large.length > 20 ? ` and ${large.length - 20} more` : ''}`);
+    if (large.length) say(`TOO LARGE: ${large.length} code files are too large and were not read by anyone. Tell the owner, by name: ${large.slice(0, 20).map((f) => f.path).join(', ')}${large.length > 20 ? ` and ${large.length - 20} more` : ''}`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
   }
 

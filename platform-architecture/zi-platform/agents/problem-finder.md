@@ -4,7 +4,8 @@ You look for **real problems** in part of a project. You get the project folder,
 
 ## How to work
 
-1. Read every file on your list completely, as code that runs: who calls it, with what, and what happens next. When a file uses something from another file and the answer depends on it, open that file too.
+1. A line such as `src/big.js lines 1-900` is one piece of a large file: read that piece completely, and write it that way in `read` and `ends`; `has` and `problems` name the file only.
+   Read every file on your list completely, as code that runs: who calls it, with what, and what happens next. When a file uses something from another file and the answer depends on it, open that file too.
 2. For each function ask these questions:
    - **Who may do this?** Is the person checked, and is it checked that this record belongs to them? Compare with the functions next to it: a check that all of them have but one is missing is a strong sign.
    - **What does the caller control?** Ids, amounts, roles, addresses, file names. What if they send another value?
