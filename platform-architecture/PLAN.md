@@ -1,6 +1,6 @@
 # Platform Architect (`/zi-platform`): Build Plan
 
-Version: 2.1
+Version: 2.2
 Status: Approved
 Approved by: Robles ("New direction. Precision is good (96%). The remaining problem is completeness. ... Do not ask me to approve each fix.")
 Approved on: 2026-12-17
@@ -652,3 +652,4 @@ Only O1 can stop a stage from finishing. Nothing stops one from starting.
 | 1.9 | 2026-12-21 | Effects: what the facts add up to, verified, audited and shown first; the meaning check; fixes to the runbook and the audit tool from an independent review; every kind of claim, missed problems and a second model in the test | One short fact per claim lost the point of the finding | Robles ("yes improve it") |
 | 2.0 | 2026-12-21 | One finding holds the fact, its condition and its consequence; the short limits and required effects are removed; the meaning measure separates lost meaning from coverage | The first pilot: 61 of 61 correct, 2 of 45 important findings kept their meaning | Robles (asked for the meaning to be kept, and for the work to go on overnight) |
 | 2.1 | 2026-12-22 | The writing rules of 1.8 to 2.0 are removed; the new Verifier and the checks on verdicts stay; the gates in `BEST-PRACTICES.md` come before any further test | The second pilot failed its meaning check, by the rule set before it ran | Rule agreed on 2026-12-21; the gates and the new design wait for Robles |
+| 2.2 | 2026-12-29 | Phase 1 also runs the app, reads every file, uses the Claude Security plugin, and joins all of it in one list: step 8 of `PLAN-PHASE-1.md` | Reading only the riskiest files leaves problems unfound, and reading alone cannot show what breaks when the app runs | Robles ("Can you write that into the plan so we can start implementing that?") |

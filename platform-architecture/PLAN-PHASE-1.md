@@ -2,7 +2,7 @@
 
 **Goal:** give Phase 2 true, approved files about any project, built or only an idea: what exists, what the owner wants, facts with proof, open questions, problems. No fixes yet. It follows the owner's Phase 1 diagram.
 **For:** projects that keep growing, at a professional level. TypeScript first. Another language: an honest "could not read", until a project needs it.
-**Now:** 23 Dec, night. The owner asked for a dashboard before going on with his project: the kit's dashboard has a new Project tab (map, folders, problems, down to each file). Results are kept outside the project, in `~/.claude/zi-platform/`; nothing is added to it. Next: the owner looks at it, then the views Overview, Dependencies, Flow and Documents (arc42), then 7.1. Nothing private is written in this file; results on the owner's project stay out of every repository.
+**Now:** 29 Dec. The skill reads code, but it does not run it. The owner wants most problems found, not only those in the riskiest files, so step 8 is added: run the app, read every file, scan for security holes, one list. Next: 8.0, then 8.1 to 8.3, the cheap part, with the tests the project already has. No test tool of our own. Nothing of step 8 is built yet. Nothing private is written here
 
 ## The design
 | Layer | Job | With |
@@ -11,7 +11,7 @@
 | 2. Inventory | Apps, packages, screens, APIs, tables, permissions, and what is not explained | What we built. Nothing is removed |
 | 3. Catalog | One standard format for every project, with owners | Backstage's format, `catalog-info.yaml` |
 | 4. The owner | What he wants. Facts apart from guesses | 3 questions at a time; scripts check the proof |
-| 5. Checks | Proven problems, and what was not read | Scripts, then AI on the files that matter |
+| 5. Checks | Proven problems, and what was not read or not run | Scripts, then AI on the files, then the running app (step 8) |
 | 6. Approval | One page, yes or no, and the files for Phase 2 | The owner |
 
 ## The steps
@@ -45,6 +45,17 @@ In order. A step is done when its test passes and the result is written here.
 | **6.3** | Connect all of it to the skill: one command first asks if anything is built, picks the path, and runs steps 1 to 6. The old long run stays in git but no longer starts | On the shop project, from start to approval, in under 1 hour | Done 23 Dec: `scripts/discover.js`, and `/zi-platform` starts it. The shop project passes from start to approval by script. Live on a public app of 1,090 files: 6 minutes to the page, then a "no" that was corrected, then a yes. The old long run is kept in `references/long-run.md` and does not start. Not done: the 2 old tests with the real gitleaks, and `follow.js` is not used by the command, because SCIP is not installed for the owner; an AI follows the action and a script opens every step |
 | **7.1** | The owner's project, all layers, with the network off for every tool that reads it | He and his agent find no important mistake | |
 | **7.2** | One project never seen, and one idea without code | The same. Then the goal above is reached | |
+| **8** | **Find most of what is broken.** Two ways, because each finds what the other cannot: running shows what breaks on the screen, reading shows what goes wrong only in rare cases. The cheap part comes first. Each part is done once by hand on a real project, and only what found real problems is built into the skill | | |
+| **8.0** | Nothing learned is lost. Lasting results are kept apart from temporary work files, and a new run clears only the temporary ones. One way to save, used everywhere: a file is whole or not there. Old results stay until the new ones are complete. Each result remembers the code it came from, so only changed code is checked again. Plain files, no database and no new library | Two faults proven on 29 Dec each have a test that failed before: a button the AI showed to be wrong became "proven" again after a rerun, and a round started twice lost the list of problems. A run stopped halfway goes on in a new session. Every place where the skill deletes something was looked at. A fresh AI reviewed the code | |
+| **8.1** | Start the app on a copy, outside the project, with a new empty database and stand-ins for payments, email and other services. Never a real key, a real customer or a live address. Packages are installed only in the copy, after the owner's yes. After that the network is off | On a test project with a key that looks real: the key is not used, nothing leaves the computer, and no file of the project changed. An app that cannot start is told as "not run", with the reason | |
+| **8.2** | Run the checks and tests the project already has | A planted failing test is shown with its real message. What did not run is named. No test is changed to make it pass | |
+| **8.3** | A browser opens every screen and uses every button, once as each kind of user. The list of screens and buttons from layer 2 says what there is to visit. A button that was "best guess" becomes "proven" when the running app shows its API | The page says how many of the known screens and buttons were reached, and names the rest. Each problem has the steps to repeat it, and happened twice | |
+| **STOP** | **The owner sees what running found, and says yes to the cost of 8.4 and 8.5** | | |
+| **8.4** | AI thinks of ways to break each important action, and tries them on the running copy: twice at once, the wrong person, a wrong value, stopped halfway, an old link, messages in the wrong order. It also tries the serious problems that reading found | The list of tries is written before the first one, with a limit. Each serious problem from reading becomes "happened", "did not happen" or "could not be tried" | |
+| **8.5** | Read every code file with logic, in rounds, so that it can stop after any round and go on later | Every such file is "read" or named with a reason. The owner sees the cost first. The estimate is corrected from measured runs: the last one cost well over its estimate. The check of the buttons does not start again when only the list of APIs grew | |
+| **8.6** | The Claude Security plugin, on a copy in the results folder. The skill calls it and copies nothing from it | First a tiny folder shows that the skill can start it and wait for it. If not, the skill gives the owner the one command and reads the results after. Only the owner answers the plugin's question about cost. Missing, refused or failed: the page says "security scan not done" | |
+| **8.7** | One list: each problem once, the worst first, with how it was found: read, run or scan | A mistake found in three ways, also in two files, stands there once. The page says what was not read, not run and not scanned. The dashboard shows the same list | |
+| **8.8** | Measure on a public app with known, repaired mistakes, never seen before. The list of mistakes and the rule for counting are written first, and no helper sees them | For each way: mistakes found, mistakes only it found, wrong reports, cost. A way that adds nothing is taken out | |
 
 **What better means (5.4).** Each side can find 30 planted problems: 2 projects, 5 problems, 3 runs. A judge gets both lists without knowing which is which.
 - **Better:** layer 5 finds at least 3 more of the 30, and reports no more false problems.
@@ -52,13 +63,16 @@ In order. A step is done when its test passes and the result is written here.
 - **Anything else:** layer 5 is rethought. 12 runs are a sign, not proof.
 
 ## The risk signs (5.1)
-Risk = how bad it would be x how likely it is. Phase 1 reads one limited round and looks for big problems only; reading everything is a separate, later check.
+Risk = how bad it would be x how likely it is. These signs choose what is read first. Reading everything is step 8.5.
 
 - **How bad:** money; keys and secrets; login; who may do what; personal data; changes or reads saved data; something that cannot be undone, such as sending money or deleting; receives requests; takes in files or messages from outside; calls outside services; work at the same time or tried again; time limits and schedules; differs between test and real use; uses AI; used by many files.
 - **How likely:** repaired before; changed often; hidden errors; unfinished work; may show made-up data.
 - **Tried and dropped, no effect:** complicated code, no test.
 - **Not in the code, so ask the owner:** what earns the money, what broke before, what may never stop, which laws apply, who knows this part.
 - **How good is it?** Compared with the repairs of the next 6 months on 4 public projects: the top 20% of the code held 20 to 41% of them. Luck gives 20%. So it is a help, not a measure.
+
+## What step 8 cannot promise
+No way of testing finds every problem. Running misses what nobody tried. Reading misses what only shows when the app runs. The page always says what was not covered.
 
 ## Rules
 1. One small change, one small test that fails first, a real project, show the owner before and after. After 3 failed tries, undo it.
@@ -84,3 +98,4 @@ Risk = how bad it would be x how likely it is. Phase 1 reads one limited round a
 - 2026-12-22: the map and its picture. 2026-12-22: screens. 2026-12-23: the inventory. Tried on 12 public projects; tables and APIs compared with real counts on 8. 52 new tests pass, old tests 96 of 98.
 - 2026-12-23: blind test on 5 projects never seen. It failed on PHP, Ruby and Go: "not found" where there was a lot. The fix is built, not yet tried again (step 2.1).
 - 2026-12-23: the owner found 7 gaps in this plan; 2 more were found while checking them: private names in our tests, and new tools that the skill does not start. All 9 are in the steps above. An independent reviewer then found 8 more points, 3 of them serious; all are fixed. It has not read this last version.
+- 2026-12-29: step 8 added. The owner asked for it ("Can you write that into the plan so we can start implementing that?"), after a run that read only the riskiest files.
