@@ -134,7 +134,7 @@ test('a second look: same files, with the list of what was found; everything fou
   assert.match(fs.readFileSync(work(d, 'known-1.txt'), 'utf8'), new RegExp(`${was.file}:2  Charged first`));
   assert.match(go(d).join('\n'), /Reader 1: [^\n]*what was already found [^\n]*known-1\.txt/);
   const files = fs.readFileSync(work(d, 'group-1.txt'), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''));
-  put(folderOf(d), 'work/found-1.json', JSON.stringify({ read: files, not_read: [], problems: [{ title: 'Saved after the charge', file: files[1], line: 3, quote: 'db.order.create(', what_happens: 'x', cause: 'y', harm: 'medium' }] }));
+  put(folderOf(d), 'work/found-1.json', JSON.stringify({ read: files, ends: Object.fromEntries(files.map((x) => [x, fs.readFileSync(path.join(d, x), 'utf8').trim().split('\n').at(-1)])), not_read: [], problems: [{ title: 'Saved after the charge', file: files[1], line: 3, quote: 'db.order.create(', what_happens: 'x', cause: 'y', harm: 'medium' }] }));
   assert.match(answer2(d), /PROBLEMS: 1 kept, 0 refused[^\n]*These 1 are new, from the second look/);
   const now = json(path.join(folderOf(d), 'problems.json'));
   assert.equal(now.problems.length, 2);
