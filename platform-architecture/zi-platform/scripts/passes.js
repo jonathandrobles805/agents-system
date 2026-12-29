@@ -34,7 +34,8 @@ export function workLists(project, map, inventory) {
   const section = (id) => inventory.sections.find((s) => s.id === id)?.items ?? [];
   for (const api of section('apis')) {
     // The fixed part of the address: "/orders/:id/refund" is called as `/orders/${id}/refund`.
-    const fixed = api.name.split(/[:{[*]/)[0];
+    // The list writes "POST /wallet/send"; a caller writes only the address.
+    const fixed = api.name.replace(/^[A-Z]+ /, '').split(/[:{[*]/)[0];
     if (fixed.length < 3 || !fixed.includes('/')) continue;
     const calls = where(new RegExp(`['"\`]${escape(fixed)}`), code, `${api.file}:${api.line}`);
     if (calls.length) items.pairs.push(`API ${api.name} is declared at ${api.file}:${api.line} and named at ${some(calls)}. Do what is sent, what is read and what comes back agree?`);
