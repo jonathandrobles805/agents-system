@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""zi-research-lite setup: run once per project by its owner, from the project folder:
+  ~/.claude/skills/zi-research-lite/scripts/setup Adds to .claude/settings.json:
+  deny  Read rules for common secret files (Claude Code applies them to Read, Grep and Glob)
+  allow WebSearch, so a run with nobody watching is not refused
+Existing settings are kept, and a backup is written first. Running it again changes nothing."""
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+DENY = ["Read(.env)", "Read(.env.local)", "Read(.env.*.local)", "Read(.env.development)", "Read(.env.staging)",
+        "Read(.env.production)", "Read(.env.test)", "Read(*.pem)", "Read(*.p12)", "Read(*.pfx)", "Read(*.keystore)",
+        "Read(*.jks)", "Read(id_rsa)", "Read(id_ed25519)", "Read(.npmrc)", "Read(.netrc)"]
+ALLOW = ["WebSearch"]
+
+
+def main():
+    root = Path.cwd()
+    if not ((root / ".claude").is_dir() or (root / ".git").exists()) or root == Path.home():
+        print("Run this from the project folder (the one that holds .git or .claude).", file=sys.stderr)
+        return 1
+    p = root / ".claude" / "settings.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        perms = data.setdefault("permissions", {})
+        lists = {"deny": perms.setdefault("deny", []), "allow": perms.setdefault("allow", [])}
+        if not all(isinstance(v, list) for v in lists.values()):
+            raise ValueError("permissions.allow and permissions.deny must be lists")
+    except (ValueError, AttributeError, OSError) as e:
+        print("Nothing changed: .claude/settings.json could not be read (%s)" % e, file=sys.stderr)
+        return 1
+    added = []
+    for key, rules in (("deny", DENY), ("allow", ALLOW)):
+        for r in rules:
+            if r not in lists[key]:
+                lists[key].append(r)
+                added.append("%s %s" % (key, r))
+    if not added:
+        print("Already set up. Nothing changed.")
+        return 0
+    if p.is_file():
+        shutil.copy2(p, p.with_name("settings.json.before-zi-lite"))
+    p.parent.mkdir(exist_ok=True)
+    tmp = p.with_name("settings.json.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+    print("Added %d rules to .claude/settings.json:\n  %s" % (len(added), "\n  ".join(added)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

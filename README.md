@@ -39,6 +39,8 @@ In the project, inside Claude Code: `/zi-bootstrap`. It detects the stack, asks 
 
 `/zi-start` (we agree the goal) → `/zi-run <slug>`. From there the system researches, plans, asks you to approve, writes tests (tester), builds (implementer), reviews (reviewer), waits for your merge, runs the retro, and picks the next feature. The next stage is always decided by `lane.js next-step` from files and git. The stage commands (`/zi-research`, `/zi-plan`, `/zi-implement`, `/zi-review`, `/zi-retro`) still exist for running one stage by hand. `/zi-status` and `/zi-dashboard` show where everything is.
 
+`/zi-research-lite <question>` answers one expensive bug or feature question in the chat, outside the pipeline. Run `~/.claude/skills/zi-research-lite/scripts/setup` once in each project first: it blocks common secret files and allows web search. It needs Python 3.
+
 ## Proof
 
 ```
