@@ -106,3 +106,34 @@ test('a file too large for one reader is given out in pieces that cover every li
   assert.equal(labels.length, cut.length);
   assert.match(labels[0], /^big\.js lines 1-\d+$/);
 });
+
+const { workLists } = await import(`${S}/passes.js`);
+
+test('the passes list what must agree, what saves in steps and what calls out; their reports are checked like any other', () => {
+  const d = project({
+    'server.js': "app.post('/wallet/send', async (req) => {\n  await db.wallet.update({ a: 1 });\n  await db.wallet.update({ b: 2 });\n  await fetch('https://pay.example.com/x');\n});\nconst a = order.status === 'canceled';\nconst b = order.status === 'cancelled';\n",
+    'client.js': "export const send = (key) => fetch('/wallet/send', { headers: { key: process.env.PAY_KEY } });\n",
+    '.env.example': 'OTHER_KEY=\n',
+  });
+  const l = workLists(d, buildMap(d), takeInventory(d, buildMap(d)));
+  assert.match(l.pairs.join('\n'), /API \/wallet\/send is declared at server\.js:1 and named at client\.js:1/);
+  assert.match(l.pairs.join('\n'), /Setting PAY_KEY is read at client\.js:1 and set in none of \.env\.example/);
+  assert.match(l.pairs.join('\n'), /"canceled" \(server\.js:7\) and "cancelled" \(server\.js:8\)/);
+  assert.match(l.timing.join('\n'), /^server\.js: saves at line 2, 3/);
+  assert.match(l.outside.join('\n'), /server\.js: calls out at line 4/);
+
+  P.prepareFiles(d, [{ file: 'server.js', chars: 300, why: [] }]);
+  const lists = fs.readdirSync(path.join(folderOf(d), 'work')).filter((f) => /^pass-/.test(f));
+  assert.equal(lists.length, 3);
+  put(d, 'found-1.json', { read: ['server.js'], problems: [] });
+  assert.throws(() => P.toCheck(d), /that pass has not finished/);
+  for (const f of lists) put(d, f.replace('pass-', 'passed-').replace('.txt', '.json'), f.includes('outside')
+    ? { answered: [1], problems: [{ title: 'no time limit', file: 'server.js', line: 4, quote: "await fetch('https://pay.example.com/x');", what_happens: 'x', cause: 'y', harm: 'medium' }], undecided: [{ item: 1, why: 'how the service answers' }] }
+    : { answered: [], problems: [] });
+  P.toCheck(d);
+  put(d, 'verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'r' }]);
+  P.finish(d);
+  assert.equal(list(d).problems[0].title, 'no time limit');
+  assert.ok(list(d).undecided.some((u) => u.why === 'how the service answers'));
+  assert.ok(list(d).undecided.some((u) => u.why === 'the AI did not answer it'), 'a question nobody answered is told');
+});

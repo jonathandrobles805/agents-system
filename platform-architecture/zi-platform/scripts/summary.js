@@ -55,6 +55,7 @@ function notChecked(project, map, found) {
   let nowhere = [];
   try { nowhere = JSON.parse(fs.readFileSync(at(project, 'dashboard.json'), 'utf8')).links.nowhere; } catch { /* no dashboard yet */ }
   if (nowhere.length) out.push(`- ${count(nowhere.length, 'import')} ${nowhere.length === 1 ? 'leads' : 'lead'} to files that are not in the project, such as \`${nowhere[0].to}\`.`);
+  if (found.undecided?.length) out.push(`- ${count(found.undecided.length, 'question')} could not be decided by reading, such as: ${found.undecided.slice(0, 3).map((u) => line(`${u.about.slice(0, 90)} (${u.why})`)).join('; ')}. All are in \`initial-assessment.md\`.`);
   out.push('- The app was not run. Problems of timing, and of outside services, can be missed by reading alone.');
   return out;
 }
@@ -107,6 +108,7 @@ export function make(project) {
     '## Two sides that disagree', '', ...(d.conflicts.length ? d.conflicts.flatMap((c) => [`- **${line(c.text)}** ${c.status === 'settled' ? `Settled by ${proof(c.settled_by)}` : 'Still open'}`, ...c.sides.map((s) => `  - ${line(s.says)} (${proof(s.proof)})`)]) : ['None.'])].join('\n');
   out['initial-assessment.md'] = built ? ['# Problems', '', 'What is wrong today, and how sure we are. No fixes in this phase.', '', ...(found.problems.length ? found.problems.flatMap((p) => [`## ${line(p.title)}`, '', `- **Where:** \`${p.file}:${p.line}\``, `- **What happens:** ${line(p.what_happens)}`, `- **Cause:** ${line(p.cause)}`, ...(p.against ? [`- **Goes against what you said:** ${proof(p.against)}`] : []), `- **Harm:** ${p.harm}`, `- **How sure:** ${p.sure}${p.checker_said ? `. ${line(p.checker_said)}` : ''}`, '']) : ['None found in the files that were read.', '']),
     ...(found.rejected?.length ? ['## Turned down by the second check', '', 'Each was called wrong, with the line that was given against it.', '', ...found.rejected.map((r) => `- ${line(r.title)} (\`${r.file}:${r.line}\`): ${line(r.why)}${r.proof ? ` (\`${r.proof.file}:${r.proof.line}\`)` : ''}`), ''] : []),
+    ...(found.undecided?.length ? ['## Not checked without running the app', '', ...found.undecided.map((u) => `- ${line(u.about)}: ${line(u.why)}`), ''] : []),
     '## What was not read', '', `Read by AI: ${count(found.read.length, 'file')}. ${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} left out, and ${count(found.no_sign, 'file')} showed no sign.`, '', ...found.left_out.map((f) => `- \`${f}\``)].join('\n')
     : ['# Problems', '', 'Nothing is built, so there is nothing to check yet. What could go wrong is in `open-questions.md`.'].join('\n');
 

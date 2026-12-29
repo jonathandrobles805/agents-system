@@ -54,6 +54,7 @@ In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.ya
 | [agents/follower.md](agents/follower.md) | Follows one action from the user to the database |
 | [agents/file-scorer.md](agents/file-scorer.md) | Scores the files from 1 to 5, so the riskiest are read first |
 | [agents/problem-finder.md](agents/problem-finder.md) | Reads one group of files for big problems |
+| [agents/pass-checker.md](agents/pass-checker.md) | Looks for places that disagree, timing mistakes and outside calls |
 | [agents/problem-checker.md](agents/problem-checker.md) | Tries to prove each problem wrong |
 | [agents/file-describer.md](agents/file-describer.md) | Writes one line for each code file that has none, after the owner's yes |
 

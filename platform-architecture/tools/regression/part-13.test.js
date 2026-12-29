@@ -25,6 +25,8 @@ function big() {
   start(d, 'existing', 'yes');
   return d;
 }
+// The three passes (places that agree, timing, outside calls) answer too, and find nothing.
+const passed = (d) => { for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^pass-\w+-\d+\.txt$/.test(x))) fs.writeFileSync(path.join(folderOf(d), 'work', f.replace('pass-', 'passed-').replace('.txt', '.json')), JSON.stringify({ answered: fs.readFileSync(path.join(folderOf(d), 'work', f), 'utf8').trim().split('\n').map((_, i) => i + 1), problems: [] })); };
 // The agents of a round answer: they read what they were given, and find one problem in the first file.
 function answer(d) {
   for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^group-\d+\.txt$/.test(x))) {
@@ -34,6 +36,7 @@ function answer(d) {
   return answer2(d);
 }
 function answer2(d) {
+  passed(d);
   go(d);
   for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^check-\d+\.json$/.test(x))) put(folderOf(d), `work/${f.replace('check', 'verdict')}`, JSON.stringify(json(work(d, f)).map((p) => ({ id: p.id, verdict: 'confirmed', reason: 'ok', harm: 'high' }))));
   return go(d).join('\n');

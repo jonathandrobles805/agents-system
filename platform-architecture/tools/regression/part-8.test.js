@@ -34,6 +34,8 @@ test('nothing is read by AI before the owner said yes', () => {
   assert.ok(!fs.existsSync(folderOf(d)));
 });
 
+// The three passes (places that agree, timing, outside calls) answer too, and find nothing.
+const passed = (d) => { for (const f of fs.readdirSync(path.join(folderOf(d), 'work')).filter((x) => /^pass-\w+-\d+\.txt$/.test(x))) fs.writeFileSync(path.join(folderOf(d), 'work', f.replace('pass-', 'passed-').replace('.txt', '.json')), JSON.stringify({ answered: fs.readFileSync(path.join(folderOf(d), 'work', f), 'utf8').trim().split('\n').map((_, i) => i + 1), problems: [] })); };
 test('from start to approval, and the project is not changed', () => {
   const d = copy();
   const before = hashes(d);
@@ -44,6 +46,7 @@ test('from start to approval, and the project is not changed', () => {
   put(d, 'work/inventory-check.json', { ways: [{ section: 'apis', how: 'sockets', in_code: 5, in_list: 0, complete: false }] });
   put(d, 'followed.json', { action: 'Pay', steps: [{ name: 'a', file: 'src/routes/checkout.js', line: 1, quote: 'not there' }, { name: 'b', file: 'x', line: 1, quote: 'y' }] });
   put(d, 'work/found-1.json', { read: ['src/routes/checkout.js'], ends: { 'src/routes/checkout.js': fs.readFileSync(path.join(d, 'src/routes/checkout.js'), 'utf8').trim().split('\n').at(-1) }, not_read: [], problems: [{ title: 'Charged before saved', file: 'src/routes/checkout.js', line: 16, quote: 'payments.charge', what_happens: 'x', cause: 'y', harm: 'high' }] });
+  passed(d);
   assert.match(go(d).join('\n'), /Follow one action, again[\s\S]*Second check 1[\s\S]*Wait for the agents/);
   put(d, 'followed.json', { action: 'Pay', steps: [{ name: 'Presses Pay', file: 'public/checkout.html', line: 1, quote: fs.readFileSync(path.join(d, 'public/checkout.html'), 'utf8').split('\n')[0] }, { name: 'Card is charged', file: 'src/routes/checkout.js', line: 16, quote: 'payments.charge' }] });
   put(d, 'work/verdict-1.json', [{ id: 'P1', verdict: 'confirmed', reason: 'ok', harm: 'high' }]);

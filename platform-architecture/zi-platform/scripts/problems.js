@@ -14,6 +14,7 @@ import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
 import { keepPurposes } from './purposes.js';
 import { MARK } from './hide.js';
+import { passLists, writePasses } from './passes.js';
 
 const HARM = ['high', 'medium', 'low'];
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -32,6 +33,7 @@ export function prepareFiles(project, files, { second = false } = {}) {
   const now = new Set(files.map((f) => f.file));
   if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)), held: o.problems.filter((p) => now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
   for (const n of ['group', 'found', 'check', 'verdict', 'known', 'again', 'again-verdict']) clear(dir, n);
+  for (const f of fs.readdirSync(dir)) if (/^pass(ed)?-/.test(f)) fs.rmSync(path.join(dir, f));
   fs.rmSync(path.join(dir, 'joined.json'), { force: true });
   fs.rmSync(done, { force: true });
   const parts = files.flatMap((f) => pieces(project, f));
@@ -40,7 +42,10 @@ export function prepareFiles(project, files, { second = false } = {}) {
   if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
   groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
   save(path.join(dir, 'list.json'), { read: files.map((f) => f.file), left_out: [], no_sign: 0, could_not_read: [] });
-  return { groups: groups.length, files: files.length };
+  // A second look is for other problems in the same files; the passes were already made for them.
+  const map = buildMap(project);
+  const passes = writePasses(project, map, takeInventory(project, map), second ? new Set() : now);
+  return { groups: groups.length, files: files.length, ...(passes ? { passes } : {}) };
 }
 const PIECE = /^(.*) lines (\d+)-(\d+)$/;
 const fileOf = (label) => PIECE.exec(label)?.[1] ?? label;
@@ -158,6 +163,25 @@ export function toCheck(project) {
       else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
     }
   }
+  // The passes: the same rules as a reader's report. What they could not decide is told to the owner.
+  for (const list of passLists(project)) {
+    const answer = path.join(dir, list.replace(/^pass-(\w+-\d+)\.txt$/, 'passed-$1.json'));
+    if (!fs.existsSync(answer)) throw new Error(`${path.basename(answer)} is missing: that pass has not finished.`);
+    const r = json(answer);
+    const asked = fs.readFileSync(path.join(dir, list), 'utf8').trim().split('\n');
+    const answered = new Set((r.answered ?? []).map(Number));
+    asked.forEach((text, i) => {
+      const about = text.replace(/^\d+\.\s*/, '').split('. ')[0];
+      if (!answered.has(i + 1)) notes.push({ undecided: about, why: 'the AI did not answer it' });
+      for (const u of r.undecided ?? []) if (Number(u.item) === i + 1) notes.push({ undecided: about, why: u.why });
+    });
+    for (const found of r.problems ?? []) {
+      const { p, wrong } = rightLine(project, found, cache, guard);
+      if (wrong) notes.push({ dropped: p.title, why: wrong });
+      else if ([...before, ...all].some((x) => x.file === p.file && x.line === p.line && x.title.toLowerCase() === String(p.title).toLowerCase())) continue;
+      else all.push({ id: `P${first + all.length}`, title: p.title, file: p.file, line: p.line, quote: p.quote, what_happens: p.what_happens, cause: p.cause, harm: p.harm });
+    }
+  }
   clear(dir, 'check');
   clear(dir, 'verdict');
   clear(dir, 'again');
@@ -264,7 +288,7 @@ export function finish(project) {
   for (const p of kept) if (helper(p.file)) p.helper = true;
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
   wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, rejected, problems: kept });
+  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, rejected, undecided: [...(old.undecided ?? []), ...notes.filter((n) => n.undecided).map((n) => ({ about: n.undecided, why: n.why }))], problems: kept });
   return { kept: fresh, refused: problems.length - fresh - joinedIn, ...(joinedIn ? { joined: joinedIn } : {}) };
 }
 

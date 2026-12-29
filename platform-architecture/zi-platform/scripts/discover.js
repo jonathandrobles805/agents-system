@@ -22,6 +22,7 @@ import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
 import { countAgain, finish, PER_READER, prepareFiles, readNothing, toCheck } from './problems.js';
 import { make, status } from './summary.js';
+import { passLists } from './passes.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
 import { folderOf, home, makeFolder, moveIn } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -225,11 +226,15 @@ export function go(project, { again = false, more = false } = {}) {
         choose1 = true;
         say('', `READING. Code files: ${Object.entries(WORDS).filter(([k]) => n[k]).map(([k, w]) => `${n[k]} ${w}`).join(', ')}. Ask the owner how much the AI may read for problems, with this cost, as choices to pick from:`,
           ...options.map((o) => `- ${o.name}: ${o.what}. ${o.files} files, about ${o.agents} agents and ${million(o.tokens)} tokens`), '- none: read nothing now',
+          'Say also that three more checks run with it (places that must agree, timing, outside services): at least three more agents, more in a large project.',
           `Say that the cost is an estimate, and that each choice holds the ones before it${options.some((o) => o.name === 'second') ? ', except "second", which stands alone' : ''}.`, `Then: node ${RUN}/scripts/discover.js ${quoted(project)} --read NAME --said "THEIR WORDS"`);
       }
     }
     for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}${fs.existsSync(path.join(work, `known-${n}.txt`)) ? `, and what was already found ${path.join(work, `known-${n}.txt`)}` : ''}`, path.join(work, `found-${n}.json`));
-    if (groups.length && groups.every((g) => found.includes(g)) && !fs.existsSync(at(project, 'problems.json'))) {
+    const answerOf = (list) => path.join(work, list.replace(/^pass-(\w+-\d+)\.txt$/, 'passed-$1.json'));
+    const passes = fs.existsSync(at(project, 'problems.json')) ? [] : passLists(project);
+    for (const list of passes.filter((l) => !fs.existsSync(answerOf(l)))) task(`Pass ${list.slice(5, -4)}`, 'pass-checker.md', `the list ${path.join(work, list)}`, answerOf(list));
+    if (groups.length && groups.every((g) => found.includes(g)) && passes.every((l) => fs.existsSync(answerOf(l))) && !fs.existsSync(at(project, 'problems.json'))) {
       if (!fs.existsSync(path.join(work, 'joined.json'))) toCheck(project);
       const done = some(work, 'verdict');
       const open = some(work, 'check').filter((c) => !done.includes(c));
