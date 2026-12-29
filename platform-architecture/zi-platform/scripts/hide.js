@@ -17,11 +17,15 @@ const stands = (value) => { const v = value.slice(1, -1); return /^(string|numbe
 const urls = (line) => line.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@'"`]*):([^\s@'"`/]+)@/gi, (all, start, pass) => (/^(\$|\{|<|%)/.test(pass) ? all : `${start}:${MARK}@`));
 const quoted = (value) => (/^["'`]/.test(value) ? `${value[0]}${MARK}${value[0]}` : MARK);
 
+// Is this a value written out, and not a column, a reference or a call? In SQL only a text in '…' is one; in Terraform and
+// Prisma only a quoted text.
+const written = (file, value) => (/\.sql$/i.test(file) ? value.startsWith("'") : /\.(tf|prisma|rules)$/i.test(file) ? /^["']/.test(value) : /^["']/.test(value) || !value.includes('('));
+
 function inSettings(file, line) {
   let out = line.replace(/\b(PASSWORD|IDENTIFIED\s+BY)(\s+)('(?:[^']|'')*')/gi, (all, word, gap) => `${word}${gap}'${MARK}'`)
     .replace(/\bcrypt\(\s*'(?:[^']|'')*'/gi, `crypt('${MARK}'`);
   out = out.replace(/([\w.-]+)(["']?\s*(?:=|:)\s*)("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"',;#}\]]+)/g,
-    (all, key, between, value) => (SETTING_KEY.test(key) && !/^no_?passw/i.test(key) && !NOT_THE_SECRET.test(key) && !NOT_A_VALUE.test(value) && !value.includes(MARK) ? `${key}${between}${quoted(value)}` : all));
+    (all, key, between, value) => (written(file, value) && SETTING_KEY.test(key) && !/^no_?passw/i.test(key) && !NOT_THE_SECRET.test(key) && !NOT_A_VALUE.test(value) && !value.includes(MARK) ? `${key}${between}${quoted(value)}` : all));
   if (/(^|\/)Dockerfile/.test(file)) out = out.replace(/^(\s*(?:ENV|ARG)\s+)([\w.-]+)(\s+)([^\s=].*)$/, (all, start, key, gap, value) => (SETTING_KEY.test(key) && !NOT_THE_SECRET.test(key) && !NOT_A_VALUE.test(value) ? `${start}${key}${gap}${MARK}` : all));
   return out;
 }

@@ -47,6 +47,10 @@ test('a password is hidden in every usual way of writing it, and the line stays'
 test('what is not a password stays as it is', () => {
   const settings = 'PASSWORD_FILE: /run/secrets/db\nPOSTGRES_PASSWORD: ${DB_PASSWORD}\nTOKEN: ${{ secrets.NPM }}\n  id-token: write\n  secrets: inherit\nTOKEN_EXPIRY: 3600\nurl: postgres://u:${PASS}@db/x\npassword = var.db_password\n';
   assert.equal(hideSecrets('docker-compose.yml', settings, { settings: true }), settings);
+  const sql = 'UPDATE i SET "token" = i."token";\nSET "token" = replace(gen_random_uuid()::text, \'-\', \'\');\nUPDATE u SET password = old_password;\n';
+  assert.equal(hideSecrets('1.sql', sql, { settings: true }), sql);
+  assert.equal(hideSecrets('main.tf', 'password = aws_secret.db.value\n', { settings: true }), 'password = aws_secret.db.value\n');
+  assert.equal(hideSecrets('1.sql', "SET api_key = 'Tr0ub4dor';", { settings: true }), `SET api_key = '${MARK}';`);
   const code = "const token = 'USDC-mint';\ninput.type = 'password';\nconst secretKey = 'auth:secretKey';\nconst passwordLabel = 'Password';\nconst t = masked ? 'password' : 'text';\nDB_PASSWORD: 'string',\nAPI_KEY_PREFIX = 'umami_';\n'sendPasswordResetEmail': 'admin:users',\nai_api_key: '**********',\n";
   assert.equal(hideSecrets('a.js', code, { settings: false }), code);
 });
