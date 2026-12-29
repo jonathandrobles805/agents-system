@@ -9,6 +9,9 @@ import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
+import { checksNow } from './checks.js';
+import { hiddenFiles } from './code_copy.js';
+import { statuses } from './reading_plan.js';
 import { purposes, undescribed } from './purposes.js';
 import { findScreens } from './screens.js';
 import { check, read, TOPICS } from './interview.js';
@@ -26,6 +29,34 @@ const json = (project, name) => JSON.parse(fs.readFileSync(at(project, name), 'u
 const line = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').trim();
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const proof = (list) => (list ?? []).map((p) => (p.answer ? `${p.answer}: "${line(p.quote)}"` : `\`${p.file}:${p.line}\``)).join(', ');
+
+// What nobody looked at, said on the page itself: a page that is silent about it reads as if everything was checked.
+function notChecked(project, map, found) {
+  const state = [...statuses(project, map).values()];
+  const n = (s) => state.filter((x) => x.status === s).length;
+  const rest = [n('aside') ? `${count(n('aside'), 'code file')} set aside (tests, settings, made by a build)` : null, n('no sign') ? `${n('no sign')} showing no sign of risk` : null].filter(Boolean);
+  const out = [`The AI read ${count(found.read.length, 'file')} for problems. ${found.left_out.length ? `${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} not read, so there can be more problems.` : 'No file with a sign of risk was left out. There can still be problems it did not see.'}${rest.length ? ` Not read either: ${rest.join(', and ')}.` : ''}`];
+  const closed = new Map();
+  for (const c of found.could_not_read) closed.set(c.why, [...(closed.get(c.why) ?? []), c.file]);
+  for (const [why, files] of closed) out.push(`- ${count(files.length, 'file')} not opened, ${line(why)}: ${files.slice(0, 3).map((f) => `\`${f}\``).join(', ')}${files.length > 3 ? ' and more' : ''}`);
+  const hidden = hiddenFiles(project).length;
+  if (hidden) out.push(`- Passwords were hidden from the AI in ${count(hidden, 'file')}.`);
+  const checks = checksNow(project);
+  if (!checks) out.push('- **Unsafe packages: not checked.** The free tools did not run.');
+  else {
+    const serious = checks.packages.filter((p) => ['critical', 'high'].includes(p.level));
+    const direct = serious.filter((p) => p.use === 'used directly');
+    const skipped = checks.tools.filter((t) => t.state !== 'checked');
+    if (!skipped.some((t) => t.tool === 'OSV-Scanner')) out.push(`- **Unsafe packages:** ${checks.packages.length} with a known security problem, ${serious.length} serious, ${direct.length} of those used directly${direct.length ? `: ${direct.slice(0, 5).map((p) => `${line(p.name)} ${line(p.version)}`).join(', ')}` : ''}.`);
+    for (const t of skipped) out.push(`- ${line(t.tool)} (${line(t.what)}): ${line(t.state)}${t.why ? `. ${line(t.why)}` : ''}`);
+    if (checks.waiting) out.push(`- ${count(checks.waiting, 'report')} of the free tools still wait for the second check.`);
+  }
+  let nowhere = [];
+  try { nowhere = JSON.parse(fs.readFileSync(at(project, 'dashboard.json'), 'utf8')).links.nowhere; } catch { /* no dashboard yet */ }
+  if (nowhere.length) out.push(`- ${count(nowhere.length, 'import')} ${nowhere.length === 1 ? 'leads' : 'lead'} to files that are not in the project, such as \`${nowhere[0].to}\`.`);
+  out.push('- The app was not run. Problems of timing, and of outside services, can be missed by reading alone.');
+  return out;
+}
 
 export function make(project) {
   const d = read(project);
@@ -108,7 +139,8 @@ export function make(project) {
     ...(built ? [`## Biggest problems${found.problems.length > top.length ? ` (${top.length} of ${found.problems.length})` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${sure(p)}, \`${p.file}:${p.line}\`)${p.against ? `. You said: "${line(p.against[0].quote)}"` : ''}`) : ['None found in the files that were read.']), '', ...(found.problems.length > top.length ? ['## All problems, by name and file', '', 'What happens and why is in `initial-assessment.md`.', '', ...table, ''] : [])] : []),
     ...(settled.length ? ['## Where two sides disagreed', '', ...settled.map((c) => `- ${line(c.text)}: ${c.sides.map((s) => line(s.says).replace(/\.$/, '')).join(' / ')}. Settled by ${c.settled_by[0].answer ? 'you' : 'the code'}: ${proof([c.settled_by[0]])}`), ''] : []),
     `## Not known yet${questions.length > TOP + 1 ? ` (${TOP + 1} of ${questions.length}, the rest is in open-questions.md)` : ''}`, '', ...(questions.length ? questions.slice(0, TOP + 1).map((q) => `- ${q}`) : ['Nothing open.']), '',
-    ...(built ? ['## Not read', '', `The AI read ${count(found.read.length, 'file')} for problems. ${found.left_out.length ? `${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} not read, so there can be more problems.` : 'No file with a sign of risk was left out. There can still be problems it did not see.'}${found.could_not_read.length ? ` ${count(found.could_not_read.length, 'file')} could not be opened.` : ''}`, ''] : []),
+    ...(d.against_code?.length ? ['## Wishes that do not fit the code today', '', ...d.against_code.map((a) => `- **${line(a.wish)}:** ${line(a.says)} (${proof(a.proof)})`), ''] : []),
+    ...(built ? ['## Not checked', '', ...notChecked(project, map, found), ''] : []),
     '**Is this right? Say yes, or say what is wrong.** Nothing was changed or fixed.'].join('\n');
 
   for (const [file, text] of Object.entries(out)) if (text) fs.writeFileSync(at(project, file), `${text.trimEnd()}\n`); else fs.rmSync(at(project, file), { force: true });

@@ -85,7 +85,7 @@ export function next(data) {
 
 export function add(project, batch) {
   const data = read(project);
-  const extra = Object.keys(batch).filter((k) => !LISTS.includes(k) && !['topics', 'sorted', 'against_owner', 'same_problem'].includes(k));
+  const extra = Object.keys(batch).filter((k) => !LISTS.includes(k) && !['topics', 'sorted', 'against_owner', 'against_code', 'same_problem'].includes(k));
   if (extra.length) throw new Error(`Not understood: ${extra.join(', ')}. Use ${LISTS.join(', ')}, topics.`);
   const answers = batch.answers ?? [];
   if (new Set(answers.map((a) => same(a.question))).size > 3) throw new Error('More than three questions in one message. Ask at most three.');
@@ -113,7 +113,7 @@ export function add(project, batch) {
     const at = data[k].findIndex((y) => same(y.text) === same(x.text));
     if (at < 0) data[k].push(x); else data[k][at] = x;
   }
-  for (const k of ['against_owner', 'same_problem']) if (batch[k]) data[k] = batch[k];
+  for (const k of ['against_owner', 'against_code', 'same_problem']) if (batch[k]) data[k] = batch[k];
   if (typeof batch.sorted === 'boolean') data.sorted = batch.sorted;
   write(project, data);
   return data;
@@ -174,6 +174,11 @@ export function check(project) {
   for (const a of data.against_owner ?? []) {
     if (!ids.has(a.id)) problems.push(`against_owner: there is no problem ${a.id}.`);
     proven(`against_owner ${a.id}`, a.proof, ['owner']);
+  }
+  for (const a of data.against_code ?? []) {
+    if (!data.wishes.some((w) => same(w.text) === same(a.wish))) problems.push(`against_code: there is no wish "${a.wish}".`);
+    if (!a.says?.trim()) problems.push(`against_code "${a.wish}": say what does not fit.`);
+    proven(`against_code "${a.wish}"`, a.proof, ['code']);
   }
   for (const group of data.same_problem ?? []) if (!Array.isArray(group) || group.length < 2 || group.some((i) => !ids.has(i))) problems.push(`same_problem: ${JSON.stringify(group)} must be two or more ids from problems.json.`);
   const whole = fs.readFileSync(fileOf(project), 'utf8');
