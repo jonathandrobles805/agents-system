@@ -77,7 +77,10 @@ export function make(project) {
     '## What was not read', '', `Read by AI: ${count(found.read.length, 'file')}. ${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} left out, and ${count(found.no_sign, 'file')} showed no sign.`, '', ...found.left_out.map((f) => `- \`${f}\``)].join('\n')
     : ['# Problems', '', 'Nothing is built, so there is nothing to check yet. What could go wrong is in `open-questions.md`.'].join('\n');
 
-  const table = found.problems.length ? ['| # | Problem | Harm | How sure | File |', '|---|---|---|---|---|', ...found.problems.map((p, i) => `| ${i + 1} | ${line(p.title)} | ${p.harm} | ${p.sure} | \`${p.file}:${p.line}\` |`)] : [];
+  const sure = (p) => `${p.sure}${p.mark === 'not built yet' ? ', looks not built yet' : p.mark ? ', may not be a mistake' : ''}`;
+  const rows = (list, from) => ['| # | Problem | Harm | How sure | File |', '|---|---|---|---|---|', ...list.map((p, i) => `| ${from + i + 1} | ${line(p.title)} | ${p.harm} | ${sure(p)} | \`${p.file}:${p.line}\`${p.also?.length ? ` and ${p.also.length} more ${p.also.length === 1 ? 'place' : 'places'}` : ''} |`)];
+  const [product, helpers] = [found.problems.filter((p) => !p.helper), found.problems.filter((p) => p.helper)];
+  const table = found.problems.length ? [...(product.length ? rows(product, 0) : ['None in the product.']), ...(helpers.length ? ['', '### In helper scripts and tools, which no user of the product runs', '', ...rows(helpers, product.length)] : [])] : [];
   if (built && table.length) out['initial-assessment.md'] = out['initial-assessment.md'].replace('No fixes in this phase.\n', `No fixes in this phase.\n\n${table.join('\n')}\n`);
 
   // ---------- the one page ----------
@@ -93,7 +96,7 @@ export function make(project) {
   const TOP = 5;
   // Four at most that break the owner's words, so that other serious ones are still seen: seven in all, or five when none does.
   const broken = found.problems.filter((p) => p.against).slice(0, 4);
-  const top = [...broken, ...found.problems.filter((p) => !p.against)].slice(0, broken.length ? 7 : TOP);
+  const top = [...broken, ...found.problems.filter((p) => !p.against && !p.helper), ...found.problems.filter((p) => !p.against && p.helper)].slice(0, broken.length ? 7 : TOP);
   const questions = [...openTopics.map((t) => `${NAMES[t]}: ${line(d.topics[t].missing ?? 'not known')}`), ...openConflicts.map((c) => line(c.text)), ...d.guesses.map((g) => `Not proven: ${line(g.text)}`)];
   const settled = d.conflicts.filter((c) => c.status === 'settled');
   const partly = inv.sections.filter((s) => s.partly).map((s) => `${s.title}: ${s.partly}`);
@@ -102,7 +105,7 @@ export function make(project) {
     ...(built ? ['## What exists', '', `${things.join(', ')}.${made.length ? ` Seen in the code: ${[...new Set(made)].join(', ')}.` : ''}`, ...(partly.length ? ['', ...partly.map((p) => `- ${p}`)] : []), ''] : ['Nothing is built yet.', '']),
     ...(followed ? [`## One action, followed: ${line(followed.action)}`, '', ...followed.steps.map((s, i) => `${i + 1}. ${line(s.name)} (\`${s.file}:${s.line}\`)`), ...(followed.gaps?.length ? ['', `Not followed: ${followed.gaps.slice(0, 2).map((g) => line(g).replace(/\.$/, '')).join('; ')}`] : []), ''] : []),
     '## What you want', '', ...Object.keys(TOPICS).map((t) => `- **${NAMES[t]}:** ${line(d.topics[t].short)}`), ...(d.wishes.length ? [`- **Wishes, not decided:** ${d.wishes.map((w) => line(w.text)).join('; ')}`] : []), ...(d.products.length ? [`- **You like:** ${d.products.map((p) => line(p.name)).join(', ')}`] : []), '',
-    ...(built ? [`## Biggest problems${found.problems.length > top.length ? ` (${top.length} of ${found.problems.length})` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${p.sure}, \`${p.file}:${p.line}\`)${p.against ? `. You said: "${line(p.against[0].quote)}"` : ''}`) : ['None found in the files that were read.']), '', ...(found.problems.length > top.length ? ['## All problems, by name and file', '', 'What happens and why is in `initial-assessment.md`.', '', ...table, ''] : [])] : []),
+    ...(built ? [`## Biggest problems${found.problems.length > top.length ? ` (${top.length} of ${found.problems.length})` : ''}`, '', ...(top.length ? top.map((p, i) => `${i + 1}. **${line(p.title)}** (${p.harm} harm, ${sure(p)}, \`${p.file}:${p.line}\`)${p.against ? `. You said: "${line(p.against[0].quote)}"` : ''}`) : ['None found in the files that were read.']), '', ...(found.problems.length > top.length ? ['## All problems, by name and file', '', 'What happens and why is in `initial-assessment.md`.', '', ...table, ''] : [])] : []),
     ...(settled.length ? ['## Where two sides disagreed', '', ...settled.map((c) => `- ${line(c.text)}: ${c.sides.map((s) => line(s.says).replace(/\.$/, '')).join(' / ')}. Settled by ${c.settled_by[0].answer ? 'you' : 'the code'}: ${proof([c.settled_by[0]])}`), ''] : []),
     `## Not known yet${questions.length > TOP + 1 ? ` (${TOP + 1} of ${questions.length}, the rest is in open-questions.md)` : ''}`, '', ...(questions.length ? questions.slice(0, TOP + 1).map((q) => `- ${q}`) : ['Nothing open.']), '',
     ...(built ? ['## Not read', '', `The AI read ${count(found.read.length, 'file')} for problems. ${found.left_out.length ? `${count(found.left_out.length, 'file')} with a sign of risk ${found.left_out.length === 1 ? 'was' : 'were'} not read, so there can be more problems.` : 'No file with a sign of risk was left out. There can still be problems it did not see.'}${found.could_not_read.length ? ` ${count(found.could_not_read.length, 'file')} could not be opened.` : ''}`, ''] : []),

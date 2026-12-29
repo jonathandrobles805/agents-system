@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildMap } from './inspect_project.js';
+import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
@@ -125,9 +125,46 @@ export function toCheck(project) {
   }
   clear(dir, 'check');
   clear(dir, 'verdict');
-  for (let i = 0; i * 20 < all.length; i += 1) save(path.join(dir, `check-${i + 1}.json`), all.slice(i * 20, i * 20 + 20));
+  // Reports of one file stand together, so that one checker sees two reports of the same thing and can say so.
+  const byPlace = [...all].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  for (let i = 0; i * 20 < byPlace.length; i += 1) save(path.join(dir, `check-${i + 1}.json`), byPlace.slice(i * 20, i * 20 + 20));
   save(path.join(dir, 'joined.json'), { problems: all, notes });
   return { problems: all.length, parts: Math.ceil(all.length / 20), dropped: notes.filter((n) => n.dropped) };
+}
+
+const STAKES = ['money', 'data', 'access'];
+
+// Two reports of one mistake become one: what the checker named as the same, and reports on nearly one line that use
+// mostly the same words. The first stays, with the other places and the worse harm.
+const wordsOf = (t) => new Set(flat(t).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3 || /\d/.test(w)));
+const alike = (a, b) => {
+  const [x, y] = [wordsOf(a), wordsOf(b)];
+  // Three words in common at least: a short title says too little to join two reports by it.
+  const same = [...x].filter((w) => y.has(w)).length;
+  return same >= 3 && same >= 0.6 * Math.max(x.size, y.size);
+};
+function join(kept, verdicts) {
+  let n = 0;
+  for (let i = 0; i < kept.length; i += 1) {
+    const p = kept[i];
+    const named = String(verdicts.get(p.id)?.same_as ?? '');
+    const first = kept.find((x, k) => k !== i && (x.id === named ? String(verdicts.get(x.id)?.same_as ?? '') !== p.id || k < i : k < i && x.file === p.file && Math.abs(x.line - p.line) <= 3 && alike(x.title, p.title)));
+    if (!first) continue;
+    first.also = [...(first.also ?? []), `${p.file}:${p.line}`, ...(p.also ?? [])];
+    if (HARM.indexOf(p.harm) < HARM.indexOf(first.harm)) first.harm = p.harm;
+    first.about ??= p.about;
+    kept.splice(i, 1);
+    i -= 1;
+    n += 1;
+  }
+  return n;
+}
+
+// Scripts, tools and examples that no user of the product runs. When they are most of the code, they are the product.
+const HELPER = /(^|\/)(scripts?|tools?|docs?|\.github|\.githooks|bench(marks)?|examples?|playground|demo)\//;
+function helperFiles(map) {
+  const code = map.files.filter((f) => codeLanguage(f.path));
+  return code.filter((f) => HELPER.test(f.path)).length * 2 > code.length ? () => false : (file) => HELPER.test(file);
 }
 
 export function finish(project) {
@@ -139,22 +176,27 @@ export function finish(project) {
   const SURE = { confirmed: 'checked', partly: 'partly true', cannot_tell: 'not sure' };
   const kept = problems.filter((p) => verdicts.get(p.id).verdict !== 'wrong').map((p) => {
     const v = verdicts.get(p.id);
-    return { ...p, harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason };
+    return { ...p, harm: HARM.includes(v.harm) ? v.harm : v.harm === 'none' ? 'low' : p.harm, sure: SURE[v.verdict], checker_said: v.reason,
+      ...(STAKES.includes(v.about) ? { about: v.about } : {}), ...(v.mark === 'not built yet' || v.mark === 'not sure' ? { mark: v.mark } : {}) };
   });
+  const joinedIn = join(kept, verdicts);
   const old = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { read: [], refused: 0, problems: [] };
   const fresh = kept.length;
   kept.push(...old.problems);
   // A changed file that no reader could read keeps what was known about it.
   const unread = new Set(notes.filter((n) => n.not_read).map((n) => n.not_read));
   kept.push(...(old.held ?? []).filter((p) => unread.has(p.file)));
-  const order = (p) => HARM.indexOf(p.harm) * 3 + Object.values(SURE).indexOf(p.sure);
-  kept.sort((a, b) => order(a) - order(b));
   const list = json(path.join(dir, 'list.json'));
-  const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
   const map = buildMap(project);
+  const helper = helperFiles(map);
+  // The product first, then by harm; with the same harm, lost money, lost data and open doors come first.
+  const order = (p) => (helper(p.file) ? 100 : 0) + HARM.indexOf(p.harm) * 10 + (p.about ? 0 : 5) + Object.values(SURE).indexOf(p.sure);
+  kept.sort((a, b) => order(a) - order(b));
+  for (const p of kept) if (helper(p.file)) p.helper = true;
+  const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
   wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh + notes.filter((n) => n.dropped).length, problems: kept });
-  return { kept: fresh, refused: problems.length - fresh };
+  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, problems: kept });
+  return { kept: fresh, refused: problems.length - fresh - joinedIn, ...(joinedIn ? { joined: joinedIn } : {}) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
