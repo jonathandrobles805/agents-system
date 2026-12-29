@@ -118,7 +118,7 @@ test('the passes list what must agree, what saves in steps and what calls out; t
   const l = workLists(d, buildMap(d), takeInventory(d, buildMap(d)));
   assert.match(l.pairs.join('\n'), /API \/wallet\/send is declared at server\.js:1 and named at client\.js:1/);
   assert.match(l.pairs.join('\n'), /Setting PAY_KEY is read at client\.js:1 and set in none of \.env\.example/);
-  assert.match(l.pairs.join('\n'), /"canceled" \(server\.js:7\) and "cancelled" \(server\.js:8\)/);
+  assert.match(l.pairs.join('\n'), /"canceled" \(server\.js:6\) and "cancelled" \(server\.js:7\)/);
   assert.match(l.timing.join('\n'), /^server\.js: saves at line 2, 3/);
   assert.match(l.outside.join('\n'), /server\.js: calls out at line 4/);
 
