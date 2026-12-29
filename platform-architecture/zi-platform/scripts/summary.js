@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
+import { purposes, undescribed } from './purposes.js';
 import { findScreens } from './screens.js';
 import { check, read, TOPICS } from './interview.js';
 import { folderOf } from './store.js';
@@ -43,15 +44,23 @@ export function make(project) {
   const section = (id) => inv.sections.find((s) => s.id === id);
   const name = path.basename(path.resolve(project));
   // What the AI check found that the fixed rules did not.
-  const missed = (built && has(project, 'work/inventory-check.json') ? json(project, 'work/inventory-check.json').ways ?? [] : []).filter((w) => !w.complete && w.in_code > w.in_list);
-  const more = (id) => missed.filter((w) => w.section === id).reduce((n, w) => n + w.in_code - w.in_list, 0);
+  const missed = (built && has(project, 'work/inventory-check.json') ? json(project, 'work/inventory-check.json').ways ?? [] : [])
+    .map((w, i) => ({ ...w, listed: inv.added?.[i] ?? 0 })).filter((w) => !w.complete && w.in_code > w.in_list);
+  const short = (w) => Math.max(0, w.in_code - w.in_list - w.listed); // counted by the AI, and still not listed by name
+  const more = (id) => missed.filter((w) => w.section === id).reduce((n, w) => n + short(w), 0);
   const out = {};
+
+  const known = built ? purposes(project, map, inv, screens) : new Map();
+  const blank = built ? undescribed(map, known) : [];
+  const everyFile = built ? ['', '## Every file, and what it is for', '', `${map.files.length} files. ${known.size} have a line, ${map.files.length - known.size} have none.${blank.length ? ` ${blank.length} of those without a line are code.` : ''}`, '',
+    'A line said by the AI was not checked by a second AI. Tool folders and files that git ignores are in the dashboard.', '',
+    '| File | What it is for | Said by |', '|---|---|---|', ...map.files.map((f) => `| \`${f.path}\` | ${known.has(f.path) ? line(known.get(f.path).what).replaceAll('|', '/') : '**not described**'} | ${known.get(f.path)?.by ?? ''} |`)].join('\n') : '';
 
   out['current-system-inventory.md'] = built ? [`# What exists in ${name}`, '', 'From the code only. A name shows that something is there, not that it works.', '',
     ...inv.sections.flatMap((s) => [`## ${s.title}`, '', s.status === 'found' ? `${count(s.items.length, 'item')}${s.partly ? `, ${s.partly}` : ''}.` : s.status === 'could not read' ? `**Could not read:** ${s.why}.` : 'Not found.', '',
       ...(s.items.length ? ['| Name | First seen |', '|---|---|', ...s.items.map((i) => `| ${line(i.name)} | \`${i.file}:${i.line}\` |`), ''] : [])]),
-    ...(missed.length ? ['## What the rules missed, found by the AI check', '', ...missed.map((w) => `- ${w.section === 'apis' ? 'APIs' : 'Tables'}, about ${w.in_code - w.in_list}: ${line(w.how)}${w.example?.file ? ` (\`${w.example.file}:${w.example.line}\`)` : ''}`), ''] : []),
-    `## Screens`, '', screens.length ? '' : 'Not found.', ...(screens.length ? ['| Screen | Used | File |', '|---|---|---|', ...screens.map((s) => `| ${line(s.name)} | ${s.status} | \`${s.file}:${s.line}\` |`)] : [])].join('\n') : null;
+    ...(missed.length ? ['## What the rules missed, found by the AI check', '', ...missed.map((w) => `- ${w.section === 'apis' ? 'APIs' : 'Tables'}: ${line(w.how)}. ${w.listed} listed above by name${short(w) ? `, about ${short(w)} more not listed` : ''}${w.example?.file ? ` (\`${w.example.file}:${w.example.line}\`)` : ''}`), ''] : []),
+    `## Screens`, '', screens.length ? '' : 'Not found.', ...(screens.length ? ['| Screen | Used | File |', '|---|---|---|', ...screens.map((s) => `| ${line(s.name)} | ${s.status} | \`${s.file}:${s.line}\` |`)] : []), everyFile].join('\n') : null;
 
   const topic = (t) => { const v = d.topics[t]; return `${line(v.short)}${v.status === 'partly' ? ` **Not known:** ${line(v.missing)}.` : v.status === 'unknown' ? ' **Not known yet.**' : ''}`; };
   out['project-overview.md'] = [`# What the owner wants for ${name}`, '', '| Topic | Answer | In whose words |', '|---|---|---|', ...Object.keys(TOPICS).map((t) => `| ${NAMES[t]} | ${topic(t)} | ${proof(d.topics[t].proof)} |`), '',

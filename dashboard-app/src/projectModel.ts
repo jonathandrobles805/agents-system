@@ -2,7 +2,7 @@
 export interface PPart { dir: string; name: string; type: string; owner: string | null }
 export interface PFile {
   path: string; part: number; role: 'code' | 'test' | 'settings' | 'document' | 'other' | 'outside' | 'closed'; lines: number; owner: string | null;
-  uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string;
+  uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string; what?: string; what_by?: 'AI' | 'script';
 }
 export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string; by?: string }
 /** What the free tools found (checks.js). A place in the code is a problem only after the second AI looked at it. */

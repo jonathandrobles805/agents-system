@@ -12,9 +12,12 @@ Write JSON:
 
 ```json
 { "ways": [{ "section": "apis | tables", "how": "short: how they are written", "example": { "file": "src/a.ts", "line": 12, "quote": "copied from that line" },
-  "in_code": 739, "in_list": 411, "search": "the search that finds them", "complete": false }],
+  "in_code": 739, "in_list": 411, "search": "the search that finds them", "complete": false,
+    "pattern": "defineRoute\\(\\s*['\"]([^'\"]+)", "files": "^src/server/" }],
   "not_real": [{ "section": "apis", "files": "playground/**", "count": 6, "why": "..." }],
   "could_not_tell": ["..."] }
 ```
+
+For a way that is not complete, give `pattern` and `files`: the script lists every one with them. `pattern` is a JavaScript regular expression that is matched against one line at a time, and its first group is the name. `files` is a regular expression on the path. Try the pattern with your search: it must find what you counted.
 
 Every way is listed, also the complete ones. A number you did not get from a search does not go in.

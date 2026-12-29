@@ -12,6 +12,7 @@ import { readingList, shareOut } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { statuses, wasRead } from './reading_plan.js';
 import { folderOf } from './store.js';
+import { keepPurposes } from './purposes.js';
 import { MARK } from './hide.js';
 
 const HARM = ['high', 'medium', 'low'];
@@ -113,6 +114,7 @@ export function toCheck(project) {
     if (!fs.existsSync(file)) throw new Error(`found-${n}.json is missing: reader ${n} has not finished.`);
     const r = json(file);
     const got = new Set(r.read);
+    keepPurposes(project, r.about);
     for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f)) notes.push({ not_read: f });
     for (const found of r.problems) {
       const { p, wrong } = rightLine(project, found, cache, guard);

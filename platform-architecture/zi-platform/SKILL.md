@@ -55,6 +55,7 @@ In the results folder: `summary.md` (the page), `picture.html`, `catalog-info.ya
 | [agents/file-scorer.md](agents/file-scorer.md) | Scores the files from 1 to 5, so the riskiest are read first |
 | [agents/problem-finder.md](agents/problem-finder.md) | Reads one group of files for big problems |
 | [agents/problem-checker.md](agents/problem-checker.md) | Tries to prove each problem wrong |
+| [agents/file-describer.md](agents/file-describer.md) | Writes one line for each code file that has none, after the owner's yes |
 
 Run the scripts; do not read them unless one fails in a way its message does not explain.
 

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { codeLanguage } from './inspect_project.js';
 import { lineOf, readable } from './links.js';
 import { TEST } from './screens.js';
+import { folderOf } from './store.js';
 
 const { posix } = path;
 
@@ -66,7 +67,7 @@ const ONLY_A_LINK = /^(docs?|help|support|blog|developers?|learn|www)\.|^(github
 
 export const kindOf = (name) => Object.keys(PACKAGES).find((k) => PACKAGES[k].test(name));
 
-export function takeInventory(project, map) {
+export function takeInventory(project, map, { checked = true } = {}) {
   const found = new Map(SECTIONS.map(([id]) => [id, new Map()]));
   const signs = new Map(); // section -> why there should be something, for "could not read"
   // Two APIs with one name in two files are two APIs; everything else is counted once, with the number of places.
@@ -389,6 +390,8 @@ export function takeInventory(project, map) {
     if (n >= 20 && n >= all.length * 0.1) for (const [id] of SECTIONS) if (id !== 'hosting' && id !== 'commands') sign(id, `${n} ${language} files, a language it has no rules for`);
   }
 
+  const added = checked ? addChecked(project, live, found, add) : [];
+
   const sections = SECTIONS.map(([id, title]) => {
     const items = [...found.get(id).values()].sort((a, b) => (id === 'addresses' ? (a.how ? 1 : 0) - (b.how ? 1 : 0) : (a.own ? 1 : 0) - (b.own ? 1 : 0)) || b.places - a.places || a.name.localeCompare(b.name));
     const why = items.length ? null : signs.get(id) ?? null;
@@ -397,5 +400,30 @@ export function takeInventory(project, map) {
     return { id, title, status: items.length ? 'found' : why ? 'could not read' : 'not found', why, partly, items };
   });
   const unexplained = [...strange.values(), ...endings.values()].sort((a, b) => (a.what === b.what ? b.files - a.files || a.name.localeCompare(b.name) : a.what === 'package' ? -1 : 1));
-  return { sections, unexplained };
+  return { sections, unexplained, added };
+}
+
+// The AI check names each way of writing that the fixed rules miss, with a pattern for it. The script runs the pattern, so
+// that every one is listed by name, file and line, and the AI's own count is never taken for the list.
+function addChecked(project, files, found, add) {
+  let ways;
+  try { ways = JSON.parse(fs.readFileSync(path.join(folderOf(project), 'work', 'inventory-check.json'), 'utf8')).ways ?? []; } catch { return []; }
+  const added = [];
+  for (const [i, w] of ways.entries()) {
+    if (w.complete || !/^(apis|tables)$/.test(w.section) || !w.pattern) continue;
+    let pattern;
+    let where;
+    try { pattern = new RegExp(w.pattern, 'g'); where = new RegExp(w.files || '.'); } catch { continue; }
+    const list = found.get(w.section);
+    const taken = new Set([...list.values()].map((x) => `${x.file}:${x.line}`));
+    let n = 0;
+    for (const f of files.filter((x) => where.test(x.path))) {
+      f.code.split('\n').forEach((text, at) => {
+        if (text.length > 2000 || taken.has(`${f.path}:${at + 1}`)) return;
+        for (const m of text.matchAll(pattern)) if (m[1]) { add(w.section, m[1], f.path, at + 1, { how: `found by the AI check: ${w.how}` }); n += 1; }
+      });
+    }
+    added[i] = n;
+  }
+  return added;
 }

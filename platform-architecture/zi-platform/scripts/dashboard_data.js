@@ -1,5 +1,6 @@
 // What the dashboard's Project tab shows: one file, dashboard.json in the results folder. Everything in it is read from the
 // code by scripts, or is a result that was already saved. No AI writes it.
+import { purposes } from './purposes.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -155,12 +156,14 @@ export function dashboardData(project, map, inventory, screens) {
   const status = new Map(screens.map((s) => [s.file, s.status]));
   const problems = json(path.join(dir, 'problems.json'));
   const reading = statuses(project, map);
+  const known = purposes(project, map, inventory, screens);
   const rows = map.files.map((f) => {
     const by = [...(users.get(f.path) ?? [])];
     return {
       path: f.path, part: partAt.get(home(f.path)) ?? -1, role: roleOf(f.path), lines: f.lines ?? 0, owner: owner(f.path),
       uses: [...new Set((f.imports ?? []).map((i) => i.resolved).filter((r) => r && r !== f.path && index.has(r)).map((r) => index.get(r)))],
       tests: by.filter((b) => TEST.test(b)).length,
+      ...(known.has(f.path) ? { what: known.get(f.path).what, what_by: known.get(f.path).by } : {}),
       ...(status.has(f.path) ? { screen: status.get(f.path) } : {}), ...(f.not_read ? { closed: f.not_read } : {}),
       ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };

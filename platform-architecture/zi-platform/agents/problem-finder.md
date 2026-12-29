@@ -24,6 +24,7 @@ A JSON file:
 
 ```json
 { "read": ["every file you read completely"], "not_read": [{ "file": "...", "why": "..." }],
+  "about": { "src/orders.ts": "one plain sentence: what this file is for in the product" },
   "problems": [{ "title": "short, plain words", "file": "src/orders.ts", "line": 42, "quote": "copied exactly from that line",
     "what_happens": "who does what, and what goes wrong, step by step", "cause": "why the code allows it",
     "harm": "high | medium | low", "sure": "proven | likely", "checked": "what else you looked at" }] }
@@ -31,4 +32,5 @@ A JSON file:
 
 - `proven`: you followed every step in the code. `likely`: one step depends on something you could not see; say which.
 - One item for each cause. The most harmful first. No fixes.
+- `about`: a line for every file you read, at most 160 characters, in words a person who does not program understands.
 - An empty list is a good answer when there is nothing. Never fill it up.

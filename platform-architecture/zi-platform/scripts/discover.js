@@ -2,6 +2,7 @@
 //   node discover.js PROJECT                                   go on
 //   node discover.js PROJECT --start existing --said "WORDS"   something is built, and the owner said yes to AI reading the code
 //   node discover.js PROJECT --start idea                      nothing is built
+//   node discover.js PROJECT --describe --said "WORDS"         one line for every code file that has none
 //   node discover.js PROJECT --more                            read the files that were left out, and add what is found
 //   node discover.js PROJECT --again                           look at the code again; answers and owners stay
 import fs from 'node:fs';
@@ -9,16 +10,17 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFolder, hiddenFiles, makeCopy } from './code_copy.js';
-import { choices, choose, chosen, count, makePlan, million, openFiles, takeScores } from './reading_plan.js';
+import { choices, choose, chosen, count, makePlan, million, openFiles, statuses, takeScores } from './reading_plan.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
+import { keepPurposes, purposes, undescribed } from './purposes.js';
 import { findScreens } from './screens.js';
 import { branchOf, drawPage } from './picture.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
-import { countAgain, finish, prepareFiles, readNothing, toCheck } from './problems.js';
+import { countAgain, finish, PER_READER, prepareFiles, readNothing, toCheck } from './problems.js';
 import { make, status } from './summary.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
 import { folderOf, home, makeFolder, moveIn } from './store.js';
@@ -55,12 +57,30 @@ function look(project) {
   const list = makePlan(project, map, inventory);
   const listed = at(project, 'work', 'inventory-list.json');
   const before = fs.existsSync(listed) ? fs.readFileSync(listed, 'utf8') : null;
-  save(listed, inventory.sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
+  save(listed, takeInventory(project, map, { checked: false }).sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
   if (fs.readFileSync(listed, 'utf8') !== before) fs.rmSync(at(project, 'work', 'inventory-check.json'), { force: true });
   if (list.small) read0(project, openFiles(project, map));
   const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
   save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
   return list;
+}
+
+// One line for every code file that has none yet, by agents that only describe. It costs, so the owner asks for it.
+function describeFiles(project, said) {
+  if (!said?.trim()) throw new Error('Describing files sends them to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
+  const map = buildMap(project);
+  const known = purposes(project, map, takeInventory(project, map), findScreens(project, map).screens);
+  const state = statuses(project, map);
+  // A file that is not sent for reading (a hidden password that cannot be hidden, rows of real people) is not sent here either.
+  const open = map.files.filter((x) => codeLanguage(x.path) && !x.not_read && known.get(x.path)?.by !== 'AI' && state.get(x.path)?.status !== 'closed' && !/stored data/.test(state.get(x.path)?.why ?? '')).map((x) => x.path);
+  const dir = at(project, 'work');
+  for (const f of fs.readdirSync(dir).filter((x) => /^(describe|about)-\d+\./.test(x))) fs.rmSync(path.join(dir, f));
+  let group = [];
+  let used = 0;
+  let n = 0;
+  const flush = () => { if (group.length) { n += 1; fs.writeFileSync(path.join(dir, `describe-${n}.txt`), `${group.join('\n')}\n`); group = []; used = 0; } };
+  for (const f of open) { const size = fs.statSync(path.join(project, f)).size; if (used + size > PER_READER) flush(); group.push(f); used += size; }
+  flush();
 }
 
 const read0 = (project, files, options) => (files.length ? prepareFiles(project, files, options) : readNothing(project));
@@ -211,6 +231,11 @@ export function go(project, { again = false, more = false } = {}) {
       for (const n of open) task(`Second check ${n}`, 'problem-checker.md', `the reports ${path.join(work, `check-${n}.json`)}`, path.join(work, `verdict-${n}.json`));
       if (!open.length) { const r = finish(project); say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.${chosen(project)?.choice === 'second' ? ` These ${r.kept} are new, from the second look. Tell the owner this number: when it is small, another look is hardly worth its cost.` : ''}`); }
     }
+    for (const n of some(work, 'describe')) {
+      const g = `describe-${n}.txt`;
+      const answer = path.join(work, `about-${n}.json`);
+      if (fs.existsSync(answer)) { keepPurposes(project, json(answer).about); fs.rmSync(path.join(work, g)); fs.rmSync(answer); } else task(`Describer ${n}`, 'file-describer.md', `the files ${path.join(work, g)}`, answer);
+    }
     waiting = agents.length;
     if (waiting) {
       const c = makeCopy(project);
@@ -231,6 +256,8 @@ export function go(project, { again = false, more = false } = {}) {
     else if (!ready()) say('LINKS: read from the import lines only, without SCIP. Say that links behind an index file can be missing, and that SCIP can still be installed.');
     if (links.nowhere.length) say(`NOWHERE: ${links.nowhere.length} imports lead to files that are not in the project. They can be parts not moved here yet, files made by a build, or mistakes. Tell the owner how many and the main ones: ${links.nowhere.slice(0, 8).map((n) => `${n.to} (${n.file}:${n.line})`).join('; ')}`);
     if (Object.keys(links.unread).length) say(`LINKS NOT READ for: ${Object.entries(links.unread).map(([k, n]) => `${k} (${n} files)`).join(', ')}. The dashboard shows these files without arrows; say so.`);
+    const blank = undescribed(map, purposes(project, map, takeInventory(project, map), findScreens(project, map).screens));
+    if (blank.length && fs.existsSync(at(project, 'problems.json')) && !some(work, 'describe').length) say(`NO DESCRIPTION: ${blank.length} code files have no line saying what they are for. Tell the owner the number and ask if the AI may read them for that. After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --describe --said "THEIR WORDS"`);
     const large = map.files.filter((f) => /larger than/.test(f.not_read ?? '') && codeLanguage(f.path));
     if (large.length) say(`TOO LARGE: ${large.length} code files are over 1 MB and were not read by anyone. Tell the owner, by name: ${large.slice(0, 20).map((f) => f.path).join(', ')}${large.length > 20 ? ` and ${large.length - 20} more` : ''}`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);
@@ -276,6 +303,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       if (option('start') === 'existing' && !option('said')?.trim()) throw new Error('AI reading sends files to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
       start(project, option('start'), option('said'));
     }
+    if (rest.includes('--describe')) describeFiles(project, option('said'));
     if (rest.includes('--read')) readMore(project, option('read'), option('said'));
     console.log(go(project, { again: rest.includes('--again'), more: rest.includes('--more') }).join('\n').trim());
   } catch (error) { console.error(error.constructor === Error ? error.message : `A mistake in this skill, not in the project: ${error.stack.split('\n').slice(0, 3).join(' ')}`); process.exitCode = 1; }
