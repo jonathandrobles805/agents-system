@@ -60,7 +60,7 @@ agents-system/
   install.sh                   copies/symlinks kit/ into ~/.claude/, idempotent
   kit/
     agents/                    researcher, planner, spec-critic, implementer, reviewer, retro
-    skills/                    one folder per skill, zi-<old command name> (23, decision 0017); domains/ and workflows/ reserved
+    skills/                    one folder per skill, zi-<old command name> (23, decision 0017), plus zi-research-lite; domains/ and workflows/ reserved
     templates/                 research, spec, review, lesson, progress, roadmap, decision, index, claude-md, architecture, design
     scripts/                   validate-docs, citation-check, read-log, guard-edit, post-edit-check, scope-diff, test-count, dep-diff, claude-md-cap, guards-present, kit-status, event-log
     hooks/                     settings fragments per event, assembled by /bootstrap

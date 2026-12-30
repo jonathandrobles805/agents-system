@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""zi-research-lite check-answer: check the shape and the evidence of the reviewer's answer. No AI.
+
+  check-answer --hook              Stop hook of the reviewer agent; reads the hook's JSON on stdin
+  check-answer --result SESSION [--project DIR]    prints OK, PROBLEM: ... or NOT RUN for the last answer of this session
+
+It proves that cited files, lines and web quotes exist. It cannot prove that they support the claim.
+A bad answer is sent back once to be fixed, then once more to be marked partial, and then let through as a PROBLEM,
+so the reviewer can never be stuck in a loop."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_ld = importlib.machinery.SourceFileLoader("web_proof", str(Path(__file__).resolve().parent / "web-proof"))
+W = importlib.util.module_from_spec(importlib.util.spec_from_loader(_ld.name, _ld))
+_ld.exec_module(W)
+
+FOUND_BY = re.compile(r"Found by: A \d+, B \d+, both \d+, review \d+")
+EXT = (r"(?:[cm]?[jt]sx?|json|mdx?|rs|py|go|java|kts?|swift|sol|rb|php|cs|c|h|cc|cpp|hpp|toml|ya?ml|txt|sql|proto|"
+       r"html?|s?css|vue|svelte|sh|graphql|xml|gradle|lock|dart|ex|exs|scala|tf|prisma)")
+CITE = re.compile(r"([\w@.+\-\[\]()$/]*[\w\])]\." + EXT + r"):(\d+)(?:\s?[-\u2013]\s?(\d+))?", re.I)
+SKIP_DIRS = {".git", "node_modules", "research-workspace", ".next", ".turbo", ".cache", "__pycache__", ".venv"}
+QUOTE_MIN, GAPS_MAX, FILES_MAX = 12, 2, 300000
+
+
+def squash(s):
+    s = W.normalize_text(s).replace("\u00ad", "").replace("\u200b", "").replace("`", "").replace("*", "")
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def section(text, name):
+    m = re.search(r"^## %s[ \t]*\n(.*?)(?=^## |^Found by:|\Z)" % re.escape(name), text, re.M | re.S)
+    return m.group(1).strip() if m else None
+
+
+class Files:
+    """Finds a cited file inside the project, also when only the end of its path is given."""
+
+    def __init__(self, root):
+        self.root, self.index, self.packages = Path(root).resolve(), None, []
+
+    def _lines(self, p):
+        try:
+            p.resolve().relative_to(self.root)
+            with open(p, "rb") as f:
+                return sum(1 for _ in f)
+        except (OSError, ValueError):
+            return None
+
+    def _walk(self):
+        self.index, seen = {}, 0
+        for base, dirs, names in os.walk(self.root):
+            if "node_modules" in dirs:
+                self.packages.append(Path(base))
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for n in names:
+                self.index.setdefault(n, []).append(Path(base) / n)
+            seen += len(names)
+            if seen > FILES_MAX:
+                break
+
+    def longest(self, name):
+        """Line count of the longest file that matches this path, or None."""
+        tries = [name]
+        while tries[-1][:1] in ("(", "["):
+            tries.append(tries[-1][1:])
+        best = None
+        for t in tries:
+            t = t[2:] if t.startswith("./") else t
+            if not t or ".." in Path(t).parts:
+                continue
+            found = [self.root / t]
+            if self._lines(found[0]) is None:
+                if self.index is None:
+                    self._walk()
+                found = [p for p in self.index.get(Path(t).name, []) if ("/" + p.as_posix()).endswith("/" + t)]
+                found += [b / t for b in self.packages] + [b / "node_modules" / t for b in self.packages]
+            for p in found:
+                n = self._lines(p)
+                if n is not None:
+                    best = max(n, best or 0)
+        return best
+
+
+def check_gaps(text):
+    rows = [ln.strip() for ln in text.strip().split("\n")[1:] if ln.strip()]
+    if not 1 <= len(rows) <= GAPS_MAX:
+        return ["GAPS needs 1 or %d lines and nothing else" % GAPS_MAX]
+    bad = []
+    for r in rows:
+        parts = [p.strip() for p in r[2:].split("|")] if r.startswith("- ") else []
+        if len(parts) != 3 or not all(parts):
+            bad.append("write each gap as: - fact | search words | terms")
+            continue
+        terms = [t.strip() for t in parts[2].split(",")]
+        if len(terms) > 3 or any(not 2 <= len(t) <= W.TERM_MAX for t in terms):
+            bad.append("give 1-3 terms of 2-%d characters, separated by commas" % W.TERM_MAX)
+        # the reviewer has read web pages, so it may not choose a link or put code in a search
+        if len(parts[1]) > 120 or re.search(r"://|www\.|[`$\"\\{}<>;=]|\S/\S+/|\." + EXT + r"\b(?::\d|/)", parts[1], re.I):
+            bad.append("search words must be plain public words: no links, paths or code")
+    return bad
+
+
+def check_answer(text, root, pages):
+    bad = []
+    lines = text.strip().split("\n")
+    status = lines[0].rstrip()
+    if status not in ("STATUS: reviewed", "STATUS: partial"):
+        bad.append("the first line must be exactly 'STATUS: reviewed' or 'STATUS: partial'")
+    if not FOUND_BY.fullmatch(lines[-1].strip()):
+        bad.append("the last line must be 'Found by: A n, B n, both n, review n', with nothing after it")
+    if not section(text, "Answer"):
+        bad.append("the '## Answer' section is missing or empty")
+    opened = section(text, "Open points")
+    if not opened:
+        bad.append("the '## Open points' section is missing or empty; write 'none' if there are none")
+    else:
+        none = re.fullmatch(r"[-* ]*none\.?", opened, re.I) is not None
+        if status == "STATUS: reviewed" and not none:
+            bad.append("there are open points, so the first line must be 'STATUS: partial'")
+        if status == "STATUS: partial" and none:
+            bad.append("STATUS is partial, so say under '## Open points' what is open")
+    files, seen = Files(root), set()
+    for m in CITE.finditer(re.sub(r"https?://\S+", " ", text)):
+        name, first, last = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+        if (name, first, last) in seen:
+            continue
+        seen.add((name, first, last))
+        n = files.longest(name)
+        if n is None:
+            bad.append("cited file not found: %s (give its path from the project folder)" % name)
+        elif not 1 <= first <= last <= n:
+            bad.append("%s has %d lines, so %s does not exist" % (name, n, m.group(0)[len(name) + 1:]))
+    saved = [squash(p) for p in pages]
+    for item in re.split(r"\n(?=[ \t]*[-*] )|\n\s*\n", section(text, "Proof") or ""):
+        if not re.search(r"https?://(?!localhost|127\.)", item):
+            continue
+        plain = W.normalize_text(item)
+        parts = re.findall(r'"([^"]{%d,})"' % QUOTE_MIN, plain)
+        whole = plain[plain.find('"') + 1:plain.rfind('"')] if plain.count('"') >= 2 else ""
+        if not parts and len(whole) < QUOTE_MIN:
+            bad.append("a web link under Proof has no quote from its saved passage: %s" % squash(item)[:80])
+        elif not (quoted(whole, saved) or (parts and all(quoted(q, saved) for q in parts))):
+            bad.append("this web quote is not in a saved passage: \"%s\"" % squash(parts[0] if parts else whole)[:80])
+    return bad
+
+
+def quoted(q, saved):
+    bits = [squash(b) for b in re.split(r"\[?(?:\.\.\.|\u2026)\]?", q)]
+    bits = [b.rstrip(" .,;:") for b in bits if len(b.rstrip(" .,;:")) > 3]
+    return bool(bits) and any(all(b in s for b in bits) for s in saved)
+
+
+def load(s):
+    try:
+        return json.loads((s / "check.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save(s, state):
+    tmp = s / "check.json.tmp"
+    tmp.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(tmp, s / "check.json")
+
+
+def saved_pages(s, d):
+    out = []
+    for slot in sorted(s.glob("page-*")):
+        name = slot.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"W-[0-9a-f]+\.txt", name) and (d / name).is_file():
+            out.append((d / name).read_text(encoding="utf-8"))
+    return out
+
+
+def hook(raw):
+    """(exit code, message for the reviewer). Exit code 2 sends it back to work."""
+    data = json.loads(raw)
+    root, d = W.workspace()
+    s = W.run_dir(data.get("session_id"), d)
+    if s is None:
+        return 0, ""
+    s.mkdir(exist_ok=True)
+    state = load(s)
+    text = (data.get("last_assistant_message") or "").strip()
+    try:
+        gaps = text.split("\n")[0].strip() == "GAPS"
+        if gaps and state.get("gaps"):
+            bad = ["the one gap round is used; write the final answer, and list what is unproven under Open points"]
+        else:
+            bad = check_gaps(text) if gaps else check_answer(text, root, saved_pages(s, d))
+    except Exception as e:   # a bug here must never trap the reviewer or pass as checked
+        save(s, dict(state, result="PROBLEM: the check itself failed (%s)" % type(e).__name__))
+        return 0, ""
+    if not bad:
+        if gaps:
+            save(s, {"gaps": True, "sent_back": 0, "result": "PROBLEM: the gap round has no final answer yet"})
+        else:
+            (s / "answer.md").write_text(text + "\n", encoding="utf-8")   # the exact checked text, for other tools
+            save(s, dict(state, result="OK"))
+        return 0, ""
+    bad = list(dict.fromkeys(bad))
+    sent = state.get("sent_back", 0)
+    save(s, dict(state, sent_back=sent + 1, result="PROBLEM: " + "; ".join(bad)[:600]))
+    listed = "\n".join("- " + b for b in bad[:12])
+    if sent == 0:
+        return 2, "The answer check failed. Fix only this, then reply with the whole answer again:\n" + listed
+    if sent == 1:
+        return 2, ("Still wrong:\n%s\nLast try: reply with the whole answer, first line 'STATUS: partial', remove or correct "
+                   "these, and say under Open points what is not proven." % listed)
+    return 0, ""
+
+
+def result(session):
+    _root, d = W.workspace()
+    s = W.run_dir(session, d)
+    return (load(s).get("result") if s else None) or "NOT RUN: the answer was not checked by the script"
+
+
+def main(argv):
+    if argv == ["--hook"]:
+        code, msg = hook(sys.stdin.read())
+        if msg:
+            print(msg, file=sys.stderr)
+        return code
+    if len(argv) in (2, 4) and argv[0] == "--result" and argv[2:3] in ([], ["--project"]):
+        W.use_project(argv[3] if len(argv) == 4 else None)
+        print(result(argv[1]))
+        return 0
+    print("use --hook or --result SESSION", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

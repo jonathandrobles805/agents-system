@@ -543,8 +543,14 @@ export function buildManifest(kitDirIn) {
 
   // hooks: agent front matter and the project settings fragment
   const hookEdge = (from, filePath, h) => {
-    const t = hookTarget(h.command);
     const evidence = { file: filePath, line: h.line };
+    // a skill's own Python script is part of that skill, not a kit component: it only has to exist
+    const own = /^python3 "\$HOME\/\.claude\/kit\/(skills\/[a-z-]+\/scripts\/[a-z-]+)" --hook$/.exec(h.command);
+    if (own) {
+      if (!K.isFile(path.join(kitDir, own[1]))) g.problem('dangling-reference', 'error', from, `${filePath}:${h.line} hook runs ${own[1]}, which does not exist`, evidence);
+      return;
+    }
+    const t = hookTarget(h.command);
     const extra = { event: h.event, ...(h.matcher ? { matcher: h.matcher } : {}), ...(h.timeout ? { timeout: h.timeout } : {}), ...(t && t.args ? { args: t.args } : {}) };
     if (!t) return g.problem('dangling-reference', 'error', from, `${filePath}:${h.line} hook command does not run a kit script: ${h.command}`, evidence);
     const target = g.scriptByFile.get(t.file);

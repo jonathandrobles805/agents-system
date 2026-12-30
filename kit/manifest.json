@@ -17,6 +17,7 @@
     "skill:zi-new-skill": { "purpose": "Starts kit-level skill development: gap, research, skill-smith draft, review, eval, approval, release.", "writes": "the goal file header fields; everything else is /zi-start and /zi-run" },
     "skill:zi-start": { "purpose": "Agrees the end goal with the human, then writes the goal file and roadmap row and hands off to /zi-run." },
     "skill:zi-research": { "purpose": "Runs one researcher per question, reusing indexed research when it is still current." },
+    "skill:zi-research-lite": { "purpose": "Answers one expensive bug or feature question in the chat: two low-cost investigators, proof for web facts, one stronger reviewer." },
     "skill:zi-plan": { "purpose": "Turns research into a validated spec through planner, spec-critic and the unknown-question budget." },
     "skill:zi-implement": { "purpose": "Builds an approved spec in its own worktree with the tester and implementer under lane hooks." },
     "skill:zi-review": { "purpose": "Runs the fresh-context reviewer (and a second one on high-risk specs) and posts the fail list." },
@@ -27,6 +28,9 @@
     "skill:zi-dashboard": { "purpose": "Starts the live dashboard for this project or all registered projects." },
 
     "agent:researcher": { "purpose": "Answers one research question and writes one tagged research file.", "writes": "docs/research/<slug>.md and its index row" },
+    "agent:zi-research-lite-researcher": { "purpose": "Investigates one question for /zi-research-lite and drafts the cause, the fix and every place affected.", "writes": "nothing; returns a draft" },
+    "agent:zi-research-lite-second-look": { "purpose": "Gives /zi-research-lite an independent second view: other designs and what could go wrong.", "writes": "nothing; returns a draft" },
+    "agent:zi-research-lite-reviewer": { "purpose": "Tests both /zi-research-lite drafts against the code, corrects them and writes the one answer.", "writes": "nothing; returns the answer" },
     "agent:planner": { "purpose": "Turns research into an implementable spec with a file allow-list and a test for each done-criterion.", "writes": "the spec only" },
     "agent:spec-critic": { "purpose": "Reads a spec with fresh eyes and lists gaps and understated risks; never approves or rewrites.", "writes": "a Critique section in the spec" },
     "agent:tester": { "purpose": "Writes failing tests for every done-criterion before any implementation exists.", "writes": "test files only" },

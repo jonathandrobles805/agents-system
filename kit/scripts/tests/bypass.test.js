@@ -397,7 +397,7 @@ test('guard-read: Grep is refused what Read is refused [Step 5 part 2]', (t) => 
 test('every agent carries Grep and Glob [invariant]', () => {
   const dir = path.join(KIT, 'agents');
   const agents = fs.readdirSync(dir).filter((n) => n.endsWith('.md'));
-  assert.equal(agents.length, 8);
+  assert.equal(agents.length, 11);
   for (const a of agents) {
     const tools = /^tools:\s*(.+)$/m.exec(read(dir, a))?.[1] ?? '';
     assert.match(tools, /\bGrep\b/, `${a} carries Grep, so the Grep case above reaches every agent`);

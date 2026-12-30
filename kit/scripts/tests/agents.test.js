@@ -16,7 +16,9 @@ const AGENTS = fs
 const stem = (p) => path.basename(p, '.md');
 const read = (p) => fs.readFileSync(p, 'utf8');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const EXPECTED = new Set(['researcher', 'planner', 'spec-critic', 'tester', 'implementer', 'reviewer', 'retro', 'debugger']);
+const EXPECTED = new Set(['researcher', 'planner', 'spec-critic', 'tester', 'implementer', 'reviewer', 'retro', 'debugger',
+  // the three agents of /zi-research-lite
+  'zi-research-lite-researcher', 'zi-research-lite-second-look', 'zi-research-lite-reviewer']);
 
 function frontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -46,9 +48,12 @@ test('hook commands reference existing scripts', () => {
     for (const m of fm.matchAll(/command:\s*node\s+"\$HOME\/\.claude\/kit\/scripts\/([a-z_]+\.js)"/g)) {
       assert.ok(isFile(path.join(KIT, 'scripts', m[1])), `${path.basename(p)} ${m[1]}`);
     }
-    // every 'command:' line must match the pattern above (no stray shell)
+    // every 'command:' line must match the pattern above (no stray shell), or run one skill's own Python script
     for (const line of splitlines(fm)) {
-      if (line.trim().startsWith('command:')) {
+      const py = /^\s*command: python3 "\$HOME\/\.claude\/kit\/(skills\/[a-z-]+\/scripts\/[a-z-]+)" --hook$/.exec(line);
+      if (py) {
+        assert.ok(isFile(path.join(KIT, py[1])), `${path.basename(p)} ${py[1]}`);
+      } else if (line.trim().startsWith('command:')) {
         assert.ok(line.includes('$HOME/.claude/kit/scripts/'), `${path.basename(p)} ${line}`);
         assert.match(line, /command:\s*node\s+"\$HOME\/\.claude\/kit\/scripts\/[a-z_]+\.js"/, `${path.basename(p)} ${line}`);
       }
