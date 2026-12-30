@@ -100,11 +100,14 @@ test('a place in the code is a problem only after the AI, and is not asked again
   tools({ ruff: [at('app/a.py', 2, 'F821'), at('app/b.py', 1, 'B006')] });
   await check(d);
   const work = path.join(folderOf(d), 'work');
-  assert.deepEqual(json(path.join(work, 'tool-check-1.json')).map((x) => [x.id, x.quote]), [['T1', 'print(nme)'], ['T2', 'def f(x=[]):']]);
+  // The ids come from the reports themselves, so an answer to an older list never lands on another report.
+  const [first, second] = json(path.join(work, 'tool-check-1.json'));
+  assert.deepEqual([first.quote, second.quote], ['print(nme)', 'def f(x=[]):']);
+  assert.notEqual(first.id, second.id);
   assert.deepEqual([checksNow(d).problems.length, checksNow(d).waiting], [0, 2]);
-  put(work, 'tool-verdict-1.json', JSON.stringify([{ id: 'T1', verdict: 'confirmed', harm: 'high', reason: 'It stops there' }]));
+  put(work, 'tool-verdict-1.json', JSON.stringify([{ id: first.id, verdict: 'confirmed', harm: 'high', reason: 'It stops there' }]));
   assert.deepEqual(takeVerdicts(d), ['1'], 'one answer is missing, so the list stays open');
-  put(work, 'tool-verdict-1.json', JSON.stringify([{ id: 'T1', verdict: 'confirmed', harm: 'high', reason: 'It stops there' }, { id: 'T2', verdict: 'wrong', harm: 'none', reason: 'never changed' }]));
+  put(work, 'tool-verdict-1.json', JSON.stringify([{ id: first.id, verdict: 'confirmed', harm: 'high', reason: 'It stops there' }, { id: second.id, verdict: 'wrong', harm: 'none', reason: 'never changed' }]));
   assert.deepEqual(takeVerdicts(d), []);
   const now = checksNow(d);
   assert.deepEqual([now.problems.map((x) => [x.file, x.line, x.harm, x.by]), now.harmless, now.waiting], [[['app/a.py', 2, 'high', 'Ruff']], 1, 0]);
@@ -116,6 +119,9 @@ test('a place in the code is a problem only after the AI, and is not asked again
   await check(d);
   assert.deepEqual(json(path.join(work, 'tool-check-1.json')).map((x) => x.file), ['app/c.py']);
   assert.deepEqual([checksNow(d).problems[0].line, checksNow(d).waiting], [4, 1]);
+  put(work, 'tool-verdict-1.json', JSON.stringify([{ id: second.id, verdict: 'confirmed', harm: 'high', reason: 'a late answer to the list before' }]));
+  assert.deepEqual(takeVerdicts(d), ['1']);
+  assert.deepEqual([checksNow(d).harmless, checksNow(d).waiting], [1, 1], 'the late answer changed nothing');
 });
 
 test('a file that a browser, a setting or a person can start is never called unused', () => {

@@ -8,8 +8,8 @@ import { codeLanguage } from './inspect_project.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
 import { statuses } from './reading_plan.js';
-import { folderOf } from './store.js';
-import { withAI } from './actions.js';
+import { folderOf, readJson, saveFile } from './store.js';
+import { answersOf, withAnswers } from './actions.js';
 import { checksNow } from './checks.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { connect, joined } from './connections.js';
@@ -116,15 +116,8 @@ export function unknownKinds(files) {
 export function actionsNow(dir, project) {
   const r = json(path.join(dir, 'actions.json'));
   if (!r) return null;
-  const work = path.join(dir, 'work');
-  const numbers = fs.readdirSync(work).map((f) => f.match(/^actions-list-(\d+)\.json$/)?.[1]).filter(Boolean).map(Number).sort((x, y) => x - y);
-  const lists = numbers.map((n) => json(path.join(work, `actions-list-${n}.json`)));
-  const checks = numbers.map((n) => json(path.join(work, `actions-check-${n}.json`)));
   const guard = loadGuard(project);
-  const real = (x) => Boolean(x?.evidence) && !checkCode(project, { label: 'x', evidence: x.evidence }, new Map(), guard);
-  const wrong = checks.flatMap((c, i) => (c?.wrong ?? []).filter(real).map((w) => { const s = lists[i].sample.find((x) => x.id === w.id); return s ? { file: s.file, line: s.line, action: s.action, said: s.says, truth: w.truth } : null; })).filter(Boolean);
-  const sum = (f) => checks.reduce((n, c) => n + f(c ?? {}), 0);
-  return { ...withAI(r, lists, checks, real), checked: checks.some(Boolean) ? { places: sum((c) => c.answers?.length ?? 0), of: lists.reduce((n, l) => n + l.open.length, 0), sample: sum((c) => c.checked?.length ?? 0), wrong } : null };
+  return withAnswers(r, answersOf(project), (x) => Boolean(x?.evidence) && !checkCode(project, { label: 'x', evidence: x.evidence }, new Map(), guard));
 }
 function actionsOf(dir, project) {
   const r = actionsNow(dir, project);
@@ -154,8 +147,10 @@ export function dashboardData(project, map, inventory, screens) {
   const users = new Map();
   for (const f of map.files) for (const i of f.imports ?? []) if (i.resolved && i.resolved !== f.path) users.set(i.resolved, (users.get(i.resolved) ?? new Set()).add(f.path));
   const status = new Map(screens.map((s) => [s.file, s.status]));
-  const problems = json(path.join(dir, 'problems.json'));
+  const problems = readJson(path.join(dir, 'problems.json'));
   const reading = statuses(project, map);
+  const kinds = readJson(path.join(dir, 'kinds.json')) ?? {}; // file to kind, when someone sorted the files
+  const code = readJson(path.join(dir, 'code-links.json')); // which code uses which table, and which screen calls which address
   const known = purposes(project, map, inventory, screens);
   const rows = map.files.map((f) => {
     const by = [...(users.get(f.path) ?? [])];
@@ -165,6 +160,7 @@ export function dashboardData(project, map, inventory, screens) {
       tests: by.filter((b) => TEST.test(b)).length,
       ...(known.has(f.path) ? { what: known.get(f.path).what, what_by: known.get(f.path).by } : {}),
       ...(status.has(f.path) ? { screen: status.get(f.path) } : {}), ...(f.not_read ? { closed: f.not_read } : {}),
+      ...(kinds[f.path] ? { kind: kinds[f.path] } : {}),
       ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };
   });
@@ -182,6 +178,8 @@ export function dashboardData(project, map, inventory, screens) {
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
     links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
     problems: [...(problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(p.holds_if ? { what_happens: `${p.what_happens} Only if: ${p.holds_if}` } : {}), ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })), ...(checks?.problems ?? [])],
+    // A link to a file that is gone since is left out; the count says how many.
+    ...(code ? { tables: code.tables, table_uses: code.uses.filter((u) => index.has(u.file)), calls: code.calls.filter((x) => index.has(x.file) && index.has(x.to)), links_gone: [...code.uses, ...code.calls].filter((x) => !index.has(x.file) || (x.to && !index.has(x.to))).length } : {}),
     checks: checks ? { ...checks, problems: checks.problems.length } : null, searched: Boolean(problems), actions: actionsOf(dir, project),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),
     screens: screens.length,
@@ -191,7 +189,6 @@ export function dashboardData(project, map, inventory, screens) {
 export function writeDashboardData(project, map, inventory, screens) {
   const file = path.join(folderOf(project), 'dashboard.json');
   const data = dashboardData(project, map, inventory, screens);
-  fs.writeFileSync(`${file}.new`, JSON.stringify(data));
-  fs.renameSync(`${file}.new`, file);
+  saveFile(file, JSON.stringify(data));
   return data;
 }

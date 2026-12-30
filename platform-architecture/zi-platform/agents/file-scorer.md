@@ -12,4 +12,4 @@ Give every number on the list a score: **how likely is it that this file holds a
 
 How to work: judge by what the file is for in this project, not by single words. A page that shows a price is not a payment. Compare files with each other: at most 1 in 10 gets a 5, and 1 in 5 a 4. When the path and the signs do not tell enough, open the file, at most 30 files in all.
 
-Write JSON, with every number once: `{ "scores": { "1": 3, "2": 5 }, "why": { "2": "short, plain words, for each 5" } }`
+Write JSON, with every number once: `{ "list": "the id of the list", "scores": { "1": 3, "2": 5 }, "why": { "2": "short, plain words, for each 5" } }`

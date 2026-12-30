@@ -3,12 +3,13 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Call } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
   ['buttons', 'Buttons', 'Every action a person can take, and where it goes'],
+  ['tables', 'Tables', 'Every database table, and the code that reads or changes it'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
   ['checks', 'Checks', 'What the free tools found, and what they could not check'],
 ];
@@ -118,7 +119,8 @@ function MapView({ c }: { c: Ctx }) {
 // ------------------------------------------------------------------------------------------------ folders
 const FILTERS: [string, string][] = [['all', 'All files'], ['problems', 'With problems'], ['unused', 'Nothing imports it'], ['untested', 'No test imports it'], ['nowhere', 'Imports a missing file'], ['unread', 'Risky, not read by AI'], ['changed', 'Changed after the AI read it'], ['neverread', 'Code not read by AI'], ['unknown', 'Unknown kind'], ['outside', 'Not analysed']];
 const AI_WORDS: Record<string, string> = { read: 'read for problems', changed: 'to read again', 'left out': 'not read yet, risky', 'no sign': 'not read', aside: 'not read', closed: 'could not be opened' };
-function useFilter(c: Ctx, filter: string, query: string) {
+const KINDS = ['UI', 'API', 'Backend', 'Database', 'Security', 'Settings', 'Tests', 'Documents'];
+function useFilter(c: Ctx, filter: string, query: string, kind: string) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     const lost = new Set((c.d.links?.nowhere ?? []).map((n) => n.file));
@@ -126,6 +128,7 @@ function useFilter(c: Ctx, filter: string, query: string) {
     return (i: number) => {
       const f = c.d.files[i]!;
       if (q && !f.path.toLowerCase().includes(q)) return false;
+      if (kind && f.kind !== kind) return false;
       if (filter === 'problems') return c.problems.has(f.path);
       if (filter === 'unused') return f.role === 'code' && !c.users[i]!.length && !c.also[i]!.length;
       if (filter === 'untested') return f.role === 'code' && !f.tests;
@@ -137,17 +140,19 @@ function useFilter(c: Ctx, filter: string, query: string) {
       if (filter === 'outside') return isOutside(f);
       return true;
     };
-  }, [c, filter, query]);
+  }, [c, filter, query, kind]);
 }
 function Folders({ c }: { c: Ctx }) {
   const { d, p, go } = c;
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Set<string>>(() => { const s = new Set<string>(); const bits = p.sel.split('/'); for (let i = 1; i <= bits.length; i += 1) s.add(bits.slice(0, i).join('/')); return s; });
-  const keep = useFilter(c, filter, query);
+  const [kind, setKind] = useState('');
+  const kinds = useMemo(() => { const n = new Map<string, number>(); for (const f of d.files) if (f.kind) n.set(f.kind, (n.get(f.kind) ?? 0) + 1); return KINDS.filter((k) => n.has(k)).map((k): [string, number] => [k, n.get(k)!]); }, [d]);
+  const keep = useFilter(c, filter, query, kind);
   const shown = useMemo(() => d.files.map((_, i) => i).filter(keep), [d, keep]);
   // With a search the folders open by themselves, as long as the list stays short.
-  const auto = query.trim() !== '' || filter !== 'all';
+  const auto = query.trim() !== '' || filter !== 'all' || kind !== '';
   const opened = useMemo(() => {
     if (!auto || shown.length > 400) return open;
     const s = new Set(open);
@@ -163,10 +168,11 @@ function Folders({ c }: { c: Ctx }) {
         <select aria-label="Show" value={filter} onChange={(e) => setFilter(e.target.value)}>{FILTERS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
         <span className="pnote">{plural(countOf(d, shown.filter((i) => !isOutside(d.files[i]!))), 'file')} of the project, {countOf(d, shown.filter((i) => isOutside(d.files[i]!))).toLocaleString('en')} not analysed</span>
         {open.size ? <button className="plink" onClick={() => setOpen(new Set())}>Close all folders</button> : null}
+        {kinds.length ? <div role="group" aria-label="Kind"><button className="chip" aria-pressed={kind === ''} onClick={() => setKind('')}>all kinds</button>{kinds.map(([k, n]) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? '' : k)}>{k} {n}</button>)}</div> : null}
       </div>
       {!rows.length ? <div className="empty">No file matches.</div> : (
         <table className="ptree">
-          <thead><tr><th>Name</th><th>Owner</th><th className="num">Files</th><th className="num">Lines</th><th className="num">Used by</th><th className="num">Read by AI</th><th className="num">Problems</th></tr></thead>
+          <thead><tr><th>Name</th>{kinds.length ? <th>Kind</th> : null}<th>Owner</th><th className="num">Files</th><th className="num">Lines</th><th className="num">Used by</th><th className="num">Read by AI</th><th className="num">Problems</th></tr></thead>
           <tbody>{rows.map((r) => {
             const f = r.folder ? null : d.files[r.files[0]!]!;
             const found = problemsIn(c, r.files), bad = worst(found);
@@ -175,10 +181,12 @@ function Folders({ c }: { c: Ctx }) {
             const owner = owners.size === 1 ? [...owners][0] ?? 'unknown' : 'several';
             const out = r.files.every((i) => isOutside(d.files[i]!)) ? d.files[r.files[0]!]!.why : null;
             const seen = readBy(d, r.files);
+            const sorts = new Set(r.files.map((i) => d.files[i]!.kind ?? ''));
             const lines = r.files.reduce((n, i) => n + d.files[i]!.lines, 0);
             return (
               <tr key={r.path} className={`${p.sel === r.path ? 'sel' : ''} ${out ? 'pgrey' : ''}`} onClick={act}>
                 <td><button className={`prow ${r.folder ? 'dir' : ''}`} style={{ paddingLeft: 6 + r.depth * 18 }} aria-expanded={r.folder ? opened.has(r.path) : undefined}><span className="pcaret">{r.folder ? (opened.has(r.path) ? '▾' : '▸') : ''}</span>{r.name}</button></td>
+                {kinds.length ? <td className={sorts.size === 1 ? '' : 'muted'}>{sorts.size === 1 ? [...sorts][0] : 'several'}</td> : null}
                 <td className={out || owner === 'unknown' ? 'muted' : ''}>{out ?? owner}</td>
                 <td className="num">{r.folder || f?.count !== undefined ? `${countOf(d, r.files).toLocaleString('en')}${f?.more ? '+' : ''}` : ''}</td>
                 <td className="num">{out ? '' : lines.toLocaleString('en')}</td>
@@ -254,6 +262,44 @@ function Buttons({ c }: { c: Ctx }) {
   );
 }
 
+// ------------------------------------------------------------------------------------------------ tables
+const Guess = ({ sure }: { sure: string }) => (sure === 'proven' ? null : <span className="chip static a">{sure}</span>);
+/** Where the proof is: a link for each line. */
+const Lines = ({ d, file, lines }: { d: PData; file: string; lines: number[] }) => <span className="muted">line {lines.slice(0, 6).map((n, i) => <span key={n}>{i ? ', ' : ''}<a className="plink src" style={{ whiteSpace: 'nowrap' }} href={code(d, file, n)}>{n}</a></span>)}{lines.length > 6 ? ` and ${lines.length - 6} more` : ''}</span>;
+const isTestFile = (c: Ctx, file: string) => c.d.files[c.index.get(file)!]?.role === 'test';
+/** The uses of one table in the order a person asks for them. Every use is in exactly one group. */
+function usesOf(c: Ctx, table: string): [string, TableUse[]][] {
+  const all = (c.d.table_uses ?? []).filter((u) => u.table === table);
+  const groupOf = (u: TableUse) => (isTestFile(c, u.file) ? 'Tests' : /sets it up|in a rule|points to it/.test(u.does) ? 'Database setup' : /change|list/.test(u.does) ? 'Changes it' : 'Only reads it');
+  return ['Changes it', 'Only reads it', 'Tests', 'Database setup'].map((g) => [g, all.filter((u) => groupOf(u) === g)]);
+}
+function Tables({ c }: { c: Ctx }) {
+  const { d, go } = c;
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState('');
+  if (!d.tables) return <div className="empty">Nobody has linked the tables to the code of this project yet.</div>;
+  const q = query.trim().toLowerCase();
+  const list = d.tables.filter((t) => !q || t.name.includes(q) || (d.table_uses ?? []).some((u) => u.table === t.name && u.file.toLowerCase().includes(q)));
+  return (
+    <>
+      <div className="pbar"><input type="search" aria-label="Find a table" placeholder="Find a table, or a file that uses it" value={query} onChange={(e) => setQuery(e.target.value)} /><span className="pnote">{plural(list.length, 'table')}</span></div>
+      <p className="muted">Click a table to see its files. Every file has the line that proves it. “Best guess”: the code does not say it in one clear line.{d.links_gone ? ` ${plural(d.links_gone, 'link')} left out: the file is gone.` : ''}</p>
+      {!list.length ? <div className="empty">No table matches.</div> : (
+        <table className="ptree pprob">
+          <thead><tr><th>Table</th><th className="num">Changes it</th><th className="num">Only reads it</th><th className="num">Tests</th><th>Made in</th></tr></thead>
+          <tbody>{list.map((t) => {
+            const groups = usesOf(c, t.name), shown = open === t.name, n = (i: number) => groups[i]![1].length || '–';
+            return [
+              <tr key={t.name} className={shown ? 'sel' : ''} onClick={() => setOpen(shown ? '' : t.name)}><td><button className="prow" aria-expanded={shown}>{t.name}</button></td><td className="num">{n(0)}</td><td className="num">{n(1)}</td><td className="num">{n(2)}</td><td className="src">{t.file}:{t.line}</td></tr>,
+              shown ? <tr key={`${t.name}+`} className="psteps"><td colSpan={5}>{groups[0]![1].length + groups[1]![1].length ? null : <p>None found in the app’s own code.</p>}{groups.filter(([, l]) => l.length).map(([g, l]) => <div key={g}><h3 className="cap">{g} ({l.length})</h3><ul className="plist">{l.map((u) => <li key={u.file}><button className="plink src" onClick={() => go({ sel: u.file })}>{u.file}</button> <Lines d={d} file={u.file} lines={u.lines} /> <Guess sure={u.sure} /></li>)}</ul></div>)}</td></tr> : null,
+            ];
+          })}</tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
 function Problems({ c }: { c: Ctx }) {
   const { d, p, go } = c;
   const [harm, setHarm] = useState('');
@@ -323,13 +369,27 @@ function Checks({ c }: { c: Ctx }) {
 }
 
 // ------------------------------------------------------------------------------------------------ inspector
+/** One row for each file, however many of its actions are called. */
+function Calls({ c, title, calls, side }: { c: Ctx; title: string; calls: Call[]; side: 'file' | 'to' }) {
+  const [more, setMore] = useState(false);
+  if (!calls.length) return null;
+  const files = [...new Set(calls.map((x) => x[side]))];
+  const shown = more ? files : files.slice(0, 12);
+  return (
+    <>
+      <h3 className="cap">{title} ({files.length})</h3>
+      <ul className="plist">{shown.map((f) => { const l = calls.filter((x) => x[side] === f); return <li key={f}><button className="plink src" onClick={() => c.go({ sel: f })}>{f}</button>{l.map((x) => <div key={x.name} className="muted">{x.name}, <Lines d={c.d} file={x.file} lines={[x.line]} /> <Guess sure={x.sure} /></div>)}</li>; })}</ul>
+      {files.length > shown.length ? <button className="plink" onClick={() => setMore(true)}>Show all {files.length}</button> : null}
+    </>
+  );
+}
 function List({ c, title, files, empty }: { c: Ctx; title: string; files: number[]; empty: string }) {
   const [more, setMore] = useState(false);
   const shown = more ? files : files.slice(0, 12);
   return (
     <>
       <h3 className="cap">{title} ({files.length})</h3>
-      {files.length ? <ul className="plist">{shown.map((i) => <li key={i}><button className="plink src" onClick={() => c.go({ sel: c.d.files[i]!.path })}>{c.d.files[i]!.path}</button></li>)}</ul> : <p className="muted">{empty}</p>}
+      {files.length ? <ul className="plist">{shown.map((i) => <li key={i}><button className="plink src" onClick={() => c.go({ sel: c.d.files[i]!.path })}>{c.d.files[i]!.path}</button>{c.d.files[i]!.kind ? <span className="muted"> {c.d.files[i]!.kind}</span> : null}</li>)}</ul> : <p className="muted">{empty}</p>}
       {files.length > shown.length ? <button className="plink" onClick={() => setMore(true)}>Show all {files.length}</button> : null}
     </>
   );
@@ -417,15 +477,21 @@ function Inspect({ c }: { c: Ctx }) {
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a></div>
     </>
   );
+  const own = (d.tables ?? []).filter((t) => t.file === path), uses = (d.table_uses ?? []).filter((u) => u.file === path), calledFrom = (d.calls ?? []).filter((x) => x.to === path);
   const found = c.problems.get(path) ?? [];
   const lost = (d.links?.nowhere ?? []).filter((n) => n.file === path);
   const role = { code: 'code file', test: 'test', settings: 'settings', document: 'document', other: 'other file' }[f.role as 'code'];
   return (
     <>
       <div className="cap">{role}</div><h2>{path.split('/').pop()}</h2>
-      <div className="kv"><span>file</span><span className="src">{path}</span><span>for</span><span>{f.what ? `${f.what}${f.what_by === 'AI' ? ' (said by the AI)' : ''}` : 'not described'}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai ? `${AI_WORDS[f.ai]}${f.ai_why ? `: ${f.ai_why}` : ''}` : f.role === 'code' || f.role === 'test' ? 'not looked at yet' : 'not read: not code'}</span></div>
+      <div className="kv"><span>file</span><span className="src">{path}</span>{f.kind ? <><span>kind</span><span>{f.kind}</span></> : null}<span>for</span><span>{f.what ? `${f.what}${f.what_by === 'AI' ? ' (said by the AI)' : ''}` : 'not described'}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai ? `${AI_WORDS[f.ai]}${f.ai_why ? `: ${f.ai_why}` : ''}` : f.role === 'code' || f.role === 'test' ? 'not looked at yet' : 'not read: not code'}</span></div>
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a><button onClick={() => { const dir = path.split('/').slice(0, -1).join('/'); go({ view: 'map', dir, sel: path }); }} disabled={f.role !== 'code' && f.role !== 'test'}>Show on the map</button></div>
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
+      {own.length ? <><h3 className="cap">Tables made here ({own.length})</h3><p className="muted">{own.map((t) => t.name).join(', ')}. The Tables page shows who uses them.</p></> : null}
+      {uses.length ? <><h3 className="cap">Database tables ({uses.length})</h3><ul className="plist">{uses.map((u) => <li key={u.table}><b>{u.table}</b> <span className="muted">{u.does},</span> <Lines d={d} file={path} lines={u.lines} /> <Guess sure={u.sure} /></li>)}</ul></> : null}
+      <Calls c={c} title="Calls on the server" calls={(d.calls ?? []).filter((x) => x.file === path)} side="to" />
+      <Calls c={c} title="Called from" calls={calledFrom} side="file" />
+      {d.calls && f.kind === 'API' && !calledFrom.some((x) => !isTestFile(c, x.file)) ? <p className="muted">No code of the project calls it. Something outside can: a browser, a timer or another company’s service.</p> : null}
       {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." />{c.also[i]!.length ? <List c={c} title="Used indirectly by" files={c.also[i]!} empty="" /> : null}{f.also?.length ? <List c={c} title="Uses indirectly" files={f.also} empty="" /> : null}{lost.length ? <><h3 className="cap">Imports that lead nowhere ({lost.length})</h3><ul className="plist">{lost.map((n) => <li key={`${n.line}${n.to}`}><a className="plink src" href={code(d, path, n.line)}>{n.to}</a></li>)}</ul></> : null}</> : null}
     </>
   );
@@ -453,7 +519,7 @@ export function ProjectTab() {
   let body: ReactNode;
   if (!s.live) body = <div className="empty">The Project tab needs the live server. Start it with <code>/zi-dashboard</code>.</div>;
   else if (!ctx) body = <div className="empty">{got.why ? <>Nothing is known about this project yet. Run <code>/zi-platform</code> in it, then come back.</> : 'Reading the project…'}</div>;
-  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
+  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'tables' ? <Tables c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
   return (
     <div id="project">
       <aside className="side" aria-label="Project views">

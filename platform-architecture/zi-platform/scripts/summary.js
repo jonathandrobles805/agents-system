@@ -15,7 +15,8 @@ import { statuses } from './reading_plan.js';
 import { purposes, undescribed } from './purposes.js';
 import { findScreens } from './screens.js';
 import { check, read, TOPICS } from './interview.js';
-import { folderOf } from './store.js';
+import { searched } from './problems.js';
+import { folderOf, saveFile, saveJson } from './store.js';
 
 const NAMES = {
   main_jobs: 'What people do with it', users_now_and_in_3_years: 'Size, now and in 3 years', must_feel_instant: 'Must feel instant', if_it_is_down: 'If it stops working',
@@ -65,7 +66,7 @@ export function make(project) {
   const wrong = check(project);
   if (wrong.length) throw new Error(`The interview is not finished:\n${wrong.join('\n')}`);
   const built = d.path === 'existing';
-  if (built && !has(project, 'problems.json')) throw new Error('problems.json is missing: look for problems first (problems.js).');
+  if (built && !searched(project)) throw new Error('The list of problems is not finished: look for problems first (problems.js).');
   const found = built ? json(project, 'problems.json') : { problems: [], left_out: [], no_sign: 0, could_not_read: [] };
   // The same problem found twice is one problem. What goes against the owner's own words comes first.
   const drop = new Map((d.same_problem ?? []).flatMap(([keep, ...rest]) => rest.map((id) => [id, keep])));
@@ -147,7 +148,7 @@ export function make(project) {
     ...(built ? ['## Not checked', '', ...notChecked(project, map, found), ''] : []),
     '**Is this right? Say yes, or say what is wrong.** Nothing was changed or fixed.'].join('\n');
 
-  for (const [file, text] of Object.entries(out)) if (text) fs.writeFileSync(at(project, file), `${text.trimEnd()}\n`); else fs.rmSync(at(project, file), { force: true });
+  for (const [file, text] of Object.entries(out)) if (text) saveFile(at(project, file), `${text.trimEnd()}\n`); else fs.rmSync(at(project, file), { force: true });
   return out['summary.md'];
 }
 
@@ -158,7 +159,7 @@ export function decide(project, entry) {
   if (!has(project, 'summary.md')) throw new Error('There is no summary yet. Run: summary.js make PROJECT');
   if (entry.yes && (!entry.by?.trim() || !entry.said?.trim())) throw new Error('A yes needs the name of the owner and the words the owner typed.');
   if (!entry.yes && !entry.note?.trim()) throw new Error('Write what the owner says is wrong.');
-  fs.writeFileSync(at(project, 'approval.json'), `${JSON.stringify([...history(project), { ...entry, when: new Date().toISOString(), of: fingerprint(project) }], null, 1)}\n`);
+  saveJson(at(project, 'approval.json'), [...history(project), { ...entry, when: new Date().toISOString(), of: fingerprint(project) }]);
 }
 
 export function status(project) {

@@ -17,13 +17,12 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { offline } from './connections.js';
 import { buildMap } from './inspect_project.js';
-import { folderOf, home, makeFolder } from './store.js';
+import { folderOf, home, makeFolder, readJson, saveFile, saveJson } from './store.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PINNED = path.join(HERE, '..', 'tools', 'checks');
 export const toolsDir = () => process.env.ZI_CHECKS || path.join(home(), 'tools', 'checks');
 const json = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const save = (f, d) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${JSON.stringify(d, null, 1)}\n`); };
 const last = (t) => (t ?? '').trim().split('\n').filter(Boolean).at(-1)?.slice(0, 200);
 
 // ---------- the programs ----------
@@ -46,7 +45,7 @@ const choiceFile = () => path.join(home(), 'checks-choice.json');
 export const choice = () => json(choiceFile())?.answer ?? null;
 function choose(answer, said) {
   if (!said?.trim()) throw new Error('Only the owner decides this: add --said "THEIR WORDS".');
-  save(choiceFile(), { answer, said, when: new Date().toISOString() });
+  saveJson(choiceFile(), { answer, said, when: new Date().toISOString() });
 }
 
 async function download(url) {
@@ -80,7 +79,7 @@ export async function install(said) {
       fs.chmodSync(to, 0o755);
     } catch (error) { missing.push(`${name}: ${error.message}`); }
   }
-  save(path.join(dir, 'installed.json'), { is: wanted(), when: new Date().toISOString(), missing });
+  saveJson(path.join(dir, 'installed.json'), { is: wanted(), when: new Date().toISOString(), missing });
   return { dir, missing };
 }
 
@@ -109,9 +108,7 @@ async function listOf(ecosystem) {
   if (age <= DAYS) return null;
   try {
     const data = await download(`${process.env.ZI_OSV_LISTS || 'https://osv-vulnerabilities.storage.googleapis.com'}/${ecosystem}/all.zip`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.new`, data);
-    fs.renameSync(`${file}.new`, file);
+    saveFile(file, data);
     return null;
   } catch (error) { return age === Infinity ? `the list for ${ecosystem} could not be fetched (${error.cause?.code ?? error.message})` : `the list for ${ecosystem} is ${Math.floor(age)} days old and could not be fetched again`; }
 }
@@ -312,17 +309,19 @@ const PER_AGENT = 40;
 export async function check(project, map = buildMap(project)) {
   makeFolder(project);
   const file = path.join(folderOf(project), 'checks.json');
-  const before = json(file);
   const configs = names(map, /(^|\/)tsconfig\.json$/);
   const all = [await unsafePackages(project, map), forgottenWaits(project, configs), types(project, configs), unused(project, map), rust(project, map), go(project, map), python(project, map)];
   const tested = new Set(map.files.map((f) => f.path));
   const places = all.flatMap((x) => x.places ?? []).filter((p) => tested.has(p.file)).map((p) => ({ ...p, quote: quoteOf(project, p) }));
-  // What the AI said about the same line of an earlier run stays.
+  // What the AI said about the same line of an earlier run stays, also what it answered while the tools ran.
+  takeVerdicts(project);
+  const before = readJson(file);
   const keyOf = (p) => [p.tool, p.rule, p.file, p.quote].join('\0');
   const said = new Map((before?.places ?? []).filter((p) => p.verdict).map((p) => [keyOf(p), p]));
-  places.forEach((p, i) => { p.id = `T${i + 1}`; const o = said.get(keyOf(p)); if (o) Object.assign(p, { verdict: o.verdict, harm: o.harm, reason: o.reason }); });
+  places.forEach((p) => { p.id = `T${crypto.createHash('sha256').update([keyOf(p), p.line].join('\0')).digest('hex').slice(0, 8)}`; // from the report, so a late answer never lands on another one
+    const o = said.get(keyOf(p)); if (o) Object.assign(p, { verdict: o.verdict, harm: o.harm, reason: o.reason }); });
   const result = { when: new Date().toISOString(), tools: all.map((x) => x.tool).filter(Boolean), packages: all.flatMap((x) => x.packages ?? []), places, types: all.flatMap((x) => x.types ?? []), unused: all.find((x) => x.unused)?.unused ?? { files: [], packages: [] } };
-  save(file, result);
+  saveJson(file, result);
   toCheck(project, result);
   return result;
 }
@@ -332,12 +331,12 @@ function toCheck(project, result) {
   fs.mkdirSync(work, { recursive: true });
   for (const f of fs.readdirSync(work)) if (/^tool-(check|verdict)-\d+\.json$/.test(f)) fs.rmSync(path.join(work, f));
   const open = result.places.filter((p) => !p.verdict);
-  for (let i = 0; i * PER_AGENT < open.length; i += 1) save(path.join(work, `tool-check-${i + 1}.json`), open.slice(i * PER_AGENT, (i + 1) * PER_AGENT).map((p) => ({ id: p.id, title: p.says, file: p.file, line: p.line, quote: p.quote, found_by: `${p.tool}, rule ${p.rule}. A tool, not a person: many of these are harmless. Say what bad result a user, the owner or the data would get.` })));
+  for (let i = 0; i * PER_AGENT < open.length; i += 1) saveJson(path.join(work, `tool-check-${i + 1}.json`), open.slice(i * PER_AGENT, (i + 1) * PER_AGENT).map((p) => ({ id: p.id, title: p.says, file: p.file, line: p.line, quote: p.quote, found_by: `${p.tool}, rule ${p.rule}. A tool, not a person: many of these are harmless. Say what bad result a user, the owner or the data would get.` })));
 }
 export function takeVerdicts(project) {
   const work = path.join(folderOf(project), 'work');
   const file = path.join(folderOf(project), 'checks.json');
-  const r = json(file);
+  const r = readJson(file);
   if (!r) return [];
   const lists = fs.readdirSync(work).map((f) => f.match(/^tool-check-(\d+)\.json$/)?.[1]).filter(Boolean).sort((a, b) => a - b);
   const open = [];
@@ -348,12 +347,12 @@ export function takeVerdicts(project) {
     if (!ids.every((id) => ['confirmed', 'partly', 'wrong', 'cannot_tell'].includes(by.get(id)?.verdict))) { open.push(n); continue; }
     for (const p of r.places) if (by.has(p.id)) Object.assign(p, { verdict: by.get(p.id).verdict, harm: by.get(p.id).harm, reason: by.get(p.id).reason });
   }
-  save(file, r);
+  saveJson(file, r);
   return open;
 }
 // What the dashboard shows: a place counts as a problem only after the second AI.
 export function checksNow(project) {
-  const r = json(path.join(folderOf(project), 'checks.json'));
+  const r = readJson(path.join(folderOf(project), 'checks.json'));
   if (!r) return null;
   const SURE = { confirmed: 'checked', partly: 'partly true', cannot_tell: 'not sure' };
   return { when: r.when, tools: r.tools, packages: r.packages, unused: r.unused, types: r.types.slice(0, 500), types_all: r.types.length, waiting: r.places.filter((p) => !p.verdict).length, harmless: r.places.filter((p) => p.verdict === 'wrong').length,

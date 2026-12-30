@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFolder } from './store.js';
+import { makeFolder, saveFile } from './store.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); // the real folder, also when the skill is a link to it
 const SERVERS = [path.join(HERE, '../../../kit/dashboard/server.js'), path.join(process.env.CLAUDE_HOME || path.join(os.homedir(), '.claude'), 'kit/dashboard/server.js')];
@@ -38,7 +38,7 @@ try {
   let address = null;
   for (let i = 0; i < 100 && !address; i += 1) { await wait(100); address = fs.readFileSync(log, 'utf8').match(/dashboard: (http:\/\/127\.0\.0\.1:\d+\/)/)?.[1] ?? null; }
   if (!address) throw new Error(`The dashboard did not start: ${fs.readFileSync(log, 'utf8').trim().slice(-300)}`);
-  fs.writeFileSync(note, `${JSON.stringify({ pid: child.pid, address, version })}\n`);
+  saveFile(note, `${JSON.stringify({ pid: child.pid, address, version })}\n`);
   if (!await answers(address)) throw new Error(`The dashboard runs at ${address}, but it has nothing about this project yet: run discover.js first.`);
   console.log(`Opened: ${address}#/project`);
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap } from './inspect_project.js';
-import { folderOf, home, makeFolder } from './store.js';
+import { folderOf, home, makeFolder, saveFile, saveJson } from './store.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PINNED = path.join(HERE, '..', 'tools');
@@ -26,7 +26,7 @@ export function choice() { try { return JSON.parse(fs.readFileSync(choiceFile(),
 function choose(answer, said) {
   if (!said?.trim()) throw new Error('Only the owner decides this: add --said "THEIR WORDS".');
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(choiceFile(), `${JSON.stringify({ answer, said, when: new Date().toISOString() }, null, 1)}\n`);
+  saveJson(choiceFile(), { answer, said, when: new Date().toISOString() });
 }
 
 // What to ask the owner before the first look, or null when nothing is to be asked. A yes from before does not end it: the tool
@@ -105,8 +105,7 @@ export function connect(project, map = buildMap(project)) {
     if (r.status !== 0 || !fs.existsSync(out)) return { failed: (r.stderr || r.error?.message || r.signal || 'it stopped').trim().split('\n').find((l) => /rror|memory/.test(l))?.slice(0, 200) ?? 'it stopped' };
     fs.copyFileSync(path.join(temp, 'index.scip'), indexOf(project));
     const result = { code, version: pinned(), ...JSON.parse(fs.readFileSync(out, 'utf8')) };
-    fs.writeFileSync(`${saved}.new`, JSON.stringify(result));
-    fs.renameSync(`${saved}.new`, saved);
+    saveFile(saved, JSON.stringify(result));
     return result;
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 }

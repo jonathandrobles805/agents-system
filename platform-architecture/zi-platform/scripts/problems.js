@@ -3,6 +3,7 @@
 //   node problems.js prepare PROJECT   writes work/group-N.txt, one for each reader (agents/problem-finder.md -> found-N.json)
 //   node problems.js to-check PROJECT  joins found-N.json, writes check-N.json (agents/problem-checker.md -> verdict-N.json)
 //   node problems.js finish PROJECT    writes problems.json
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,8 +12,8 @@ import { takeInventory } from './inventory.js';
 import { groupsFor, inPieces, PER_READER, readingList, shareOut } from './reading_list.js';
 export { PER_READER };
 import { checkCode, loadGuard } from './check_proof.js';
-import { statuses, wasRead } from './reading_plan.js';
-import { folderOf } from './store.js';
+import { printOf, statuses, wasRead } from './reading_plan.js';
+import { folderOf, readJson, saveFile, saveJson } from './store.js';
 import { keepPurposes } from './purposes.js';
 import { MARK } from './hide.js';
 import { passLists, writePasses } from './passes.js';
@@ -21,32 +22,62 @@ const HARM = ['high', 'medium', 'low'];
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const work = (project) => path.join(folderOf(project), 'work');
 const numbered = (dir, name) => fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.(json|txt)$`).test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
 const clear = (dir, name) => { for (const f of numbered(dir, name)) fs.rmSync(path.join(dir, f)); };
+
+// A round of reading is open from the moment its files are shared out until its list is complete. Until then problems.json
+// holds the list of the last finished round: a round that stops halfway takes nothing away.
+const listFile = (project) => path.join(folderOf(project), 'problems.json');
+const roundFile = (project) => path.join(work(project), 'round.json');
+export const roundOpen = (project) => fs.existsSync(roundFile(project));
+export const searched = (project) => !roundOpen(project) && fs.existsSync(listFile(project));
+
+// keep: what stays of the finished list. 'all'; 'others': all but the files of this round, because there only the new answer
+// counts; 'none': a first round. prints: the code as it is now, so a file that changes during the round is read again.
+// The last round is cleared first, and round.json is written last: an open round has all its files, or it is not open.
+function openRound(project, { read, keep, ...rest }, share) {
+  const dir = work(project);
+  const prints = Object.fromEntries(read.map((f) => [f, printOf(project, f)]));
+  fs.rmSync(roundFile(project), { force: true });
+  for (const n of ['group', 'found', 'check', 'verdict', 'known', 'again', 'again-verdict']) clear(dir, n);
+  for (const f of fs.readdirSync(dir)) if (/^pass(ed)?-/.test(f)) fs.rmSync(path.join(dir, f));
+  fs.rmSync(path.join(dir, 'joined.json'), { force: true });
+  const shared = share(dir);
+  saveJson(roundFile(project), { id: crypto.randomUUID(), read, keep, prints, left_out: [], no_sign: 0, could_not_read: [], ...rest });
+  return shared;
+}
+// The version before round.json took the finished list away during a round and kept it aside. Such a round goes on here.
+export function takeOldRound(project) {
+  const [list, aside] = ['list.json', 'earlier.json'].map((f) => path.join(work(project), f));
+  if (!fs.existsSync(list) || fs.existsSync(listFile(project)) || !numbered(work(project), 'group').length) return;
+  const { held = [], ...before } = readJson(aside) ?? {};
+  saveJson(roundFile(project), { id: crypto.randomUUID(), prints: {}, keep: !before.problems ? 'none' : numbered(work(project), 'known').length ? 'all' : 'others', ...readJson(list) });
+  if (before.problems) saveJson(listFile(project), { ...before, read: [...new Set([...before.read, ...held.map((p) => p.file)])], problems: [...before.problems, ...held] });
+  for (const f of [aside, list]) fs.rmSync(f, { force: true });
+}
+// The finished list as this round sees it. stays: kept as it is. held: about files that are read again now.
+function finished(project, round) {
+  const list = (round.keep !== 'none' && readJson(listFile(project))) || { read: [], refused: 0, problems: [] };
+  if (round.keep !== 'others') return { list, stays: list.problems, held: [] };
+  const now = new Set(round.read);
+  return { list: { ...list, read: list.read.filter((f) => !now.has(f)) }, stays: list.problems.filter((p) => !now.has(p.file)), held: list.problems.filter((p) => now.has(p.file)) };
+}
 
 // files: what the owner chose (reading_plan.js). What was found before stays, with the same ids, except in a changed file that
 // is read again: there only the new answer counts. second: a second look at files that did not change, so all of it stays.
 export function prepareFiles(project, files, { second = false } = {}) {
-  const dir = work(project);
-  fs.mkdirSync(dir, { recursive: true });
-  const done = path.join(folderOf(project), 'problems.json');
-  const earlier = path.join(dir, 'earlier.json');
+  fs.mkdirSync(work(project), { recursive: true });
   const now = new Set(files.map((f) => f.file));
-  if (fs.existsSync(done)) { const o = json(done); save(earlier, second ? o : { ...o, read: o.read.filter((f) => !now.has(f)), problems: o.problems.filter((p) => !now.has(p.file)), held: o.problems.filter((p) => now.has(p.file)) }); } else fs.rmSync(earlier, { force: true });
-  for (const n of ['group', 'found', 'check', 'verdict', 'known', 'again', 'again-verdict']) clear(dir, n);
-  for (const f of fs.readdirSync(dir)) if (/^pass(ed)?-/.test(f)) fs.rmSync(path.join(dir, f));
-  fs.rmSync(path.join(dir, 'joined.json'), { force: true });
-  fs.rmSync(done, { force: true });
-  const parts = files.flatMap((f) => pieces(project, f));
-  const groups = groupsFor(parts);
-  // A second look gets the list of what was found in its files, so it looks for something else.
-  if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); fs.writeFileSync(path.join(dir, `known-${i + 1}.txt`), `${json(earlier).problems.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
-  groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
-  save(path.join(dir, 'list.json'), { read: files.map((f) => f.file), left_out: [], no_sign: 0, could_not_read: [] });
-  // A second look is for other problems in the same files; the passes were already made for them.
-  const map = buildMap(project);
-  const passes = writePasses(project, map, takeInventory(project, map), second ? new Set() : now);
-  return { groups: groups.length, files: files.length, ...(passes ? { passes } : {}) };
+  return openRound(project, { read: [...now], keep: second ? 'all' : 'others' }, (dir) => {
+    const groups = groupsFor(files.flatMap((f) => pieces(project, f)));
+    // A second look gets the list of what was found in its files, so it looks for something else.
+    const known = second ? readJson(listFile(project))?.problems ?? [] : [];
+    if (second) groups.forEach((g, i) => { const mine = new Set(g.map((f) => f.file)); saveFile(path.join(dir, `known-${i + 1}.txt`), `${known.filter((p) => mine.has(p.file)).map((p) => `${p.file}:${p.line}  ${p.title}`).join('\n') || 'nothing'}\n`); });
+    groups.forEach((g, i) => saveFile(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.label ?? f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
+    // A second look is for other problems in the same files; the passes were already made for them.
+    const map = buildMap(project);
+    const passes = writePasses(project, map, takeInventory(project, map), second ? new Set() : now);
+    return { groups: groups.length, files: files.length, ...(passes ? { passes } : {}) };
+  });
 }
 const PIECE = /^(.*) lines (\d+)-(\d+)$/;
 const fileOf = (label) => PIECE.exec(label)?.[1] ?? label;
@@ -59,16 +90,16 @@ function pieces(project, f) {
 }
 // The owner wants nothing read, or there is nothing to read: the list of problems is there, and says so.
 export function readNothing(project) {
-  if (fs.existsSync(path.join(folderOf(project), 'problems.json'))) return;
+  if (searched(project)) return;
   prepareFiles(project, []);
-  save(path.join(work(project), 'joined.json'), { problems: [], notes: [] });
+  saveJson(path.join(work(project), 'joined.json'), { problems: [], notes: [] });
   finish(project);
 }
 // What was not read, as it is now: files change after the readers were there.
 export function countAgain(project) {
-  const file = path.join(folderOf(project), 'problems.json');
-  const old = json(file);
-  save(file, { ...old, ...notRead(project, buildMap(project), old) });
+  const file = listFile(project);
+  const old = readJson(file);
+  saveJson(file, { ...old, ...notRead(project, buildMap(project), old) });
 }
 function notRead(project, map, old) {
   const state = [...statuses(project, map)];
@@ -81,21 +112,16 @@ function notRead(project, map, old) {
 export function prepare(project, { more = false, chars = more ? 1_300_000 : 800_000 } = {}) {
   const dir = work(project);
   fs.mkdirSync(dir, { recursive: true });
-  const done = path.join(folderOf(project), 'problems.json');
-  const earlier = path.join(dir, 'earlier.json');
-  if (more && !fs.existsSync(done)) throw new Error('The first round is not finished yet: there is no problems.json.');
-  if (more) save(earlier, json(done)); else fs.rmSync(earlier, { force: true });
-  const skip = new Set(more ? json(earlier).read : []);
-  for (const n of ['group', 'found', 'check', 'verdict', 'again', 'again-verdict']) clear(dir, n);
-  fs.rmSync(path.join(dir, 'joined.json'), { force: true });
-  fs.rmSync(done, { force: true });
+  if (more && !searched(project)) throw new Error('The first round is not finished yet: there is no list of problems.');
+  const skip = new Set(more ? readJson(listFile(project)).read : []);
   const map = buildMap(project);
   const list = readingList(project, map, takeInventory(project, map), { chars, skip, ...(more ? { eachAtMost: 400_000 } : {}) });
-  const groups = shareOut(list.read, Math.min(more ? 10 : 6, Math.max(1, Math.ceil(list.chars / 130_000)))).filter((g) => g.length);
-  groups.forEach((g, i) => fs.writeFileSync(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
-  save(path.join(dir, 'list.json'), { read: list.read.map((f) => f.file), left_out: list.not_read.map((f) => f.file), no_sign: list.no_sign.length, ...list.set_aside, could_not_read: list.could_not_read });
-  const left = list.not_read.reduce((n, f) => n + f.chars, 0);
-  return { groups: groups.length, files: list.read.length, left_out: list.not_read.length, rounds_left: Math.ceil(left / 1_300_000) };
+  return openRound(project, { read: list.read.map((f) => f.file), keep: more ? 'all' : 'none', left_out: list.not_read.map((f) => f.file), no_sign: list.no_sign.length, ...list.set_aside, could_not_read: list.could_not_read }, () => {
+    const groups = shareOut(list.read, Math.min(more ? 10 : 6, Math.max(1, Math.ceil(list.chars / 130_000)))).filter((g) => g.length);
+    groups.forEach((g, i) => saveFile(path.join(dir, `group-${i + 1}.txt`), `${g.map((f) => `${f.file}   [${f.why.join('; ')}]`).join('\n')}\n`));
+    const left = list.not_read.reduce((n, f) => n + f.chars, 0);
+    return { groups: groups.length, files: list.read.length, left_out: list.not_read.length, rounds_left: Math.ceil(left / 1_300_000) };
+  });
 }
 
 // A reader sometimes quotes the right text and counts the line wrong. When the quote is long enough to mean something
@@ -129,10 +155,10 @@ function reachedEnd(project, label, quote) {
 }
 function keepNotes(project, read, has) {
   const file = path.join(folderOf(project), 'notes.json');
-  const all = fs.existsSync(file) ? json(file) : {};
+  const all = readJson(file) ?? {};
   for (const f of read) all[f] = [];
   for (const h of Array.isArray(has) ? has : []) if (read.has(h?.file)) all[h.file].push(h);
-  save(file, all);
+  saveJson(file, all);
 }
 
 // About 20 reports for each checker. One file's reports are not divided, so that two reports of one mistake meet; only a file with more than 30 is.
@@ -157,9 +183,9 @@ export function toCheck(project) {
   const dir = work(project);
   const all = [];
   const notes = [];
-  const earlier = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { problems: [] };
-  const before = earlier.problems;
-  const first = Math.max(0, ...[...before, ...(earlier.held ?? [])].map((p) => Number(p.id.slice(1)))) + 1;
+  const round = readJson(roundFile(project));
+  const { stays: before, held } = finished(project, round);
+  const first = Math.max(0, ...[...before, ...held].map((p) => Number(p.id.slice(1)))) + 1;
   const guard = loadGuard(project);
   const cache = new Map();
   for (const g of numbered(dir, 'group')) {
@@ -169,7 +195,7 @@ export function toCheck(project) {
     const r = json(file);
     // discover.js takes no answer without `ends`, so every file of a real run is compared.
     const got = new Set((r.read ?? []).filter((f) => !r.ends || reachedEnd(project, f, r.ends[f])));
-    keepPurposes(project, r.about);
+    keepPurposes(project, r.about, round.prints);
     keepNotes(project, new Set([...got].map(fileOf)), r.has);
     // A file in pieces counts as read only when every piece was.
     for (const f of fs.readFileSync(path.join(dir, g), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''))) if (f && !got.has(f) && !notes.some((x) => x.not_read === fileOf(f))) notes.push({ not_read: fileOf(f) });
@@ -206,8 +232,8 @@ export function toCheck(project) {
   // Reports of one file stand together, so that one checker sees two reports of the same thing and can say so.
   const byPlace = [...all].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   const parts = batches(byPlace);
-  parts.forEach((part, i) => save(path.join(dir, `check-${i + 1}.json`), part));
-  save(path.join(dir, 'joined.json'), { problems: all, notes });
+  parts.forEach((part, i) => saveJson(path.join(dir, `check-${i + 1}.json`), part));
+  saveJson(path.join(dir, 'joined.json'), { problems: all, notes });
   return { problems: all.length, parts: parts.length, dropped: notes.filter((n) => n.dropped) };
 }
 
@@ -267,9 +293,13 @@ function secondOpinion(project, dir, problems, verdicts) {
   const second = new Map(numbered(dir, 'again-verdict').flatMap((f) => json(path.join(dir, f))).map((v) => [String(v.id), v]));
   const open = twice.filter((p) => !['confirmed', 'partly', 'wrong', 'cannot_tell'].includes(second.get(p.id)?.verdict));
   if (open.length) {
-    clear(dir, 'again');
-    clear(dir, 'again-verdict');
-    for (let i = 0; i * 20 < twice.length; i += 1) save(path.join(dir, `again-${i + 1}.json`), twice.slice(i * 20, i * 20 + 20));
+    // A report that is in no list yet gets one, after the last. An answer that misses one of its reports is asked again; the others stay.
+    const lists = numbered(dir, 'again');
+    const asked = new Set(lists.flatMap((f) => json(path.join(dir, f))).map((p) => p.id));
+    const left = twice.filter((p) => !asked.has(p.id));
+    const last = Math.max(0, ...lists.map((f) => Number(f.match(/\d+/)[0])));
+    for (let i = 0; i * 20 < left.length; i += 1) saveJson(path.join(dir, `again-${last + i + 1}.json`), left.slice(i * 20, i * 20 + 20));
+    for (const f of numbered(dir, 'again')) if (json(path.join(dir, f)).some((p) => open.includes(twice.find((t) => t.id === p.id)))) fs.rmSync(path.join(dir, f.replace('again', 'again-verdict')), { force: true });
     return twice.length;
   }
   for (const p of twice) {
@@ -282,6 +312,10 @@ function secondOpinion(project, dir, problems, verdicts) {
 
 export function finish(project) {
   const dir = work(project);
+  const round = readJson(roundFile(project));
+  const { list: old, stays, held } = finished(project, round);
+  // The list was saved and the run stopped before the round was closed: nothing is counted twice.
+  if (old.round === round.id) { fs.rmSync(roundFile(project)); return { kept: old.problems.length, refused: old.refused }; }
   const { problems, notes } = json(path.join(dir, 'joined.json'));
   const verdicts = new Map(numbered(dir, 'verdict').flatMap((f) => json(path.join(dir, f))).map((v) => [String(v.id), v]));
   const open = problems.filter((p) => !['confirmed', 'partly', 'wrong', 'cannot_tell'].includes(verdicts.get(p.id)?.verdict));
@@ -298,15 +332,13 @@ export function finish(project) {
       ...(STAKES.includes(v.about) ? { about: v.about } : {}), ...(v.mark === 'not built yet' || v.mark === 'not sure' ? { mark: v.mark } : {}) };
   });
   const joinedIn = join(kept, verdicts);
-  const old = fs.existsSync(path.join(dir, 'earlier.json')) ? json(path.join(dir, 'earlier.json')) : { read: [], refused: 0, problems: [] };
   const fresh = kept.length;
-  kept.push(...old.problems);
+  kept.push(...stays);
   // A changed file that no reader could read keeps what was known about it.
   const unread = new Set(notes.filter((n) => n.not_read).map((n) => n.not_read));
-  kept.push(...(old.held ?? []).filter((p) => unread.has(p.file)));
-  const list = json(path.join(dir, 'list.json'));
+  kept.push(...held.filter((p) => unread.has(p.file)));
   // What was turned down stays where the owner can see it, with the line that was given against it.
-  const rejected = [...(old.rejected ?? []).filter((r) => !list.read.includes(r.file)),
+  const rejected = [...(old.rejected ?? []).filter((r) => !round.read.includes(r.file)),
     ...problems.filter((p) => verdicts.get(p.id).verdict === 'wrong').map((p) => { const v = verdicts.get(p.id); return { title: p.title, file: p.file, line: p.line, harm: p.harm, why: v.reason, proof: v.proof }; })];
   const map = buildMap(project);
   const helper = helperFiles(map);
@@ -315,8 +347,9 @@ export function finish(project) {
   kept.sort((a, b) => order(a) - order(b));
   for (const p of kept) if (helper(p.file)) p.helper = true;
   const missed = notes.filter((n) => n.not_read).map((n) => n.not_read);
-  wasRead(project, list.read.filter((f) => !missed.includes(f)), map);
-  save(path.join(folderOf(project), 'problems.json'), { read: [...new Set([...old.read, ...list.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...list.left_out], no_sign: list.no_sign, could_not_read: list.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, rejected, undecided: [...(old.undecided ?? []), ...notes.filter((n) => n.undecided).map((n) => ({ about: n.undecided, why: n.why }))], problems: kept });
+  wasRead(project, round.read.filter((f) => !missed.includes(f)), map, round.prints);
+  saveJson(listFile(project), { round: round.id, read: [...new Set([...old.read, ...round.read.filter((f) => !missed.includes(f))])], ...notRead(project, map, { left_out: [...missed, ...round.left_out], no_sign: round.no_sign, could_not_read: round.could_not_read }), refused: old.refused + problems.length - fresh - joinedIn + notes.filter((n) => n.dropped).length, rejected, undecided: [...(old.undecided ?? []), ...notes.filter((n) => n.undecided).map((n) => ({ about: n.undecided, why: n.why }))], problems: kept });
+  fs.rmSync(roundFile(project)); // the round is closed only when its list is saved
   return { kept: fresh, refused: problems.length - fresh - joinedIn, ...(joinedIn ? { joined: joinedIn } : {}) };
 }
 

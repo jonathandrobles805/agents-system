@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFolder, hiddenFiles, makeCopy } from './code_copy.js';
-import { choices, choose, chosen, count, makePlan, million, nextScores, openFiles, statuses, takeScores } from './reading_plan.js';
+import { choices, choose, chosen, filesOfChoice, printOf, scoreList, count, makePlan, million, nextScores, openFiles, statuses, takeScores } from './reading_plan.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
@@ -20,11 +20,12 @@ import { branchOf, drawPage } from './picture.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
 import { add, check, next, read, shown, start } from './interview.js';
-import { countAgain, finish, PER_READER, prepareFiles, readNothing, toCheck } from './problems.js';
+import { countAgain, finish, PER_READER, prepareFiles, readNothing, roundOpen, searched, takeOldRound, toCheck } from './problems.js';
 import { make, status } from './summary.js';
 import { passLists } from './passes.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
-import { folderOf, home, makeFolder, moveIn } from './store.js';
+import { keepAnswers, listAnswered } from './actions.js';
+import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
 import { askFor, ready } from './connections.js';
 
@@ -34,8 +35,7 @@ const quoted = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replaceAll("'", "'
 const RUN = quoted(SKILL);
 const at = (project, ...p) => path.join(folderOf(project), ...p);
 const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const save = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 1)}\n`);
-const some = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.`).test(f)).map((f) => Number(f.match(/\d+/)[0])).sort((a, b) => a - b) : []);
+const some = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => new RegExp(`^${name}-\\d+\\.(json|txt)$`).test(f)).map((f) => Number(f.match(/\d+/)[0])).sort((a, b) => a - b) : []);
 // One number for the state of the code: it changes when any code file changes.
 function print(project, map) {
   const h = crypto.createHash('sha256');
@@ -43,32 +43,46 @@ function print(project, map) {
   return h.digest('hex');
 }
 
+// An answer that is missing, or older than the list it answers.
+const olderThan = (answer, list) => !fs.existsSync(answer) || fs.statSync(answer).mtimeMs < fs.statSync(list).mtimeMs;
+
 // ---------- what scripts can do: look at everything ----------
 function look(project) {
   const map = buildMap(project);
   const inventory = takeInventory(project, map);
   const name = path.basename(project);
   makeFolder(project);
-  fs.writeFileSync(at(project, 'picture.html'), drawPage(map, name, { screens: findScreens(project, map), inventory, branch: branchOf(project), made: new Date().toLocaleString('sv').slice(0, 16) }));
+  saveFile(at(project, 'picture.html'), drawPage(map, name, { screens: findScreens(project, map), inventory, branch: branchOf(project), made: new Date().toLocaleString('sv').slice(0, 16) }));
   const file = at(project, 'catalog-info.yaml');
-  fs.writeFileSync(file, updateCatalog(makeCatalog(project, map, inventory, name), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').file);
-  // What is still true stays: only what the change touched is done again.
-  if (fs.existsSync(at(project, 'followed.json')) && followedWrong(project).length) fs.rmSync(at(project, 'followed.json'));
+  saveFile(file, updateCatalog(makeCatalog(project, map, inventory, name), fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').file);
   makeCopy(project, map);
   const list = makePlan(project, map, inventory);
   const listed = at(project, 'work', 'inventory-list.json');
-  const before = fs.existsSync(listed) ? fs.readFileSync(listed, 'utf8') : null;
-  save(listed, takeInventory(project, map, { checked: false }).sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))));
-  if (fs.readFileSync(listed, 'utf8') !== before) fs.rmSync(at(project, 'work', 'inventory-check.json'), { force: true });
-  if (list.small) read0(project, openFiles(project, map));
+  const now = `${JSON.stringify(takeInventory(project, map, { checked: false }).sections.filter((s) => /^(apis|tables)$/.test(s.id)).flatMap((s) => s.items.map((i) => ({ section: s.id, name: i.name, file: i.file, line: i.line }))), null, 1)}\n`;
+  // Written only when it changed: an answer that is older than its list is asked again, and counts until the new one is there.
+  if (!fs.existsSync(listed) || fs.readFileSync(listed, 'utf8') !== now) saveFile(listed, now);
+  if (list.small && !roundOpen(project)) read0(project, openFiles(project, map));
   const own = map.files.filter((f) => /(^|\/)(architecture|adr|adrs|decisions)\/.*\.(md|mdx)$|(^|\/)architecture\.mdx?$/i.test(f.path)).map((f) => f.path);
-  save(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
+  saveJson(at(project, 'look.json'), { when: new Date().toISOString(), code: print(project, map), files: map.files.length, own_architecture_files: own });
   return list;
+}
+
+// What the describers answered is kept, and their lists go. Returns the lists that still wait for an answer.
+function takeDescriptions(project) {
+  const dir = at(project, 'work');
+  return some(dir, 'describe').filter((n) => {
+    const answer = path.join(dir, `about-${n}.json`);
+    let said; try { said = json(answer).about; } catch { return true; }
+    keepPurposes(project, said, readJson(path.join(dir, 'describe-prints.json')) ?? {});
+    for (const f of [path.join(dir, `describe-${n}.txt`), answer]) fs.rmSync(f);
+    return false;
+  });
 }
 
 // One line for every code file that has none yet, by agents that only describe. It costs, so the owner asks for it.
 function describeFiles(project, said) {
   if (!said?.trim()) throw new Error('Describing files sends them to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
+  takeDescriptions(project);
   const map = buildMap(project);
   const known = purposes(project, map, takeInventory(project, map), findScreens(project, map).screens);
   const state = statuses(project, map);
@@ -76,10 +90,11 @@ function describeFiles(project, said) {
   const open = map.files.filter((x) => codeLanguage(x.path) && !x.not_read && known.get(x.path)?.by !== 'AI' && state.get(x.path)?.status !== 'closed' && !/stored data/.test(state.get(x.path)?.why ?? '')).map((x) => x.path);
   const dir = at(project, 'work');
   for (const f of fs.readdirSync(dir).filter((x) => /^(describe|about)-\d+\./.test(x))) fs.rmSync(path.join(dir, f));
+  saveJson(path.join(dir, 'describe-prints.json'), Object.fromEntries(open.map((f) => [f, printOf(project, f)])));
   let group = [];
   let used = 0;
   let n = 0;
-  const flush = () => { if (group.length) { n += 1; fs.writeFileSync(path.join(dir, `describe-${n}.txt`), `${group.join('\n')}\n`); group = []; used = 0; } };
+  const flush = () => { if (group.length) { n += 1; saveFile(path.join(dir, `describe-${n}.txt`), `${group.join('\n')}\n`); group = []; used = 0; } };
   for (const f of open) { const size = fs.statSync(path.join(project, f)).size; if (used + size > PER_READER) flush(); group.push(f); used += size; }
   flush();
 }
@@ -88,10 +103,11 @@ const read0 = (project, files, options) => (files.length ? prepareFiles(project,
 // The owner chose how much is read.
 export function readMore(project, name, said) {
   if (name !== 'none' && !said?.trim()) throw new Error('Reading costs tokens: ask the owner first, then add --said "THEIR WORDS".');
-  const open = some(at(project, 'work'), 'group').length && !fs.existsSync(at(project, 'problems.json'));
-  if (open) throw new Error('The readers of the last choice are not finished yet.');
-  const files = choose(project, name, said);
+  takeOldRound(project);
+  if (roundOpen(project)) throw new Error('The readers of the last choice are not finished yet.');
+  const files = filesOfChoice(project, name);
   if (name === 'none') { readNothing(project); countAgain(project); } else read0(project, files, { second: name === 'second' });
+  choose(project, name, said, files.length);
 }
 
 const WORDS = { read: 'read', changed: 'changed since they were read', 'left out': 'not read yet, with a sign of risk', 'no sign': 'without a sign of risk', aside: 'tests or without logic', closed: 'that could not be opened' };
@@ -104,9 +120,8 @@ function actions(project) {
   const known = takeInventory(project, map).sections.filter((s) => /^(apis|tables)$/.test(s.id)).map((s) => s.items.map((i) => [i.name, i.file, i.line]));
   const now = `${print(project, map)} ${crypto.createHash('sha256').update(fs.readFileSync(path.join(SKILL, 'scripts/actions.js'))).update(JSON.stringify(known)).digest('hex')}`;
   if (fs.existsSync(at(project, 'actions.json')) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return null;
-  fs.rmSync(at(project, 'actions.json'), { force: true }); // the lists and answers of last time are taken away by actions.js
   const r = spawnSync(process.execPath, ['--max-old-space-size=6000', path.join(SKILL, 'scripts/actions.js'), project], { encoding: 'utf8', maxBuffer: 100_000_000 });
-  fs.writeFileSync(stamp, now);
+  if (r.status === 0) saveFile(stamp, now); // what was shown before stays until the new result is there
   return r.status === 0 ? null : (r.stderr || r.signal || 'it stopped').trim().split('\n')[0].slice(0, 200);
 }
 
@@ -118,7 +133,7 @@ function checks(project) {
   const fresh = fs.existsSync(at(project, 'checks.json')) && Date.now() - fs.statSync(stamp, { throwIfNoEntry: false })?.mtimeMs < 7 * 86_400_000;
   if (fresh && fs.readFileSync(stamp, 'utf8') === now) return null;
   const r = spawnSync(process.execPath, ['--max-old-space-size=4000', path.join(SKILL, 'scripts/checks.js'), project], { encoding: 'utf8', maxBuffer: 100_000_000 });
-  if (r.status === 0) fs.writeFileSync(stamp, now);
+  if (r.status === 0) saveFile(stamp, now);
   return r.status === 0 ? null : (r.stderr || r.signal || 'it stopped').trim().split('\n')[0].slice(0, 200);
 }
 
@@ -154,6 +169,7 @@ export function go(project, { again = false, more = false } = {}) {
   }
   const data = read(project);
   const work = at(project, 'work');
+  takeOldRound(project);
   let waiting = 0;
   let choose1 = false; // the owner still has to say how much is read
   if (data.path === 'existing') {
@@ -165,16 +181,17 @@ export function go(project, { again = false, more = false } = {}) {
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const hidden = hiddenFiles(project);
     const task = (what, how, input, output) => agents.push(`- ${what}: instructions ${SKILL}/agents/${how}; code to read ${copyFolder(project)} (the same files, paths and lines, without comments); project folder ${project} (only for a file that is not in the code folder)${hidden.length ? `; passwords are hidden in these, so read them in the code folder and never in the project folder: ${hidden.slice(0, 40).join(', ')}${hidden.length > 40 ? ` and every file listed as hidden in ${path.join(folderOf(project), 'work', 'code-copy.json')}` : ''}` : ''}; paths in the answer start at the project folder${input ? `; ${input}` : ''}; write to ${output}`);
-    if (!fs.existsSync(path.join(work, 'inventory-check.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
+    if (olderThan(path.join(work, 'inventory-check.json'), path.join(work, 'inventory-list.json'))) task('Inventory check', 'inventory-checker.md', `the list ${path.join(work, 'inventory-list.json')}`, path.join(work, 'inventory-check.json'));
     if (!fs.existsSync(at(project, 'followed.json'))) task('Follow one action', 'follower.md', FOLLOW, at(project, 'followed.json'));
     else { const wrong = followedWrong(project); if (wrong.length) task(`Follow one action, again. Wrong last time: ${wrong.join(' ')}`, 'follower.md', FOLLOW, at(project, 'followed.json')); }
     if (ready()) {
       const failed = actions(project);
-      if (failed) say(`NOTE: the buttons could not be followed to their APIs (${failed}). Tell the owner; nothing is shown about them.`);
+      keepAnswers(project);
+      if (failed) say(`NOTE: the buttons could not be followed to their APIs (${failed}). Tell the owner; ${fs.existsSync(at(project, 'actions.json')) ? 'what is shown about them is from the code as it was before' : 'nothing is shown about them'}.`);
       if (fs.existsSync(at(project, 'actions.json'))) {
         const lists = some(work, 'actions-list');
-        for (const n of lists) if (!fs.existsSync(path.join(work, `actions-check-${n}.json`))) { const l = json(path.join(work, `actions-list-${n}.json`)); if (l.open.length || l.sample.length) task(`Buttons check ${n}`, 'actions-checker.md', `the list ${path.join(work, `actions-list-${n}.json`)}`, path.join(work, `actions-check-${n}.json`)); }
-        const waitingLists = lists.filter((n) => !fs.existsSync(path.join(work, `actions-check-${n}.json`))).length;
+        for (const n of lists) if (!listAnswered(project, n)) { const l = json(path.join(work, `actions-list-${n}.json`)); if (l.open.length || l.sample.length) task(`Buttons check ${n}`, 'actions-checker.md', `the list ${path.join(work, `actions-list-${n}.json`)}`, path.join(work, `actions-check-${n}.json`)); }
+        const waitingLists = lists.filter((n) => !listAnswered(project, n)).length;
         if (waitingLists > 5) say(`COST: the buttons check needs ${waitingLists} agents. Tell the owner this number and ask before you start those; the others can start now.`);
         const { totals: t } = actionsNow(at(project, '.'), project);
         const goes = Object.entries(t.goes).filter(([, n]) => n).map(([p, n]) => `${p} ${n}`).join(', ');
@@ -197,27 +214,27 @@ export function go(project, { again = false, more = false } = {}) {
     const list = path.join(work, 'score-list.txt');
     // Results of an older version have no plan yet. It is made here from the disk, without an AI. What is finished stays
     // finished: files are scored only when the owner wants to read more.
-    const finished = fs.existsSync(at(project, 'problems.json'));
+    const finished = searched(project);
     if (!fs.existsSync(path.join(work, 'plan.json')) || (more && !fs.existsSync(list))) {
       makePlan(project);
       if (finished && !more) { fs.rmSync(list, { force: true }); choose(project, 'none'); }
     }
-    if (more && finished) save(path.join(work, 'choice.json'), { choice: 'ask' }); // the choices are shown until the owner answers
+    if (more && finished) saveJson(path.join(work, 'choice.json'), { choice: 'ask' }); // the choices are shown until the owner answers
     const ask = chosen(project)?.choice === 'ask';
     if (fs.existsSync(list)) {
       const bad = fs.existsSync(path.join(work, 'scored.json')) ? takeScores(project) : 'none';
-      if (bad) task(bad === 'none' ? 'Score the files' : `Score the files, again. Wrong last time: ${bad}`, 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
+      if (bad) task(bad === 'none' ? 'Score the files' : `Score the files, again. Wrong last time: ${bad}`, 'file-scorer.md', `the list ${list}, with the id ${scoreList(project)}`, path.join(work, 'scored.json'));
       else if (!nextScores(project)) fs.rmSync(list);
-      else task('Score the files, the next ones', 'file-scorer.md', `the list ${list}`, path.join(work, 'scored.json'));
+      else task('Score the files, the next ones', 'file-scorer.md', `the list ${list}, with the id ${scoreList(project)}`, path.join(work, 'scored.json'));
     }
     // An answer without a line from the end of each file cannot show that the files were read: that reader is asked again.
-    const found = some(work, 'found').filter((n) => { try { return Boolean(json(path.join(work, `found-${n}.json`)).ends) || fs.existsSync(at(project, 'problems.json')); } catch { return false; } });
+    const found = some(work, 'found').filter((n) => { try { return Boolean(json(path.join(work, `found-${n}.json`)).ends) || searched(project); } catch { return false; } });
     const groups = some(work, 'group');
-    const reading = groups.length > 0 && !fs.existsSync(at(project, 'problems.json'));
-    if (!reading && (ask || !chosen(project))) {
+    const reading = roundOpen(project);
+    if (!reading && (ask || !chosen(project) || !searched(project))) {
       const options = choices(project);
       const n = count(project);
-      const first = !fs.existsSync(at(project, 'problems.json'));
+      const first = !searched(project);
       if (!options.length) {
         if (first) readNothing(project);
       } else if (fs.existsSync(list)) {
@@ -230,11 +247,11 @@ export function go(project, { again = false, more = false } = {}) {
           `Say that the cost is an estimate, and that each choice holds the ones before it${options.some((o) => o.name === 'second') ? ', except "second", which stands alone' : ''}.`, `Then: node ${RUN}/scripts/discover.js ${quoted(project)} --read NAME --said "THEIR WORDS"`);
       }
     }
-    for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}${fs.existsSync(path.join(work, `known-${n}.txt`)) ? `, and what was already found ${path.join(work, `known-${n}.txt`)}` : ''}`, path.join(work, `found-${n}.json`));
+    if (roundOpen(project)) for (const n of groups.filter((g) => !found.includes(g))) task(`Reader ${n}`, 'problem-finder.md', `the files ${path.join(work, `group-${n}.txt`)}${fs.existsSync(path.join(work, `known-${n}.txt`)) ? `, and what was already found ${path.join(work, `known-${n}.txt`)}` : ''}`, path.join(work, `found-${n}.json`));
     const answerOf = (list) => path.join(work, list.replace(/^pass-(\w+-\d+)\.txt$/, 'passed-$1.json'));
-    const passes = fs.existsSync(at(project, 'problems.json')) ? [] : passLists(project);
+    const passes = roundOpen(project) ? passLists(project) : [];
     for (const list of passes.filter((l) => !fs.existsSync(answerOf(l)))) task(`Pass ${list.slice(5, -4)}`, 'pass-checker.md', `the list ${path.join(work, list)}`, answerOf(list));
-    if (groups.length && groups.every((g) => found.includes(g)) && passes.every((l) => fs.existsSync(answerOf(l))) && !fs.existsSync(at(project, 'problems.json'))) {
+    if (roundOpen(project) && groups.every((g) => found.includes(g)) && passes.every((l) => fs.existsSync(answerOf(l)))) {
       if (!fs.existsSync(path.join(work, 'joined.json'))) toCheck(project);
       const done = some(work, 'verdict');
       const open = some(work, 'check').filter((c) => !done.includes(c));
@@ -243,11 +260,7 @@ export function go(project, { again = false, more = false } = {}) {
       if (r?.waiting) for (const n of some(work, 'again')) { if (!fs.existsSync(path.join(work, `again-verdict-${n}.json`))) task(`Serious reports turned down, checked once more ${n}`, 'problem-checker.md', `the reports ${path.join(work, `again-${n}.json`)}`, path.join(work, `again-verdict-${n}.json`)); }
       else if (r) say(`PROBLEMS: ${r.kept} kept, ${r.refused} refused by the second check.${chosen(project)?.choice === 'second' ? ` These ${r.kept} are new, from the second look. Tell the owner this number: when it is small, another look is hardly worth its cost.` : ''}`);
     }
-    for (const n of some(work, 'describe')) {
-      const g = `describe-${n}.txt`;
-      const answer = path.join(work, `about-${n}.json`);
-      if (fs.existsSync(answer)) { keepPurposes(project, json(answer).about); fs.rmSync(path.join(work, g)); fs.rmSync(answer); } else task(`Describer ${n}`, 'file-describer.md', `the files ${path.join(work, g)}`, answer);
-    }
+    for (const n of takeDescriptions(project)) task(`Describer ${n}`, 'file-describer.md', `the files ${path.join(work, `describe-${n}.txt`)}`, path.join(work, `about-${n}.json`));
     waiting = agents.length;
     if (waiting) {
       const c = makeCopy(project);
@@ -269,7 +282,7 @@ export function go(project, { again = false, more = false } = {}) {
     if (links.nowhere.length) say(`NOWHERE: ${links.nowhere.length} imports lead to files that are not in the project. They can be parts not moved here yet, files made by a build, or mistakes. Tell the owner how many and the main ones: ${links.nowhere.slice(0, 8).map((n) => `${n.to} (${n.file}:${n.line})`).join('; ')}`);
     if (Object.keys(links.unread).length) say(`LINKS NOT READ for: ${Object.entries(links.unread).map(([k, n]) => `${k} (${n} files)`).join(', ')}. The dashboard shows these files without arrows; say so.`);
     const blank = undescribed(map, purposes(project, map, takeInventory(project, map), findScreens(project, map).screens));
-    if (blank.length && fs.existsSync(at(project, 'problems.json')) && !some(work, 'describe').length) say(`NO DESCRIPTION: ${blank.length} code files have no line saying what they are for. Tell the owner the number and ask if the AI may read them for that. After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --describe --said "THEIR WORDS"`);
+    if (blank.length && searched(project) && !some(work, 'describe').length) say(`NO DESCRIPTION: ${blank.length} code files have no line saying what they are for. Tell the owner the number and ask if the AI may read them for that. After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --describe --said "THEIR WORDS"`);
     const large = map.files.filter((f) => /larger than/.test(f.not_read ?? '') && codeLanguage(f.path));
     if (large.length) say(`TOO LARGE: ${large.length} code files are too large and were not read by anyone. Tell the owner, by name: ${large.slice(0, 20).map((f) => f.path).join(', ')}${large.length > 20 ? ` and ${large.length - 20} more` : ''}`);
     if (unknown.length) say(`UNKNOWN KINDS of files. Look at one of each and tell the owner what it is, or that you do not know: ${unknown.slice(0, 12).map((u) => `${u.kind} (${u.n}, such as ${u.files[0]})`).join('; ')}`);

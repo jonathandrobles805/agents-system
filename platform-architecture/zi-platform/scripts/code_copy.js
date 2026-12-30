@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage, isEnvFile } from './inspect_project.js';
-import { folderOf, home } from './store.js';
+import { folderOf, home, saveFile, saveJson } from './store.js';
 import { hideSecrets, MARK } from './hide.js';
 import { isSettings } from './reading_list.js';
 
@@ -157,13 +157,11 @@ export function makeCopy(project, map = buildMap(project)) {
     const clean = settings ? null : withoutComments(f.path, text);
     const safe = hideSecrets(f.path, clean ?? text, { settings, lines });
     if (safe === null) continue; // the reading list leaves it out too, and names it
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, safe);
+    saveFile(target, safe);
     files[f.path] = { print, chars: text.length, left: safe.length, ...(clean === null && !settings ? { as_it_is: true } : {}), ...(safe.includes(MARK) && !text.includes(MARK) ? { hidden: true } : {}) };
   }
   for (const f of Object.keys(old?.files ?? {})) if (!files[f]) fs.rmSync(path.join(to, f), { force: true });
-  fs.mkdirSync(path.dirname(list), { recursive: true });
-  fs.writeFileSync(list, `${JSON.stringify({ version, files })}\n`);
+  saveJson(list, { version, files }, 0);
   const all = Object.values(files);
   const sum = (k) => all.reduce((n, x) => n + x[k], 0);
   return { folder: to, files: all.length, chars: sum('chars'), left: sum('left'), as_it_is: all.filter((x) => x.as_it_is).length };

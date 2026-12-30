@@ -3,6 +3,8 @@ export interface PPart { dir: string; name: string; type: string; owner: string 
 export interface PFile {
   path: string; part: number; role: 'code' | 'test' | 'settings' | 'document' | 'other' | 'outside' | 'closed'; lines: number; owner: string | null;
   uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string; what?: string; what_by?: 'AI' | 'script';
+  /** What type of file it is: UI, API, Backend and so on. Missing: nobody sorted this project yet. */
+  kind?: string;
 }
 export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string; by?: string }
 /** What the free tools found (checks.js). A place in the code is a problem only after the second AI looked at it. */
@@ -12,7 +14,12 @@ export interface PChecks {
   /** not_sure: the tool called it unused, but something can start it. Files of a kind the tool cannot read (Svelte) can still be missed. */
   unused: { files: string[]; packages: { name: string; file: string }[]; not_sure?: { files: { file: string; why: string }[]; packages: { name: string; file: string; why: string }[] } }; types: { file: string; line: number; rule: string; says: string }[]; types_all: number; waiting: number; harmless: number; problems: number;
 }
+/** Code that uses a database table, with the lines that prove it. */
+export interface TableUse { file: string; table: string; does: string; lines: number[]; how: string; sure: 'proven' | 'best guess' }
+/** Code that calls a server action or an API address. handed: another file gave it the action or address. */
+export interface Call { file: string; to: string; name: string; line: number; how: string; sure: 'proven' | 'best guess'; handed?: boolean }
 export interface PData {
+  tables?: { name: string; file: string; line: number }[]; table_uses?: TableUse[]; calls?: Call[]; links_gone?: number;
   name: string; root: string; made: string; branch: string | null; commit: string | null;
   parts: PPart[]; files: PFile[]; problems: PProblem[]; searched: boolean;
   counts: Record<string, { title: string; n: number; status: string }>; screens: number;

@@ -21,7 +21,7 @@ import { kindOf, takeInventory } from './inventory.js';
 import { findScreens } from './screens.js';
 import { readable } from './links.js';
 import { TEST } from './screens.js';
-import { folderOf } from './store.js';
+import { folderOf, readJson, saveFile, saveJson } from './store.js';
 
 // Something that happens, not a button someone presses. The whole name counts: onKeyDown happens, onImportKey is a button.
 const HAPPENS = /^on(?:\w*(?:Error|Finally|Load|Loaded|LoadStart|LoadEnd|Changed?|Blur|Focus|Focused|Success|Completed?|Closed?)|Change(?:Text|Value|Complete|End)|\w*Key(?:Down|Up|Press)|\w*(?:Mouse|Pointer)(?:Down|Up|Enter|Leave|Move|Over|Out|Cancel|DownOutside)|\w*Scroll(?:End|Begin|BeginDrag|EndDrag)?|\w*Drag(?:Start|Stop|End|Enter|Leave|Over|Exit|Move|Cancel)?|\w*Touch(?:Start|End|Move|Cancel))(?:Capture)?$/;
@@ -1708,13 +1708,14 @@ export async function traceActions(project, map, inventory) {
   };
 }
 
+const nameOf = (a) => `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim();
 // What the AI looks at: each place where the script stopped, once, and a random part of what it is sure of. The same code
 // gives the same part.
 export function listForAI(r, seed = 1) {
   const open = new Map();
   for (const a of r.actions) {
     if (a.result === 'not connected yet') continue;
-    const who = { action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line };
+    const who = { action: nameOf(a), file: a.file, line: a.line };
     for (const l of a.links) if (l.result === 'not proven') { const s = l.steps.at(-1); stop(`${s.file}:${s.line}`, { ...who, stopped_at: `${s.file}:${s.line}`, code: s.text, why: `${l.call}: ${l.why}` }); }
     if (a.result === 'not proven') for (const g of a.gaps) stop(sameAs(g), { ...who, stopped_at: `${g.file}:${g.line}`, code: g.text, why: g.why });
   }
@@ -1724,8 +1725,8 @@ export function listForAI(r, seed = 1) {
   let n = seed;
   const next = () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; };
   const pick = (list, k) => { const from = [...list]; const out = []; while (out.length < k && from.length) out.push(from.splice(Math.floor(next() * from.length), 1)[0]); return out; };
-  const sure = r.actions.flatMap((a) => a.links.filter((l) => l.result === 'proven').map((l) => ({ action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line, says: 'proven', goes_to: l.to, api: l.api ?? l.call, steps: l.steps.map((s) => `${s.file}:${s.line} ${s.name}`) })));
-  const none = r.actions.filter((a) => a.result === 'only the screen').map((a) => ({ action: `${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim(), file: a.file, line: a.line, says: 'only the screen' }));
+  const sure = r.actions.flatMap((a) => a.links.filter((l) => l.result === 'proven').map((l) => ({ action: nameOf(a), file: a.file, line: a.line, says: 'proven', goes_to: l.to, api: l.api ?? l.call, steps: l.steps.map((s) => `${s.file}:${s.line} ${s.name}`) })));
+  const none = r.actions.filter((a) => a.result === 'only the screen').map((a) => ({ action: nameOf(a), file: a.file, line: a.line, says: 'only the screen' }));
   const places = [...open.values()].sort((a, b) => b.actions - a.actions || (a.stopped_at < b.stopped_at ? -1 : 1));
   return { open: places.map((x, i) => ({ id: `o${i + 1}`, ...x })), sample: [...pick(sure, 12), ...pick(none, 12)].map((x, i) => ({ id: `s${i + 1}`, ...x })) };
 }
@@ -1745,7 +1746,7 @@ export function withAI(r, lists, checks, real = () => true) {
     const links = a.links.map((l) => (l.result === 'not proven' ? { ...l, ...ai(l.steps.at(-1)) } : l));
     const gaps = a.gaps.map((g) => ({ ...g, ...ai(g) }));
     const move = (result, more = {}) => { totals.results[a.result] -= 1; totals.results[result] += 1; totals.by_ai += 1; return { ...a, links, gaps, result, by_ai: true, ...more }; };
-    if ((a.result === 'proven' || a.result === 'only the screen') && wrong.has(`${a.file}:${a.line} ${`${a.element ?? ''} ${a.event}${a.label ? ` "${a.label}"` : ''}`.trim()}`)) return move('not proven');
+    if ((a.result === 'proven' || a.result === 'only the screen') && wrong.has(`${a.file}:${a.line} ${nameOf(a)}`)) return move('not proven');
     if (a.result !== 'not proven') return { ...a, links, gaps };
     const open = [...links.filter((l) => l.result === 'not proven'), ...gaps];
     if (!open.length || !open.every((x) => x.ai && x.ai.result !== 'cannot tell')) return { ...a, links, gaps };
@@ -1758,37 +1759,92 @@ export function withAI(r, lists, checks, real = () => true) {
   return { ...r, totals, actions };
 }
 
+// ---------- what the AI said, kept ----------
+// button-answers.json is a lasting result: every place the AI answered and every sure answer it tested, each with the code
+// it is about. The lists in work/ only carry questions to an agent and its answers back. When that code changes, the entry
+// does not count any more and the question is asked again; the new answer takes its place and remembers the old one.
+const answersFile = (project) => path.join(folderOf(project), 'button-answers.json');
+const placeOf = (at) => at.replace(/:\d+$/, '');
+const filesOf = (q) => (q.stopped_at ? [placeOf(q.stopped_at)] : [...new Set([q.file, ...(q.steps ?? []).map((s) => s.match(/^(.*?):\d+ /)[1])])].sort());
+export function printOfFiles(project, files) {
+  const h = crypto.createHash('sha256');
+  try { for (const f of files) h.update(fs.readFileSync(path.join(project, f))); } catch { return null; }
+  return h.digest('hex').slice(0, 16);
+}
+// The same question: word for word, about the same code. The same thing: also when its lines moved or its code changed.
+const sameQuestion = (q) => JSON.stringify(q.stopped_at ? [q.stopped_at, q.also_at, q.why, q.code, q.print] : [q.file, q.line, q.action, q.says, q.goes_to, q.api, q.print]);
+// The id comes from the question, so a late answer to an older list never lands on another button.
+const idOf = (q) => crypto.createHash('sha256').update(sameQuestion(q)).digest('hex').slice(0, 8);
+const sameThing = (q) => JSON.stringify(q.stopped_at ? [placeOf(q.stopped_at), q.why, q.code] : [q.file, q.action, q.says]);
+
+export const answersOf = (project) => {
+  const prints = new Map();
+  const now = (files) => { const k = files.join('\0'); if (!prints.has(k)) prints.set(k, printOfFiles(project, files)); return prints.get(k); };
+  return (readJson(answersFile(project)) ?? []).map((a) => ({ ...a, holds: Boolean(a.q.print) && a.q.print === now(filesOf(a.q)) }));
+};
+
+// Is every question of a list answered? A late answer to an older list has other ids, so it does not close this one.
+export function listAnswered(project, n) {
+  try {
+    const [list, check] = ['list', 'check'].map((x) => JSON.parse(fs.readFileSync(path.join(folderOf(project), 'work', `actions-${x}-${n}.json`), 'utf8')));
+    const [said, tested] = [new Set((check.answers ?? []).map((x) => x.id)), new Set([...(check.checked ?? []), ...(check.wrong ?? []).map((w) => w.id)])];
+    return list.open.every((q) => said.has(q.id)) && list.sample.every((q) => tested.has(q.id));
+  } catch { return false; }
+}
+
+// Takes what the agents wrote so far. It can run again and again: an answer that is kept already changes nothing.
+export function keepAnswers(project) {
+  const work = path.join(folderOf(project), 'work');
+  if (!fs.existsSync(work)) return;
+  const kept = answersOf(project);
+  const have = new Set(kept.map((a) => sameQuestion(a.q)));
+  let more = 0;
+  for (const f of fs.readdirSync(work).filter((x) => /^actions-list-\d+\.json$/.test(x))) {
+    let list; let check;
+    try { [list, check] = [f, f.replace('list', 'check')].map((x) => JSON.parse(fs.readFileSync(path.join(work, x), 'utf8'))); } catch { continue; } // not answered yet
+    const wrong = new Map((check.wrong ?? []).map((w) => [w.id, w]));
+    const tested = new Set([...(check.checked ?? []), ...wrong.keys()]);
+    const said = new Map((check.answers ?? []).map((x) => [x.id, x]));
+    const got = [...list.open.filter((q) => said.has(q.id)).map((q) => ({ q, said: said.get(q.id) })), ...list.sample.filter((q) => tested.has(q.id)).map((q) => ({ q, said: { wrong: wrong.get(q.id) ?? null } }))];
+    for (const { q, said: answer } of got) {
+      if (!q.print || have.has(sameQuestion(q))) continue;
+      have.add(sameQuestion(q));
+      const old = kept.findIndex((a) => !a.holds && sameThing(a.q) === sameThing(q));
+      const before = old < 0 ? null : kept.splice(old, 1)[0];
+      kept.push({ q, said: answer, when: new Date().toISOString(), ...(before ? { before: { said: before.said, when: before.when } } : {}), holds: true });
+      more += 1;
+    }
+  }
+  if (more) saveJson(answersFile(project), kept.map(({ holds, ...a }) => a));
+}
+
+// The buttons with everything the AI said that still holds. real: is the line it gives as proof in the code?
+export function withAnswers(r, answers, real) {
+  // A test of a sure answer counts as long as the script still says the same about that button.
+  // Two buttons without a name can stand on one line: one of them is enough.
+  const at = new Map();
+  for (const a of r.actions) { const k = `${a.file}:${a.line} ${nameOf(a)}`; at.set(k, [...(at.get(k) ?? []), a]); }
+  const stands = (q) => (at.get(`${q.file}:${q.line} ${q.action}`) ?? []).some((a) => (q.says === 'proven' ? a.links.some((l) => l.result === 'proven' && l.to === q.goes_to && (l.api ?? l.call) === q.api) : a.result === q.says));
+  const now = answers.filter((a) => a.holds && (a.q.stopped_at || stands(a.q))).map((a, i) => ({ ...a, q: { ...a.q, id: `a${i}` } }));
+  const [open, sample] = [now.filter((a) => a.q.stopped_at), now.filter((a) => !a.q.stopped_at)];
+  const wrong = sample.filter((a) => a.said.wrong && real(a.said.wrong));
+  const all = withAI(r, [{ open: open.map((a) => a.q), sample: sample.map((a) => a.q) }], [{ answers: open.map((a) => ({ ...a.said, id: a.q.id })), wrong: wrong.map((a) => ({ ...a.said.wrong, id: a.q.id })) }], real);
+  return { ...all, checked: now.length ? { places: open.length, of: Math.max(open.length, listForAI(r).open.length), sample: sample.length, wrong: wrong.map(({ q, said }) => ({ file: q.file, line: q.line, action: q.action, said: q.says, truth: said.wrong.truth })) } : null };
+}
+
 export async function writeActions(project, map, inventory) {
   const r = await traceActions(project, map, inventory);
   if (!r) return null;
-  const file = path.join(folderOf(project), 'actions.json');
-  fs.mkdirSync(path.join(folderOf(project), 'work'), { recursive: true });
-  // Every open place goes to an AI, in groups. The part of the sure answers is tested by the first one.
   const work = path.join(folderOf(project), 'work');
-  // An answer about code that did not change is not asked again.
-  const print = (f) => { try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(project, f))).digest('hex').slice(0, 16); } catch { return null; } };
-  const fileOf = (o) => o.stopped_at.replace(/:\d+$/, '');
-  const keyOf = (o) => [o.stopped_at, o.why, o.code, o.print].join('\0');
-  const known = new Map();
-  for (const f of fs.readdirSync(work).filter((x) => /^actions-list-\d+\.json$/.test(x))) {
-    const check = path.join(work, f.replace('list', 'check'));
-    if (!fs.existsSync(check)) continue;
-    const old = JSON.parse(fs.readFileSync(path.join(work, f), 'utf8'));
-    let said; try { said = JSON.parse(fs.readFileSync(check, 'utf8')).answers ?? []; } catch { said = []; }
-    for (const o of old.open) { const x = said.find((y) => y.id === o.id); if (x && o.print && !o.also_at.length) known.set(keyOf(o), x); }
-  }
-  for (const f of fs.readdirSync(work)) if (/^actions-(list|check)(-\d+)?\.json$/.test(f)) fs.rmSync(path.join(work, f));
-  const { open: all, sample } = listForAI(r, r.actions.length + 1);
-  for (const o of all) o.print = print(fileOf(o));
-  const again = all.filter((o) => known.has(keyOf(o)));
-  const open = all.filter((o) => !again.includes(o));
-  if (again.length) {
-    fs.writeFileSync(path.join(work, 'actions-list-0.json'), `${JSON.stringify({ open: again, sample: [] }, null, 1)}\n`);
-    fs.writeFileSync(path.join(work, 'actions-check-0.json'), `${JSON.stringify({ answers: again.map((o) => ({ ...known.get(keyOf(o)), id: o.id })), checked: [], wrong: [] }, null, 1)}\n`);
-  }
-  for (let i = 0; i === 0 || i * PER_AGENT < open.length; i += 1) fs.writeFileSync(path.join(work, `actions-list-${i + 1}.json`), `${JSON.stringify({ open: open.slice(i * PER_AGENT, (i + 1) * PER_AGENT), sample: i ? [] : sample }, null, 1)}\n`);
-  fs.writeFileSync(`${file}.new`, `${JSON.stringify(r)}\n`);
-  fs.renameSync(`${file}.new`, file);
+  keepAnswers(project);
+  const have = new Set(answersOf(project).filter((a) => a.holds).map((a) => sameQuestion(a.q)));
+  // Every open place goes to an AI, in groups. The part of the sure answers is tested by the first one. What was answered
+  // about the same code is not asked again.
+  const { open: all, sample: part } = listForAI(r, r.actions.length + 1);
+  const [open, sample] = [all, part].map((list) => list.map((q) => ({ ...q, print: printOfFiles(project, filesOf(q)) })).filter((q) => !have.has(sameQuestion(q))).map((q) => ({ ...q, id: idOf(q) })).filter((q, i, l) => l.findIndex((x) => x.id === q.id) === i));
+  if (fs.existsSync(work)) for (const f of fs.readdirSync(work)) if (/^actions-(list|check)(-\d+)?\.json$/.test(f)) fs.rmSync(path.join(work, f));
+  for (let i = 0; i * PER_AGENT < Math.max(open.length, sample.length && 1); i += 1) saveJson(path.join(work, `actions-list-${i + 1}.json`), { open: open.slice(i * PER_AGENT, (i + 1) * PER_AGENT), sample: i ? [] : sample });
+  saveFile(path.join(folderOf(project), 'actions.json'), `${JSON.stringify(r)}\n`);
   return r;
 }
 

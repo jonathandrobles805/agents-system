@@ -10,7 +10,7 @@ import { buildMap } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { readHistory } from './reading_list.js';
 import { checkCode, loadGuard } from './check_proof.js';
-import { folderOf, makeFolder } from './store.js';
+import { folderOf, makeFolder, saveJson } from './store.js';
 
 export const TOPICS = {
   main_jobs: 'The main jobs people do with it, and what earns the money',
@@ -33,9 +33,7 @@ export function read(project) {
 
 function write(project, data) {
   makeFolder(project);
-  const file = fileOf(project);
-  fs.writeFileSync(`${file}.new`, `${JSON.stringify(data, null, 2)}\n`);
-  fs.renameSync(`${file}.new`, file);
+  saveJson(fileOf(project), data, 2);
 }
 
 export function start(project, kind, said) {

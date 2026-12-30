@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { codeLanguage } from './inspect_project.js';
-import { folderOf } from './store.js';
+import { folderOf, saveFile } from './store.js';
 import { TEST } from './screens.js';
 
 export const PASSES = ['pairs', 'timing', 'outside'];
@@ -81,7 +81,7 @@ export function writePasses(project, map, inventory, only) {
   for (const name of PASSES) {
     const mine = all[name].filter((item) => [...only].some((f) => item.includes(`${f}:`)));
     for (let i = 0; i * PER_LIST < mine.length; i += 1) {
-      fs.writeFileSync(path.join(dir(project), `pass-${name}-${i + 1}.txt`), `${mine.slice(i * PER_LIST, (i + 1) * PER_LIST).map((x, k) => `${k + 1}. ${x}`).join('\n')}\n`);
+      saveFile(path.join(dir(project), `pass-${name}-${i + 1}.txt`), `${mine.slice(i * PER_LIST, (i + 1) * PER_LIST).map((x, k) => `${k + 1}. ${x}`).join('\n')}\n`);
       n += 1;
     }
   }

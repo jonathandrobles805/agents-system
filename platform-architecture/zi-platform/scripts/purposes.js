@@ -5,21 +5,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { codeLanguage } from './inspect_project.js';
 import { TEST } from './screens.js';
-import { folderOf } from './store.js';
+import { folderOf, readJson, saveJson } from './store.js';
 
 const at = (project) => path.join(folderOf(project), 'purposes.json');
-const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const print = (project, file) => { try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(project, file))).digest('hex').slice(0, 16); } catch { return null; } };
 const one = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
 
 // What an agent wrote: { "src/a.ts": "one sentence" }. Only files that are in the project are kept.
-export function keepPurposes(project, said) {
-  const all = json(at(project)) ?? {};
+// prints: the code as the agent got it. A line about code that changed since then is not current.
+export function keepPurposes(project, said, prints = {}) {
+  const all = readJson(at(project)) ?? {};
   for (const [file, text] of Object.entries(said ?? {})) {
     const now = path.isAbsolute(file) || file.split(/[\\/]/).includes('..') ? null : print(project, file);
-    if (now && one(text)) all[file] = { is: one(text), print: now };
+    if (now && one(text)) all[file] = { is: one(text), print: prints[file] ?? now };
   }
-  fs.writeFileSync(at(project), `${JSON.stringify(all, null, 1)}\n`);
+  saveJson(at(project), all);
 }
 
 const KINDS = [
@@ -32,7 +32,7 @@ const some = (list) => `${list.slice(0, 4).join(', ')}${list.length > 4 ? ` and 
 
 // file -> { what, by: 'AI' | 'script' }. A file with no entry has no description, and that is counted.
 export function purposes(project, map, inventory, screens) {
-  const said = json(at(project)) ?? {};
+  const said = readJson(at(project)) ?? {};
   const names = (id) => {
     const out = new Map();
     for (const i of inventory.sections.find((s) => s.id === id)?.items ?? []) out.set(i.file, [...(out.get(i.file) ?? []), i.name]);

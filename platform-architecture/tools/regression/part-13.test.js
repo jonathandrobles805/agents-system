@@ -133,7 +133,7 @@ test('a second look: same files, with the list of what was found; everything fou
   assert.match(go(d, { more: true }).join('\n'), /- second: [^\n]*read once, with the list of what was found[^\n]*3 files, about 2 agents/);
   assert.throws(() => readMore(d, 'second', ''), /ask the owner first/);
   readMore(d, 'second', 'yes, look again');
-  const was = json(work(d, 'earlier.json')).problems[0];
+  const was = json(path.join(folderOf(d), 'problems.json')).problems[0]; // the finished list stays where it is during a round
   assert.match(fs.readFileSync(work(d, 'known-1.txt'), 'utf8'), new RegExp(`${was.file}:2  Charged first`));
   assert.match(go(d).join('\n'), /Reader 1: [^\n]*what was already found [^\n]*known-1\.txt/);
   const files = fs.readFileSync(work(d, 'group-1.txt'), 'utf8').trim().split('\n').map((l) => l.replace(/ {3}\[.*$/, ''));
