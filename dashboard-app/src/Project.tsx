@@ -283,7 +283,7 @@ function Tables({ c }: { c: Ctx }) {
   return (
     <>
       <div className="pbar"><input type="search" aria-label="Find a table" placeholder="Find a table, or a file that uses it" value={query} onChange={(e) => setQuery(e.target.value)} /><span className="pnote">{plural(list.length, 'table')}</span></div>
-      <p className="muted">Click a table to see its files. Every file has the line that proves it. “Best guess”: the code does not say it in one clear line.{d.links_gone ? ` ${plural(d.links_gone, 'link')} left out: the file is gone.` : ''}</p>
+      <p className="muted">Click a table to see its files. Every file has the line that proves it. “Best guess”: the code does not say it in one clear line.{d.links_open?.length ? ` ${plural(d.links_open.length, 'link')} not sure: shown on the files they are in.` : ''}{d.links_gone ? ` ${plural(d.links_gone, 'link')} left out: the file is gone.` : ''}</p>
       {!list.length ? <div className="empty">No table matches.</div> : (
         <table className="ptree pprob">
           <thead><tr><th>Table</th><th className="num">Changes it</th><th className="num">Only reads it</th><th className="num">Tests</th><th>Made in</th></tr></thead>
@@ -478,6 +478,7 @@ function Inspect({ c }: { c: Ctx }) {
     </>
   );
   const own = (d.tables ?? []).filter((t) => t.file === path), uses = (d.table_uses ?? []).filter((u) => u.file === path), calledFrom = (d.calls ?? []).filter((x) => x.to === path);
+  const open = (d.links_open ?? []).filter((x) => x.file === path);
   const found = c.problems.get(path) ?? [];
   const lost = (d.links?.nowhere ?? []).filter((n) => n.file === path);
   const role = { code: 'code file', test: 'test', settings: 'settings', document: 'document', other: 'other file' }[f.role as 'code'];
@@ -491,8 +492,9 @@ function Inspect({ c }: { c: Ctx }) {
       {uses.length ? <><h3 className="cap">Database tables ({uses.length})</h3><ul className="plist">{uses.map((u) => <li key={u.table}><b>{u.table}</b> <span className="muted">{u.does},</span> <Lines d={d} file={path} lines={u.lines} /> <Guess sure={u.sure} /></li>)}</ul></> : null}
       <Calls c={c} title="Calls on the server" calls={(d.calls ?? []).filter((x) => x.file === path)} side="to" />
       <Calls c={c} title="Called from" calls={calledFrom} side="file" />
+      {open.length ? <><h3 className="cap">Not sure ({open.length})</h3><ul className="plist">{open.slice(0, 20).map((x) => <li key={`${x.line}${x.name}`}><b>{x.name}</b> <Lines d={d} file={path} lines={[x.line]} /><div className="muted">{x.what === 'table' ? 'The line names this table. Nothing says what it does with it.' : 'It fits more than one place:'}{x.why ? ` The AI looked and could not tell: ${x.why}.` : ''}</div>{x.options.map((o) => <div key={o}><button className="plink src" onClick={() => go({ sel: o })}>{o}</button></div>)}</li>)}</ul></> : null}
       {d.calls && f.kind === 'API' && !calledFrom.some((x) => !isTestFile(c, x.file)) ? <p className="muted">No code of the project calls it. Something outside can: a browser, a timer or another company’s service.</p> : null}
-      {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." />{c.also[i]!.length ? <List c={c} title="Used indirectly by" files={c.also[i]!} empty="" /> : null}{f.also?.length ? <List c={c} title="Uses indirectly" files={f.also} empty="" /> : null}{lost.length ? <><h3 className="cap">Imports that lead nowhere ({lost.length})</h3><ul className="plist">{lost.map((n) => <li key={`${n.line}${n.to}`}><a className="plink src" href={code(d, path, n.line)}>{n.to}</a></li>)}</ul></> : null}</> : null}
+      {f.role === 'code' || f.role === 'test' ? <><List c={c} title="Used by" files={users[i]!} empty="No file imports it. It can still be started by name, by a framework or by hand." /><List c={c} title="Uses" files={f.uses} empty="It imports no other file of the project." />{f.maybe?.length ? <List c={c} title="Uses, best guess" files={f.maybe} empty="" /> : null}{c.also[i]!.length ? <List c={c} title="Used indirectly by" files={c.also[i]!} empty="" /> : null}{f.also?.length ? <List c={c} title="Uses indirectly" files={f.also} empty="" /> : null}{lost.length ? <><h3 className="cap">Imports that lead nowhere ({lost.length})</h3><ul className="plist">{lost.map((n) => <li key={`${n.line}${n.to}`}><a className="plink src" href={code(d, path, n.line)}>{n.to}</a></li>)}</ul></> : null}</> : null}
     </>
   );
 }

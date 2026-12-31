@@ -157,7 +157,9 @@ test('the command stops until the owner has answered and said yes, also when fil
   const data = JSON.parse(fs.readFileSync(path.join(folderOf(d), 'dashboard.json'), 'utf8'));
   for (const k of Object.keys(KINDS)) assert.equal(data.files.filter((f) => f.kind === k).length, read(d).groups[k].length, k);
   assert.equal(data.files.filter((f) => f.kind === 'Not sure').length, 6);
-  assert.match(command(d, '--yes', 'kinds', '--said', 'yes, go on').stdout, /ASK THE OWNER now/);
+  // The links are the next step: they come first, and stop too.
+  for (const r of [command(d, '--yes', 'kinds', '--said', 'yes, go on'), command(d)]) { assert.match(r.stdout, /STEP: FIND THE LINKS/); assert.doesNotMatch(r.stdout, /ASK THE OWNER now/); }
+  assert.match(command(d, '--yes', 'links', '--said', 'yes, go on').stdout, /ASK THE OWNER now/);
   assert.match(command(d).stdout, /ASK THE OWNER now/); // the yes is kept
 });
 

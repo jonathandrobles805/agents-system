@@ -2,7 +2,8 @@
 //   node discover.js PROJECT                                   go on
 //   node discover.js PROJECT --start existing --said "WORDS"   something is built, and the owner said yes to AI reading the code
 //   node discover.js PROJECT --start idea                      nothing is built
-//   node discover.js PROJECT --yes kinds --said "WORDS"        the owner agrees with the sorted files: go on to the next step
+//   node discover.js PROJECT --yes kinds --said "WORDS"        the owner agrees with the sorted files: go on to the links
+//   node discover.js PROJECT --yes links --said "WORDS"        the owner agrees with the links: go on to the next step
 //   node discover.js PROJECT --describe --said "WORDS"         one line for every code file that has none
 //   node discover.js PROJECT --more                            read the files that were left out, and add what is found
 //   node discover.js PROJECT --again                           look at the code again; answers and owners stay
@@ -16,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildMap, codeLanguage } from './inspect_project.js';
 import { takeInventory } from './inventory.js';
 import { keepPurposes, purposes, undescribed } from './purposes.js';
-import { findScreens } from './screens.js';
+import { findScreens, TEST } from './screens.js';
 import { branchOf, drawPage } from './picture.js';
 import { makeCatalog, updateCatalog } from './catalog.js';
 import { checkCode, loadGuard } from './check_proof.js';
@@ -27,6 +28,8 @@ import { passLists } from './passes.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
 import { openQuestions, sortProject, table } from './kinds.js';
 import { mustAsk, openLists, readingPlan } from './kinds_reading.js';
+import { writeLinks } from './code_links.js';
+import * as unsure from './links_reading.js';
 import { keepAnswers, listAnswered } from './actions.js';
 import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -51,7 +54,7 @@ const olderThan = (answer, list) => !fs.existsSync(answer) || fs.statSync(answer
 
 // ---------- the map, step by step ----------
 // ZI_STEPS=all does every step without stopping, for a run that nobody watches. What is unclear is then told, not asked.
-const goOn = (project) => process.env.ZI_STEPS === 'all' || Boolean(json0(at(project, 'steps.json')).kinds);
+const goOn = (project, step) => process.env.ZI_STEPS === 'all' || Boolean(json0(at(project, 'steps.json'))[step]);
 const json0 = (file) => readJson(file) ?? {};
 const refresh = (project) => { const map = buildMap(project); writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens); };
 
@@ -72,7 +75,58 @@ function kindsStep(project, r) {
       `   After a yes: ${reading} --yes --said "THEIR WORDS". After a no: ${reading} --no --said "THEIR WORDS". Then run this command again.`]
       : [...(open.length ? [`4. What is still not sure (${open.length} in all). Show at most 3, say in plain words what they are, with the suggestion. The owner may decide, or leave them:`,
         ...open.slice(0, 3).map((q) => `   - ${q.place}${q.files.length > 1 ? ` (${n(q.files.length)})` : ''}: maybe ${q.suggestion}. ${q.why}. To decide: ${run} ${quoted(q.place)} "GROUP" --said "THEIR WORDS"`)] : []),
-      `${open.length ? 5 : 4}. Ask: is this right, and may the next step start? The next step looks at the buttons and APIs, and asks about the project. To move a file or folder: ${run} PLACE "GROUP" --said "THEIR WORDS". After a yes: node ${RUN}/scripts/discover.js ${own} --yes kinds --said "THEIR WORDS"`]),
+      `${open.length ? 5 : 4}. Ask: is this right, and may the next step start? The next step finds the links: which code calls which address of the server, and which code uses which table. It can take a few minutes. To move a file or folder: ${run} PLACE "GROUP" --said "THEIR WORDS". After a yes: node ${RUN}/scripts/discover.js ${own} --yes kinds --said "THEIR WORDS"`]),
+    'STOP here until the owner has answered. Do not answer for the owner.'];
+}
+
+// The links. Made again only when the code, the scripts, the buttons or the answers of the AI changed.
+function links(project) {
+  const map = buildMap(project), h = crypto.createHash('sha256').update(print(project, map));
+  for (const f of ['names.js', 'ends.js', 'code_links.js', 'links_check.js', 'links_reading.js', 'inventory.js']) h.update(fs.readFileSync(path.join(SKILL, 'scripts', f)));
+  for (const f of ['actions.json', 'links-ai.json']) if (fs.existsSync(at(project, f))) h.update(fs.readFileSync(at(project, f)));
+  const now = h.digest('hex'), stamp = path.join(at(project, 'work'), 'links-code.txt'), old = readJson(at(project, 'code-links.json'));
+  if (old && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return old;
+  const r = writeLinks(project, map);
+  saveFile(stamp, now);
+  return r;
+}
+
+// One way through the app that shows what the links are for: a screen, the code on the server, a table.
+function example(r) {
+  const plain = (x) => x.sure === 'proven' && !TEST.test(x.file) && x.name !== undefined;
+  for (const c of [...r.calls.filter(plain), ...r.calls.filter((x) => !TEST.test(x.file) && !plain(x))]) {
+    const near = [c.to, ...r.files.filter((f) => f.file === c.to && f.sure === 'proven').map((f) => f.to)];
+    const u = r.uses.find((x) => near.includes(x.file) && /reads|changes/.test(x.does) && x.sure === 'proven');
+    if (u) return `${c.file} (line ${c.line}) calls ${c.name}. The work behind it is in ${c.to}${u.file === c.to ? '' : `, which uses ${u.file}`}. That ${u.does.replace(/ it\b/g, '')} the table ${u.table} (line ${u.lines[0]})`;
+  }
+  return null;
+}
+
+function linksStep(project, r) {
+  const own = quoted(project), reading = `node ${RUN}/scripts/links_reading.js ${own}`, lists = unsure.openLists(project);
+  if (lists.length) return ['', `STEP: FIND THE LINKS. The owner said that the AI may look at the links that are not sure. ${lists.length} ${lists.length === 1 ? 'list is' : 'lists are'} open. For each list, one reader (with 1 or 2 lists, do it yourself):`,
+    ...lists.map((l) => `   - list ${l.number}: follow ${RUN}/agents/link-reader.md, read ${quoted(l.list)}, project ${own}, write ${quoted(l.answers)}. Then: ${reading} add ${l.number}`), 'Then run this command again.'];
+  const n = (x, one, many = `${one}s`) => `${x.toLocaleString('en-US')} ${x === 1 ? one : many}`;
+  const parts = (l) => { const p = l.filter((x) => x.sure === 'proven').length, a = l.filter((x) => x.sure === 'read by the AI').length, g = l.length - p - a; return `${n(l.length, 'link')}: ${p.toLocaleString('en-US')} proven, ${g.toLocaleString('en-US')} best guess${a ? `, ${a.toLocaleString('en-US')} read by the AI` : ''}`; };
+  const used = new Set(r.uses.filter((u) => !/^(sets it up|points to it|names it)/.test(u.does) && !TEST.test(u.file)).map((u) => u.table)), idle = r.tables.filter((t) => !used.has(t.name)).map((t) => t.name);
+  const called = new Set(r.calls.map((c) => c.to)), alone = new Set(r.addresses.filter((a) => !called.has(a.file)).map((a) => a.file));
+  const plan = unsure.readingPlan(project), ask = unsure.mustAsk(project), left = unsure.unclear(project).length, way = example(r);
+  return ['', 'STEP: FIND THE LINKS. The files are sorted; now it is known what is connected to what. Tell the owner, who may know nothing about code, in this order:',
+    '1. What was done and why, in one or two sentences: the code was followed from the screens to the server and from there to the tables, so that later, when one thing changes, it is clear what else is touched. Nothing in the project was changed.',
+    '2. What was found (leave out what is zero):',
+    `   - ${n(r.tables.length, 'table')} in the database, and the code that reads or changes them. ${parts(r.uses)}`,
+    `   - ${n(r.addresses.length, 'address', 'addresses')} of the server, and the code that calls them. ${parts(r.calls)}`,
+    ...(r.files.length ? [`   - which file uses which, next to the plain imports. ${parts(r.files)}`] : []),
+    ...(way ? [`   - one example, to show what this is: ${way}. Tell it in plain words.`] : []),
+    `   What the words mean: "proven" has the line of code that says it; "best guess" fits one place only, but the code does not say it in one clear line.`,
+    `3. The second check: another script opened ${n(r.check.read, 'link')} again and the proof stands on every line.`,
+    `4. What is not known. ${left ? `${n(left, 'link')} are not sure.` : 'No link is left open that the script could see.'} Say also: some links are made only while the app runs, and reading code cannot show those.${Object.keys(r.unread).length ? ` Not read: ${Object.entries(r.unread).map(([k, x]) => `${n(x, 'file')} (${k})`).join(', ')}.` : ''}`,
+    ...(idle.length ? [`   No code was found that reads or changes ${idle.length === 1 ? 'this table' : 'these tables'}: ${idle.slice(0, 10).join(', ')}${idle.length > 10 ? ` and ${idle.length - 10} more` : ''}. It can be a library that does it, or a table nobody uses.`] : []),
+    ...(alone.size ? [`   No code was found that calls the addresses in ${n(alone.size, 'file')}, such as ${[...alone].slice(0, 3).join(', ')}. Something outside can call them, or a call that is made while the app runs.`] : []),
+    `5. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project: the page Tables, and a click on any file.`,
+    ...(ask ? [`6. Ask one question: may the AI look at the ${n(plan.items.length, 'link')} that ${plan.items.length === 1 ? 'is' : 'are'} not sure? It uses about ${plan.tokens.toLocaleString('en-US')} tokens of their Claude usage. Say that no is fine too: they then stay on "not sure".`,
+      `   After a yes: ${reading} --yes --said "THEIR WORDS". After a no: ${reading} --no --said "THEIR WORDS". Then run this command again.`]
+      : [`6. Ask: is this right, and may the next step start? The next step checks the buttons, and asks about the project. After a yes: node ${RUN}/scripts/discover.js ${own} --yes links --said "THEIR WORDS"`]),
     'STOP here until the owner has answered. Do not answer for the owner.'];
 }
 
@@ -210,7 +264,12 @@ export function go(project, { again = false, more = false } = {}) {
     // Step 1 of the map. It stands alone: the owner sees it, decides what is unclear, and says yes before anything else starts.
     const kinds = sortProject(project);
     if (kinds.wrong.length) { say('', `STOP. The files were sorted, but the second count does not agree, so nothing goes on. Tell the owner: ${kinds.wrong.slice(0, 20).join('; ')}`); return out; }
-    if (!goOn(project)) { say(...kindsStep(project, kinds)); refresh(project); return out; }
+    if (!goOn(project, 'kinds')) { say(...kindsStep(project, kinds)); refresh(project); return out; }
+    // Step 2, the links. The buttons are followed first: they show which screen leads to which address.
+    if (ready()) { const failed = actions(project); if (failed) say(`NOTE: the buttons could not be followed to their APIs (${failed}). Tell the owner: links from buttons can be missing.`); }
+    const found2 = links(project);
+    if (found2.check.wrong.length) { say('', `STOP. The links were found, but the second check does not agree, so nothing goes on. Tell the owner: ${found2.check.wrong.slice(0, 10).join('; ')}`); return out; }
+    if (!goOn(project, 'links')) { say(...linksStep(project, found2)); refresh(project); return out; }
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const hidden = hiddenFiles(project);
@@ -363,11 +422,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       start(project, option('start'), option('said'));
     }
     if (rest.includes('--yes')) {
-      if (option('yes') !== 'kinds') throw new Error('Usage: --yes kinds --said "THEIR WORDS"');
+      const step = option('yes');
+      if (!['kinds', 'links'].includes(step)) throw new Error('Usage: --yes kinds --said "THEIR WORDS", or --yes links --said "THEIR WORDS"');
       if (!option('said')?.trim()) throw new Error('Only the owner says yes: ask first, then add --said "THEIR WORDS".');
       if (!fs.existsSync(at(project, 'kinds.json'))) throw new Error('The files are not sorted yet: run discover.js first.');
-      if (openLists(project).length || mustAsk(project)) throw new Error('The files that are not sure come first: run discover.js to see what to ask.');
-      saveJson(at(project, 'steps.json'), { ...json0(at(project, 'steps.json')), kinds: { said: option('said'), when: new Date().toISOString() } });
+      if (step === 'links' && (!json0(at(project, 'steps.json')).kinds || !fs.existsSync(at(project, 'code-links.json')))) throw new Error('The links are not found yet: run discover.js first.');
+      if (step === 'links' && (unsure.openLists(project).length || unsure.mustAsk(project))) throw new Error('The links that are not sure come first: run discover.js to see what to ask.');
+      if (step === 'kinds' && (openLists(project).length || mustAsk(project))) throw new Error('The files that are not sure come first: run discover.js to see what to ask.');
+      saveJson(at(project, 'steps.json'), { ...json0(at(project, 'steps.json')), [step]: { said: option('said'), when: new Date().toISOString() } });
     }
     if (rest.includes('--describe')) describeFiles(project, option('said'));
     if (rest.includes('--read')) readMore(project, option('read'), option('said'));

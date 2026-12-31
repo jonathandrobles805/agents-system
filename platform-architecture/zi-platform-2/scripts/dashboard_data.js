@@ -13,8 +13,11 @@ import { folderOf, readJson, saveFile } from './store.js';
 import { answersOf, withAnswers } from './actions.js';
 import { checksNow } from './checks.js';
 import { checkCode, loadGuard } from './check_proof.js';
+import { unclear } from './links_reading.js';
 import { connect, joined } from './connections.js';
 
+// The languages that names.js reads.
+const READ_BY_NAMES = /^(ruby|php|go|rust|csharp|java|kotlin|scala|swift|dart|elixir|c|cpp)$/;
 const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
 // GitHub's CODEOWNERS and Google's OWNERS files, when the project has them.
@@ -174,16 +177,18 @@ export function dashboardData(project, map, inventory, screens) {
   const scip = connect(project, map);
   const links = joined(map, scip?.failed ? null : scip);
   const git = (...a) => { try { return execFileSync('git', ['-C', project, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
-  for (const l of links.also) (rows[index.get(l.from)].also ??= []).push(index.get(l.to));
+  // Links of languages whose imports are not read (Ruby, PHP, Go, Rust, C# and others), pages, and what sends a request on.
+  for (const l of code?.files ?? []) if (index.has(l.file) && index.has(l.to)) { const row = rows[index.get(l.file)], to = index.get(l.to); if (l.sure === 'best guess') { if (!row.uses.includes(to)) (row.maybe ??= []).push(to); } else if (!row.uses.includes(to)) row.uses.push(to); }
+  for (const l of links.also) if (!rows[index.get(l.from)].uses.includes(index.get(l.to))) (rows[index.get(l.from)].also ??= []).push(index.get(l.to));
   const all = [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))];
   return {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
     ...(sorted ? { kinds: KINDS } : {}),
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
-    links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
+    links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: Object.fromEntries(Object.entries(map.coverage?.links_not_read ?? {}).filter(([k]) => !code || !READ_BY_NAMES.test(k))) },
     problems: [...(problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(p.holds_if ? { what_happens: `${p.what_happens} Only if: ${p.holds_if}` } : {}), ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })), ...(checks?.problems ?? [])],
     // A link to a file that is gone since is left out; the count says how many.
-    ...(code ? { tables: code.tables, table_uses: code.uses.filter((u) => index.has(u.file)), calls: code.calls.filter((x) => index.has(x.file) && index.has(x.to)), links_gone: [...code.uses, ...code.calls].filter((x) => !index.has(x.file) || (x.to && !index.has(x.to))).length } : {}),
+    ...(code ? { tables: code.tables, table_uses: code.uses.filter((u) => index.has(u.file)).map(({ words, ...u }) => u), calls: code.calls.filter((x) => index.has(x.file) && index.has(x.to)), links_open: unclear(project, code).filter((x) => index.has(x.file)).map(({ what, file, line, name, options, why }) => ({ what, file, line, name, options: options.map((o) => o.to), ...(why ? { why } : {}) })), links_gone: [...code.uses, ...code.calls].filter((x) => !index.has(x.file) || (x.to && !index.has(x.to))).length } : {}),
     checks: checks ? { ...checks, problems: checks.problems.length } : null, searched: Boolean(problems), actions: actionsOf(dir, project),
     counts: Object.fromEntries(inventory.sections.map((s) => [s.id, { title: s.title, n: s.items.length, status: s.status }])),
     screens: screens.length,
