@@ -5,8 +5,8 @@ export interface PFile {
   uses: number[]; also?: number[]; tests: number; screen?: string; closed?: string; why?: string; count?: number; more?: boolean; ai: 'read' | 'changed' | 'left out' | 'no sign' | 'aside' | 'closed' | null; ai_why?: string; what?: string; what_by?: 'AI' | 'script';
   /** What type of file it is: UI, API, Backend and so on. Missing: nobody sorted this project yet. */
   kind?: string;
-  /** Why it is in that group, and the other group it could be in when the owner still has to decide. */
-  kind_why?: string; kind_or?: string;
+  /** Why it is in that group, who said so when it was not the script, and the suggestion when nobody is sure. */
+  kind_why?: string; kind_by?: 'AI' | 'owner'; kind_maybe?: string;
 }
 export interface PProblem { id: string; title: string; file: string; line: number; harm: 'high' | 'medium' | 'low'; sure: string; what_happens: string; cause: string; checker_said?: string; against?: string; by?: string }
 /** What the free tools found (checks.js). A place in the code is a problem only after the second AI looked at it. */

@@ -152,6 +152,7 @@ export function dashboardData(project, map, inventory, screens) {
   const reading = statuses(project, map);
   const sorted = readJson(path.join(dir, 'kinds.json')); // the groups of kinds.js, with the reason for each file
   const kinds = Object.fromEntries(Object.entries(sorted?.groups ?? {}).flatMap(([k, files]) => files.map((f) => [f, k])));
+  for (const f of Object.keys(sorted?.not_sure ?? {})) kinds[f] = 'Not sure';
   const code = readJson(path.join(dir, 'code-links.json')); // which code uses which table, and which screen calls which address
   const known = purposes(project, map, inventory, screens);
   const rows = map.files.map((f) => {
@@ -162,7 +163,7 @@ export function dashboardData(project, map, inventory, screens) {
       tests: by.filter((b) => TEST.test(b)).length,
       ...(known.has(f.path) ? { what: known.get(f.path).what, what_by: known.get(f.path).by } : {}),
       ...(status.has(f.path) ? { screen: status.get(f.path) } : {}), ...(f.not_read ? { closed: f.not_read } : {}),
-      ...(kinds[f.path] ? { kind: kinds[f.path], kind_why: sorted.why[f.path], ...(sorted.unclear[f.path] ? { kind_or: sorted.unclear[f.path].or } : {}) } : {}),
+      ...(kinds[f.path] ? { kind: kinds[f.path], kind_why: sorted.why[f.path], ...(sorted.by[f.path] ? { kind_by: sorted.by[f.path] } : {}), ...(sorted.not_sure[f.path] ? { kind_maybe: sorted.not_sure[f.path].suggest } : {}) } : {}),
       ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };
   });

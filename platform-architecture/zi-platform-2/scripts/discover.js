@@ -26,6 +26,7 @@ import { make, status } from './summary.js';
 import { passLists } from './passes.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
 import { openQuestions, sortProject, table } from './kinds.js';
+import { mustAsk, openLists, readingPlan } from './kinds_reading.js';
 import { keepAnswers, listAnswered } from './actions.js';
 import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -50,21 +51,28 @@ const olderThan = (answer, list) => !fs.existsSync(answer) || fs.statSync(answer
 
 // ---------- the map, step by step ----------
 // ZI_STEPS=all does every step without stopping, for a run that nobody watches. What is unclear is then told, not asked.
-const goOn = (project) => process.env.ZI_STEPS === 'all' || (json0(at(project, 'steps.json')).kinds && !openQuestions(project).length);
+const goOn = (project) => process.env.ZI_STEPS === 'all' || Boolean(json0(at(project, 'steps.json')).kinds);
 const json0 = (file) => readJson(file) ?? {};
 const refresh = (project) => { const map = buildMap(project); writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens); };
 
 function kindsStep(project, r) {
-  const open = openQuestions(project);
-  const run = `node ${RUN}/scripts/kinds.js ${quoted(project)} answer`;
-  return ['', `STEP: SORT THE FILES. ${r.sorted} files, each in one group (counted twice)${r.left_out ? `; ${r.left_out} left out with a reason` : ''}. Tell the owner, who may know nothing about code, in this order:`,
-    '1. What was done and why, in one or two sentences: every file was put in one of eight groups by what it does, so that later, when one thing in the app changes, it is clear which files belong to it. Nothing in the project was changed.',
-    '2. This table, with the sentence for each group:',
-    ...table(project).map((t) => `   - ${t.kind}: ${t.n} files. ${t.what}${t.example ? `. For example ${t.example}` : ''}`),
-    `3. Where to see it: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}, then Project, Folders. A click on a group shows only its files.`,
-    ...(open.length ? [`4. What is not clear. Do not decide it yourself. Look into one or two of the files, say in plain words what they are, and ask, with the suggestion first (${open.length} in all, at most 3 in one message):`,
-      ...open.slice(0, 3).map((q) => `   - ${q.place}${q.files.length > 1 ? ` (${q.files.length} files)` : ''}: ${q.suggestion} (suggested) or ${q.or}? Because: ${q.why}. After the answer: ${run} ${quoted(q.place)} GROUP --said "THEIR WORDS"`),
-      'Then run this command again.'] : [`4. Ask: is this right, and may the next step start? The next step looks at the buttons and APIs, and asks about the project. To move a file or folder: ${run} PLACE GROUP --said "THEIR WORDS". After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --yes kinds --said "THEIR WORDS"`]),
+  const own = quoted(project), run = `node ${RUN}/scripts/kinds.js ${own} answer`, reading = `node ${RUN}/scripts/kinds_reading.js ${own}`;
+  const lists = openLists(project);
+  if (lists.length) return ['', `STEP: SORT THE FILES. The owner said that the AI may read the files that are not sure. ${lists.length} ${lists.length === 1 ? 'list is' : 'lists are'} open. For each list, one reader (with 1 or 2 lists, do it yourself):`,
+    ...lists.map((l) => `   - list ${l.number}: follow ${RUN}/agents/purpose-reader.md, read ${quoted(l.list)}, project ${own}, write ${quoted(l.answers)}. Then: ${reading} add ${l.number}`), 'Then run this command again.'];
+  const open = openQuestions(project), plan = readingPlan(project), ask = mustAsk(project);
+  const n = (x) => `${x} ${x === 1 ? 'file' : 'files'}`;
+  return ['', `STEP: SORT THE FILES. ${n(r.sorted + r.not_sure)}, counted twice: ${r.sorted} have a group, ${r.not_sure} are not sure${r.left_out ? `, and ${r.left_out} are left out with a reason` : ''}. Tell the owner, who may know nothing about code, in this order:`,
+    '1. What was done and why, in one or two sentences: every file was put in a group by what it is for, so that later, when one thing in the app changes, it is clear which files belong to it. Nothing in the project was changed.',
+    '2. This table, with the sentence for each group (leave out the empty ones):',
+    ...table(project).map((t) => `   - ${t.kind}: ${n(t.n)}. ${t.what}${t.example ? `. For example ${t.example}` : ''}`),
+    `   - Not sure: ${n(r.not_sure)}. Nothing in them says clearly what they are for, so they were not put in a group.`,
+    `3. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project, Folders. A click on a group shows only its files.`,
+    ...(ask ? [`4. Ask one question: may the AI read the ${n(plan.files.length)} that are not sure, and say what they are for? It uses about ${plan.tokens.toLocaleString('en-US')} tokens of their Claude usage. Say that no is fine too: the files then stay on "not sure".`,
+      `   After a yes: ${reading} --yes --said "THEIR WORDS". After a no: ${reading} --no --said "THEIR WORDS". Then run this command again.`]
+      : [...(open.length ? [`4. What is still not sure (${open.length} in all). Show at most 3, say in plain words what they are, with the suggestion. The owner may decide, or leave them:`,
+        ...open.slice(0, 3).map((q) => `   - ${q.place}${q.files.length > 1 ? ` (${n(q.files.length)})` : ''}: maybe ${q.suggestion}. ${q.why}. To decide: ${run} ${quoted(q.place)} "GROUP" --said "THEIR WORDS"`)] : []),
+      `${open.length ? 5 : 4}. Ask: is this right, and may the next step start? The next step looks at the buttons and APIs, and asks about the project. To move a file or folder: ${run} PLACE "GROUP" --said "THEIR WORDS". After a yes: node ${RUN}/scripts/discover.js ${own} --yes kinds --said "THEIR WORDS"`]),
     'STOP here until the owner has answered. Do not answer for the owner.'];
 }
 
@@ -358,7 +366,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       if (option('yes') !== 'kinds') throw new Error('Usage: --yes kinds --said "THEIR WORDS"');
       if (!option('said')?.trim()) throw new Error('Only the owner says yes: ask first, then add --said "THEIR WORDS".');
       if (!fs.existsSync(at(project, 'kinds.json'))) throw new Error('The files are not sorted yet: run discover.js first.');
-      if (openQuestions(project).length) throw new Error(`${openQuestions(project).length} questions are still open: run discover.js to see them.`);
+      if (openLists(project).length || mustAsk(project)) throw new Error('The files that are not sure come first: run discover.js to see what to ask.');
       saveJson(at(project, 'steps.json'), { ...json0(at(project, 'steps.json')), kinds: { said: option('said'), when: new Date().toISOString() } });
     }
     if (rest.includes('--describe')) describeFiles(project, option('said'));
