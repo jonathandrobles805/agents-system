@@ -2,6 +2,7 @@
 //   node discover.js PROJECT                                   go on
 //   node discover.js PROJECT --start existing --said "WORDS"   something is built, and the owner said yes to AI reading the code
 //   node discover.js PROJECT --start idea                      nothing is built
+//   node discover.js PROJECT --yes kinds --said "WORDS"        the owner agrees with the sorted files: go on to the next step
 //   node discover.js PROJECT --describe --said "WORDS"         one line for every code file that has none
 //   node discover.js PROJECT --more                            read the files that were left out, and add what is found
 //   node discover.js PROJECT --again                           look at the code again; answers and owners stay
@@ -24,6 +25,7 @@ import { countAgain, finish, PER_READER, prepareFiles, readNothing, roundOpen, s
 import { make, status } from './summary.js';
 import { passLists } from './passes.js';
 import { checksNow, choice as checksChoice, ready as checksReady, takeVerdicts, words as checkWords } from './checks.js';
+import { openQuestions, sortProject, table } from './kinds.js';
 import { keepAnswers, listAnswered } from './actions.js';
 import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -45,6 +47,26 @@ function print(project, map) {
 
 // An answer that is missing, or older than the list it answers.
 const olderThan = (answer, list) => !fs.existsSync(answer) || fs.statSync(answer).mtimeMs < fs.statSync(list).mtimeMs;
+
+// ---------- the map, step by step ----------
+// ZI_STEPS=all does every step without stopping, for a run that nobody watches. What is unclear is then told, not asked.
+const goOn = (project) => process.env.ZI_STEPS === 'all' || (json0(at(project, 'steps.json')).kinds && !openQuestions(project).length);
+const json0 = (file) => readJson(file) ?? {};
+const refresh = (project) => { const map = buildMap(project); writeDashboardData(project, map, takeInventory(project, map), findScreens(project, map).screens); };
+
+function kindsStep(project, r) {
+  const open = openQuestions(project);
+  const run = `node ${RUN}/scripts/kinds.js ${quoted(project)} answer`;
+  return ['', `STEP: SORT THE FILES. ${r.sorted} files, each in one group (counted twice)${r.left_out ? `; ${r.left_out} left out with a reason` : ''}. Tell the owner, who may know nothing about code, in this order:`,
+    '1. What was done and why, in one or two sentences: every file was put in one of eight groups by what it does, so that later, when one thing in the app changes, it is clear which files belong to it. Nothing in the project was changed.',
+    '2. This table, with the sentence for each group:',
+    ...table(project).map((t) => `   - ${t.kind}: ${t.n} files. ${t.what}${t.example ? `. For example ${t.example}` : ''}`),
+    `3. Where to see it: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}, then Project, Folders. A click on a group shows only its files.`,
+    ...(open.length ? [`4. What is not clear. Do not decide it yourself. Look into one or two of the files, say in plain words what they are, and ask, with the suggestion first (${open.length} in all, at most 3 in one message):`,
+      ...open.slice(0, 3).map((q) => `   - ${q.place}${q.files.length > 1 ? ` (${q.files.length} files)` : ''}: ${q.suggestion} (suggested) or ${q.or}? Because: ${q.why}. After the answer: ${run} ${quoted(q.place)} GROUP --said "THEIR WORDS"`),
+      'Then run this command again.'] : [`4. Ask: is this right, and may the next step start? The next step looks at the buttons and APIs, and asks about the project. To move a file or folder: ${run} PLACE GROUP --said "THEIR WORDS". After a yes: node ${RUN}/scripts/discover.js ${quoted(project)} --yes kinds --said "THEIR WORDS"`]),
+    'STOP here until the owner has answered. Do not answer for the owner.'];
+}
 
 // ---------- what scripts can do: look at everything ----------
 function look(project) {
@@ -177,6 +199,10 @@ export function go(project, { again = false, more = false } = {}) {
       const l = look(project);
       say(`LOOKED at every file. Open the dashboard for the owner now: node ${RUN}/scripts/open_dashboard.js ${quoted(project)}. It shows every file and what uses what.${l.small ? ' The project is small: one reader reads every code file with logic.' : ''}`);
     } else if (json(at(project, 'look.json')).code !== print(project, buildMap(project))) say('NOTE: the code changed since the last look. Tell the owner; to look again: discover.js PROJECT --again');
+    // Step 1 of the map. It stands alone: the owner sees it, decides what is unclear, and says yes before anything else starts.
+    const kinds = sortProject(project);
+    if (kinds.wrong.length) { say('', `STOP. The files were sorted, but the second count does not agree, so nothing goes on. Tell the owner: ${kinds.wrong.slice(0, 20).join('; ')}`); return out; }
+    if (!goOn(project)) { say(...kindsStep(project, kinds)); refresh(project); return out; }
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const hidden = hiddenFiles(project);
@@ -327,6 +353,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     if (option('start')) {
       if (option('start') === 'existing' && !option('said')?.trim()) throw new Error('AI reading sends files to Anthropic: ask the owner first, then add --said "THEIR WORDS".');
       start(project, option('start'), option('said'));
+    }
+    if (rest.includes('--yes')) {
+      if (option('yes') !== 'kinds') throw new Error('Usage: --yes kinds --said "THEIR WORDS"');
+      if (!option('said')?.trim()) throw new Error('Only the owner says yes: ask first, then add --said "THEIR WORDS".');
+      if (!fs.existsSync(at(project, 'kinds.json'))) throw new Error('The files are not sorted yet: run discover.js first.');
+      if (openQuestions(project).length) throw new Error(`${openQuestions(project).length} questions are still open: run discover.js to see them.`);
+      saveJson(at(project, 'steps.json'), { ...json0(at(project, 'steps.json')), kinds: { said: option('said'), when: new Date().toISOString() } });
     }
     if (rest.includes('--describe')) describeFiles(project, option('said'));
     if (rest.includes('--read')) readMore(project, option('read'), option('said'));

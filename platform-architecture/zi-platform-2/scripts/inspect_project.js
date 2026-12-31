@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { JS_EXTENSIONS, jsImports, lineOf, makeResolver, pyImports, pythonRoots, resolveJs, scriptOf } from './links.js';
 
 // Folders skipped wherever they are: installed packages and version control.
-const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
+export const ALWAYS_SKIP = new Set(['.git', 'node_modules', '__pycache__']);
 // Folders skipped only at the project root, where they hold build output or tools. Deeper down, a folder with one of
 // these names can be real code (for example src/build/), so it is read.
 const ROOT_SKIP = new Set(['.claude', 'dist', 'build', 'coverage', '.next', '.nuxt', 'vendor', '.venv', 'venv', 'target', '.turbo', '.cache']);

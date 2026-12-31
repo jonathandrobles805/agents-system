@@ -24,6 +24,10 @@ node "${CLAUDE_SKILL_DIR}/scripts/discover.js" "PROJECT"
 
 Put quotes around every folder in every command: its name can hold a space.
 
+The work goes step by step, and the owner may know nothing about code. For each step: say in one or two plain sentences what it does and why, do only that step, show the result in the dashboard, ask only what is unclear, with a suggestion, and stop. The next step starts after the owner's yes. When the command says STOP, stop.
+
+**Step 1, sort the files.** `scripts/kinds.js` puts every file in one of eight groups by what it does: UI, API, Backend, Database, Security, Settings, Tests, Documents. `scripts/kinds_check.js` counts them a second time. The command gives you the table to show, the questions for the unclear files, and what to run after each answer. The owner's answers are kept and always win.
+
 Free tools (`scripts/checks.js`) check the whole project first, chosen by its languages: unsafe packages, forgotten waits, wrong types, unused files, Rust, Go and Python. They are installed only after the owner's yes. What they could not check is told by name. The owner decides how much the AI reads for problems: the command shows the choices with their cost, and `--read NAME --said "WORDS"` starts the chosen one. `--more` shows the choices again, and then also `second`: a new AI looks again at files that were read, with the list of what was found, for other problems. `--again` looks at changed code: what did not change is not read again.
 
 Run it, do what it says, and run it again, until it says DONE. When it says `TOOL`, the outside tool SCIP is missing or old: ask the owner, run the command for the answer, and go on. If the install fails, show the error and ask again; never say it worked. When it says to open the dashboard, run that command and give the owner the address. It does every step a script can do, names the agents to start, gives the next questions for the owner, and makes the page at the end. It keeps its place, so a new session goes on where the last one stopped.

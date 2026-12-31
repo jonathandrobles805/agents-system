@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { codeLanguage } from './inspect_project.js';
+import { KINDS } from './kinds.js';
 import { partsOf, readBlocks } from './catalog.js';
 import { TEST } from './screens.js';
 import { statuses } from './reading_plan.js';
@@ -149,7 +150,8 @@ export function dashboardData(project, map, inventory, screens) {
   const status = new Map(screens.map((s) => [s.file, s.status]));
   const problems = readJson(path.join(dir, 'problems.json'));
   const reading = statuses(project, map);
-  const kinds = readJson(path.join(dir, 'kinds.json')) ?? {}; // file to kind, when someone sorted the files
+  const sorted = readJson(path.join(dir, 'kinds.json')); // the groups of kinds.js, with the reason for each file
+  const kinds = Object.fromEntries(Object.entries(sorted?.groups ?? {}).flatMap(([k, files]) => files.map((f) => [f, k])));
   const code = readJson(path.join(dir, 'code-links.json')); // which code uses which table, and which screen calls which address
   const known = purposes(project, map, inventory, screens);
   const rows = map.files.map((f) => {
@@ -160,7 +162,7 @@ export function dashboardData(project, map, inventory, screens) {
       tests: by.filter((b) => TEST.test(b)).length,
       ...(known.has(f.path) ? { what: known.get(f.path).what, what_by: known.get(f.path).by } : {}),
       ...(status.has(f.path) ? { screen: status.get(f.path) } : {}), ...(f.not_read ? { closed: f.not_read } : {}),
-      ...(kinds[f.path] ? { kind: kinds[f.path] } : {}),
+      ...(kinds[f.path] ? { kind: kinds[f.path], kind_why: sorted.why[f.path], ...(sorted.unclear[f.path] ? { kind_or: sorted.unclear[f.path].or } : {}) } : {}),
       ai: reading.get(f.path)?.status ?? null, ...(reading.has(f.path) ? { ai_why: reading.get(f.path).why } : {}),
     };
   });
@@ -175,6 +177,7 @@ export function dashboardData(project, map, inventory, screens) {
   const all = [...rows, ...notAnalysed(project, map).map((o) => ({ part: -1, lines: 0, owner: null, uses: [], tests: 0, ai: null, ...o }))];
   return {
     version: 1, name: path.basename(fs.realpathSync(project)), root: fs.realpathSync(project), made: new Date().toISOString(), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), commit: git('rev-parse', '--short', 'HEAD'),
+    ...(sorted ? { kinds: KINDS } : {}),
     parts, files: all, check: completeness(project, all), unknown: unknownKinds(names),
     links: { scip: scip ? scip.failed ? `failed: ${scip.failed}` : scip.version : null, read: scip?.read?.length ?? 0, not_read: scip?.not_read ?? [], imports: links.imports, compared: links.compared, confirmed: links.confirmed, also: links.also.length, nowhere: links.nowhere, unread: map.coverage?.links_not_read ?? {} },
     problems: [...(problems?.problems ?? []).filter((p) => !drop.has(p.id)).map((p) => ({ ...p, ...(p.holds_if ? { what_happens: `${p.what_happens} Only if: ${p.holds_if}` } : {}), ...(against.has(p.id) ? { against: against.get(p.id) } : {}) })), ...(checks?.problems ?? [])],

@@ -128,7 +128,7 @@ function useFilter(c: Ctx, filter: string, query: string, kind: string) {
     return (i: number) => {
       const f = c.d.files[i]!;
       if (q && !f.path.toLowerCase().includes(q)) return false;
-      if (kind && f.kind !== kind) return false;
+      if (kind === 'unclear' ? !f.kind_or : kind && f.kind !== kind) return false;
       if (filter === 'problems') return c.problems.has(f.path);
       if (filter === 'unused') return f.role === 'code' && !c.users[i]!.length && !c.also[i]!.length;
       if (filter === 'untested') return f.role === 'code' && !f.tests;
@@ -149,6 +149,7 @@ function Folders({ c }: { c: Ctx }) {
   const [open, setOpen] = useState<Set<string>>(() => { const s = new Set<string>(); const bits = p.sel.split('/'); for (let i = 1; i <= bits.length; i += 1) s.add(bits.slice(0, i).join('/')); return s; });
   const [kind, setKind] = useState('');
   const kinds = useMemo(() => { const n = new Map<string, number>(); for (const f of d.files) if (f.kind) n.set(f.kind, (n.get(f.kind) ?? 0) + 1); return KINDS.filter((k) => n.has(k)).map((k): [string, number] => [k, n.get(k)!]); }, [d]);
+  const unclear = useMemo(() => d.files.filter((f) => f.kind_or).length, [d]);
   const keep = useFilter(c, filter, query, kind);
   const shown = useMemo(() => d.files.map((_, i) => i).filter(keep), [d, keep]);
   // With a search the folders open by themselves, as long as the list stays short.
@@ -168,7 +169,7 @@ function Folders({ c }: { c: Ctx }) {
         <select aria-label="Show" value={filter} onChange={(e) => setFilter(e.target.value)}>{FILTERS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
         <span className="pnote">{plural(countOf(d, shown.filter((i) => !isOutside(d.files[i]!))), 'file')} of the project, {countOf(d, shown.filter((i) => isOutside(d.files[i]!))).toLocaleString('en')} not analysed</span>
         {open.size ? <button className="plink" onClick={() => setOpen(new Set())}>Close all folders</button> : null}
-        {kinds.length ? <div role="group" aria-label="Kind"><button className="chip" aria-pressed={kind === ''} onClick={() => setKind('')}>all kinds</button>{kinds.map(([k, n]) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? '' : k)}>{k} {n}</button>)}</div> : null}
+        {kinds.length ? <div role="group" aria-label="Kind"><button className="chip" aria-pressed={kind === ''} onClick={() => setKind('')}>all kinds</button>{kinds.map(([k, n]) => <button key={k} className="chip" aria-pressed={kind === k} title={d.kinds?.[k]} onClick={() => setKind(kind === k ? '' : k)}>{k} {n}</button>)}{unclear ? <button className="chip" aria-pressed={kind === 'unclear'} title="These could be in two groups. You decide." onClick={() => setKind(kind === 'unclear' ? '' : 'unclear')}>to decide {unclear}</button> : null}{d.kinds?.[kind] ? <p className="muted">{kind}: {d.kinds[kind]}.</p> : null}</div> : null}
       </div>
       {!rows.length ? <div className="empty">No file matches.</div> : (
         <table className="ptree">
@@ -484,7 +485,7 @@ function Inspect({ c }: { c: Ctx }) {
   return (
     <>
       <div className="cap">{role}</div><h2>{path.split('/').pop()}</h2>
-      <div className="kv"><span>file</span><span className="src">{path}</span>{f.kind ? <><span>kind</span><span>{f.kind}</span></> : null}<span>for</span><span>{f.what ? `${f.what}${f.what_by === 'AI' ? ' (said by the AI)' : ''}` : 'not described'}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai ? `${AI_WORDS[f.ai]}${f.ai_why ? `: ${f.ai_why}` : ''}` : f.role === 'code' || f.role === 'test' ? 'not looked at yet' : 'not read: not code'}</span></div>
+      <div className="kv"><span>file</span><span className="src">{path}</span>{f.kind ? <><span>kind</span><span>{f.kind}{f.kind_or ? ` or ${f.kind_or}: you decide` : ''}{f.kind_why ? <span className="muted"> ({f.kind_why})</span> : null}</span></> : null}<span>for</span><span>{f.what ? `${f.what}${f.what_by === 'AI' ? ' (said by the AI)' : ''}` : 'not described'}</span><span>part</span><span>{d.parts[f.part]?.name ?? '–'}</span><span>owner</span><span>{f.owner ?? d.parts[f.part]?.owner ?? 'unknown'}</span><span>lines</span><span>{f.lines.toLocaleString('en')}</span>{f.role === 'code' ? <><span>tests</span><span>{f.tests ? plural(f.tests, 'test file') : 'no test imports it'}</span></> : null}{f.screen ? <><span>screen</span><span>{f.screen}</span></> : null}{f.closed ? <><span>not read</span><span>{f.closed}</span></> : null}<span>AI</span><span>{f.ai ? `${AI_WORDS[f.ai]}${f.ai_why ? `: ${f.ai_why}` : ''}` : f.role === 'code' || f.role === 'test' ? 'not looked at yet' : 'not read: not code'}</span></div>
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a><button onClick={() => { const dir = path.split('/').slice(0, -1).join('/'); go({ view: 'map', dir, sel: path }); }} disabled={f.role !== 'code' && f.role !== 'test'}>Show on the map</button></div>
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
       {own.length ? <><h3 className="cap">Tables made here ({own.length})</h3><p className="muted">{own.map((t) => t.name).join(', ')}. The Tables page shows who uses them.</p></> : null}

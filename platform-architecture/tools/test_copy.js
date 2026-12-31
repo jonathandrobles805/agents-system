@@ -12,7 +12,8 @@ const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zi-copy-')));
 const to = path.join(dir, 'platform-architecture');
 const only = process.argv[2]; // a part of a test file's name, to run just that one
 const run = (name, ...args) => {
-  const r = spawnSync(process.execPath, args, { cwd: to, encoding: 'utf8', maxBuffer: 200_000_000 });
+  // The old tests are about what comes after the map, so they run without its stops.
+  const r = spawnSync(process.execPath, args, { cwd: to, encoding: 'utf8', maxBuffer: 200_000_000, env: { ...process.env, ZI_STEPS: 'all' } });
   const text = `${r.stdout}${r.stderr}`;
   const counts = [...text.matchAll(/^# (pass|fail|skipped) \d+/gm)].map((m) => m[0].slice(2)).join(', ');
   console.log(`${r.status === 0 ? 'PASS' : 'FAIL'}  ${name}: ${counts || text.trim().split('\n').at(-1)}`);
