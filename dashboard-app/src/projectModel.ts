@@ -24,8 +24,11 @@ export interface Call { file: string; to: string; name: string; line: number; ho
 /** A link that nobody is sure about: a name that fits several places, or a line that only names a table. */
 export interface OpenLink { what: 'file' | 'address' | 'table'; file: string; line: number; name: string; options: string[]; why?: string }
 /** What a person can do with the app, and every file that has a part in it. `in`: how many features use the file. */
-export interface Feature { name: string; who?: string; what?: string; ways: { kind: string; name: string; file: string }[]; tables: string[]; files: { file: string; in: number; from?: string; line?: number; how?: string }[] }
+export interface Feature { name: string; who?: string; what?: string; ways: { kind: string; name: string; file: string }[]; tables: string[]; files: { file: string; in: number; from?: string; line?: number; how?: string; part?: 'database' | 'style' }[]; together?: Together[] }
+/** Files that often changed in the same saved change, from the git history: `times` of the `of` times that `with` changed. */
+export interface Together { file: string; with?: string; times: number; of: number; ids: string[] }
 export interface PData {
+  together?: Record<string, Together[]>; history?: { read: number; learned_from: number; short?: boolean; why?: string };
   features?: Feature[]; feature_open?: { file: string; suggest?: string }[]; features_named?: boolean;
   kinds?: Record<string, string>;
   tables?: { name: string; file: string; line: number }[]; table_uses?: TableUse[]; calls?: Call[]; links_open?: OpenLink[]; links_gone?: number;

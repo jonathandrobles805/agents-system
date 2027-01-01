@@ -107,3 +107,60 @@ test('the step stands after the links, asks for plain names first, then shows th
   assert.equal(JSON.parse(fs.readFileSync(path.join(folderOf(d), 'dashboard.json'), 'utf8')).features[0].name, 'Buy something');
   assert.match(run('discover.js', '--yes', 'features', '--said', 'yes').stdout, /ASK THE OWNER now/);
 });
+
+test('the trail does not stop at a page without a name, a list of screens, a contract or a lazy start', () => {
+  const r = writeFeatures(make({
+    'package.json': '{"name":"x","dependencies":{"next":"1"}}',
+    'src/app/pets/page.tsx': "import { Pets } from './Pets';\n\nexport default function () {\n  return <Pets />;\n}", 'src/app/pets/Pets.tsx': "import { AddPet } from './AddPet';\n\nexport function Pets() {\n  return <AddPet />;\n}", 'src/app/pets/AddPet.tsx': 'export function AddPet() { return <b>add</b>; }',
+    'pages/api/tags.ts': "import readTags from '../../lib/readTags';\n\nexport default async function tags(req: any, res: any) {\n  res.json(await readTags());\n}", 'lib/readTags.ts': 'export default async function readTags() { return []; }',
+  }));
+  assert.ok(filesOf(r, 'Pets').includes('src/app/pets/AddPet.tsx')); assert.ok(filesOf(r, 'Tags').includes('lib/readTags.ts')); assert.deepEqual(r.check.wrong, []);
+  const v = writeFeatures(make({
+    'package.json': '{"name":"x","dependencies":{"vue":"3"}}', 'src/router.js': "import Home from './parts/Home.vue';\nconst Keys = () => import('./parts/Keys.vue');\nexport const routes = [\n  { path: '/home', component: Home },\n  { path: 'keys', component: Keys },\n  { path: 'late', component: () => import('./parts/Late.vue') },\n];",
+    'src/parts/Home.vue': '<template><p>home</p></template>', 'src/parts/Keys.vue': '<template><p>keys</p></template>', 'src/parts/Late.vue': '<template><p>late</p></template>',
+  }));
+  assert.deepEqual(v.ways.filter((w) => w.kind === 'screen').map((w) => path.basename(w.file)).sort(), ['Home.vue', 'Keys.vue', 'Late.vue']);
+});
+
+const JAVA = {
+  'pom.xml': '<project/>', 'src/main/java/shop/OrderController.java': 'package shop;\n\nimport org.springframework.web.bind.annotation.*;\n\n@Controller\npublic class OrderController {\n  private final OrderStore orderStore;\n\n  @GetMapping("/orders")\n  public String list() {\n    orderStore.findAllOrders();\n    return "orders/orderList";\n  }\n}\n',
+  'src/main/java/shop/OrderStore.java': 'package shop;\n\npublic interface OrderStore {\n  String findAllOrders();\n}\n', 'src/main/java/shop/OrderStoreInDb.java': 'package shop;\n\npublic class OrderStoreInDb implements OrderStore {\n  public String findAllOrders() {\n    return Sorter.sortIt();\n  }\n}\n',
+  'src/main/java/shop/Sorter.java': 'package shop;\n\npublic class Sorter {\n  public static String sortIt() {\n    return "";\n  }\n}\n', 'src/main/resources/templates/orders/orderList.html': '<p>orders</p>',
+};
+test('Java: the class that does the work of a contract, and the page with its name as a text', () => {
+  const files = filesOf(writeFeatures(make(JAVA)), 'Order').map((f) => path.basename(f));
+  for (const f of ['OrderStore.java', 'OrderStoreInDb.java', 'Sorter.java', 'orderList.html']) assert.ok(files.includes(f), f);
+});
+
+test('a class that is only built on a contract does not bring its sisters', () => {
+  const r = writeFeatures(make({ 'composer.json': '{}', 'src/main/java/shop/A.java': 'package shop;\n', ...JAVA,
+    'src/main/java/shop/PayController.java': 'package shop;\n\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\npublic class PayController implements Checked {\n  @GetMapping("/pay")\n  public String pay() {\n    return "";\n  }\n}\n',
+    'src/main/java/shop/Checked.java': 'package shop;\n\npublic interface Checked {\n  String pay();\n}\n', 'src/main/java/shop/OtherChecked.java': 'package shop;\n\npublic class OtherChecked implements Checked {\n  public String pay() {\n    return "";\n  }\n}\n' }));
+  assert.ok(!filesOf(r, 'Pay').includes('src/main/java/shop/OtherChecked.java'));
+});
+
+test('C#: a type after a label, and references that stand in Directory.Build', () => {
+  const files = filesOf(writeFeatures(make({
+    'Directory.Build.targets': '<Project><ItemGroup><ProjectReference Include="..\\Rules\\*.csproj" /></ItemGroup></Project>', 'Web/Web.csproj': '<Project/>', 'Rules/Rules.csproj': '<Project/>',
+    'Web/OrdersController.cs': 'using Shop.Rules;\n\nnamespace Shop.Web\n{\n    [ApiController]\n    [Route("api/orders")]\n    public class OrdersController : ControllerBase\n    {\n        [HttpPost]\n        public IActionResult Create([FromBody] NewOrder order)\n        {\n            return Ok(new OrderRules());\n        }\n    }\n}\n',
+    'Web/NewOrder.cs': 'namespace Shop.Web\n{\n    public class NewOrder\n    {\n    }\n}\n', 'Rules/OrderRules.cs': 'namespace Shop.Rules\n{\n    public class OrderRules\n    {\n    }\n}\n',
+  })), 'Orders');
+  assert.ok(files.includes('Web/NewOrder.cs')); assert.ok(files.includes('Rules/OrderRules.cs'));
+});
+
+test('styles: by a class of the page, not by an ordinary word', () => {
+  const r = writeFeatures(make({ ...SHOP, 'src/app/orders/page.tsx': SHOP['src/app/orders/page.tsx'].replace('<div ', '<div className="order-card" '), 'src/app/cards.css': '.order-card { color: red; }', 'src/app/words.css': '.onClick { color: red; }\n.method { color: red; }' }));
+  const by = r.features.find((f) => f.name === 'Orders').files.find((x) => x.file === 'src/app/cards.css'); assert.equal(by?.by.part, 'style');
+  assert.ok(!filesOf(r, 'Orders').includes('src/app/words.css')); assert.deepEqual(r.check.wrong, []);
+});
+
+test('often changed together comes from the git history, stays apart, and one big clean-up teaches nothing', () => {
+  const d = make({ ...SHOP, 'src/mail.ts': 'export const mail = 1;', 'src/other.ts': 'export const other = 1;' });
+  const save = (files, n) => { for (const f of files) fs.appendFileSync(path.join(d, f), `\n// ${n}`); execFileSync('git', ['add', '-A'], { cwd: d }); execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', `n${n}`], { cwd: d }); };
+  save(['src/lonely.ts'], 0); for (let i = 1; i < 40; i += 1) save(i < 7 ? ['src/app/orders/page.tsx', 'src/mail.ts'] : ['src/other.ts', 'src/lonely.ts'], i);
+  const r = writeFeatures(d), f = r.features.find((x) => x.name === 'Orders');
+  assert.deepEqual(f.together.map((x) => [x.file, x.times, x.of]), [['src/mail.ts', 7, 7]]); assert.ok(!f.files.some((x) => x.file === 'src/mail.ts')); assert.ok('src/mail.ts' in r.not_sure); assert.deepEqual(r.check.wrong, []);
+  const saved = path.join(folderOf(d), 'features.json'), t = JSON.parse(fs.readFileSync(saved, 'utf8')); t.features.find((x) => x.name === 'Orders').together[0].ids = ['abcdef1']; fs.writeFileSync(saved, JSON.stringify(t));
+  assert.match(checkFeatures(d, saved).wrong.join(), /no saved change abcdef1/);
+  assert.match(writeFeatures(make(SHOP)).history.why, /history|saved changes/);
+});

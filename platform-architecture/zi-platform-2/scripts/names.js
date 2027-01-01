@@ -133,8 +133,8 @@ export function nameLinks(project, files) {
       const before = f.bare.slice(Math.max(0, m.index - 60), m.index), after = f.bare.slice(m.index + m[0].length, m.index + m[0].length + 60);
       if (/[.]\s*$|->\s*$/.test(before)) continue;
       if (/^\s*=(?![=>])/.test(after) || /^\s*\{\s*((private|protected|internal)\s+)?(get|set|init)\b/.test(after) || (/^\s*:(?!:)/.test(after) && !/[?]\s*$/.test(before) && f.lang !== 'php')) continue;
-      const word = before.match(/([A-Za-z_]\w*)[>\]?\[]*\s+$/)?.[1];
-      if (word && !BEFORE.has(word)) { own.add(m[0]); continue; }
+      const word = before.match(/([A-Za-z_]\w*)[>\]?\[]*\s+$/)?.[1]; // but not for [FromBody] Order order: that is a label, and then the type
+      if (word && !BEFORE.has(word) && !/(?:^|[(,\n\]])\s*\[[^[\]]*\]\s*$/.test(before)) { own.add(m[0]); continue; }
       // A thing of this file that has the name of a type: `CatalogService.Load()` is then the thing, not the type.
       if (own.has(m[0]) && !/(\bnew\s+|[<:([,]\s*)$/.test(before) && !/^\s+[A-Za-z_]/.test(after)) continue;
       if (!calls && /^\s*(<[^<>()]*>)?\s*\(/.test(after) && !/(\bnew\s+|[[:,]\s*|\bclass\s+|\brecord\s+)$/.test(before)) continue;
@@ -151,6 +151,8 @@ export function nameLinks(project, files) {
     const near = new Map(homes.map((h) => [h, [...read(h).matchAll(/<ProjectReference\s+Include="([^"]+)"/g)].map((m) => posix.join(posix.dirname(h), m[1].replaceAll('\\', '/')))]));
     const extra = new Map(homes.map((h) => [h, new Set([...read(h).matchAll(/<Compile\s+Include="([^"]+\.cs)"/g)].map((m) => posix.join(posix.dirname(h), m[1].replaceAll('\\', '/'))))]));
     const reach = new Map(homes.map((h) => { const s = new Set([h]); for (const x of s) for (const n of near.get(x) ?? []) s.add(n); return [h, s]; }));
+    // References for many projects at once can stand in a Directory.Build file above them, with conditions. Then every project below it is open; the namespace still decides.
+    for (const b of fs.readdirSync(project, { recursive: true }).map((x) => x.split(path.sep).join('/')).filter((x) => /(^|\/)Directory\.Build\.(props|targets)$/.test(x) && !/(^|\/)(node_modules|obj|bin)\//.test(x))) { if (!/<ProjectReference\s/.test(read(b))) continue; const d = posix.dirname(b), below = homes.filter((h) => d === '.' || h.startsWith(`${d}/`)); for (const h of below) for (const x of below) reach.get(h).add(x); }
     const at = new Map(cs.map((f) => { const h = homeOf(f.path); const folder = h ? posix.relative(posix.dirname(h), posix.dirname(f.path)) : ''; const top = h ? (read(h).match(/<RootNamespace>([^<]+)</)?.[1] ?? posix.basename(h, '.csproj')) : ''; return [f.path, { home: h, space: f.bare.match(/\bnamespace\s+([\w.]+)/)?.[1] ?? (f.lang === 'razor' ? [top, ...folder.split('/').filter(Boolean)].join('.') : ''), using: new Set([...f.bare.matchAll(/^\s*@?using\s+(?!static\b|var\b)([\w.]+)\s*;?\s*$/gm)].map((m) => m[1])) }]; }));
     const shared = new Map();
     for (const f of cs) { const g = [...f.bare.matchAll(/^\s*global\s+using\s+([\w.]+)\s*;/gm)].map((m) => m[1]); const h = at.get(f.path).home; if (g.length) shared.set(h, [...(shared.get(h) ?? []), ...g]); if (/_Imports\.razor$|_ViewImports\.cshtml$/.test(f.path)) shared.set(`${h} pages`, [...(shared.get(`${h} pages`) ?? []), ...at.get(f.path).using]); }

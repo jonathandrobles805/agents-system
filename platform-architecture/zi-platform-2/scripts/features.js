@@ -18,6 +18,7 @@ import { takeInventory } from './inventory.js';
 import { sortProject } from './kinds.js';
 import { withAnswers } from './links_reading.js';
 import { findScreens } from './screens.js';
+import { learn, readHistory, togetherWith } from './history.js';
 import { folderOf, makeFolder, readJson, saveJson } from './store.js';
 
 const { posix } = path;
@@ -45,6 +46,7 @@ const lineStarts = (text) => { const s = [0]; for (let i = text.indexOf('\n'); i
 function piecesOf(f, extra) {
   const starts = lineStarts(f.text), lineAt = (i) => { let a = 0, b = starts.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (starts[m] <= i) a = m; else b = m - 1; } return a + 1; };
   const re = BLOCK[f.lang], marks = [];
+  if (JS.has(f.lang)) for (const m of f.bare.matchAll(/^(?:export\s+default\s+(?:async\s+)?(?:function\s*\*?\s*\(|class\s*(?:\{|extends\b)|\(|\w+\s*=>|\{|[\w$.]+\s*(?:<[^>\n]*>)?\()|module\.exports\s*=\s*(?:async\s+)?(?:function\b|\(|class\b|\{))/gm)) marks.push([lineAt(m.index), 'default']);
   let inClass = false; // in JavaScript an indented name(...) is a method only inside a class; elsewhere it is a call
   if (re) for (const m of f.bare.matchAll(re)) { const name = m.slice(1).find(Boolean); if (JS.has(f.lang)) { if (!/^\s/.test(m[0])) inClass = /\bclass\s/.test(m[0]); else if (!inClass) continue; } if (!name || KEY.has(name) || /^\s*(return|new|throw|else|await|yield|case)\b/.test(m[0])) continue; marks.push([lineAt(m.index + m[0].search(/\S/)), name]); }
   marks.sort((a, b) => a[0] - b[0]);
@@ -105,6 +107,10 @@ export function makeGraph(project, map, inventory) {
   const twins = new Map(); for (const p of here.keys()) { const m = p.match(/^(.*\.(?:razor|cshtml|component))(?:\.(\w+))?$/); if (m) twins.set(m[1], [...(twins.get(m[1]) ?? []), p]); }
   const twinsOf = (p) => (twins.get(p.match(/^(.*\.(?:razor|cshtml|component))(?:\.\w+)?$/)?.[1]) ?? []).filter((x) => x !== p);
 
+  // A contract and the classes that keep it: interface Orders, class OrdersInDb implements Orders. The code names the first, the second does the work.
+  const keeps = new Map(); for (const f of files) if (!f.test && !f.made && ['java', 'kotlin', 'csharp', 'php', 'typescript', 'swift', 'dart', 'scala'].includes(f.lang)) for (const m of f.bare.matchAll(/\b(?:class|object|record)\s+\w+[^{};]*?(?:\bimplements\b|\bextends\b|\)\s*:|\w>?\s*:)([^{};]*)/g)) for (const n of new Set(m[1].match(/[A-Z]\w*/g) ?? [])) { const to = namesOf(f.path).find((w) => w.parts.at(-1) === n)?.to; if (to && to !== f.path && new RegExp(`\\b(?:interface|protocol|trait|abstract\\s+(?:\\w+\\s+)*class)\\s+${n}\\b`).test(here.get(to)?.bare ?? '')) keeps.set(to, (keeps.get(to) ?? new Set()).add(f.path)); }
+  const keepersOf = (p) => { const k = keeps.get(p); return k && k.size <= 5 ? [...k].flatMap((x) => [x, ...(keeps.get(x) ?? [])]) : []; };
+
   const edges = new Map(), whole = (p) => ({ to: p, piece: 0 });
   const next = (p, k) => {
     const key = `${p}\0${k}`; if (edges.has(key)) return edges.get(key);
@@ -137,7 +143,7 @@ export function makeGraph(project, map, inventory) {
       // thing.save(): the file knows a class that has this method, or only one file of the project has it.
       for (const m of b.bare.matchAll(/(?:\.|->|::|\?\.)(\w+[?!]?)(?=\s*(\()?)/g)) {
         if (!m[2] && f.lang !== 'ruby' && f.lang !== 'erb') continue; const n = m[1]; let any = Boolean(find(p, n));
-        for (const t of new Set([...namesOf(p).map((w) => w.to), ...(JS.has(f.lang) ? [] : importsOf.get(p) ?? [])])) for (const h of find(t, n) ?? []) if (!/^(get|set|add|run|call|name|id|key|data|value|all|new|index|show|to_s|render)$/.test(n)) { add(t, h, n, 'calls it'); any = true; }
+        for (const t of new Set([...namesOf(p).map((w) => w.to), ...(JS.has(f.lang) ? [] : importsOf.get(p) ?? [])].flatMap((x) => [x, ...keepersOf(x)]))) for (const h of find(t, n) ?? []) if (!/^(get|set|add|run|call|name|id|key|data|value|all|new|index|show|to_s|render)$/.test(n)) { add(t, h, n, 'calls it'); any = true; }
         if (any || !/[a-z][A-Z]\w|[a-z]_[a-z]/.test(n)) continue;
         const lang = { kotlin: 'java', erb: 'ruby', razor: 'csharp', blade: 'php' }[f.lang] ?? f.lang, owners = [...(names.methods.get(`${lang}\0${n}`) ?? new Map()).keys()].filter((x) => !here.get(x).test);
         if (owners.length && owners.length <= 4) for (const t of owners) for (const h of find(t, n) ?? []) add(t, h, n, owners.length === 1 ? 'calls it: only one place has this name' : 'calls it: these places have this name');
@@ -146,13 +152,16 @@ export function makeGraph(project, map, inventory) {
     // A Rails mailer shows the text with the name of its method.
     if (f.lang === 'ruby' && b.name && /(^|\/)app\/mailers\//.test(p)) for (const x of here.keys()) if (x.includes(`${p.replace(/^(.*)app\/mailers\//, '$1app/views/').replace(/\.rb$/, '')}/${b.name}.`)) out.push({ ...whole(x), line: b.line, word: b.name, how: 'shows this page' });
     for (const l of [...(pagesOf.get(p) ?? []), ...(aiOf.get(p) ?? [])]) if (byLine(l.line)) out.push({ ...whole(l.to), line: l.line, word: l.word, how: l.how });
-    if (listen.size) for (const m of b.code.matchAll(/(?:\.|\b)(?:emit|dispatch|publish|trigger|invoke|send|emitSocket|broadcast)\w*\(\s*(['"`])([\w:.-]{4,})\1/g)) for (const x of listen.get(m[2]) ?? []) if (x.file !== p) out.push({ to: x.file, piece: pieceAt(x.file, x.line), line: b.first + b.code.slice(0, m.index).split('\n').length - 1, word: m[2], how: `sends the message ${m[2]}` });
+    if (listen.size) for (const m of b.code.matchAll(/(?:\.|\b)(?:emit|dispatch|publish|trigger|invoke|send|emitSocket|broadcast)\w*\(\s*(['"`])([\w:.-]{4,})\1/g)) for (const x of listen.get(m[2]) ?? []) if (x.file !== p) out.push({ to: x.file, piece: pieceAt(x.file, x.line), line: b.first + b.code.slice(0, m.index + m[0].length).split('\n').length - 1, word: m[2], how: `sends the message ${m[2]}` });
     for (const c of callsOf.get(p) ?? []) {
       if (!byLine(c.line)) continue;
       // A link to another page is a way out of the feature. A request, or a form, is a part of it.
       if (!JS.has(f.lang) && !/vue|svelte|astro|razor/.test(f.lang)) { const t = f.code.split('\n').slice(Math.max(0, c.line - 2), c.line + 1).join(' '); if (!/<form|form_(with|for|tag)|button_to|hx-(post|put|delete|patch|get)|data-method|method:|method=|fetch|ajax|Async|client|curl|uri\(/i.test(t) || /redirect/i.test(t)) continue; } else if (/redirect\w*\(|router\.push\(|navigate\(/.test(f.code.split('\n')[c.line - 1] ?? '')) continue;
       const a = addressAt.get(`${c.to}\0${c.name}`); out.push({ to: c.to, piece: pieceAt(c.to, a?.line ?? c.to_line ?? 1), line: c.line, word: c.word, how: `calls ${c.name}` });
     }
+    // Who uses a contract uses the class that keeps it. A class that is only built on the contract does not use its sisters.
+    const has2 = new Set([b.name, ...[...b.bare.matchAll(/(?:\.|->|::|\?\.)(\w+)\s*\(/g)].map((m) => m[1])]);
+    for (const e of [...out]) if (e.piece >= 0 && e.to !== p && /^(uses|calls) it/.test(e.how) && keeps.has(e.to) && !keeps.get(e.to).has(p) && namesOf(p).some((w) => w.to === e.to)) for (const t of keepersOf(e.to)) { if (t === p) continue; const same = [...has2].flatMap((n) => (n && find(e.to, n) ? find(t, n) ?? [] : [])); for (const x of new Set([0, ...same])) out.push({ ...e, to: t, piece: x, how: `uses ${posix.basename(e.to)}, and this file does the work` }); }
     return out;
   };
   const tableSeen = new Map(), tablesOf = (p, k) => { if (!usesOf.has(p)) return []; const key = `${p}\0${k}`; if (!tableSeen.has(key)) tableSeen.set(key, tablesIn(p, k)); return tableSeen.get(key); };
@@ -175,6 +184,18 @@ export function findWays(project, map, graph, kinds) {
   for (const f of graph.files) if (f.lang === 'razor' && /^\s*@page\b/m.test(f.code)) { const given = f.code.match(/^\s*@page\s+"(\/[^"]*)"/m)?.[1]; add({ kind: 'screen', name: given ?? `/${f.path.replace(/^.*?(?:^|\/)Pages\//, '').replace(/(\/?Index)?\.\w+$/, '')}`, file: f.path, line: null, address: true }); }
   // Remix and React Router: the name of the file is the address.
   for (const f of graph.files) if (!/\.(server|client)\.\w+$/.test(f.path) && /(^|\/)app\/routes\/.+\.[jt]sx$/.test(f.path) && /\bexport\s+default\b/.test(f.bare)) add({ kind: 'screen', name: `/${f.path.replace(/^.*?(?:^|\/)app\/routes\//, '').replace(/\.[jt]sx$/, '').replace(/\+?\//g, '.').split('.').filter((x) => !/^_|^route$|^index$/.test(x)).map((x) => x.replace(/^\$(.*)$/, ':$1').replace(/_$/, '')).join('/')}`, file: f.path, line: null, address: true });
+  // A list of screens in the code: { path: 'users', component: UserList }, <Route path="/users" element={<UserList />} />, loadComponent: () => import('./users')
+  const isScreen = new Set(ways.map((w) => w.file));
+  for (const f of graph.files) if (!f.test && JS.has(f.lang)) {
+    const marks = [...f.code.matchAll(/\bpath\s*[:=]\s*\{?\s*(['"`])([^'"`\n]*)\1/g)]; if (!marks.length || !/\b(component|element|Component|loadComponent|lazy)\b/.test(f.bare)) continue;
+    const words = new Map(graph.namesOf(f.path).map((w) => [w.parts[0], w.to])), lazy = new Map(f.imports.filter((i) => i.resolved).map((i) => [i.spec, i.resolved]));
+    for (const m of f.code.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*[\w.]*\(?\s*(?:async\s*)?\(\)\s*=>\s*(?:\{\s*return\s*)?import\(\s*(?:\/\*[^*]*\*\/\s*)?['"`]([^'"`]+)['"`]/g)) if (lazy.has(m[2])) words.set(m[1], lazy.get(m[2]));
+    marks.forEach((m, i) => { // what stands between this path and the next one
+      const open = f.bare.lastIndexOf('{', m.index), part = f.code.slice(Math.max(m.index, 0), Math.min(marks[i + 1]?.index ?? f.code.length, m.index + 1500)), t = part.match(/\b(?:component|element|Component|loadComponent|lazy)\s*[:=]\s*\{?\s*(?:(?:async\s*)?\(\)\s*=>\s*import\(\s*(?:\/\*[^*]*\*\/\s*)?['"`]([^'"`]+)['"`]|<\s*([A-Z]\w*)|(?:\w+\()?([A-Z]\w*))/); if (!t || open < 0) return;
+      const to = t[1] ? lazy.get(t[1]) : words.get(t[2] ?? t[3]); if (!to || isScreen.has(to) || !graph.here.has(to) || /[Ll]ayout\.\w+$/.test(to)) return; isScreen.add(to);
+      const at2 = m[2].startsWith('/') ? m[2] : null; add({ kind: 'screen', name: at2 && at2.length > 1 ? at2 : posix.basename(to).replace(/\.(component|page|view)?\.?\w+$/, '') || posix.basename(to), file: to, line: null, ...(at2 && at2.length > 1 ? { address: true } : {}), from: f.path, at: f.code.slice(0, m.index).split('\n').length });
+    });
+  }
   for (const a of graph.addresses) if (!(a.how === 'gRPC' && a.path)) add({ kind: a.verb === 'ACTION' ? 'action' : 'address', name: a.name, file: a.file, line: a.line, at: a.at, from: a.from, how: a.how });
   const doors = new Set(ways.map((w) => w.file));
   for (const f of kinds?.groups?.Jobs ?? []) if (codeLanguage(f) && !doors.has(f)) add({ kind: 'by itself', name: posix.basename(f).replace(/\.\w+$/, ''), file: f, line: null });
@@ -229,7 +250,9 @@ function reach(graph, starts) {
 export function collect(project, graph, ways, list, kinds, none = []) {
   const kindOf = new Map(Object.entries(kinds?.groups ?? {}).flatMap(([k, fs2]) => fs2.map((f) => [f, k]))), byId = new Map(ways.map((w) => [w.id, w])); kindOf.unsure = Object.keys(kinds?.not_sure ?? {});
   const all = (p) => graph.get(p).map((_, i) => i);
-  const starts = (w) => { const own = w.line ? [...new Set([graph.pieceAt(w.file, w.line), 0])] : all(w.file); const s = [{ file: w.file, pieces: own }]; if (w.from && w.from !== w.file) s.push({ file: w.from, pieces: [] }); return s; };
+  // An address on line 1 is the whole file (pages/api/orders.ts). A class that answers an address brings its methods: class Login: get, post.
+  const ownPieces = (w) => { const list = graph.get(w.file), k = graph.pieceAt(w.file, w.line), f = graph.here.get(w.file), out = new Set([k, 0]); const row = f?.bare.split('\n')[list[k].line - 1] ?? ''; if (/^\s*(?:export\s+)?(?:default\s+)?class\s/.test(row)) { const deep = row.search(/\S/); for (let i = k + 1; i < list.length && !list[i].inside; i += 1) { if ((f.bare.split('\n')[list[i].line - 1] ?? '').search(/\S/) <= deep) break; out.add(i); } } return [...out]; };
+  const starts = (w) => { const own = w.line > 1 ? ownPieces(w) : all(w.file); const s = [{ file: w.file, pieces: own }]; if (w.from && w.from !== w.file) s.push({ file: w.from, pieces: [] }); return s; };
   const features = list.map((x) => ({ ...x, ...reach(graph, x.from?.length
     // One address can serve several features. Then the feature starts at the functions that do its own work.
     ? [...x.ways.map((id) => ({ file: byId.get(id).file, pieces: [-1] })), ...x.from.map((s) => { const [file, name] = s.split('#'); return { file, pieces: graph.find(file, name) ?? [] }; })]
@@ -253,7 +276,29 @@ export function collect(project, graph, ways, list, kinds, none = []) {
 
   // The files that make or change a table belong to the features that use it, when those are few.
   const users = new Map(); features.forEach((f, i) => { for (const t of f.tables.keys()) users.set(t, (users.get(t) ?? new Set()).add(i)); });
-  for (const u of graph.links.uses) if (u.does.includes('sets it up') && !graph.here.get(u.file)?.test) { const who = users.get(u.table) ?? new Set(); if (who.size && who.size < SHARED_FROM) for (const i of who) join(u.file, i, { file: u.file, line: u.lines[0], word: u.words?.[u.lines[0]] ?? null, how: `sets up the table ${u.table}` }); else if (who.size) for (const i of who) count.set(u.file, (count.get(u.file) ?? new Set()).add(i)); }
+  for (const u of graph.links.uses) if (u.does.includes('sets it up') && !graph.here.get(u.file)?.test) { for (const i of users.get(u.table) ?? []) join(u.file, i, { file: u.file, line: u.lines[0], word: u.words?.[u.lines[0]] ?? null, how: `sets up the table ${u.table}`, part: 'database' }); }
+
+  // The trail from function to function can break: a name that is made while the app runs, a list that code is put into. Then
+  // the file itself still says what it uses. Such a file joins the features of the file that uses it, and the list says so.
+  const usedBy = new Map(), say = (to, x) => { if (x.file === to || graph.here.get(x.file)?.test) return; if (!usedBy.has(to)) usedBy.set(to, []); usedBy.get(to).push(x); };
+  for (const l of graph.links.files) if (!/only one place|these places/.test(l.how)) say(l.to, { file: l.file, line: l.line, word: l.word && (graph.here.get(l.file)?.text.split('\n')[l.line - 1] ?? '').includes(l.word) ? l.word : null });
+  for (const f of graph.files) if (!f.test) for (const i of f.imports) if (i.resolved) say(i.resolved, { file: f.path, line: i.line, word: null });
+  // A file that only passes names on, or that lists the whole app, does not say who uses them.
+  const onlyNames = new Map(), handsOn = (p) => { if (!onlyNames.has(p)) onlyNames.set(p, !(graph.here.get(p)?.bare ?? 'x').replace(/^[ \t]*(?:import|export)\b(?:[^;'"{]*\{[^}]*\}[^;\n]*|[^;\n{(=]*);?[ \t]*$|^[ \t]*from\s+[.\w]+\s+import\s*(?:\([^)]*\)|[^\n]*)$|^__all__\s*=\s*[[(][^\])]*[\])]/gm, '').trim()); return onlyNames.get(p); };
+  const passes = (p) => handsOn(p) || /(^|\/)(index|__init__|mod|public-api|types?|exports?)\.\w+$/.test(p) && (count.get(p)?.size ?? 0) >= SHARED_FROM || lists.has(p), lists = new Set(); { const n = new Map(); for (const w of ways) if (w.from) n.set(w.from, (n.get(w.from) ?? new Set()).add(w.file)); for (const [p, s] of n) if (s.size > 2) lists.add(p); }
+  for (let round = 0; round < 8; round += 1) {
+    const found = []; for (const [p, list2] of usedBy) { const f = graph.here.get(p); if (!f || f.test || f.made || count.has(p) || kindOf.get(p) === 'Tests') continue; for (const u of list2) if (count.has(u.file) && !passes(u.file)) for (const i of count.get(u.file)) found.push([p, i, { ...u, how: 'uses it; the function is not known', loose: true }]); }
+    if (!found.length) break; for (const x of found) join(...x);
+  }
+
+  // The styles: a sheet belongs to the features whose pages use its names, as a class or as a colour (--color-ink is text-ink).
+  const sheets = graph.files.filter((f) => /(?<!\.module|\.component)\.(css|scss|sass|less|styl)$/.test(f.path) && !f.made && !/[^\n]{20000}/.test(f.text) && !/\.min\.|(^|\/)(vendor|libs?|node_modules)\//.test(f.path)), owner = new Map();
+  for (const s of sheets) for (const m of s.code.matchAll(/\.(-?[a-zA-Z_][\w-]{2,})(?=[\s.,:{>~+)[#])|--(?:color|font|text|radius|shadow|spacing|animate)-([a-z][\w-]+)\s*:/g)) { const k = m[1] ?? `--${m[2]}`; owner.set(k, (owner.get(k) ?? new Set()).add(s.path)); }
+  if (owner.size) for (const f of graph.files) {
+    if (!count.has(f.path) || f.test || !/\.([jt]sx|vue|svelte|astro|html?|erb|haml|slim|php|twig|jinja2?|heex|leex|ex|cshtml|razor|hbs|ejs|gohtml|tmpl|component\.html|rb)$/.test(f.path)) continue;
+    const hit = new Map(); f.code.split('\n').forEach((row, i) => { const texts = [...row.matchAll(/\b(?:class|className|ngClass|class_names?|cn|clsx|cx|classnames|addClass)\b\]?\s*(?:[=:(]|=>)\s*[{([]*\s*((?:"[^"]*"|'[^']*'|`[^`]*`|[^"'`>]*?(?=["'`]))(?:[^"'`<>;]*(?:"[^"]*"|'[^']*'|`[^`]*`))*)/gi)].flatMap((m) => [...m[1].matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)].map((x) => (x[1] ?? x[2] ?? x[3]).replace(/<%.*?%>|\{\{.*?\}\}|\$\{[^}]*\}/g, ' '))).join(' '); if (!texts) return; for (const t of texts.match(/(?<![\w-])[a-zA-Z_][\w-]{2,}/g) ?? []) for (const k of [t, `--${t.replace(/^[a-z]+-/, '')}`]) { const o = owner.get(k); if (o && o.size <= 3) for (const s of o) if (s !== f.path && !hit.has(s)) hit.set(s, { file: f.path, line: i + 1, word: t, how: 'uses its styles', part: 'style' }); } });
+    for (const [s, by] of hit) for (const i of [...count.get(f.path)]) join(s, i, by);
+  }
 
   // Tests: what does the test use or call, and which features is that? The rarest piece says most.
   const byBase = new Map(), tests = new Map(), screens = ways.filter((w) => w.kind === 'screen' && w.address).map((w) => ({ name: w.name, seg: w.name.split('/').filter((x) => x && !/^\(.*\)$/.test(x)), who: features.flatMap((f, i) => (f.ways.includes(w.id) ? [i] : [])) }));
@@ -266,9 +311,11 @@ export function collect(project, graph, ways, list, kinds, none = []) {
     // order.test.ts stands for order.ts
     const base = posix.basename(f.path).replace(/\.\w+$/, '').replace(/[._-]?(tests?|spec|int|e2e|unit|cy)\b/gi, '').replace(/^test_|_(test|spec)$|Tests?$/g, '');
     if (!byBase.size) for (const p of count.keys()) if (!graph.here.get(p)?.test) { const n = posix.basename(p).replace(/\.\w+$/, ''); byBase.set(n, [...(byBase.get(n) ?? []), p]); }
-    const near = base.length > 3 ? byBase.get(base) ?? [] : [];
-    const twin = near.length === 1 ? near[0] : near.find((p) => posix.dirname(p) === posix.dirname(f.path)); if (twin && count.get(twin)) hits.push({ who: count.get(twin), e: { line: 1, word: null, how: `has the name of ${twin}` }, twin: true });
-    if (!hits.length) continue; const least = Math.min(...hits.map((h) => h.who.size)), limit = Math.max(least, SHARED_FROM - 1);
+    const near = base.length > 3 && !/^(index|main|page|route|layout|types?|utils?|helpers?|config|models?|views?|urls|admin|forms?)$/i.test(base) ? byBase.get(base) ?? [] : [];
+    // Of several files with this name, the one in the same place: test/api/v2/orders_test.rb stands for app/controllers/api/v2/orders.rb
+    const alike = (p) => { const a = posix.dirname(p).split('/').reverse(), b = posix.dirname(f.path).split('/').reverse(); let n = 0; while (n < a.length && a[n] === b[n]) n += 1; return n; }, rank = near.map((p) => [alike(p), p]).sort((a, b) => b[0] - a[0]);
+    const twin = near.length === 1 ? near[0] : rank.length && rank[0][0] > rank[1][0] ? rank[0][1] : undefined; if (twin && count.get(twin)) hits.push({ who: count.get(twin), e: { line: 1, word: null, how: `has the name of ${twin}` }, twin: true });
+    if (!hits.length) continue; const least = hits.reduce((n, h) => Math.min(n, h.who.size), Infinity), limit = Math.max(least, SHARED_FROM - 1);
     const mine = new Set(); for (const h of hits) if (h.who.size <= limit) for (const i of h.who) { mine.add(i); join(f.path, i, { file: f.path, line: h.e.line, word: h.e.word, how: h.e.how }); }
     tests.set(f.path, mine);
   }
@@ -276,10 +323,10 @@ export function collect(project, graph, ways, list, kinds, none = []) {
   // ---------- every file has one place ----------
   const PROJECT = new Set(['Settings', 'Documents', 'Content']), out = { shared: [], whole: [], not_sure: {}, tests_open: [] };
   // What stands around every page: layouts, the menu, what runs before each request.
-  const FRAME = /(^|\/)(layout|template|error|not-found|loading|global-error|middleware|proxy|instrumentation|_app|_document|\+layout[\w.]*|\+error|App|main|app|application|server)\.\w+(\.\w+)?$|(^|\/)layouts\/|(^|\/)(js|javascripts?|src|client|frontend|web)\/(index|app)\.\w+$/;
-  const frame = reach(graph, graph.files.filter((f) => !f.test && !count.has(f.path) && FRAME.test(f.path)).map((f) => ({ file: f.path, pieces: all(f.path) }))).files;
+  const FRAME = /(^|\/)(layout|template|error|not-found|loading|global-error|middleware|proxy|instrumentation|_app|_document|Program|Startup|\w*Application|\+layout[\w.]*|\+error|App|main|app|application|server)\.\w+(\.\w+)?$|(^|\/)layouts\/|(^|\/)(js|javascripts?|src|client|frontend|web)\/(index|app)\.\w+$/;
+  const noFeature = new Set(none.map((id) => byId.get(id)?.file)); // a way in that is no feature, and what only it uses
+  const frame = reach(graph, graph.files.filter((f) => !f.test && !count.has(f.path) && (FRAME.test(f.path) || noFeature.has(f.path))).map((f) => ({ file: f.path, pieces: all(f.path) }))).files;
   const inFolder = new Map(); for (const p of count.keys()) { const d = posix.dirname(p); inFolder.set(d, [...(inFolder.get(d) ?? []), p]); }
-  for (const id of none) { const w = byId.get(id); if (w && !count.has(w.file)) frame.set(w.file, null); } // a way in that is no feature
   const linkedTo = new Map(); for (const l of graph.links.files) linkedTo.set(l.file, [...(linkedTo.get(l.file) ?? []), l.to]);
   for (const f of map2(project, graph, kindOf)) {
     const who = count.get(f)?.size ?? 0;
@@ -301,11 +348,20 @@ export function collect(project, graph, ways, list, kinds, none = []) {
 }
 const map2 = (project, graph, kindOf) => new Set([...kindOf.keys(), ...(kindOf.unsure ?? []), ...graph.files.map((f) => f.path)]);
 
+/** What usually changed together with a feature, from the git history, and that the code does not show. */
+function addHistory(project, r, kinds) {
+  const h = readHistory(project), skip = new Set(['Settings', 'Documents', 'Content'].flatMap((k) => kinds?.groups?.[k] ?? [])), known = new Set([...Object.values(kinds?.groups ?? {}).flat(), ...Object.keys(kinds?.not_sure ?? {})]), history = { read: h.read, learned_from: h.commits.length, ...(h.short ? { short: true } : {}), ...(h.why ? { why: h.why } : {}) };
+  if (h.why) return { ...r, history };
+  const partners = learn(h, (f) => known.has(f) && !skip.has(f)), byId = new Map(r.ways.map((w) => [w.id, w])), pairs = {};
+  for (const f of known) if (!skip.has(f)) { const l = partners(f).slice(0, 8); if (l.length) pairs[f] = l.map(({ file, times, of, ids }) => ({ file, times, of, ids })); }
+  return { ...r, history, together: pairs, features: r.features.map((f) => { const have = new Set(f.files.map((x) => x.file)), own = [...new Set(f.ways.map((id) => byId.get(id)?.file).filter(Boolean))]; const t = togetherWith(partners, own, have); return t.length ? { ...f, together: t } : f; }) };
+}
+
 /** Every file and what it is used by; the list of features comes from the saved one, or from the first proposal. */
 export function writeFeatures(project, map = buildMap(project), inventory = takeInventory(project, map)) {
   sortProject(project); const kinds = readJson(at(project, 'kinds.json')), graph = makeGraph(project, map, inventory), ways = findWays(project, map, graph, kinds);
   const saved = readJson(at(project, 'features-list.json')), list = saved ? fromSaved(saved, ways, graph) : { list: draft(ways), left: [], gone: [] };
-  const r = { ...collect(project, graph, ways, list.list, kinds, list.none), named: Boolean(saved), by_owner: Boolean(saved?.said), new_ways: list.left, gone_ways: list.gone };
+  const r = { ...addHistory(project, collect(project, graph, ways, list.list, kinds, list.none), kinds), named: Boolean(saved), by_owner: Boolean(saved?.said), new_ways: list.left, gone_ways: list.gone };
   makeFolder(project); saveJson(at(project, 'features.json'), r); const check = checkFeatures(project, at(project, 'features.json')); saveJson(at(project, 'features.json'), { ...r, check }); return { ...r, check };
 }
 

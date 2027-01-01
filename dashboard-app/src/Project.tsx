@@ -3,7 +3,7 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Feature, type Call } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Feature, type Call, type Together } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
@@ -274,6 +274,10 @@ function usesOf(c: Ctx, table: string): [string, TableUse[]][] {
   const groupOf = (u: TableUse) => (isTestFile(c, u.file) ? 'Tests' : /sets it up|in a rule|points to it/.test(u.does) ? 'Database setup' : /change|list/.test(u.does) ? 'Changes it' : 'Only reads it');
   return ['Changes it', 'Only reads it', 'Tests', 'Database setup'].map((g) => [g, all.filter((u) => groupOf(u) === g)]);
 }
+/** Files that often changed together, from the git history: a hint and no proof. */
+function Often({ c, list }: { c: Ctx; list: Together[] }) {
+  return <><h3 className="cap">Often changed together ({list.length})</h3><p className="muted">The git history says so. It is a hint, not a proof: look at these files too.</p><ul className="plist">{list.map((x) => <li key={x.file}><button className="plink src" onClick={() => c.go({ sel: x.file })}>{x.file}</button> <span className="muted">{x.times} of {x.of} times{x.with ? ` when ${x.with.split('/').pop()} changed` : ''}</span></li>)}</ul></>;
+}
 const SHARED = 4; // the skill calls a file shared from this many features on
 function Features({ c }: { c: Ctx }) {
   const { d, go } = c;
@@ -289,13 +293,13 @@ function Features({ c }: { c: Ctx }) {
   return (
     <>
       <div className="pbar"><input type="search" aria-label="Find a feature" placeholder="Find a feature, or a file in it" value={query} onChange={(e) => setQuery(e.target.value)} /><span className="pnote">{plural(list.length, 'feature')}</span></div>
-      <p className="muted">Click a feature to see its files. The files that only this feature uses come first: these are the ones to touch. A file that {SHARED} or more features use is shared: a change there can touch them all.{d.features_named ? '' : ' The names come from the code.'}{d.feature_open?.length ? ` ${plural(d.feature_open.length, 'file')} not sure: no feature leads to ${d.feature_open.length === 1 ? 'it' : 'them'}.` : ''}</p>
+      <p className="muted">Click a feature to see its files. The files that only this feature uses come first: these are the ones to touch. A file that {SHARED} or more features use is shared: a change there can touch them all.{d.features_named ? '' : ' The names come from the code.'}{d.history?.why ? ` Often changed together: ${d.history.why}` : d.history?.short ? ' Only a part of the git history is here, so some files that often change together can be missing.' : ''}{d.feature_open?.length ? ` ${plural(d.feature_open.length, 'file')} not sure: no feature leads to ${d.feature_open.length === 1 ? 'it' : 'them'}.` : ''}</p>
       {!list.length ? <div className="empty">No feature matches.</div> : (
         <table className="ptree pprob">
           <thead><tr><th>Feature</th><th>Who</th><th className="num">Its own files</th><th className="num">Shared files</th><th className="num">Tests</th></tr></thead>
           <tbody>{list.map((f) => {
             const shown = open === f.name, isTest = (x: { file: string }) => isTestFile(c, x.file) || kindOf(x.file) === 'Tests';
-            const own = f.files.filter((x) => x.in < SHARED && !isTest(x)), shared = f.files.filter((x) => x.in >= SHARED && !isTest(x)), tests = f.files.filter(isTest);
+            const rest = f.files.filter((x) => !x.part && !isTest(x)), own = rest.filter((x) => x.in < SHARED), shared = rest.filter((x) => x.in >= SHARED), changes = f.files.filter((x) => x.part === 'database' && !isTest(x)), styles = f.files.filter((x) => x.part === 'style' && !isTest(x)), tests = f.files.filter(isTest);
             return [
               <tr key={f.name} className={shown ? 'sel' : ''} onClick={() => { setOpen(shown ? '' : f.name); setAll(false); }}><td><button className="prow" aria-expanded={shown}>{f.name}</button></td><td>{f.who ?? ''}</td><td className="num">{own.length || '–'}</td><td className="num">{shared.length || '–'}</td><td className="num">{tests.length || '–'}</td></tr>,
               shown ? <tr key={`${f.name}+`} className="psteps"><td colSpan={5}>
@@ -303,6 +307,9 @@ function Features({ c }: { c: Ctx }) {
                 <h3 className="cap">Starts at ({f.ways.length})</h3><ul className="plist">{f.ways.map((w) => <li key={`${w.kind}${w.name}${w.file}`}>{w.kind} <button className="plink src" onClick={() => go({ sel: w.file })}>{w.name}</button></li>)}</ul>
                 {KINDS.map((k) => [k, own.filter((x) => kindOf(x.file) === k)] as const).filter(([, l]) => l.length).map(([k, l]) => <div key={k}><h3 className="cap">{k} ({l.length})</h3><ul className="plist">{l.map(row)}</ul></div>)}
                 {f.tables.length ? <><h3 className="cap">Tables it reaches ({f.tables.length})</h3><p className="muted">{f.tables.join(', ')}</p></> : null}
+                {changes.length ? <><h3 className="cap">Database changes ({changes.length})</h3><p className="muted">The files that made or changed these tables. To change a table, you add a new one.</p><ul className="plist">{changes.map(row)}</ul></> : null}
+                {styles.length ? <><h3 className="cap">Styles ({styles.length})</h3><ul className="plist">{styles.map(row)}</ul></> : null}
+                {f.together?.length ? <Often c={c} list={f.together} /> : null}
                 {tests.length ? <><h3 className="cap">Tests ({tests.length})</h3><ul className="plist">{tests.map(row)}</ul></> : null}
                 {shared.length ? <><h3 className="cap">Shared with other features ({shared.length})</h3>{all ? <ul className="plist">{shared.map(row)}</ul> : <button className="plink" onClick={() => setAll(true)}>Show them</button>}</> : null}
               </td></tr> : null,
@@ -532,6 +539,7 @@ function Inspect({ c }: { c: Ctx }) {
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
       {own.length ? <><h3 className="cap">Tables made here ({own.length})</h3><p className="muted">{own.map((t) => t.name).join(', ')}. The Tables page shows who uses them.</p></> : null}
       {inFeatures.length ? <><h3 className="cap">Part of ({inFeatures.length} {inFeatures.length === 1 ? 'feature' : 'features'})</h3><p className="muted">{inFeatures.slice(0, 12).map((x) => x.name).join(', ')}{inFeatures.length > 12 ? ` and ${inFeatures.length - 12} more` : ''}. The Features page shows each with all its files.</p></> : null}
+      {d.together?.[path]?.length ? <Often c={c} list={d.together[path]!} /> : null}
       {uses.length ? <><h3 className="cap">Database tables ({uses.length})</h3><ul className="plist">{uses.map((u) => <li key={u.table}><b>{u.table}</b> <span className="muted">{u.does},</span> <Lines d={d} file={path} lines={u.lines} /> <Guess sure={u.sure} /></li>)}</ul></> : null}
       <Calls c={c} title="Calls on the server" calls={(d.calls ?? []).filter((x) => x.file === path)} side="to" />
       <Calls c={c} title="Called from" calls={calledFrom} side="file" />
