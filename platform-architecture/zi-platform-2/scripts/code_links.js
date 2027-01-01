@@ -14,7 +14,7 @@ import { checkLinks } from './links_check.js';
 import { lineOf, resolveJs, makeResolver } from './links.js';
 import { withAnswers } from './links_reading.js';
 import { languageOf, nameLinks, readAll } from './names.js';
-import { findAddresses, findTables, past, plural, snake } from './ends.js';
+import { findAddresses, findTables, past, plural, snake, split } from './ends.js';
 import { findScreens } from './screens.js';
 import { folderOf, makeFolder, readJson, saveJson } from './store.js';
 
@@ -32,7 +32,7 @@ const READS = {
 const statement = (bare, from) => { let depth = 0; for (let k = from; k < bare.length && k < from + 1500; k += 1) { const c = bare[k]; if ('([{'.includes(c)) depth += 1; else if (')]}'.includes(c)) { depth -= 1; if (depth < 0) return bare.slice(from, k); } else if (c === ';' && !depth) return bare.slice(from, k); else if (c === '\n' && !depth && !/^\s*(\.|->|\?->)/.test(bare.slice(k + 1, k + 200))) return bare.slice(from, k); } return bare.slice(from, from + 1500); };
 const blankOf = (s) => s.replace(/[^\n]/g, ' ');
 
-export function findLinks(project, map = buildMap(project), inventory = takeInventory(project, map)) {
+export function findLinks(project, map = buildMap(project), inventory = takeInventory(project, map), more2 = false) {
   const files = readAll(project, map), here = new Map(files.map((f) => [f.path, f])), names = nameLinks(project, files);
   const tables = findTables(files, inventory, names);
   const uses = new Map(), calls = new Map(), more = new Map(), notSure = [...names.unclear];
@@ -231,6 +231,8 @@ export function findLinks(project, map = buildMap(project), inventory = takeInve
   }
   // api.get('songs'): the front part of the address, with its slash, is in the settings of `api`.
   if (ways.length) for (const f of js) for (const m of f.code.matchAll(/\b(?:\$?http|\$?api|\$?axios|\w*[cC]lient|request|ky|got|fetcher|rest)\s*\.\s*(get|post|put|patch|delete|del|head)\w*(?:<[^()]*>)?\(\s*(['"`])([A-Za-z$][^'"`\n]*)\2/g)) if (!/^\w+:|^https?/.test(m[3])) { const at = m.index + m[0].length - m[3].length - 1; usesWay(f, `/${m[3]}`, at, f.code.slice(Math.max(0, at - 160), at), f.code.slice(at + m[3].length + 1, at + m[3].length + 220)); }
+  // http.get(this.baseUrl + 'orders/' + id): an address that is glued together.
+  if (ways.length) for (const f of js) for (const m of f.bare.matchAll(/\b\w*(?:[hH]ttp|[cC]lient|[aA]pi|[aA]xios|request)\w*\s*\.\s*(get|post|put|patch|delete)(?:<[^()]*>)?\(/g)) { const open = m.index + m[0].length - 1, end = past(f.bare, open), first = split(f.code.slice(open + 1, end - 1), f.bare.slice(open + 1, end - 1))[0] ?? ''; if (!first.includes('+') || first.length > 400) continue; let n = 0; const bare = f.bare.slice(open + 1, open + 1 + first.length + 20); const bits = []; let from = 0, depth = 0; for (let k = 0; k <= first.length; k += 1) { if ('([{'.includes(bare[k] ?? 'x')) depth += 1; else if (')]}'.includes(bare[k] ?? 'x')) depth -= 1; if (k === first.length || (bare[k] === '+' && !depth)) { bits.push(first.slice(from, k).trim()); from = k + 1; } } const raw = bits.map((b) => { const t = b.match(/^(['"`])([\s\S]*)\1$/); if (t) { n += 1; return t[2]; } return '${x}'; }).join(''); if (!n) continue; const at = open + 1; usesWay(f, `/${raw.replace(/^\$\{x\}\/?/, '').replace(/^\//, '')}`, at, f.code.slice(Math.max(0, m.index - 20), open + 1), ''); }
   // A timer or a script that calls an address of the app.
   if (ways.length) for (const x of map.files) if (/\.(ya?ml|sh|toml|json)$/.test(x.path) && !x.not_read && !/(^|\/)(package(-lock)?|composer|tsconfig[\w.]*)\.json$|lock/.test(x.path) && (x.lines ?? 0) < 3000) { let text; try { text = fs.readFileSync(path.join(project, x.path), 'utf8'); } catch { continue; } if (!/\bcurl\b|\bwget\b|"crons"|schedule/.test(text)) continue; const f = { path: x.path, text }; for (const m of text.matchAll(/(?:^|[\s"'=])(?:https?:\/\/[^\s"'/]+|\$\{\{[^}]*\}\}|\$\{?\w+\}?)?(\/[\w\-]+(?:\/[\w\-${}]+)+)(?=[\s"'?]|$)/gm)) usesWay(f, m[1], m.index + m[0].indexOf(m[1]), 'curl ', ''); }
 
@@ -250,6 +252,8 @@ export function findLinks(project, map = buildMap(project), inventory = takeInve
   if (actionFiles.size) for (const f of js) for (const [local, [, , at]] of jsNames.get(f.path).in) { const s = meaning(f, local), a = s && actionFiles.get(`${s.file}\0${s.name}`); if (!a) continue; const rest = f.bare.slice(at).replace(/^[^;\n]*from[^\n]*\n?/, ''); const i = f.bare.search(new RegExp(`(?<![\\w$.'"])${local.replace(/\$/g, '\\$')}(?![\\w$])(?!['"\\s]*(?:,[^;{}]*)?\\}\\s*from)`)); const all = [...f.bare.matchAll(new RegExp(`(?<![\\w$.])${local.replace(/\$/g, '\\$')}(?![\\w$])`, 'g'))].filter((m) => !/^\s*(import|export)\b/.test(f.bare.slice(f.bare.lastIndexOf(';', m.index) + 1, m.index + 1).trimStart()) || !/\bfrom\b/.test(f.bare.slice(m.index, m.index + 400).split(';')[0])); const u = all.at(0); if (!u || i < 0 || !rest) continue; const jsx = f.bare.slice(0, u.index).match(/<([A-Z]\w*)[^<>]*$/)?.[1]; call(f, a, u.index, /^\s*\(/.test(f.bare.slice(u.index + local.length)) ? 'calls it' : jsx ? `gives it to ${jsx}` : 'uses it', local); }
   // tRPC and GraphQL: the operation is called by its name.
   const ops = new Map(); for (const a of addresses) if (a.operation) ops.set(a.operation, [...(ops.get(a.operation) ?? []), a]);
+  // A router gives the operation another name: router({ find: findTeamsRoute })
+  for (const f of js) if (/[rR]outer\(\s*\{/.test(f.bare)) for (const m of f.bare.matchAll(/^\s*(\w+)\s*:\s*([A-Za-z_$][\w$]*)\s*,?\s*$/gm)) { const s = meaning(f, m[2]), a = s && addresses.find((x) => x.operation === s.name && x.file === s.file); if (a && a.operation !== m[1]) ops.set(m[1], [...(ops.get(m[1]) ?? []), a]); }
   if (ops.size) for (const f of js) { if (!/trpc|api\b|caller|gql|graphql/i.test(f.code)) continue; for (const m of f.bare.matchAll(/\b(\w+)((?:\.\w+)*)\.(\w+)\.(useQuery|useMutation|useSuspenseQuery|useInfiniteQuery|query|mutate|queryOptions|mutationOptions|prefetch|fetch|invalidate)\(/g)) { const l = ops.get(m[3]); if (!l) continue; const word = m[2].split('.').filter(Boolean).pop()?.toLowerCase(); const hit = l.length > 1 && word ? l.filter((a) => a.file.toLowerCase().replace(/[-_]/g, '').includes(word)) : l; if (new Set(hit.map((a) => a.file)).size === 1) call(f, hit[0], m.index + m[0].indexOf(`.${m[3]}`) + 1, `${m[1]}${m[2]}.${m[3]}`, m[3], l.length === 1 || hit.length === 1 ? 'proven' : 'best guess'); else notSure.push({ file: f.path, line: line(f, m.index), what: 'address', name: `${m[2].slice(1)}.${m[3]}`, options: l.slice(0, 8).map((a) => ({ to: a.file, name: a.name, to_line: a.line })) }); } }
   // What the button follower found: from the screen, over every step, to the address.
   const acts = readJson(path.join(folderOf(project), 'actions.json'));
@@ -303,6 +307,21 @@ export function findLinks(project, map = buildMap(project), inventory = takeInve
     }
   }
 
+  // A page names its script: {% static 'js/x.js' %}, data-controller="menu". A text names code: 'shop.tasks.clean'.
+  for (const f of files) {
+    if (f.lang === 'elixir') { const c = f.path.match(/([^/]+)_controller\.ex$/)?.[1]; if (c) for (const m of f.code.matchAll(/\brender\(\s*(?:conn\s*,\s*)?(?:"([\w/-]+)\.html"|:(\w+))/g)) { const n = m[1] ?? m[2], l = pages.filter((p) => new RegExp(`/${c}(_html)?/${n}\\.html\\.\\w+$`).test(p)); if (l.length === 1) add(f, l[0], m.index + m[0].lastIndexOf(n), 'shows this page', n); } }
+    if (f.lang === 'php' || f.lang === 'blade') for (const m of f.code.matchAll(/(?<![\w>:])config\(\s*['"](\w+)\./g)) add(f, [...paths].find((p) => p === `config/${m[1]}.php` || p.endsWith(`/config/${m[1]}.php`)), m.index + m[0].indexOf(m[1]), 'loads its settings', m[1]);
+  }
+  // ASP.NET shows the view with the name of the method: Views/Order/Detail.cshtml
+  for (const f of of('csharp')) { const c = posix.basename(f.path).match(/^(\w+)Controller\.cs$/)?.[1]; if (!c) continue; for (const m of f.bare.matchAll(/\bpublic\s+[^;{=()]*?(\w+)\s*\([^)]*\)\s*\{/g)) { const open = m.index + m[0].length - 1, body = f.code.slice(open, past(f.bare, open)); for (const v of body.matchAll(/\b(?:Partial)?View\(\s*(?:"(\w+)")?/g)) { const l = pages.filter((p) => p.endsWith(`/Views/${c}/${v[1] ?? m[1]}.cshtml`)); if (l.length === 1) add(f, l[0], m.index + m[0].lastIndexOf(m[1]), 'shows this page', m[1]); } } }
+  const ends3 = (tail) => { const l = [...paths].filter((p) => p === tail || p.endsWith(`/${tail}`)); return l.length === 1 ? l[0] : null; };
+  for (const f of files) {
+    if (/^(page|erb|blade)$/.test(f.lang)) {
+      for (const m of f.code.matchAll(/\{%-?\s*static\s+['"]([\w./-]+)['"]|\b(?:asset|mix)\(\s*['"]([\w./-]+\.(?:js|css))['"]/g)) { const n = m[1] ?? m[2]; add(f, ends3(`static/${n}`) ?? ends3(`public/${n}`), m.index + m[0].indexOf(n), 'loads it', posix.basename(n)); }
+      for (const m of f.code.matchAll(/data-controller=["']([\w\s-]+)["']|\bcontroller:\s*["']([\w\s-]+)["']/g)) for (const n of (m[1] ?? m[2]).split(/\s+/).filter(Boolean)) add(f, ends3(`controllers/${n.replaceAll('--', '/').replaceAll('-', '_')}_controller.js`), m.index + m[0].indexOf(n), 'loads it', n.split('-').pop());
+    } else if (f.lang === 'python') for (const m of f.code.matchAll(/['"]([a-z_]\w*(?:\.\w+){2,})['"]/g)) { const s = m[1].split('.'); for (const n of [s.length, s.length - 1]) { const t = `${s.slice(0, n).join('/')}.py`; if (paths.has(t)) { add(f, t, m.index + 1, 'names it by its full path', s[n - 1]); break; } } }
+  }
+
   // ---------- together ----------
   const order = (a, b) => a.file.localeCompare(b.file) || a.line - b.line;
   const seen = new Set();
@@ -315,6 +334,8 @@ export function findLinks(project, map = buildMap(project), inventory = takeInve
     addresses: addresses.map((a) => ({ name: a.name, file: a.file, line: a.line, from: a.from, at: a.at, how: a.how })),
     uses: [...uses.values()].map((u) => ({ file: u.file, table: u.table, does: does(u.set), lines: [...u.lines.keys()].sort((a, b) => a - b), how: u.how, sure: u.sure, words: Object.fromEntries(u.lines) })).sort((a, b) => a.file.localeCompare(b.file) || a.table.localeCompare(b.table)),
     calls: [...calls.values()].sort(order), files: [...more.values()].sort(order), not_sure: unclear, unread,
+    // For features.js, which goes on from here. It is not saved.
+    ...(more2 ? { inside: { files, names, jsNames, meaning, addresses, named } } : {}),
   };
 }
 

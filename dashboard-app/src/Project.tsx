@@ -3,12 +3,13 @@
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { getJson, useSection } from './store';
-import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Call } from './projectModel';
+import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Feature, type Call } from './projectModel';
 
 const VIEWS: [string, string, string][] = [
   ['map', 'Map', 'What uses what. What stands higher uses what stands lower. Click a box to see its links, click it again to go inside'],
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
   ['buttons', 'Buttons', 'Every action a person can take, and where it goes'],
+  ['features', 'Features', 'What people can do with the app, and the files each part is made of'],
   ['tables', 'Tables', 'Every database table, and the code that reads or changes it'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
   ['checks', 'Checks', 'What the free tools found, and what they could not check'],
@@ -273,6 +274,46 @@ function usesOf(c: Ctx, table: string): [string, TableUse[]][] {
   const groupOf = (u: TableUse) => (isTestFile(c, u.file) ? 'Tests' : /sets it up|in a rule|points to it/.test(u.does) ? 'Database setup' : /change|list/.test(u.does) ? 'Changes it' : 'Only reads it');
   return ['Changes it', 'Only reads it', 'Tests', 'Database setup'].map((g) => [g, all.filter((u) => groupOf(u) === g)]);
 }
+const SHARED = 4; // the skill calls a file shared from this many features on
+function Features({ c }: { c: Ctx }) {
+  const { d, go } = c;
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState('');
+  const [all, setAll] = useState(false);
+  if (!d.features) return <div className="empty">The files are not in groups by feature yet.</div>;
+  const q = query.trim().toLowerCase();
+  const list = d.features.filter((f) => !q || f.name.toLowerCase().includes(q) || f.files.some((x) => x.file.toLowerCase().includes(q)));
+  const KINDS = ['UI', 'API', 'Backend', 'Database', 'Security', 'Jobs', 'Outside services', 'Content', 'Settings', 'Tests', 'Documents', 'Not sure'];
+  const kindOf = (file: string) => d.files[c.index.get(file)!]?.kind ?? 'Not sure';
+  const row = (x: Feature['files'][number]) => <li key={x.file}><button className="plink src" onClick={() => go({ sel: x.file })}>{x.file}</button> <span className="muted">{x.in === 1 ? 'only here' : `in ${x.in} features`}{x.from && x.line ? <>, {x.how} {x.from === x.file ? null : `in ${x.from.split('/').pop()} `}<Lines d={d} file={x.from} lines={[x.line]} /></> : ', the start'}</span></li>;
+  return (
+    <>
+      <div className="pbar"><input type="search" aria-label="Find a feature" placeholder="Find a feature, or a file in it" value={query} onChange={(e) => setQuery(e.target.value)} /><span className="pnote">{plural(list.length, 'feature')}</span></div>
+      <p className="muted">Click a feature to see its files. The files that only this feature uses come first: these are the ones to touch. A file that {SHARED} or more features use is shared: a change there can touch them all.{d.features_named ? '' : ' The names come from the code.'}{d.feature_open?.length ? ` ${plural(d.feature_open.length, 'file')} not sure: no feature leads to ${d.feature_open.length === 1 ? 'it' : 'them'}.` : ''}</p>
+      {!list.length ? <div className="empty">No feature matches.</div> : (
+        <table className="ptree pprob">
+          <thead><tr><th>Feature</th><th>Who</th><th className="num">Its own files</th><th className="num">Shared files</th><th className="num">Tests</th></tr></thead>
+          <tbody>{list.map((f) => {
+            const shown = open === f.name, isTest = (x: { file: string }) => isTestFile(c, x.file) || kindOf(x.file) === 'Tests';
+            const own = f.files.filter((x) => x.in < SHARED && !isTest(x)), shared = f.files.filter((x) => x.in >= SHARED && !isTest(x)), tests = f.files.filter(isTest);
+            return [
+              <tr key={f.name} className={shown ? 'sel' : ''} onClick={() => { setOpen(shown ? '' : f.name); setAll(false); }}><td><button className="prow" aria-expanded={shown}>{f.name}</button></td><td>{f.who ?? ''}</td><td className="num">{own.length || '–'}</td><td className="num">{shared.length || '–'}</td><td className="num">{tests.length || '–'}</td></tr>,
+              shown ? <tr key={`${f.name}+`} className="psteps"><td colSpan={5}>
+                {f.what ? <p>{f.what}</p> : null}
+                <h3 className="cap">Starts at ({f.ways.length})</h3><ul className="plist">{f.ways.map((w) => <li key={`${w.kind}${w.name}${w.file}`}>{w.kind} <button className="plink src" onClick={() => go({ sel: w.file })}>{w.name}</button></li>)}</ul>
+                {KINDS.map((k) => [k, own.filter((x) => kindOf(x.file) === k)] as const).filter(([, l]) => l.length).map(([k, l]) => <div key={k}><h3 className="cap">{k} ({l.length})</h3><ul className="plist">{l.map(row)}</ul></div>)}
+                {f.tables.length ? <><h3 className="cap">Tables it reaches ({f.tables.length})</h3><p className="muted">{f.tables.join(', ')}</p></> : null}
+                {tests.length ? <><h3 className="cap">Tests ({tests.length})</h3><ul className="plist">{tests.map(row)}</ul></> : null}
+                {shared.length ? <><h3 className="cap">Shared with other features ({shared.length})</h3>{all ? <ul className="plist">{shared.map(row)}</ul> : <button className="plink" onClick={() => setAll(true)}>Show them</button>}</> : null}
+              </td></tr> : null,
+            ];
+          })}</tbody>
+        </table>
+      )}
+      {d.feature_open?.length && !q ? <><h3 className="cap">Not sure ({d.feature_open.length})</h3><ul className="plist">{d.feature_open.slice(0, 60).map((x) => <li key={x.file}><button className="plink src" onClick={() => go({ sel: x.file })}>{x.file}</button>{x.suggest ? <span className="muted"> maybe {x.suggest}</span> : null}</li>)}</ul></> : null}
+    </>
+  );
+}
 function Tables({ c }: { c: Ctx }) {
   const { d, go } = c;
   const [query, setQuery] = useState('');
@@ -478,6 +519,7 @@ function Inspect({ c }: { c: Ctx }) {
     </>
   );
   const own = (d.tables ?? []).filter((t) => t.file === path), uses = (d.table_uses ?? []).filter((u) => u.file === path), calledFrom = (d.calls ?? []).filter((x) => x.to === path);
+  const inFeatures = (d.features ?? []).filter((x) => x.files.some((y) => y.file === path));
   const open = (d.links_open ?? []).filter((x) => x.file === path);
   const found = c.problems.get(path) ?? [];
   const lost = (d.links?.nowhere ?? []).filter((n) => n.file === path);
@@ -489,6 +531,7 @@ function Inspect({ c }: { c: Ctx }) {
       <div className="btnrow"><a className="pbtn" href={code(d, path)}>Open in VS Code</a><button onClick={() => { const dir = path.split('/').slice(0, -1).join('/'); go({ view: 'map', dir, sel: path }); }} disabled={f.role !== 'code' && f.role !== 'test'}>Show on the map</button></div>
       {found.length ? <><h3 className="cap">Problems ({found.length})</h3>{found.map((x) => <ProblemCard key={x.id} c={c} x={x} open={x.id === id || found.length === 1} />)}</> : null}
       {own.length ? <><h3 className="cap">Tables made here ({own.length})</h3><p className="muted">{own.map((t) => t.name).join(', ')}. The Tables page shows who uses them.</p></> : null}
+      {inFeatures.length ? <><h3 className="cap">Part of ({inFeatures.length} {inFeatures.length === 1 ? 'feature' : 'features'})</h3><p className="muted">{inFeatures.slice(0, 12).map((x) => x.name).join(', ')}{inFeatures.length > 12 ? ` and ${inFeatures.length - 12} more` : ''}. The Features page shows each with all its files.</p></> : null}
       {uses.length ? <><h3 className="cap">Database tables ({uses.length})</h3><ul className="plist">{uses.map((u) => <li key={u.table}><b>{u.table}</b> <span className="muted">{u.does},</span> <Lines d={d} file={path} lines={u.lines} /> <Guess sure={u.sure} /></li>)}</ul></> : null}
       <Calls c={c} title="Calls on the server" calls={(d.calls ?? []).filter((x) => x.file === path)} side="to" />
       <Calls c={c} title="Called from" calls={calledFrom} side="file" />
@@ -521,7 +564,7 @@ export function ProjectTab() {
   let body: ReactNode;
   if (!s.live) body = <div className="empty">The Project tab needs the live server. Start it with <code>/zi-dashboard</code>.</div>;
   else if (!ctx) body = <div className="empty">{got.why ? <>Nothing is known about this project yet. Run <code>/zi-platform</code> in it, then come back.</> : 'Reading the project…'}</div>;
-  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'tables' ? <Tables c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
+  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'features' ? <Features c={ctx} /> : p.view === 'tables' ? <Tables c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
   return (
     <div id="project">
       <aside className="side" aria-label="Project views">

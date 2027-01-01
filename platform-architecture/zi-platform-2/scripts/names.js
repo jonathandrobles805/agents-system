@@ -12,7 +12,7 @@ import { TEST } from './screens.js';
 const { posix } = path;
 const HASH = new Set(['ruby', 'php', 'elixir', 'python']);
 const LONG_TEXT = new Set(['rust', 'go', 'php', 'csharp']); // a text may go on over several lines
-export const languageOf = (file) => (/\.blade\.php$/.test(file) ? 'blade' : /\.(erb|haml|slim)$/.test(file) ? 'erb' : /\.(razor|cshtml)$/.test(file) ? 'razor' : /\.(rake|gemspec)$|(^|\/)(Rakefile|Gemfile)$/.test(file) ? 'ruby' : /\.(html?|jinja2?|twig|hbs|mustache|ejs|njk|gohtml|tmpl|templ)$/.test(file) ? 'page' : /[mM]apper[^/]*\.xml$/.test(file) ? 'sql' : /\.(sql|proto|prisma|graphqls?|gql)$/.test(file) ? posix.extname(file).slice(1) : /\.(s[ac]ss|less|css)$/.test(file) ? 'css' : codeLanguage(file));
+export const languageOf = (file) => (/\.blade\.php$/.test(file) ? 'blade' : /\.(erb|haml|slim)$/.test(file) ? 'erb' : /\.(razor|cshtml)$/.test(file) ? 'razor' : /\.(rake|gemspec)$|(^|\/)(Rakefile|Gemfile)$/.test(file) ? 'ruby' : /\.(html?|jinja2?|twig|hbs|mustache|ejs|njk|gohtml|tmpl|templ|heex|leex)$/.test(file) ? 'page' : /[mM]apper[^/]*\.xml$/.test(file) ? 'sql' : /\.(sql|proto|prisma|graphqls?|gql)$/.test(file) ? posix.extname(file).slice(1) : /\.(s[ac]ss|less|css)$/.test(file) ? 'css' : codeLanguage(file));
 
 const blank = (s) => s.replace(/[^\n]/g, ' ');
 
@@ -102,8 +102,12 @@ export function readAll(project, map) {
 
 export function nameLinks(project, files) {
   const links = new Map(), unclear = [], here = new Map(files.map((f) => [f.path, f])), all = new Set(files.map((f) => f.path));
+  // Every name with the place it leads to, also when a file uses ten names of one other file.
+  const words = new Map();
+  const learn = (f, to, name) => { if (name) { if (!words.has(f.path)) words.set(f.path, []); words.get(f.path).push({ parts: String(name).split(/::|\.|\\|\//).filter((x) => /^\w+$/.test(x)), to }); } };
   const put = (f, to, at, name, how, sure = 'proven') => {
     if (!to || to === f.path || !all.has(to)) return;
+    if (!/only one place/.test(how)) learn(f, to, name);
     const key = `${f.path}\0${to}`, old = links.get(key);
     if (!old || (old.sure !== 'proven' && sure === 'proven')) links.set(key, { file: f.path, to, line: lineOf(f.text, at), word: name, how, sure });
   };
@@ -200,6 +204,7 @@ export function nameLinks(project, files) {
         const long = m[2] ? `${m[1]}${name}` : m[1];
         short.set(as ?? m[3] ?? long.split('\\').pop(), long);
         hit(f, long, m.index, long.split('\\').pop(), 'imports it');
+        if ((as ?? m[3]) && phpFull.get(long)?.length === 1) learn(f, phpFull.get(long)[0], as ?? m[3]);
       }
       phpNames.set(f.path, (name) => { const [head, ...rest] = name.replace(/^\\/, '').split('\\'); const long = name.startsWith('\\') ? name.slice(1) : short.has(head) ? [short.get(head), ...rest].join('\\') : [space.get(f.path), name].filter(Boolean).join('\\'); return phpFull.get(long)?.[0] ?? null; });
       const seen = new Set();
@@ -358,5 +363,5 @@ export function nameLinks(project, files) {
       const to = methodAt(lang, m[1]); if (to && !links.has(`${f.path}\0${to}`)) put(f, to, m.index, m[1], 'calls it: only one place in the project has this name', 'best guess');
     }
   }
-  return { links: [...links.values()], unclear, defs, phpNames, rubyAt, methods: once, methodAt, goAt };
+  return { links: [...links.values()], words, unclear, defs, phpNames, rubyAt, methods: once, methodAt, goAt };
 }

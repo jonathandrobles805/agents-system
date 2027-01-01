@@ -3,7 +3,8 @@
 //   node discover.js PROJECT --start existing --said "WORDS"   something is built, and the owner said yes to AI reading the code
 //   node discover.js PROJECT --start idea                      nothing is built
 //   node discover.js PROJECT --yes kinds --said "WORDS"        the owner agrees with the sorted files: go on to the links
-//   node discover.js PROJECT --yes links --said "WORDS"        the owner agrees with the links: go on to the next step
+//   node discover.js PROJECT --yes links --said "WORDS"        the owner agrees with the links: go on to the features
+//   node discover.js PROJECT --yes features --said "WORDS"     the owner agrees with the features: go on to the next step
 //   node discover.js PROJECT --describe --said "WORDS"         one line for every code file that has none
 //   node discover.js PROJECT --more                            read the files that were left out, and add what is found
 //   node discover.js PROJECT --again                           look at the code again; answers and owners stay
@@ -30,6 +31,7 @@ import { openQuestions, sortProject, table } from './kinds.js';
 import { mustAsk, openLists, readingPlan } from './kinds_reading.js';
 import { writeLinks } from './code_links.js';
 import * as unsure from './links_reading.js';
+import { writeFeatures } from './features.js';
 import { keepAnswers, listAnswered } from './actions.js';
 import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
 import { actionsNow, writeDashboardData } from './dashboard_data.js';
@@ -126,8 +128,43 @@ function linksStep(project, r) {
     `5. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project: the page Tables, and a click on any file.`,
     ...(ask ? [`6. Ask one question: may the AI look at the ${n(plan.items.length, 'link')} that ${plan.items.length === 1 ? 'is' : 'are'} not sure? It uses about ${plan.tokens.toLocaleString('en-US')} tokens of their Claude usage. Say that no is fine too: they then stay on "not sure".`,
       `   After a yes: ${reading} --yes --said "THEIR WORDS". After a no: ${reading} --no --said "THEIR WORDS". Then run this command again.`]
-      : [`6. Ask: is this right, and may the next step start? The next step checks the buttons, and asks about the project. After a yes: node ${RUN}/scripts/discover.js ${own} --yes links --said "THEIR WORDS"`]),
+      : [`6. Ask: is this right, and may the next step start? The next step groups the files by feature: by what a person can do with the app. After a yes: node ${RUN}/scripts/discover.js ${own} --yes links --said "THEIR WORDS"`]),
     'STOP here until the owner has answered. Do not answer for the owner.'];
+}
+
+// The files by feature. Made again only when the code, the links, the scripts or the list of features changed.
+function features(project) {
+  const h = crypto.createHash('sha256').update(print(project, buildMap(project)));
+  for (const f of ['names.js', 'ends.js', 'code_links.js', 'features.js', 'features_check.js', 'kinds.js']) h.update(fs.readFileSync(path.join(SKILL, 'scripts', f)));
+  for (const f of ['features-list.json', 'links-ai.json', 'kinds-ai.json', 'kinds-answers.json']) if (fs.existsSync(at(project, f))) h.update(f).update(fs.readFileSync(at(project, f)));
+  const now = h.digest('hex'), stamp = path.join(at(project, 'work'), 'features-code.txt'), old = readJson(at(project, 'features.json'));
+  if (old && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return old;
+  const r = writeFeatures(project);
+  saveFile(stamp, now);
+  return r;
+}
+
+function featuresStep(project, r) {
+  const own = quoted(project), run = `node ${RUN}/scripts/features.js ${own}`, file = at(project, 'work', 'features-mine.json');
+  const n = (x, one) => `${x.toLocaleString('en-US')} ${x === 1 ? one : `${one}s`}`, byId = new Map(r.ways.map((w) => [w.id, w]));
+  const make = [`   - See every way into the app: ${run} ways`,
+    `   - Write ${quoted(file)}: { "features": [{ "name": "Send a message to a shop", "who": "Customers", "what": "one plain sentence", "ways": [3, 17] }], "none": [{ "way": 9, "why": "only an error page" }] }. Every way is in a feature, or in "none" with a reason.`,
+    '   - A feature is one thing that a person can do or that the app does by itself, in words that the owner would use. Join what belongs together, such as the same screen for the owner and for the team. Split a group that holds different things. A screen that many features share belongs to its main one; the others start at their own actions.',
+    '   - When one address serves several features, give each of them "from": ["path/file.ts#function"], the functions where its own work starts. Look them up in the code.',
+    `   - Then: ${run} list ${quoted(file)}`];
+  if (!r.named) return ['', `STEP: GROUP BY FEATURE. ${n(r.ways.length, 'way')} into the app were found: screens, addresses, work on a timer and tools. The script put them in ${n(r.features.length, 'group')} with names from the code. Before the owner sees them, give them plain names yourself:`, ...make, 'Then run this command again. Nothing to ask the owner yet.'];
+  const open = Object.keys(r.not_sure).length, alone = (f) => f.files.filter((x) => x.in < 4).length;
+  return ['', 'STEP: GROUP BY FEATURE. Tell the owner, who may know nothing about code, in this order:',
+    '1. What was done and why, in one or two sentences: every file was put with the things that a person can do with the app, so that when one of them has to change, it is clear which files that touches. Nothing in the project was changed.',
+    `2. This list (${n(r.features.length, 'feature')}). It is your own proposal, so ask the owner to correct it: wrong names, two that are one, one that is two, or something that is missing.`,
+    ...r.features.map((f) => `   - ${f.who ? `[${f.who}] ` : ''}${f.name}: ${n(alone(f), 'file')} of its own or with few others, ${f.files.length - alone(f)} shared`),
+    `3. What the words mean: a file that four or more features use is shared. ${n(r.shared.length, 'file')} are. A change there can touch all of them, so it needs the most care.`,
+    `4. The second check: another script opened ${n(r.check.proofs, 'proof')} again and every file has one place.`,
+    `5. What is not known. ${open ? `${n(open, 'file')} ${open === 1 ? 'is' : 'are'} not sure: no feature leads to ${open === 1 ? 'it' : 'them'}. Nobody guessed. Such as ${Object.keys(r.not_sure).slice(0, 3).join(', ')}.` : 'No file is left open.'} Say also: a feature can miss a file, when a link is made only while the app runs. In tests on real past changes of public projects it named about half of the files that were changed; part of the rest had nothing to do with the feature.`,
+    ...(r.new_ways.length ? [`   New since the list was made, and in no feature yet: ${r.new_ways.slice(0, 10).map((id) => `${id} ${byId.get(id).name}`).join(', ')}. Add them to the list.`] : []),
+    `6. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project: the page Features. A click on a feature shows its files.`,
+    '7. Ask: is this list right, and may the next step start? The next step checks the buttons, and asks about the project. When the owner corrects something:', ...make.slice(0, 2), `     then ${run} list ${quoted(file)} --said "THEIR WORDS", and run this command again.`,
+    `   After a yes: node ${RUN}/scripts/discover.js ${own} --yes features --said "THEIR WORDS"`, 'STOP here until the owner has answered. Do not answer for the owner.'];
 }
 
 // ---------- what scripts can do: look at everything ----------
@@ -270,6 +307,10 @@ export function go(project, { again = false, more = false } = {}) {
     const found2 = links(project);
     if (found2.check.wrong.length) { say('', `STOP. The links were found, but the second check does not agree, so nothing goes on. Tell the owner: ${found2.check.wrong.slice(0, 10).join('; ')}`); return out; }
     if (!goOn(project, 'links')) { say(...linksStep(project, found2)); refresh(project); return out; }
+    // Step 3, the features.
+    const grouped = features(project);
+    if (grouped.check.wrong.length) { say('', `STOP. The files were grouped by feature, but the second check does not agree, so nothing goes on. Tell the owner: ${grouped.check.wrong.slice(0, 10).join('; ')}`); return out; }
+    if (!goOn(project, 'features')) { say(...featuresStep(project, grouped)); refresh(project); return out; }
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const hidden = hiddenFiles(project);
@@ -423,7 +464,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     }
     if (rest.includes('--yes')) {
       const step = option('yes');
-      if (!['kinds', 'links'].includes(step)) throw new Error('Usage: --yes kinds --said "THEIR WORDS", or --yes links --said "THEIR WORDS"');
+      if (!['kinds', 'links', 'features'].includes(step)) throw new Error('Usage: --yes kinds | links | features --said "THEIR WORDS"');
+      if (step === 'features' && !(json0(at(project, 'steps.json')).links && fs.existsSync(at(project, 'features-list.json')))) throw new Error('The features have no plain names yet: run discover.js first.');
       if (!option('said')?.trim()) throw new Error('Only the owner says yes: ask first, then add --said "THEIR WORDS".');
       if (!fs.existsSync(at(project, 'kinds.json'))) throw new Error('The files are not sorted yet: run discover.js first.');
       if (step === 'links' && (!json0(at(project, 'steps.json')).kinds || !fs.existsSync(at(project, 'code-links.json')))) throw new Error('The links are not found yet: run discover.js first.');

@@ -53,8 +53,8 @@ const MAIL = /(^|\/)(e?mails?|mailers?|mailer|mail-templates|email-templates|sms
 const SERVER_PACKAGE = /^(node:|fs$|path$|os$|net$|http$|https$|child_process$|stream$|dns$|server-only$|express|fastify|koa|hono|@hapi|@nestjs|pg$|postgres$|mysql|sqlite|better-sqlite|mongodb|mongoose|redis|ioredis|drizzle-orm|knex|typeorm|sequelize|@prisma|stripe$|nodemailer|resend$|@aws-sdk|bull|bullmq|socket\.io$|ws$)/;
 const SCREEN_PACKAGE = /^(react|react-dom|vue|svelte|preact|solid-js|@angular\/core|next\/(link|image|font|navigation|dynamic|head)|framer-motion|lucide-react|styled-components|@emotion|tailwind|clsx|jquery|bootstrap|zustand|@radix-ui|@tanstack\/react)/;
 const inside = {
-  client: /^\s*(\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*["']use client["']/,
-  actions: /^\s*(\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*["']use server["']/,
+  client: /^\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*|\/\/[^\n]*\n\s*)*["']use client["']/,
+  actions: /^\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*|\/\/[^\n]*\n\s*)*["']use server["']/,
   browser: /\b(document\.(querySelector|getElementById|addEventListener|createElement|body|cookie)|window\.(location|addEventListener|localStorage|matchMedia)|localStorage\.|customElements\.define|\$\(function|\$\(document\))/,
   draws: /\bhtml`\s*<|<!doctype html/i,
   page: /\bsvg`\s*<|(return|=>|[=(+])\s*[`'"]\s*<(!doctype|html|div|section|header|footer|nav|main|p|a|span|ul|form|button|svg)\b/i,

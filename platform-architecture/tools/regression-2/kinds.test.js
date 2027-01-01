@@ -159,8 +159,8 @@ test('the command stops until the owner has answered and said yes, also when fil
   assert.equal(data.files.filter((f) => f.kind === 'Not sure').length, 6);
   // The links are the next step: they come first, and stop too.
   for (const r of [command(d, '--yes', 'kinds', '--said', 'yes, go on'), command(d)]) { assert.match(r.stdout, /STEP: FIND THE LINKS/); assert.doesNotMatch(r.stdout, /ASK THE OWNER now/); }
-  assert.match(command(d, '--yes', 'links', '--said', 'yes, go on').stdout, /ASK THE OWNER now/);
-  assert.match(command(d).stdout, /ASK THE OWNER now/); // the yes is kept
+  // Then the features, which need plain names before the owner sees them (features.test.js goes on from there).
+  for (const r of [command(d, '--yes', 'links', '--said', 'yes, go on'), command(d)]) { assert.match(r.stdout, /STEP: GROUP BY FEATURE/); assert.doesNotMatch(r.stdout, /ASK THE OWNER now/); }
 });
 
 test('after a yes for the AI, the command gives the lists again until their answers are kept', () => {
@@ -172,4 +172,9 @@ test('after a yes for the AI, the command gives the lists again until their answ
   writeAnswers(openLists(d)[0]);
   addAnswers(d, 1);
   assert.match(command(d).stdout, /may the next step start\?/);
+});
+
+test('a file that starts with many comments does not hold up the sorting', () => {
+  const d = make({ ...SHOP, 'src/app/heavy.ts': `${'/* a */ // b\n'.repeat(60)}export const x = 1;` }), t = Date.now();
+  assert.deepEqual(sortProject(d).wrong, []); assert.ok(Date.now() - t < 20_000);
 });
