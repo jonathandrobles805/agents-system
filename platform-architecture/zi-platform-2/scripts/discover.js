@@ -4,7 +4,8 @@
 //   node discover.js PROJECT --start idea                      nothing is built
 //   node discover.js PROJECT --yes kinds --said "WORDS"        the owner agrees with the sorted files: go on to the links
 //   node discover.js PROJECT --yes links --said "WORDS"        the owner agrees with the links: go on to the features
-//   node discover.js PROJECT --yes features --said "WORDS"     the owner agrees with the features: go on to the next step
+//   node discover.js PROJECT --yes features --said "WORDS"     the owner agrees with the features: go on to the drawings
+//   node discover.js PROJECT --yes drawings --said "WORDS"     the owner agrees with the drawings: go on to the next step
 //   node discover.js PROJECT --describe --said "WORDS"         one line for every code file that has none
 //   node discover.js PROJECT --more                            read the files that were left out, and add what is found
 //   node discover.js PROJECT --again                           look at the code again; answers and owners stay
@@ -31,6 +32,7 @@ import { openQuestions, sortProject, table } from './kinds.js';
 import { mustAsk, openLists, readingPlan } from './kinds_reading.js';
 import { writeLinks } from './code_links.js';
 import * as unsure from './links_reading.js';
+import { writeDiagrams } from './diagrams.js';
 import { writeFeatures } from './features.js';
 import { keepAnswers, listAnswered } from './actions.js';
 import { folderOf, home, makeFolder, moveIn, readJson, saveFile, saveJson } from './store.js';
@@ -163,8 +165,39 @@ function featuresStep(project, r) {
     `5. What is not known. ${open ? `${n(open, 'file')} ${open === 1 ? 'is' : 'are'} not sure: no feature leads to ${open === 1 ? 'it' : 'them'}. Nobody guessed. Such as ${Object.keys(r.not_sure).slice(0, 3).join(', ')}.` : 'No file is left open.'} Say also: a feature can miss a file, when a link is made only while the app runs. In tests on real past changes of public projects it named about half of the files that were changed; part of the rest had nothing to do with the feature.`,
     ...(r.new_ways.length ? [`   New since the list was made, and in no feature yet: ${r.new_ways.slice(0, 10).map((id) => `${id} ${byId.get(id).name}`).join(', ')}. Add them to the list.`] : []),
     `6. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project: the page Features. A click on a feature shows its files.`,
-    '7. Ask: is this list right, and may the next step start? The next step checks the buttons, and asks about the project. When the owner corrects something:', ...make.slice(0, 2), `     then ${run} list ${quoted(file)} --said "THEIR WORDS", and run this command again.`,
+    '7. Ask: is this list right, and may the next step start? The next step draws all of this. When the owner corrects something:', ...make.slice(0, 2), `     then ${run} list ${quoted(file)} --said "THEIR WORDS", and run this command again.`,
     `   After a yes: node ${RUN}/scripts/discover.js ${own} --yes features --said "THEIR WORDS"`, 'STOP here until the owner has answered. Do not answer for the owner.'];
+}
+
+// The drawings. Made again only when the features, the scripts or the plain words changed.
+function drawings(project) {
+  const h = crypto.createHash('sha256').update(print(project, buildMap(project)));
+  for (const f of ['diagrams.js', 'diagrams_check.js', 'relations.js', 'features.js', 'code_links.js', 'names.js', 'ends.js', 'kinds.js']) h.update(fs.readFileSync(path.join(SKILL, 'scripts', f)));
+  for (const f of ['diagrams-words.json', 'features-list.json', 'links-ai.json', 'kinds-ai.json', 'kinds-answers.json']) if (fs.existsSync(at(project, f))) h.update(f).update(fs.readFileSync(at(project, f)));
+  const now = h.digest('hex'), stamp = path.join(at(project, 'work'), 'diagrams-code.txt'), old = readJson(at(project, 'diagrams.json'));
+  if (old && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return old;
+  const r = writeDiagrams(project); saveFile(stamp, now); return r;
+}
+
+// Step 4, for the owner: what was drawn, what is a guess, and what to look at. The AI first gives plain words and the flows.
+function drawingsStep(project, r) {
+  const own = quoted(project), run = `node ${RUN}/scripts/diagrams.js ${own}`, file = at(project, 'work', 'diagrams-mine.json'), n = (x, one, many = `${one}s`) => `${x.toLocaleString('en-US')} ${x === 1 ? one : many}`, steps = Object.values(r.uml.steps), guess = r.uml.flows.flatMap((f) => f.links).filter((l) => l.sure !== 'proven').length;
+  const make = [`   - See what needs plain words: ${run} words`,
+    `   - Write ${quoted(file)}: { "system": { "what": "one plain sentence" }, "people": [{ "name": "Customers", "person": true, "what": "Buy in the shop" }], "services": { "Stripe": "Takes the payments" }, "parts": { "src/orders": "Orders" }, "functions": { "saveOrder": "Keeps the order" }, "flows": [{ "who": "Customers", "steps": ["Look at the shop", { "choose": [{ "when": "likes something", "then": ["Buy something"] }, { "when": "has a question", "then": ["Ask the shop"] }], "again": true }] }] }.`,
+    '   - "person" is false for what a clock or a computer starts. A service that the app does not really talk to gets the word false. Name the pieces and the functions in words of at most five, as the owner would say them; open the code when a name does not tell you what it does, and leave out what you do not know: the name from the code is then shown.',
+    '   - A flow holds every feature of that person once, in the order in which a person meets them. "choose" is a diamond: one way out or another, with the words for when. "again": true means that the person can come back and do something else. The pages that lead to pages, at the end of the list, show a part of the order.',
+    `   - Then: ${run} take ${quoted(file)}`];
+  if (!r.worded) return ['', `STEP: DRAW IT. ${n(r.c4.parts.length, 'part')} that run, ${n(steps.length, 'feature')} and ${n(r.uml.tables.tables.length, 'table')} are drawn, with names from the code. Before the owner sees them, give them plain words yourself:`, ...make, 'Then run this command again. Nothing to ask the owner yet.'];
+  return ['', 'STEP: DRAW IT. Tell the owner, who may know nothing about code, in this order:',
+    '1. What was done and why, in one or two sentences: what the first three steps found is now drawn, so that it can be seen and not only read. Nothing in the project was changed.',
+    '2. The page C4 has four drawings, each one separate. Level 1: the app, the people who use it and the other companies it talks to. Level 2: the parts that run. Level 3: the pieces inside a part. Level 4: the files inside a piece, with their functions. A click on a box goes inside.',
+    `3. The page UML has one flow for each kind of person (${r.uml.flows.map((f) => f.who).join(', ')}): a box is a feature, a diamond is a choice. A click on a box shows what happens step by step. ${r.uml.tables.tables.length ? `One more drawing shows the ${n(r.uml.tables.tables.length, 'table')} and the ${n(r.uml.tables.links.length, 'link')} between them.` : 'No database table was found, so there is no drawing of tables.'}`,
+    `4. The other companies that were found in the code: ${r.c4.services.map((s) => s.name).slice(0, 12).join(', ') || 'none'}${r.c4.services.length > 12 ? ` and ${r.c4.services.length - 12} more` : ''}. Ask if one is missing or wrong.`,
+    `5. The second check: another script opened ${n(r.check.places, 'place')} in the code again. Every box is there, and no feature, file or table is left out.`,
+    `6. What is not sure: the order in the flows comes from the AI (${n(guess, 'arrow')} of them without a link between pages that proves it), and the order of the steps is a best guess, because code can take different ways. A dashed line is a best guess.${r.c4.not_sure.length ? ` ${n(r.c4.not_sure.length, 'code file')} whose kind is not sure ${r.c4.not_sure.length === 1 ? 'is' : 'are'} not drawn; level 2 names them.` : ''}`,
+    `7. Where to see it: node ${RUN}/scripts/open_dashboard.js ${own}, then Project: the pages C4 and UML.`,
+    '8. Ask: are the drawings right, and may the next step start? The next step checks the buttons, and asks about the project. When the owner corrects something:', ...make.slice(0, 2), `     then ${run} take ${quoted(file)} --said "THEIR WORDS", and run this command again.`,
+    `   After a yes: node ${RUN}/scripts/discover.js ${own} --yes drawings --said "THEIR WORDS"`, 'STOP here until the owner has answered. Do not answer for the owner.'];
 }
 
 // ---------- what scripts can do: look at everything ----------
@@ -311,6 +344,10 @@ export function go(project, { again = false, more = false } = {}) {
     const grouped = features(project);
     if (grouped.check.wrong.length) { say('', `STOP. The files were grouped by feature, but the second check does not agree, so nothing goes on. Tell the owner: ${grouped.check.wrong.slice(0, 10).join('; ')}`); return out; }
     if (!goOn(project, 'features')) { say(...featuresStep(project, grouped)); refresh(project); return out; }
+    // Step 4, the drawings.
+    const drawn = drawings(project);
+    if (drawn.check.wrong.length) { say('', `STOP. The drawings were made, but the second check does not agree, so nothing goes on. Tell the owner: ${drawn.check.wrong.slice(0, 10).join('; ')}`); return out; }
+    if (!goOn(project, 'drawings')) { say(...drawingsStep(project, drawn)); refresh(project); return out; }
     const agents = [];
     const FOLLOW = ready() ? `SCIP is installed: use the command in step 2, node ${RUN}/scripts/follow.js ${quoted(project)} NAME` : 'SCIP is not installed: leave the command in step 2 out';
     const hidden = hiddenFiles(project);
@@ -464,8 +501,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     }
     if (rest.includes('--yes')) {
       const step = option('yes');
-      if (!['kinds', 'links', 'features'].includes(step)) throw new Error('Usage: --yes kinds | links | features --said "THEIR WORDS"');
+      if (!['kinds', 'links', 'features', 'drawings'].includes(step)) throw new Error('Usage: --yes kinds | links | features | drawings --said "THEIR WORDS"');
       if (step === 'features' && !(json0(at(project, 'steps.json')).links && fs.existsSync(at(project, 'features-list.json')))) throw new Error('The features have no plain names yet: run discover.js first.');
+      if (step === 'drawings' && !(json0(at(project, 'steps.json')).features && fs.existsSync(at(project, 'diagrams-words.json')))) throw new Error('The drawings have no plain words yet: run discover.js first.');
       if (!option('said')?.trim()) throw new Error('Only the owner says yes: ask first, then add --said "THEIR WORDS".');
       if (!fs.existsSync(at(project, 'kinds.json'))) throw new Error('The files are not sorted yet: run discover.js first.');
       if (step === 'links' && (!json0(at(project, 'steps.json')).kinds || !fs.existsSync(at(project, 'code-links.json')))) throw new Error('The links are not found yet: run discover.js first.');

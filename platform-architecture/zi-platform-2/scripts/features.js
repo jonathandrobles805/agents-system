@@ -65,7 +65,7 @@ function piecesOf(f, extra) {
 
 /** The project as pieces and what each piece uses. `next(key)`: the pieces that one piece leads to, with the line. */
 export function makeGraph(project, map, inventory) {
-  const r = findLinks(project, map, inventory, true), { files, names, jsNames, meaning, addresses, named } = r.inside; delete r.inside;
+  const r = findLinks(project, map, inventory, true), { files, names, jsNames, meaning, addresses, named, tables } = r.inside; delete r.inside;
   const links = withAnswers(project, r), here = new Map(files.map((f) => [f.path, f]));
   const ats = new Map(); for (const a of addresses) { for (const [p, l] of [[a.from, a.at], [a.file, a.line]]) ats.set(p, (ats.get(p) ?? new Set()).add(l)); }
   const pieces = new Map(), get = (p) => { if (!pieces.has(p)) { const f = here.get(p); pieces.set(p, f ? piecesOf(f, ats.get(p) ?? []) : [{ name: '', line: 1, end: 1, bare: '', code: '', first: 1 }]); } return pieces.get(p); };
@@ -172,7 +172,7 @@ export function makeGraph(project, map, inventory) {
     if (!up) { up = new Map(); for (const f of files) if (!f.test && !f.made && (JS.has(f.lang) || /vue|svelte|astro/.test(f.lang))) get(f.path).forEach((x, i) => { for (const e of next(f.path, i)) if (e.piece >= 0 && !/only one place|these places/.test(e.how)) { const key = `${e.to}\0${e.piece}`; if (!up.has(key)) up.set(key, []); up.get(key).push({ file: f.path, piece: i, line: e.line, word: e.word }); } }); }
     return up.get(`${p}\0${k}`) ?? [];
   };
-  return { users, links, files, here, get, find, pieceAt, next, tablesOf, addresses, namesOf, importsOf, named };
+  return { users, links, files, here, get, find, pieceAt, next, tablesOf, addresses, namesOf, importsOf, named, tables };
 }
 
 // ---------- the ways into the app ----------

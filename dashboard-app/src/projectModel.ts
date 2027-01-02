@@ -27,7 +27,18 @@ export interface OpenLink { what: 'file' | 'address' | 'table'; file: string; li
 export interface Feature { name: string; who?: string; what?: string; ways: { kind: string; name: string; file: string }[]; tables: string[]; files: { file: string; in: number; from?: string; line?: number; how?: string; part?: 'database' | 'style' }[]; together?: Together[] }
 /** Files that often changed in the same saved change, from the git history: `times` of the `of` times that `with` changed. */
 export interface Together { file: string; with?: string; times: number; of: number; ids: string[] }
+/** One place in the code that shows what is drawn. */
+export interface Proof { file: string; line: number; word: string | null }
+export interface PartLink { from: string; to: string; n: number; file: string; line: number; sure: string; what?: string }
+/** A flow: features one after another, and choices between ways. */
+export type FlowItem = string | { choose: { when: string; then: FlowItem[] }[]; again?: boolean };
+/** The drawings of step 4, made by diagrams.js. */
+export interface Diagrams {
+  c4: { system: { name: string; what?: string }; people: { name: string; person: boolean; what?: string; features: string[]; proof: Proof; to: string[] }[]; services: { name: string; what: string; file: string; line: number; n: number }[]; parts: { id: string; name: string; what: string; kind: string; tech?: string; files: string[]; proof: Proof }[]; links: PartLink[]; inside: Record<string, { boxes: { id: string; name: string; files: string[] }[]; links: PartLink[] }>; code: Record<string, [string, number][]>; not_sure: string[] };
+  uml: { flows: { who: string; person: boolean; by: string; steps: FlowItem[]; links: { from: string; to: string; sure: string; file?: string; line?: number }[] }[]; steps: Record<string, { lanes: string[]; not_drawn: number; steps: { from: string; to: string; say: string; fn?: string; target?: string; tables?: string[]; file: string; line: number; sure: string }[] }>; tables: { tables: { name: string; file: string; line: number; columns: { name: string; type?: string; line: number; file?: string }[] }[]; links: { from: string; to: string; column?: string; file: string; line: number; sure: string }[] } };
+}
 export interface PData {
+  diagrams?: Diagrams;
   together?: Record<string, Together[]>; history?: { read: number; learned_from: number; short?: boolean; why?: string };
   features?: Feature[]; feature_open?: { file: string; suggest?: string }[]; features_named?: boolean;
   kinds?: Record<string, string>;

@@ -105,7 +105,7 @@ test('the step stands after the links, asks for plain names first, then shows th
   fs.writeFileSync(file, JSON.stringify({ features: [{ name: 'Buy something', who: 'Customers', ways: ways.map((w) => w.id) }] })); assert.equal(run('features.js', 'list', file).status, 0);
   const two = run('discover.js').stdout; assert.match(two, /\[Customers\] Buy something: \d+ files? of its own/); assert.match(two, /STOP here/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(folderOf(d), 'dashboard.json'), 'utf8')).features[0].name, 'Buy something');
-  assert.match(run('discover.js', '--yes', 'features', '--said', 'yes').stdout, /ASK THE OWNER now/);
+  assert.match(run('discover.js', '--yes', 'features', '--said', 'yes').stdout, /STEP: DRAW IT[\s\S]*give them plain words yourself/); // step 4: diagrams.test.js goes on from there
 });
 
 test('the trail does not stop at a page without a name, a list of screens, a contract or a lazy start', () => {

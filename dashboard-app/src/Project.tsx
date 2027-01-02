@@ -2,6 +2,7 @@
 // Unlike the ported screens it is an ordinary React component with its own state, and the place is kept in the address:
 // #/project/<view>/<open folder>/<selected file or folder>.
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { C4, Uml } from './Drawings';
 import { getJson, useSection } from './store';
 import { countOf, HARMS, isOutside, levelOf, LOOSE, plural, problemsByFile, readBy, readWords, rowsOf, settle, treeOf, usersOf, type Box, type Action, type PData, type PProblem, type Goes, type Reach, type TableUse, type Feature, type Call, type Together } from './projectModel';
 
@@ -10,6 +11,8 @@ const VIEWS: [string, string, string][] = [
   ['folders', 'Folders', 'Everything that is on the disk. Grey: shown, but not analysed, with the reason'],
   ['buttons', 'Buttons', 'Every action a person can take, and where it goes'],
   ['features', 'Features', 'What people can do with the app, and the files each part is made of'],
+  ['c4', 'C4', 'What the app is made of, in four drawings: from far away to the code'],
+  ['uml', 'UML', 'What happens when somebody uses the app'],
   ['tables', 'Tables', 'Every database table, and the code that reads or changes it'],
   ['problems', 'Problems', 'What the last look found. Nothing is fixed from here'],
   ['checks', 'Checks', 'What the free tools found, and what they could not check'],
@@ -27,7 +30,7 @@ const readPlace = (): Place => {
 };
 const goTo = (p: Place) => { location.hash = `#/project/${p.view}/${encodeURIComponent(p.dir)}/${encodeURIComponent(p.sel)}`; };
 
-interface Ctx { d: PData; p: Place; go: (p: Partial<Place>) => void; users: number[][]; also: number[][]; problems: Map<string, PProblem[]>; index: Map<string, number> }
+export interface Ctx { d: PData; p: Place; go: (p: Partial<Place>) => void; users: number[][]; also: number[][]; problems: Map<string, PProblem[]>; index: Map<string, number> }
 
 const problemsIn = (c: Ctx, files: number[]) => files.flatMap((i) => c.problems.get(c.d.files[i]!.path) ?? []).sort((a, b) => HARMS.indexOf(a.harm) - HARMS.indexOf(b.harm));
 const worst = (list: PProblem[]) => HARMS.find((h) => list.some((p) => p.harm === h));
@@ -572,7 +575,7 @@ export function ProjectTab() {
   let body: ReactNode;
   if (!s.live) body = <div className="empty">The Project tab needs the live server. Start it with <code>/zi-dashboard</code>.</div>;
   else if (!ctx) body = <div className="empty">{got.why ? <>Nothing is known about this project yet. Run <code>/zi-platform</code> in it, then come back.</> : 'Reading the project…'}</div>;
-  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'features' ? <Features c={ctx} /> : p.view === 'tables' ? <Tables c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
+  else body = p.view === 'map' ? <MapView key={p.dir} c={ctx} /> : p.view === 'folders' ? <Folders c={ctx} /> : p.view === 'buttons' ? <Buttons c={ctx} /> : p.view === 'features' ? <Features c={ctx} /> : p.view === 'c4' ? <C4 c={ctx} /> : p.view === 'uml' ? <Uml c={ctx} /> : p.view === 'tables' ? <Tables c={ctx} /> : p.view === 'checks' ? <Checks c={ctx} /> : <Problems c={ctx} />;
   return (
     <div id="project">
       <aside className="side" aria-label="Project views">

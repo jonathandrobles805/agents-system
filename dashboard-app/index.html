@@ -292,6 +292,37 @@
   .pbtn:hover{background:var(--panel2);border-color:var(--edge)}
   .pbtn:focus-visible,.plink:focus-visible,.prow:focus-visible{outline:2px solid var(--text2);outline-offset:2px}
   @media (max-width:1500px){#project{grid-template-columns:150px minmax(0,1fr) 320px}}
+  .dtabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+  .dtab{border-radius:8px;padding:8px 14px;background:transparent;color:var(--text2)}
+  .dtab[aria-selected=true]{background:var(--panel2);color:var(--text);border-color:var(--dt,var(--edge))}
+  .l1{--dt:#5B8DEF}.l2{--dt:#9B87E8}.l3{--dt:#4FB286}.l4{--dt:#D3A53C}.out{--dt:#7C8796}.who{--dt:#3FB6C6}.ref{--dt:#C9CFD8}
+  .dstage{margin:0 0 10px}.dscroll{overflow-x:auto;overflow-y:hidden;padding-bottom:6px}.dscroll svg{display:block}
+  .dbox{cursor:pointer}.dbox.still{cursor:default}
+  .dbox rect{fill:var(--panel);stroke:var(--dt,var(--line2));stroke-width:1.2}
+  .dbox.data rect{stroke-width:2.4}
+  .dbox:hover rect{fill:var(--panel2)}.dbox.still:hover rect{fill:var(--panel)}
+  .dbox.sel rect{fill:var(--panel2);stroke:var(--text);stroke-width:2}
+  .dbox.dim{opacity:.35}
+  .dbox:focus-visible,.dstep:focus-visible{outline:none}.dbox:focus-visible rect{stroke:var(--text);stroke-width:2.4}
+  .dbox text,.dscroll text{fill:var(--text)}
+  .dscroll text.b{font:500 13px var(--sans)}.dscroll text.s{font:11px var(--sans);fill:var(--text2)}.dscroll text.m{font:11px var(--mono);fill:var(--text2)}.dscroll text.key{fill:var(--text)}
+  .ref text.b{font-size:12px}.dsd{font-weight:700}
+  .dscroll text.dcap{font:500 12px var(--sans);fill:var(--text2)}
+  .dscroll text.dsay{font:12px var(--sans);fill:var(--text);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+  .dscroll text.dwhen{font:italic 12px var(--sans);fill:#58B98A;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+  .dline{fill:none;stroke:#8A94A3;stroke-width:1.3}.dline.guess{stroke-dasharray:5 4}
+  .dl.on .dline,.dstep.on .dline{stroke:var(--text)}
+  #dhead path,#dheadon path{fill:#8A94A3}#dheadon path{fill:var(--text)}
+  .dframe{fill:none;stroke:var(--edge);stroke-width:1.2;stroke-dasharray:6 5}
+  path.dframe{stroke-dasharray:none}
+  .dtag{fill:none;stroke:var(--dt,var(--edge));stroke-width:1.2}.drule{stroke:var(--line2)}
+  .ddia{fill:var(--bg);stroke:#C9CFD8;stroke-width:1.4}.ddot{fill:var(--text)}.dring{fill:none;stroke:var(--text);stroke-width:1.6}
+  .dlife{stroke:var(--line2);stroke-dasharray:4 4}
+  .dstep{cursor:pointer}.dhit{fill:transparent}.dstep:hover .dhit,.dstep.on .dhit{fill:var(--panel2)}.dstep:focus-visible .dhit{stroke:var(--text)}
+  .dinfo{border:1px solid var(--line2);border-radius:10px;padding:10px 14px;margin:0 0 12px;background:var(--panel)}.dinfo p{margin:6px 0 0}
+  .dlegend svg{vertical-align:middle;margin:0 4px 0 8px}.dlegend svg:first-child{margin-left:0}
+  .dpick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);margin:0 12px 10px 0}.dpick select{max-width:420px}
+  @media (max-width:700px){.top{overflow-x:auto}.top>*{flex:none}}
   @media (max-width:900px){#project{grid-template-columns:1fr;height:auto;overflow:auto;position:absolute;inset:48px 0 0}#project .side{border-right:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 14px}#project .side .cap{display:none}#project .vi{width:auto}#project .vp{overflow-x:auto}#project .insp{border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>

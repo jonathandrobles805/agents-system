@@ -337,7 +337,7 @@ export function findLinks(project, map = buildMap(project), inventory = takeInve
     uses: [...uses.values()].map((u) => ({ file: u.file, table: u.table, does: does(u.set), lines: [...u.lines.keys()].sort((a, b) => a - b), how: u.how, sure: u.sure, words: Object.fromEntries(u.lines) })).sort((a, b) => a.file.localeCompare(b.file) || a.table.localeCompare(b.table)),
     calls: [...calls.values()].sort(order), files: [...more.values()].sort(order), not_sure: unclear, unread,
     // For features.js, which goes on from here. It is not saved.
-    ...(more2 ? { inside: { files, names, jsNames, meaning, addresses, named } } : {}),
+    ...(more2 ? { inside: { files, names, jsNames, meaning, addresses, named, tables } } : {}),
   };
 }
 
